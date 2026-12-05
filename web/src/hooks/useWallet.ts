@@ -50,7 +50,7 @@ export type ConnectedWallet = {
   label: string;
   /** Host-provided display name. Presentation only, not proof of identity. */
   displayName?: string;
-  /** Optional Substrate account used only for Bulletin Chain archival transactions */
+  /** Native account corresponding to this wallet, when the connection exposes one. */
   substrateAddress?: string;
   substrateSigner?: PolkadotSigner;
   /** EVM account used for Asset Hub contract calls */
