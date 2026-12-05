@@ -28,6 +28,11 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
+The Studio progress candidate shows confirmed audio storage while the backend
+prepares the audio. When saved audio is ready for the selected artist space,
+**Saving your cover** identifies the cover step on the hosted path. **Saving
+release details** follows once both uploads have settled.
+
 - For **Bulletin storage needs a refill**, copy the request from the dialog and
   send it to the operator of the named publishing account. Check the network
   genesis, finalized authorization and retained renewal reserve. Use the

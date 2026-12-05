@@ -987,64 +987,61 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           await runtimeReader.getNativeTokenDecimals(runtimeAddress)
         );
       }
-      setRightsStatus('Preparing your music…');
       publicationStage = 'assets';
-      setPublicationFeedback({
-        tone: 'pending',
-        title: 'Preparing your music',
-        message: 'Dotify is protecting the audio and preparing the cover.',
-        technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
-        steps: buildReleasePublicationRoadmap(publicationStage)
-      });
+      const showAssetProgress = (title: string, message: string) => {
+        if (!preparingAssets || publicationAttemptRef.current !== attempt) return;
+        setRightsStatus(message);
+        setPublicationFeedback({
+          tone: 'pending',
+          title,
+          message,
+          technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
+          steps: buildReleasePublicationRoadmap('assets')
+        });
+      };
+      showAssetProgress('Preparing your music', 'Dotify is preparing and protecting the audio for this release.');
       // Raw audio bytes feed the protected (server-encrypted) upload. Access
-      // model v2: everything is encrypted at rest, no preview asset exists -
-      // the access mode alone decides who gets the key.
+      // model v2: everything is encrypted at rest, no preview asset exists - the
+      // access mode alone decides who gets the key.
       const rawAudioBlob = audioSource ? await fetch(audioSource).then(r => r.blob()) : null;
       const rawAudioBytes = rawAudioBlob ? new Uint8Array(await rawAudioBlob.arrayBuffer()) : null;
       const uploadIdentity = await getUploadIdentity();
+      const serial = Boolean(uploadIdentity);
+      let audioResolved = false;
       const uploadAudioForCurrentRuntime = () =>
         rawAudioBytes
           ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: rawAudioBlob?.type ?? '' }, fileHash, {
               ...uploadIdentity!,
               onAudioPreparation: (phase, progress) => {
-                // A sibling cover upload can fail while this durable job keeps
-                // running. Late progress must never erase a terminal error or
-                // take ownership of a newer publication attempt.
-                if (!preparingAssets || publicationAttemptRef.current !== attempt) return;
-                const message = audioPreparationLabel(phase, progress);
-                setRightsStatus(message);
-                setPublicationFeedback({
-                  tone: 'pending',
-                  title: 'Preparing your music',
-                  message,
-                  steps: buildReleasePublicationRoadmap('assets'),
-                  technicalFacts: releasePublicationTechnicalFacts(runtimeAddress)
-                });
+                if (audioResolved) return;
+                const title = phase === 'publishing' || phase === 'ready' ? 'Saving your audio' : 'Preparing your music';
+                showAssetProgress(title, audioPreparationLabel(phase, progress));
               }
             })
           : Promise.resolve('');
 
       const [resolvedAudioUpload, resolvedCoverCID] = await preparePublicationAssets({
-        serial: isBackendConfigured(),
-        audio: () =>
-          resolvePreparedAudioUploadForRuntime({
+        serial,
+        audio: async () => {
+          const audio = await resolvePreparedAudioUploadForRuntime({
             ref: audioUploadRef,
             upload: uploadAudioForCurrentRuntime,
             publicationRuntimeAddress: runtimeAddress,
             canRetry: Boolean(rawAudioBytes),
-            onBeforeRetry: () => {
-              if (!preparingAssets || publicationAttemptRef.current !== attempt) return;
-              setRightsStatus('Artist space changed; preparing audio again');
-              setPublicationFeedback({
-                tone: 'pending',
-                title: 'Refreshing protected audio',
-                message: 'The prepared audio belongs to another artist space, so Dotify is preparing it again before publication.',
-                technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
-                steps: buildReleasePublicationRoadmap('assets')
-              });
-            },
+            onBeforeRetry: () =>
+              showAssetProgress(
+                'Refreshing protected audio',
+                'The prepared audio belongs to another artist space. Dotify is preparing it again for this release.'
+              ),
             mismatchMessage: preparedAudioRuntimeMismatchMessage
-          }),
+          });
+          // A delayed audio update must leave the cover status in place.
+          audioResolved = true;
+          if (serial && coverFile && protectedAudioUploadToRef(audio)) {
+            showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this release.');
+          }
+          return audio;
+        },
         cover: () =>
           resolvePreparedUpload(coverUploadRef, () =>
             coverFile
