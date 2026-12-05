@@ -39,6 +39,7 @@ import { resolvePreparedAudioUploadForRuntime } from '../features/uploads/prepar
 import { resolvePreparedUpload, type PreparedUploadRef } from '../features/uploads/preparedUpload';
 import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
+import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveConfiguredArtistPublicationSafety } from '../shared/config/deploymentSafety';
@@ -652,6 +653,38 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: artistRuntimeBootstrapRoadmap(runtimeBootstrapSteps.length - 1, 'complete', confirmedBootstrapTxHashes)
       });
     } catch (registrationError) {
+      if (registrationError instanceof ArtistRuntimeStorageFundsError) {
+        const fundingAddress =
+          connectedWallet.method === 'product-host' && connectedWallet.evmAddress.toLowerCase() === activeEvmAddress.toLowerCase()
+            ? connectedWallet.substrateAddress
+            : undefined;
+        const cause = registrationError.cause;
+        setArtistRegistrationStatus('Add test PAS to continue artist setup.');
+        setTransactionFeedback({
+          tone: 'error',
+          title: 'Add test PAS to continue',
+          message: fundingAddress
+            ? 'The storage deposit needs more PAS in your artist account on Paseo Asset Hub. Use the funding address below, then return to artist setup. This approval stopped before submission.'
+            : 'The storage deposit needs more PAS in your artist account on Paseo Asset Hub. Reconnect your Polkadot account to recover its funding address. This approval stopped before submission.',
+          ...(fundingAddress && {
+            facts: [
+              {
+                label: 'Artist funding address',
+                value: fundingAddress,
+                code: true,
+                copyValue: fundingAddress,
+                copyLabel: 'Copy artist funding address'
+              },
+              { label: 'Paseo Asset Hub', value: 'Get test PAS', href: 'https://faucet.polkadot.io/paseo?parachain=1000' }
+            ]
+          }),
+          technicalFacts: [
+            ...(artistSpaceTechnicalFacts(pendingRuntime) ?? []),
+            ...(cause instanceof Error ? [{ label: 'Details', value: cause.message }] : [])
+          ]
+        });
+        return;
+      }
       const message = describeArtistRegistrationError(registrationError);
       setArtistRegistrationStatus(message);
       setTransactionFeedback({

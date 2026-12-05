@@ -2,6 +2,7 @@ import { deployments } from '../shared/config/deployments';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useArtistConsole, type UseArtistConsoleDeps } from './useArtistConsole';
+import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { ProductHostSigningAllowanceError } from '../features/productHost/productHost';
 import { PublicationCapacityError } from '../features/uploads/publicationCapacity';
 import { AudioPreparationError, AudioPreparationPending } from '../features/uploads/streamingPreparation';
@@ -144,6 +145,55 @@ describe('publication preparation ownership', () => {
       runtime.resolveArtistRuntime.mockResolvedValue(address);
     }
   });
+  it.each([null, '0x0000000000000000000000000000000000000002'] as const)(
+    'shows the signing account funding action for an unfunded setup step (%s)',
+    async pending => {
+      const feedback: TransactionFeedback[] = [];
+      const artist = '0x0000000000000000000000000000000000000001';
+      const fundingAddress = '5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY';
+      const raw = 'Dry-run failed: Revive.StorageDepositNotEnoughFunds';
+      const deps = publicationDeps({
+        factoryAddress: deployments.factory,
+        directoryAddress: deployments.directory,
+        activeEvmAddress: artist,
+        connectedWallet: { method: 'product-host', label: 'Artist', evmAddress: artist, substrateAddress: fundingAddress },
+        setTransactionFeedback: next => {
+          if (typeof next !== 'function' && next) feedback.push(next);
+        }
+      });
+      const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
+      function Harness() {
+        captured.current = useArtistConsole(deps);
+        return null;
+      }
+      runtime.resolveArtistRuntime.mockResolvedValueOnce(null);
+      runtime.pendingRuntimeOf.mockResolvedValueOnce(pending);
+      if (pending) {
+        runtime.pendingRuntimeOf.mockResolvedValueOnce(pending);
+        runtime.pendingRuntimeStageOf.mockResolvedValueOnce(3).mockResolvedValueOnce(3);
+      }
+      const failedWrite = pending ? runtime.installRuntimeStep : runtime.createRuntime;
+      failedWrite.mockRejectedValueOnce(new ArtistRuntimeStorageFundsError(new Error(raw)));
+
+      renderToStaticMarkup(<Harness />);
+      await captured.current!.registerArtist();
+      const failure = feedback[feedback.length - 1];
+      expect(failure).toMatchObject({
+        title: 'Add test PAS to continue',
+        facts: [
+          { label: 'Artist funding address', value: fundingAddress, copyValue: fundingAddress },
+          { label: 'Paseo Asset Hub', href: 'https://faucet.polkadot.io/paseo?parachain=1000' }
+        ],
+        technicalFacts: expect.arrayContaining([expect.objectContaining({ label: 'Details', value: raw })])
+      });
+      expect(failure.message).toContain('before submission');
+      expect(failure.message).not.toContain('StorageDepositNotEnoughFunds');
+      expect(runtime.waitForTransaction).not.toHaveBeenCalled();
+      expect(failedWrite).toHaveBeenCalledTimes(1);
+      expect(pending ? runtime.createRuntime : runtime.installRuntimeStep).not.toHaveBeenCalled();
+    }
+  );
+
   it.each(['0.00000000011', '0.0000000000000000001'])('rejects an inexact Classic price before preparing assets or asking for approval: %s', async priceDot => {
     const deps = publicationDeps({
       factoryAddress: '0x0000000000000000000000000000000000000003',

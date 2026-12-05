@@ -1552,6 +1552,15 @@ step. On the Bulletin deployment, custody writes the encrypted audio, public
 cover and release manifest to Bulletin. The artist runtime records their
 references. A CID or an `ipfs://` reference does not identify the storage provider.
 
+## Recover an artist storage deposit refusal
+
+When Studio reports `Revive.StorageDepositNotEnoughFunds` from a dry-run, add
+test PAS to the connected artist account on Paseo Asset Hub (1000). Studio can
+copy the Product account's native funding address for the [faucet](https://faucet.polkadot.io/paseo?parachain=1000).
+Verify the artist account in Studio before funding. This dry-run stopped the
+current approval before submission. Return to artist setup after funding so
+Studio can read the current stage and continue from there.
+
 ## Known Limits
 
 - Product account signing is accepted by the API only through the explicit

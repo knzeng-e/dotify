@@ -1,7 +1,9 @@
+import { ContractDryRunFailedError } from '@parity/product-sdk/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveDonationArtist } from '../donations/donationModel';
 import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET, createNativeRuntimeAccessPaymentIntent } from '../payments/paymentModel';
 import {
+  ArtistRuntimeStorageFundsError,
   ProductCdmRuntimeError,
   ProductCdmRuntimeUnsupportedOperationError,
   createProductCdmRuntimeContractResolver,
@@ -458,6 +460,28 @@ describe('createProductCdmRuntimeWriter', () => {
 
     expect(productCdmPaymentWasNotSubmitted(wrapped)).toBe(true);
     expect(productCdmPaymentWasNotSubmitted(Object.assign(new Error('status unknown'), { name: 'TxTimeoutError' }))).toBe(false);
+  });
+
+  it.each(['createRuntime', 'installRuntimeStep'] as const)('reports an unfunded deposit only from the %s dry-run', async method => {
+    const dispatch = { type: 'Module', value: { type: 'Revive', value: { type: 'StorageDepositNotEnoughFunds' } } };
+    const cause = new ContractDryRunFailedError(method, dispatch);
+    const tx = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: cause })
+      .mockResolvedValueOnce({ ok: true, value: { ok: false, txHash, dispatchError: dispatch } })
+      .mockResolvedValueOnce({ ok: false, error: new ContractDryRunFailedError(method, 'Revive.StorageDepositLimitExhausted') });
+    const writer = createProductCdmRuntimeWriter({
+      nativeTokenDecimals: 10,
+      contracts: {
+        getDirectoryContract: () => ({}),
+        getFactoryContract: () => ({ [method]: { tx } }),
+        getRuntimeContract: () => ({})
+      }
+    });
+
+    await expect(writer[method](factory)).rejects.toMatchObject({ name: ArtistRuntimeStorageFundsError.name, cause });
+    await expect(writer[method](factory)).rejects.not.toBeInstanceOf(ArtistRuntimeStorageFundsError);
+    await expect(writer[method](factory)).rejects.not.toBeInstanceOf(ArtistRuntimeStorageFundsError);
   });
 
   it('throws when Product tx submission returns an error or invalid hash', async () => {

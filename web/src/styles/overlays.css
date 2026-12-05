@@ -243,6 +243,10 @@
 }
 
 .transaction-fact-link {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 0.25em;
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: 0.18em;
@@ -254,7 +258,7 @@
 }
 
 .transaction-fact-link svg {
-  vertical-align: -0.08em;
+  flex-shrink: 0;
 }
 
 .transaction-fact-value > small {
