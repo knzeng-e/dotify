@@ -44,7 +44,7 @@ import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterC
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveConfiguredArtistPublicationSafety } from '../shared/config/deploymentSafety';
 import { normalizeReleaseMetadata } from '../features/catalog/releaseMetadata';
-import { describeArtistRegistrationError, formatWeiAsDot, shorten, shortenAddress, dotToPlanck } from '../shared/utils/format';
+import { describeArtistRegistrationError, formatWeiAsDot, shorten, dotToPlanck } from '../shared/utils/format';
 import {
   createArtistPublishE2eTrack,
   E2E_ARTIST_COLLISION_RUNTIME,
@@ -670,7 +670,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             facts: [
               {
                 label: 'Artist funding address',
-                value: shortenAddress(fundingAddress),
+                value: fundingAddress,
                 code: true,
                 copyValue: fundingAddress,
                 copyLabel: 'Copy artist funding address'

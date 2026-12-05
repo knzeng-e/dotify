@@ -181,7 +181,7 @@ describe('publication preparation ownership', () => {
       expect(failure).toMatchObject({
         title: 'Add test PAS to continue',
         facts: [
-          { label: 'Artist funding address', copyValue: fundingAddress },
+          { label: 'Artist funding address', value: fundingAddress, copyValue: fundingAddress },
           { label: 'Paseo Asset Hub', href: 'https://faucet.polkadot.io/paseo?parachain=1000' }
         ],
         technicalFacts: expect.arrayContaining([expect.objectContaining({ label: 'Details', value: raw })])
