@@ -102,6 +102,13 @@ export class ProductCdmRuntimeError extends Error {
   }
 }
 
+export class ArtistRuntimeStorageFundsError extends ProductCdmRuntimeError {
+  constructor(cause: unknown) {
+    super('The artist account needs more PAS for the storage deposit.', { cause });
+    this.name = 'ArtistRuntimeStorageFundsError';
+  }
+}
+
 export class ProductCdmRuntimeUnsupportedOperationError extends ProductCdmRuntimeError {
   constructor(message: string) {
     super(message);
@@ -526,6 +533,9 @@ async function txContract(
 
   const result = await method.tx(...args);
   if (!result.ok) {
+    if ((methodName === 'createRuntime' || methodName === 'installRuntimeStep') && isStorageFundsDryRun(result.error, methodName)) {
+      throw new ArtistRuntimeStorageFundsError(result.error);
+    }
     throw new ProductCdmRuntimeError(`Product CDM transaction "${methodName}" failed: ${formatUnknown(result.error)}`, { cause: result.error });
   }
   if (!result.value.ok) {
@@ -549,6 +559,18 @@ async function txContract(
       onFinalized({ number: block.number, index: block.index, hash: block.hash as Hash });
   }
   return hash;
+}
+
+function isStorageFundsDryRun(error: unknown, methodName: string): boolean {
+  const dryRun = error as {
+    name?: unknown;
+    methodName?: unknown;
+    dispatchError?: { type?: unknown; value?: { type?: unknown; value?: { type?: unknown } } } | string;
+  } | null;
+  if (dryRun?.name !== 'ContractDryRunFailedError' || dryRun.methodName !== methodName) return false;
+  const dispatch = dryRun.dispatchError;
+  if (typeof dispatch === 'string') return dispatch === 'Revive.StorageDepositNotEnoughFunds';
+  return dispatch?.type === 'Module' && dispatch.value?.type === 'Revive' && dispatch.value.value?.type === 'StorageDepositNotEnoughFunds';
 }
 
 function asHash(value: string, methodName: string): Hash {
