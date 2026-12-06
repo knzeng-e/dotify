@@ -1,5 +1,9 @@
 # W32 - Encode releases for streaming at upload
 
+## Current streaming acceptance — 6 December 2026
+
+The owner reports a real Bulletin release with solo and Room playback on Product 0.1.94. Complete the matched physical and ordinary Web playback matrix, including cold start, prolonged listening, guest continuity and applicable protected-access checks. Coordinate fresh-generation evidence with #317 and physical Host capability with #85. #407 owns measured publication latency. #523 owns publication admission/refill and #288 owns catalogue conservation.
+
 **2026-10-21 owner amendment:** [#320](../streaming-only-reset.md) supersedes the legacy catalog compatibility/migration requirements below. Restart on new artist runtimes with streaming-only publications; retain nonce custody and physical-device acceptance. Original problem/plan statements remain historical context, not instructions to restore removed codecs.
 
 Copy this entire file into an agent working in the Dotify repository, or use the launcher in README.md.

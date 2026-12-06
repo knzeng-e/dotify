@@ -1,5 +1,25 @@
 # Publication, listening reliability and CASH — execution order
 
+## Publication and storage scope — 2026-12-06
+
+The owner published Adang Fobe and confirmed audible solo and Room playback on
+Product 0.1.94. This is one accepted artist journey on a bounded profile. The
+[Polkadot storage review](../../research/polkadot-storage-and-artist-publication-2026-12-06.md)
+documents the relevant network and Host distinctions.
+
+| Phase | Issue | Next verifiable result |
+| --- | --- | --- |
+| Now | [#407 Publication speed](../bulletin-publication-admission.md) | Fix the FFmpeg CI prerequisite affecting #521 and #522. Review matching candidates, then compare live standard and compact publication on comparable inputs, through cold solo and Room playback. |
+| Next | [#523 Publication autonomy](../studio-publication-capacity.md) | Two formerly unlisted artists publish independently. Exhaust one budget, then resume after capacity is granted while the other can finish. Record who writes and who must act when a grant is missing. |
+| Next, before the public pilot | [#288 Bulletin conservation](W33-media-edge-cache.md) | Monitor and renew every required dependency. Prove playback after the writer's quota expires while the media remains retained. Existing retention obligations continue immediately. |
+| Product feasibility | [#524 Parity Capacity](../capacity-media-feasibility.md) | Use the compact Bulletin result as the comparison baseline for a synthetic encrypted release. Decide using upload and cold playback times, retention costs and provider failure recovery. |
+
+[#317](../fresh-testnet-streaming-cutover.md) coordinates the matched fresh
+generation. [#287](W32-streaming-encoding.md) owns the broader streaming and
+physical playback evidence. [#85](../polkadot-product-readiness-and-killer-dapp-roadmap.md)
+owns shipped Host capability. [#158](W13-pilot-release.md) owns the public-pilot
+decision, including the deferred real recovery exercise.
+
 ## Service reset candidate after the first artist runtime
 
 The [standalone Product build](../../how-to/create-artist-runtime-on-product.md)

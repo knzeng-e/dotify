@@ -1,5 +1,13 @@
 # Bulletin publication beyond the synthetic pilot
 
+## Active publication scope — 6 December 2026
+
+Adang Fobe was published and played solo and in Room on Product 0.1.94 according to the owner. The publication profile is still bounded. #521 adds stage feedback and an offline compact comparison. #522 prepares automatic admission of registered artists. Both PRs are open and their latest failures are in the FFmpeg fixture prerequisite.
+
+This issue owns publication latency and matched deployed acceptance. Clear the CI prerequisite, qualify the current candidates, then compare standard and compact on a bounded new release with comparable input. Report time through upload, saving audio/cover, approval, catalogue readback and cold solo/Room playback. The modelled reduction in block count is offline evidence.
+
+#523 owns the two-artist quota/refill and resume path. #288 owns deployed dependency retention and protected downstream availability. #524 tracks Capacity separately as research. #317 owns matched fresh-generation acceptance. Earlier entries record the evidence available at their dates.
+
 The [selected sequence defines the bounded recovery slice and its stop rule](implementation/listening-and-publication-readiness.md#bounded-recovery-before-the-public-pilot).
 Resume measured publication latency and the other selected product work; the
 owner has deferred the real independent release/key rehearsal until afterwards.
