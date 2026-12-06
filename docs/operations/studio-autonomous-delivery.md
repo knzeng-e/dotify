@@ -1,5 +1,32 @@
 # Prepare the autonomous Studio delivery
 
+## Artist admission activated on 5 December 2026
+
+Product 0.1.94 from `8785da34` reached the Studio with a newly registered artist
+space. The live publisher still listed only the earlier artist, so Studio
+stopped at audio admission before measuring quota. At finalized Paseo Asset Hub
+block 16,643,330, the configured directory and the runtime both confirmed that
+`0x8d0aac111b152ff2d549d7bff5ad04c5ae5df4c0` owns
+`0x51cd1fd92883b4712d604a3fb07298b7f56aa463`.
+
+The [fresh publisher initializer](bulletin-fresh-development.md) created an
+empty queue and bound both reviewed artists to a new content-key domain. The
+publisher is now active under `/data/contributions/bulletin-development-20261205`.
+Its profile digest is
+`0f4a972986be6de2d2c53a98ec42bf7e4d65d4aa3866201019b8f9e0a990b036`.
+The global capacity remains one release, and the previous read keys remain
+installed. Bulletin nonce 2,213 was observed at finalized block 1,946,700
+before activation. The configured renewal reserve is 2,429 operations and
+626,388,797 bytes.
+
+Custody verified the new profile binding, canonical owner and a read-only
+admission check. Both public API replicas read v5, and public readiness passed.
+The maintenance did not submit any storage or chain transaction. Upload
+capacity for the artist's actual files, wallet approval, catalogue readback
+and playback still require the artist's retry on the device.
+
+## Earlier coordinated delivery candidate from 27 November 2026
+
 This candidate follows merged #513, #514 and #515 from dev `5d775035`.
 It prepares Product 0.1.92 and matching Web, API, custody and signaling
 configuration for the artist-created runtime. Hosted activation is pending.
