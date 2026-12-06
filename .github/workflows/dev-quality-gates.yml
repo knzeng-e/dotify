@@ -220,8 +220,7 @@ jobs:
 
   api:
     name: W01 / API tests and typecheck
-    # Keep codec-fixture tooling reproducible across ubuntu-latest migrations.
-    # The 26.04 image stalled for 10+ minutes downloading ffmpeg from Azure.
+    # Keep the runner stable across ubuntu-latest migrations.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     defaults:
@@ -230,9 +229,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Configure signed Ubuntu package mirror
-        run: bash ../../scripts/ci/use-ubuntu-mirror.sh
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
