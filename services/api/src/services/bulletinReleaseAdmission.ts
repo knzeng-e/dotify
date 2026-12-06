@@ -33,7 +33,8 @@ export const releaseScopeSchema = artistSchema
 export const releasePolicySchema = z
   .object({
     schema: z.literal('dotify.bulletin.release-policy.v1'),
-    artists: z.array(artistSchema).min(1).max(16),
+    artists: z.array(artistSchema).max(16),
+    registeredArtists: artistSchema.pick({ chainId: true, keyVersion: true }).strict().optional(),
     maxReleases: integer.min(1).max(64),
     cover: budgetSchema,
     metadata: budgetSchema,
@@ -41,14 +42,19 @@ export const releasePolicySchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
+    if (Boolean(value.registeredArtists) === Boolean(value.artists.length))
+      ctx.addIssue({ code: 'custom', message: 'Select listed artists or registered artists' });
     const keys = value.artists.map(a => `${a.chainId}:${a.runtimeAddress}:${a.keyVersion}`);
     if (new Set(keys).size !== keys.length) ctx.addIssue({ code: 'custom', message: 'Duplicate release artist scope' });
   });
 export type ReleasePolicy = z.infer<typeof releasePolicySchema>;
+export const releasePolicyKeyVersions = (policy: ReleasePolicy) =>
+  policy.registeredArtists ? [policy.registeredArtists.keyVersion] : policy.artists.map(artist => artist.keyVersion);
 export type ReleasePart = 'audio' | 'cover' | 'metadata';
 const entrySchema = z
   .object({
     scope: releaseScopeSchema,
+    owner: address.optional(),
     audio: jobId.optional(),
     cover: jobId.optional(),
     metadata: jobId.optional()
@@ -156,11 +162,21 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     'Release policy cannot reserve a complete release'
   );
   let tail: Promise<unknown> = Promise.resolve();
-  const artistFor = (scope: StreamingScope, owner?: string) => {
+  const assertArtistScope = (scope: StreamingScope, owner?: string) => {
     releaseScopeSchema.parse(scope);
+    const normalizedOwner = owner?.toLowerCase();
+    if (policy.registeredArtists) {
+      // The service checks the current on-chain owner before a new claim.
+      const { chainId, keyVersion } = policy.registeredArtists;
+      if (scope.chainId !== chainId || scope.keyVersion !== keyVersion || (normalizedOwner !== undefined && !address.safeParse(normalizedOwner).success))
+        throw new PublicationAdmissionError();
+      return;
+    }
     const artist = policy.artists.find(a => a.chainId === scope.chainId && a.runtimeAddress === scope.runtimeAddress && a.keyVersion === scope.keyVersion);
-    if (!artist || (owner !== undefined && artist.owner !== owner.toLowerCase())) throw new PublicationAdmissionError();
-    return artist;
+    if (!artist || (normalizedOwner !== undefined && artist.owner !== normalizedOwner)) throw new PublicationAdmissionError();
+  };
+  const requireClaimOwner = (entry: z.infer<typeof entrySchema> | undefined, owner?: string) => {
+    if (policy.registeredArtists && entry && owner !== undefined && entry.owner !== owner.toLowerCase()) throw new PublicationAdmissionError();
   };
   let expectedExtensions: string | undefined;
   const read = async () => {
@@ -170,6 +186,7 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     const ids = state.releases.map(e => releaseIdentity(e.scope));
     assert.equal(new Set(ids).size, ids.length, 'Duplicate release admission');
     const extensions = admissionExtensions(state);
+    assert.ok(!policy.registeredArtists || !extensions.length, 'Registered artist admission does not accept listed-artist extensions');
     const extensionIds = extensions.map(e => releaseIdentity(e.scope));
     assert.equal(new Set(extensionIds).size, extensionIds.length, 'Duplicate release extension');
     assert.ok(allowedCount + extensions.length <= 64, 'Release extensions exceed capacity bound');
@@ -177,7 +194,7 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     if (expectedExtensions !== undefined)
       assert.equal(observedExtensions, expectedExtensions, 'Release extensions changed; restart after reviewed maintenance');
     for (const [index, extension] of extensions.entries()) {
-      artistFor(extension.scope, extension.owner);
+      assertArtistScope(extension.scope, extension.owner);
       const previous = releaseAdmissionLedgerSchema.parse(await load(join(input.directory, admissionArchive(extension.previousAdmissionSha256))));
       assert.equal(admissionDigest(previous), extension.previousAdmissionSha256, 'Release extension archive changed');
       assert.equal(previous.profileSha256, input.profileSha256, 'Release extension profile changed');
@@ -201,7 +218,8 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     const jobs = state.releases.flatMap(e => [e.audio, e.cover, e.metadata].filter((j): j is string => Boolean(j)));
     assert.equal(new Set(jobs).size, jobs.length, 'Duplicate release job claim');
     for (const entry of state.releases) {
-      artistFor(entry.scope);
+      assertArtistScope(entry.scope);
+      assert.equal(Boolean(entry.owner), Boolean(policy.registeredArtists), 'Release claim owner does not match admission mode');
       assert.equal(
         'audioLayout' in entry ? entry.audioLayout : STANDARD_BULLETIN_LAYOUT,
         releaseAudioLayout(state, entry.scope),
@@ -221,9 +239,10 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     return task;
   };
   const check = async (scope: StreamingScope, owner?: string) => {
-    artistFor(scope, owner);
+    assertArtistScope(scope, owner);
     const state = await snapshot();
     const entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
+    requireClaimOwner(entry, owner);
     const extended = new Set(admissionExtensions(state).map(e => releaseIdentity(e.scope)));
     if (!entry && !extended.has(releaseIdentity(scope)) && state.releases.filter(e => !extended.has(releaseIdentity(e.scope))).length >= allowedCount)
       throw new PublicationCapacityError({ kind: 'release-slots' });
@@ -231,9 +250,9 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
   return {
     check,
     validate: snapshot,
-    artistFor,
+    assertArtistScope,
     async audioLayout(scope: StreamingScope) {
-      artistFor(scope);
+      assertArtistScope(scope);
       return releaseAudioLayout(await snapshot(), scope);
     },
     async validateInventories(jobs: BulletinMediaInventory[]) {
@@ -261,15 +280,21 @@ export function createReleaseAdmission(input: { directory: string; profileSha256
     },
     async claim(scope: StreamingScope, part: ReleasePart, root = '', owner?: string) {
       const task = tail.then(async () => {
-        artistFor(scope, owner);
+        assertArtistScope(scope, owner);
         const state = await read();
         let entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
+        requireClaimOwner(entry, owner);
         if (!entry) {
+          if (policy.registeredArtists && owner === undefined) throw new PublicationAdmissionError();
           const extended = new Set(admissionExtensions(state).map(e => releaseIdentity(e.scope)));
           if (!extended.has(releaseIdentity(scope)) && state.releases.filter(e => !extended.has(releaseIdentity(e.scope))).length >= allowedCount)
             throw new PublicationCapacityError({ kind: 'release-slots' });
           const layout = releaseAudioLayout(state, scope);
-          entry = { scope: releaseScopeSchema.parse(scope), ...(layout === COMPACT_BULLETIN_LAYOUT ? { audioLayout: layout } : {}) };
+          entry = {
+            scope: releaseScopeSchema.parse(scope),
+            ...(policy.registeredArtists && { owner: owner!.toLowerCase() }),
+            ...(layout === COMPACT_BULLETIN_LAYOUT ? { audioLayout: layout } : {})
+          };
           state.releases.push(entry);
         }
         const name = releaseJob(scope, part, root);

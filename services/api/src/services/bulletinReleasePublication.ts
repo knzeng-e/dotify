@@ -41,7 +41,7 @@ export function createReleasePublication(profile: BulletinPublisherProfile, inve
     check,
     audioLayout: admission.audioLayout,
     async pipeline(scope: StreamingScope) {
-      admission.artistFor(scope);
+      admission.assertArtistScope(scope);
       const state = await admission.validate();
       return releasePipeline(profile.pipeline, state, scope);
     },
@@ -61,7 +61,6 @@ export function createReleasePublication(profile: BulletinPublisherProfile, inve
         contentHash: (metadata?.track.contentHash ?? owner.contentHash ?? '').toLowerCase(),
         keyVersion: metadata?.assets.keyVersion ?? owner.keyVersion ?? ''
       };
-      const artist = admission.artistFor(scope, owner.address);
       await admission.check(scope, owner.address);
       const jobs = await validate();
       const dependencies: BulletinMediaInventory[] = [];
@@ -92,7 +91,7 @@ export function createReleasePublication(profile: BulletinPublisherProfile, inve
       }
       const assetPolicy: PublicAssetPolicy = {
         schema: 'dotify.bulletin.public-assets.v1',
-        owner: artist.owner,
+        owner: owner.address.toLowerCase(),
         scope,
         cover: policy.cover,
         metadata: policy.metadata
