@@ -8,7 +8,7 @@ import { BULLETIN_MEDIA_GENESIS, validBulletinMediaRpc } from './bulletinHttpRea
 import { budgetSchema, initializeBulletinMediaStore, integer, load, privateDirectory, save } from './bulletinMediaState.js';
 import { legacyPipelineSchema } from './bulletinPipeline.js';
 import { freshContentKeySchema } from './freshContentKeyBinding.js';
-import { initializeReleaseAdmission, releasePolicySchema } from './bulletinReleaseAdmission.js';
+import { initializeReleaseAdmission, releasePolicyKeyVersions, releasePolicySchema } from './bulletinReleaseAdmission.js';
 const absolute = z.string().refine(isAbsolute);
 // A one-release operator pilot, not an alternative source of access authority.
 const pilotScope = z
@@ -42,7 +42,10 @@ export const publisherProfileSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.freshContentKey && (!value.releasePolicy || value.releasePolicy.artists.some(a => a.keyVersion !== value.freshContentKey!.version)))
+    if (
+      value.freshContentKey &&
+      (!value.releasePolicy || releasePolicyKeyVersions(value.releasePolicy).some(version => version !== value.freshContentKey!.version))
+    )
       ctx.addIssue({ code: 'custom', message: 'Fresh key binding requires matching multi-release artists' });
     if (value.pilotScope && value.releasePolicy) ctx.addIssue({ code: 'custom', message: 'Select pilot or multi-release admission, never both' });
     if (

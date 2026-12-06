@@ -46,6 +46,62 @@ function metadataFor(c: Awaited<ReturnType<typeof assetFixture>>, contentHash: s
   return { ...c.metadata, track: { ...c.metadata.track, contentHash }, assets: { ...c.metadata.assets, audioCID, coverCID } };
 }
 const filesFor = (value: unknown) => [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(value)) }];
+it('publishes from two registered artists without listing them and binds retries to the approved owner', async t => {
+  const c = await assetFixture(t, 'registered');
+  const secondArtist = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
+  const authorized = new Map([c.owner, secondArtist].map(artist => [artist.address, artist.runtimeAddress]));
+  const options = {
+    ...c.options,
+    assetAuthority: async ({ address, runtimeAddress, chainId }: typeof c.owner) => chainId === c.owner.chainId && authorized.get(address) === runtimeAddress
+  };
+  const store = await createStreamingPublicationStore(options, c.deps);
+  const queue = queueFor(c, store);
+  const firstMaster = Buffer.alloc(64, 51);
+  const firstScope = scopeFor(firstMaster, c);
+  const secondMaster = Buffer.alloc(64, 52);
+  const secondScope = { ...scopeFor(secondMaster, c), runtimeAddress: secondArtist.runtimeAddress };
+  const ledgerPath = join(c.profile.directory, 'release-admission.json');
+  await queue.start(false);
+  try {
+    await assert.rejects(queue.enqueue({ owner: secondArtist.address, scope: firstScope, master: firstMaster }), {
+      code: 'STREAMING_PUBLICATION_NOT_ADMITTED'
+    });
+    await assert.rejects(queue.enqueue({ owner: c.owner.address, scope: { ...firstScope, keyVersion: 'dotify-content-key-v3' }, master: firstMaster }), {
+      code: 'STREAMING_PUBLICATION_NOT_ADMITTED'
+    });
+    assert.equal(JSON.parse(await readFile(ledgerPath, 'utf8')).releases.length, 0);
+    assert.equal(c.writes, 0);
+    for (const [artist, master, scope] of [
+      [c.owner, firstMaster, firstScope],
+      [secondArtist, secondMaster, secondScope]
+    ] as const) {
+      const job = await queue.enqueue({ owner: artist.address, scope, master });
+      await queue.runNext();
+      const ready = queue.get(job.id, artist.address, scope.chainId);
+      assert.equal(ready?.state, 'ready');
+      const cover = await store.pinAsset!(c.cover.files, 'cover', { ...artist, contentHash: scope.contentHash, keyVersion: scope.keyVersion }, signal());
+      await store.pinAsset!(filesFor(metadataFor(c, scope.contentHash, ready!.result!.ref, `${cover}/cover/640.webp`)), 'metadata', artist, signal());
+      assert.equal((await queue.enqueue({ owner: artist.address, scope, master })).id, job.id);
+      if (artist === c.owner) await assert.rejects(store.assertCanPrepare!(scope, `stream-${job.id}`, secondArtist.address), PublicationAdmissionError);
+    }
+    const ledger = JSON.parse(await readFile(ledgerPath, 'utf8'));
+    assert.deepEqual(
+      ledger.releases.map((entry: { owner: string }) => entry.owner),
+      [c.owner.address, secondArtist.address]
+    );
+    const third = Buffer.alloc(64, 53);
+    await assert.rejects(queue.enqueue({ owner: c.owner.address, scope: scopeFor(third, c), master: third }), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'release-slots' }
+    });
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
+  const restarted = await createStreamingPublicationStore(options, c.deps);
+  await restarted.close();
+});
+
 it('uses an exact extension window for audio, cover and metadata, retains it on restart and refuses a retrospective edit', async t => {
   const c = await assetFixture(t, true),
     master = Buffer.alloc(64, 77),
