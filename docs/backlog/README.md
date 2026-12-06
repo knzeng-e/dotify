@@ -1,5 +1,7 @@
 # Dotify Production Backlog
 
+[December publication and storage scope](implementation/listening-and-publication-readiness.md#publication-and-storage-scope--2026-12-06) is the current map for #407, #523, #288 and #524. The older rollout paragraphs below are dated checkpoints.
+
 The [metadata/CDM checkpoint](../operations/fresh-cdm-2026-11-21.md) records
 finalized Bulletin metadata and exact version 4 for the #317 fresh core.
 Coordinated service/client activation and native/device acceptance remain ahead;
