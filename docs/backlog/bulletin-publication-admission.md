@@ -7,6 +7,14 @@ Broader activation and public-pilot gates remain open;
 recovery platform expansion is not a prerequisite for ongoing development.
 The dated checkpoints below retain their original scope.
 
+## Publication progress and comparable audio model, 2026-12-06
+
+The [December checkpoint](implementation/evidence/bulletin-publication-progress-2026-12-06.md)
+records the artist-confirmed Product 0.1.94 release and a reproducible 283-second
+comparison through the standard and compact production graph builders.
+The Studio candidate reports audio storage and cover storage separately.
+Real compact publication and its timing on the target Host remain open.
+
 ## Published-data backup candidate — 2026-11-13
 
 The [refreshed V4 generated reader](implementation/evidence/second-mac-v4-2026-11-13.md)
