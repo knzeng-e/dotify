@@ -23,12 +23,12 @@ const runtime = vi.hoisted(() => ({
 }));
 vi.mock('../features/runtime/runtimeReaderProvider', () => ({ createRuntimeReader: () => runtime }));
 vi.mock('../features/runtime/runtimeWriterProvider', () => ({ createRuntimeWriter: () => runtime }));
-const uploads = vi.hoisted(() => ({ audio: vi.fn(), cover: vi.fn(), metadata: vi.fn() }));
+const uploads = vi.hoisted(() => ({ backend: vi.fn(() => false), audio: vi.fn(), cover: vi.fn(), metadata: vi.fn() }));
 const archive = vi.hoisted(() => ({ checkBulletinAuthorization: vi.fn(), encodeBulletinJson: vi.fn(), uploadToBulletin: vi.fn() }));
 vi.mock('./useBulletin', () => archive);
 vi.mock('../services/pinata', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/pinata')>()),
-  isBackendConfigured: () => false,
+  isBackendConfigured: uploads.backend,
   uploadProtectedAudio: uploads.audio,
   uploadFileToPinata: uploads.cover,
   uploadJsonToPinata: uploads.metadata
@@ -429,6 +429,66 @@ describe('publication preparation ownership', () => {
     });
     expect(discard).toHaveBeenCalledTimes(1);
   });
+});
+
+it('shows confirmed audio progress, then keeps the cover step visible until it finishes', async () => {
+  let feedback: TransactionFeedback | null = null;
+  let audioProgress: BackendUploadIdentity['onAudioPreparation'];
+  let finishAudio!: (upload: ProtectedAudioUpload) => void;
+  let finishCover!: (cid: string) => void;
+  const artist = '0x0000000000000000000000000000000000000001';
+  const deps = publicationDeps({
+    currentChainId: 420420417,
+    connectedWallet: {
+      method: 'extension',
+      label: 'Artist',
+      evmAddress: artist,
+      keyRequestSigner: { address: artist, signMessage: async () => '0x1234' }
+    },
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
+  function Harness() {
+    captured.current = useArtistConsole(deps);
+    return null;
+  }
+  uploads.backend.mockReturnValueOnce(true);
+  uploads.audio.mockImplementationOnce((_audio, _hash, identity: BackendUploadIdentity) => {
+    audioProgress = identity.onAudioPreparation;
+    return new Promise<ProtectedAudioUpload>(resolve => {
+      finishAudio = resolve;
+    });
+  });
+  uploads.cover.mockImplementationOnce(
+    () =>
+      new Promise<string>(resolve => {
+        finishCover = resolve;
+      })
+  );
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+
+  renderToStaticMarkup(<Harness />);
+  const publication = captured.current!.registerRights();
+  await vi.waitFor(() => expect(uploads.audio).toHaveBeenCalledOnce());
+  expect(uploads.cover).not.toHaveBeenCalled();
+
+  audioProgress?.('publishing', { storedBlocks: 2, totalBlocks: 3 });
+  expect(feedback).toMatchObject({ title: 'Saving your audio', message: '66% of audio blocks confirmed' });
+  audioProgress?.('ready');
+  expect(feedback).toMatchObject({ message: 'Checking your saved audio' });
+  finishAudio('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
+
+  await vi.waitFor(() => expect(uploads.cover).toHaveBeenCalledOnce());
+  expect(feedback).toMatchObject({ title: 'Saving your cover', message: 'Your audio is saved. Dotify is uploading the cover for this release.' });
+  audioProgress?.('publishing', { storedBlocks: 3, totalBlocks: 3 });
+  expect(feedback).toMatchObject({ title: 'Saving your cover' });
+  expect(uploads.metadata).not.toHaveBeenCalled();
+
+  finishCover('cover-cid');
+  await publication;
+  expect(uploads.metadata).toHaveBeenCalledOnce();
 });
 
 it('presents a copyable Bulletin refill and resumes the same release without uploading audio again', async () => {
