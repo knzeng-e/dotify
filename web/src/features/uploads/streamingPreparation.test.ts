@@ -160,8 +160,8 @@ it('keeps following confirmed progress past fifteen minutes and verifies complet
     onProgress: (phase, progress) => updates.push(audioPreparationLabel(phase, progress))
   });
   expect(result).toEqual(ready.result);
-  expect(updates).toContain('Saving your music: 66% confirmed');
-  expect(updates).toContain('Checking your saved music');
+  expect(updates).toContain('66% of audio blocks confirmed');
+  expect(updates).toContain('Checking your saved audio');
   expect(clock).toBeGreaterThan(15 * 60_000);
 });
 

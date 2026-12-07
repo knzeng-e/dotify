@@ -33,15 +33,15 @@ export const AUDIO_PREPARATION_LABELS: Record<AudioPreparationPhase, string> = {
   queued: 'Your music is queued',
   encoding: 'Preparing streaming audio',
   encrypting: 'Protecting your music',
-  publishing: 'Saving your prepared music',
-  ready: 'Your music is ready',
+  publishing: 'Dotify is saving the encrypted audio.',
+  ready: 'Checking your saved audio',
   failed: 'Audio preparation needs another try'
 };
 export function audioPreparationLabel(phase: AudioPreparationPhase, progress?: AudioPreparationProgress) {
   if (phase !== 'publishing' || !progress) return AUDIO_PREPARATION_LABELS[phase];
   return progress.storedBlocks === progress.totalBlocks
-    ? 'Checking your saved music'
-    : `Saving your music: ${Math.floor((100 * progress.storedBlocks) / progress.totalBlocks)}% confirmed`;
+    ? 'Checking your saved audio'
+    : `${Math.floor((100 * progress.storedBlocks) / progress.totalBlocks)}% of audio blocks confirmed`;
 }
 export function readPreparationId(key: string): string | null {
   try {
