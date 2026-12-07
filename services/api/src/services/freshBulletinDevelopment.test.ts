@@ -12,14 +12,20 @@ import { createStreamingPublicationStore } from './streamingPublicationStore.js'
 import { deriveContentKeyBytes } from './keyVault.js';
 import { StreamingJobs } from './streamingJobs.js';
 import { parseStreamingManifest, verifyStreamingManifest, decryptStreamingObject } from './streamingFormat.js';
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, registered = false) {
   const old = await assetFixture(t, true),
     root = await realpath(old.root),
     destination = join(root, 'fresh');
+  const keyVersion = 'dotify-content-key-v3';
   const profile = {
     ...old.profile,
     directory: join(destination, 'publications'),
-    releasePolicy: { ...old.profile.releasePolicy!, artists: old.profile.releasePolicy!.artists.map(a => ({ ...a, keyVersion: 'dotify-content-key-v3' })) }
+    releasePolicy: {
+      ...old.profile.releasePolicy!,
+      ...(registered
+        ? { artists: [], registeredArtists: { chainId: old.owner.chainId, keyVersion } }
+        : { artists: old.profile.releasePolicy!.artists.map(artist => ({ ...artist, keyVersion })) })
+    }
   };
   const request = {
     schema: 'dotify.bulletin.fresh-development.v1',
@@ -30,8 +36,8 @@ async function fixture(t: TestContext) {
   };
   return { old, root, request, destination };
 }
-async function provision(t: TestContext) {
-  const c = await fixture(t),
+async function provision(t: TestContext, registered = false) {
+  const c = await fixture(t, registered),
     report = await initializeFreshBulletinDevelopment(c.request);
   const secrets = (await load(join(c.destination, 'content-key.json'))) as Record<string, string>;
   const vault = { contentKeyMasterSecret: '11'.repeat(32), contentKeyMasterSecrets: JSON.stringify(secrets), contentKeyActiveVersion: report.keyVersion };
@@ -81,6 +87,20 @@ it('creates a separate private key domain and empty publication state without op
   assert.deepEqual(await load(join(c.old.queue, 'jobs.json')), oldJobs);
   assert.deepEqual(await readdir(join(c.old.queue, 'nonces')), ['ledger.json']);
   assert.equal(((await load(join(c.destination, 'profile.json'))) as { priorRenewalReserve: unknown }).priorRenewalReserve !== null, true);
+});
+it('binds a fresh registered-artist profile to its new key and accepts an unlisted artist', async t => {
+  const c = await provision(t, true);
+  assert.equal(c.report.maxReleases, 2);
+  const scope = { ...c.old.policy.scope, keyVersion: c.report.keyVersion };
+  const store = await createStreamingPublicationStore(c.options, c.old.deps);
+  try {
+    await store.admitPreparation!(scope, c.old.owner.address);
+    const profile = publisherProfileSchema.parse(await load(c.options.profileFile));
+    assert.deepEqual(profile.releasePolicy?.artists, []);
+    assert.deepEqual(profile.releasePolicy?.registeredArtists, { chainId: scope.chainId, keyVersion: scope.keyVersion });
+  } finally {
+    await store.close();
+  }
 });
 it('refuses the old active version or wrong master before any publication session or signer is opened', async t => {
   const c = await provision(t);

@@ -392,6 +392,12 @@ export async function createStreamingPublicationStore(
             await assertPublicationBinding(options.queue, profile);
             assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
             if ((await idleInventories())?.owner.activeJob && !activeSession) throw new PublicationAdmissionError();
+            if (
+              profile.releasePolicy?.registeredArtists &&
+              !(await options.assetAuthority!({ address: owner, runtimeAddress: scope.runtimeAddress, chainId: scope.chainId }))
+            ) {
+              throw new PublicationAdmissionError();
+            }
             return releases.admit(scope, owner);
           }
         }

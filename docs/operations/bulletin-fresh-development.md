@@ -32,14 +32,27 @@ live budget:
 }
 ```
 
+## Select artist admission
+
 `profile` is the complete publisher profile, with `releasePolicy` and without
 `pilotScope` or `freshContentKey`. Its `directory` must be
-`destination/publications`; all allowed artists use one unused later key version
-(e.g. v3 only if v2 is actually the last previously configured/archived version).
-Check that version against the real vault, including historical mappings. Use the
-actual artist runtime; a new empty artist space, if wanted, is created through
-the ordinary wallet flow and then its address goes into the reviewed policy.
-The initializer neither resets the chain catalogue nor invents a runtime.
+`destination/publications`. Use one unused key version that follows every
+version in the real vault and historical key inventory.
+
+- For a curated profile, add the approved owner and runtime pairs to
+  `releasePolicy.artists` with that key version.
+- For self-service Studio, set `releasePolicy.artists` to an empty array and
+  set `releasePolicy.registeredArtists` to
+  `{ "chainId": 420420417, "keyVersion": "dotify-content-key-v5" }`, using
+  the actual chain and new key version. The API validates the signed account
+  and verifies that the artist runtime belongs to it before the publisher
+  reserves capacity. Each release claim records that verified owner.
+
+Both modes share the reviewed release count and aggregate byte and operation
+caps. The registered-artist mode makes that capacity available to any artist
+with a verified runtime on the configured deployment. Use a fresh publisher
+profile with capacity for multiple releases to exercise the full flow. The
+initializer leaves runtime creation to the ordinary wallet flow.
 
 Keep `seedFile` at its existing installed path outside the new destination. This
 is the Bulletin/DotNS signer, different from the new content-encryption master.
@@ -57,7 +70,7 @@ because the local queue is empty. Use representative graphs and a bounded
 allowance for audio, cover and metadata, with room for retries and reservations
 for renewal. Review the number of ordinary release slots and per-part and
 aggregate caps against the finalized account authorization. A slot may be used
-for any compatible source from a listed artist space within those caps. The
+for any compatible source from an eligible artist space within those caps. The
 initial profile does not require a first track, cover or audio fingerprint.
 
 ## Initialize once

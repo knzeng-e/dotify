@@ -6,7 +6,15 @@ import { CID } from 'multiformats/cid';
 import { publisherProfileSchema, publicationBinding } from './bulletinPublisherProfile.js';
 import { load, ownerSchema, jobSchema, bulletinInventoryLayout, type BulletinMediaInventory } from './bulletinMediaState.js';
 import { streamingJobsSchema, streamingJobSchema } from './streamingJobState.js';
-import { admissionExtensions, createReleaseAdmission, releaseIdentity, releaseJob, releasePipeline, releaseAudioLayout } from './bulletinReleaseAdmission.js';
+import {
+  admissionExtensions,
+  createReleaseAdmission,
+  releaseIdentity,
+  releaseJob,
+  releasePipeline,
+  releasePolicyKeyVersions,
+  releaseAudioLayout
+} from './bulletinReleaseAdmission.js';
 import { formatStreamingReference } from './streamingReference.js';
 import { parseStreamingManifest } from './streamingFormat.js';
 import { checkpointMetadata, type CheckpointEntry } from './bulletinCheckpointFiles.js';
@@ -99,7 +107,11 @@ export async function validateCheckpointState(
   for (const directory of directories.filter(path => /^queue\/jobs\/[^/]+$/.test(path)))
     assert.ok(jobIds.has(directory.split('/')[2]), 'Orphan queue directory');
   for (const job of state.jobs) {
-    admission.artistFor(job.scope, job.owner);
+    admission.assertArtistScope(job.scope, job.owner);
+    if (profile.releasePolicy!.registeredArtists) {
+      const entry = ledger.releases.find(item => releaseIdentity(item.scope) === releaseIdentity(job.scope));
+      assert.equal(entry?.owner, job.owner, 'Ready queue owner differs from the release claim');
+    }
     const inventory = inventories.find(item => item.job === `stream-${job.id}`);
     assert.ok(inventory && inventory.job === releaseJob(job.scope, 'audio'), 'Ready queue lacks its admitted audio inventory');
     assert.deepEqual(inventory.scope, job.scope);
@@ -142,7 +154,7 @@ export async function validateCheckpointState(
     profileSha256: binding.profileSha256,
     requiredKeyVersions: [
       ...new Set([
-        ...profile.releasePolicy!.artists.map(artist => artist.keyVersion),
+        ...releasePolicyKeyVersions(profile.releasePolicy!),
         ...ledger.releases.map(entry => entry.scope.keyVersion),
         ...inventories.map(item => item.scope.keyVersion)
       ])

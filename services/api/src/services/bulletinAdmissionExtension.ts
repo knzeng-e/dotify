@@ -47,6 +47,7 @@ export async function extendBulletinAdmission(input: unknown, apply = false) {
   const request = admissionExtensionRequestSchema.parse(input);
   const profile = await readBulletinPublisherProfile(request.profileFile);
   assert.ok(profile.releasePolicy && !profile.pilotScope, 'Multi-release profile required');
+  assert.ok(!profile.releasePolicy.registeredArtists, 'Exact admission extensions require a listed-artist profile');
   assert.equal(publicationBinding(profile).profileSha256, request.expectedProfileSha256, 'Reviewed publication profile changed');
   // The same lease used by the runtime excludes a running custody publisher.
   const unlock = apply ? await acquireBulletinPublisherLock(profile) : undefined;
@@ -60,7 +61,7 @@ export async function extendBulletinAdmission(input: unknown, apply = false) {
       policy: profile.releasePolicy,
       audio: profile.budget
     });
-    admission.artistFor(request.scope, request.owner);
+    admission.assertArtistScope(request.scope, request.owner);
     const before = await admission.validate();
     assert.equal(admissionDigest(before), request.expectedAdmissionSha256, 'Reviewed admission checkpoint changed');
     assert.ok(!before.releases.some(e => releaseIdentity(e.scope) === releaseIdentity(request.scope)), 'Cannot extend an existing admitted release');
@@ -111,7 +112,7 @@ export async function extendBulletinAdmission(input: unknown, apply = false) {
     );
     assert.equal(new Set(queue.jobs.map(j => j.id)).size, queue.jobs.length, 'Duplicate queue job');
     for (const job of queue.jobs) {
-      admission.artistFor(job.scope, job.owner);
+      admission.assertArtistScope(job.scope, job.owner);
       const audio = inventories.find(i => i.job === `stream-${job.id}`);
       assert.ok(audio && audio.job === releaseJob(job.scope, 'audio'), 'Ready queue lacks its publication inventory');
       assert.deepEqual(audio.scope, job.scope, 'Ready queue scope differs from its inventory');

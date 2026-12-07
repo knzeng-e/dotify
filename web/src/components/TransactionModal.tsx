@@ -79,7 +79,7 @@ export function TransactionModal() {
           {catalogPending ? 'Approval confirmed' : feedback.tone === 'pending' ? 'In progress' : feedback.tone === 'success' ? 'Confirmed' : 'Attention'}
         </p>
         <h2 id='transaction-modal-title'>{feedback.title}</h2>
-        <p>{feedback.message}</p>
+        <p role={isPublication && feedback.tone === 'pending' ? 'status' : undefined}>{feedback.message}</p>
         {feedback.tone === 'pending' && feedback.operationId && (
           <p>
             {isPublication
