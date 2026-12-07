@@ -1,5 +1,11 @@
 # Clean testnet catalog and streaming cutover
 
+## Fresh-generation acceptance — 6 December 2026
+
+On Product 0.1.94 the owner confirmed creation of their artist space, publication of Adang Fobe and audible solo and Room playback. The remaining cutover evidence is the matched Web and physical Host matrix, independent account/release readback, Classic access and native settlement evidence with #85, #287 and #484. #407 owns latency and #523 owns multi-artist quota/refill acceptance. #288 owns catalogue retention.
+
+Continue with fresh development generations when selected. Interrupted current drafts remain a valid recovery case. Earlier generation cutover observations remain historical.
+
 ## Owner decision, 23 November 2026
 
 The [development reset policy](../how-to/prepare-fresh-testnet-generation.md#development-reset-policy) supersedes earlier

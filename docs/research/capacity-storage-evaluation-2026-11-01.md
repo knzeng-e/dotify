@@ -12,6 +12,10 @@ The [design](https://github.com/paritytech/web3-storage/blob/dev/docs/design/sca
 
 ## Reopening criteria
 
+[Capacity media feasibility #524](../backlog/capacity-media-feasibility.md) tracks
+the proposed comparison with compact Bulletin. The observations above describe
+the November investigation.
+
 Revisit after the Bulletin publication and conservation spine is accepted, or if measured Bulletin capacity, authorization continuity or cost makes a separate comparison necessary. Refresh upstream status first. A later approved synthetic canary should establish agreement admission, exact encrypted-byte retrieval, actual prices/durations, provider failure/replica recovery and Web/Host transport compatibility. Existing Bulletin authorization does not authorize or configure Capacity; native Bulletin preimage retrieval is not automatically a Capacity reader.
 
 This note creates no new service, account, subscription, budget, authorization, signer installation, upload or implementation commitment. Preserve the current encrypted format, artist-controlled rights and canonical key checks if research is resumed.

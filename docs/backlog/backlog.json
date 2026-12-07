@@ -152,7 +152,27 @@
       "priority": "P1",
       "track": "Production spine",
       "phase": "Now",
-      "note": "Publication/listening succeed; latest owner Publish-to-wallet report is 7 min 46 s. Compact delivery/admission and recovery code has generated coverage; archive/authentication are merged in tested dev 93e99042. The owner accepts the generated-only second-Mac rehearsal, not real data/key recovery. Owner defers the bounded real recovery rehearsal until after publication latency, Room startup, reliable artwork and bounded CASH research. Resume product engineering now; #407 remains open for measured latency and deferred operational acceptance. General backup-platform expansion is outside this slice. Current-history/service rollback, physical listening/background, hosted capacity, conservation/access and value-flow gates remain before activation/public pilot. Live musical sources remain standard; custody stays #426 and public APIs 0.1.82. The separate Web/Product 0.1.83 client delivery is verified; it activates no compact format or server optimization. No real recovery capture, key transfer, funded musical trial or further renewal is authorized by this ticket. #407 remains Now/In Progress before #395/#388/CASH. Canonical detail: docs/backlog/implementation/listening-and-publication-readiness.md."
+      "note": "Current scope is measured publication latency and deployed end-to-end feedback. Product 0.1.94 owner reports Adang Fobe published and audible solo and in Room. #521 and #522 remain review candidates. See the selected sequence for separate autonomy, conservation and Capacity scopes."
+    },
+    {
+      "id": "studio-publication-capacity",
+      "doc": "docs/backlog/studio-publication-capacity.md",
+      "issue": 523,
+      "kind": "work",
+      "priority": "P1",
+      "track": "Production spine",
+      "phase": "Next",
+      "note": "Independent registered artists reserve capacity, recover a writer shortfall and resume the same release. The grant source is environment-specific."
+    },
+    {
+      "id": "capacity-media-feasibility",
+      "doc": "docs/backlog/capacity-media-feasibility.md",
+      "issue": 524,
+      "kind": "research",
+      "priority": "P2",
+      "track": "Production spine",
+      "phase": "Product feasibility",
+      "note": "Compare Parity Capacity with compact Bulletin using the same synthetic encrypted release. Record a go/no-go for media delivery."
     },
     {
       "id": "product-cash-tip-feasibility",
@@ -222,7 +242,7 @@
       "priority": "P1",
       "track": "Production spine",
       "phase": "Now",
-      "note": "Owner-selected fresh-generation preparation on 20 November after merged SDK #483: complete default metadata bootstrap, public-address-only plan, exact source/factory/directory/CDM readback and matched API/client cutover procedure. The earlier October cutover is historical; no old active state is imported. Source preparation only; deployment, new Bulletin publication and native/physical acceptance remain open."
+      "note": "The owner confirms artist-space creation, publication and solo and Room audio on Product 0.1.94. Matched fresh-generation Web/physical, access and settlement acceptance remains open. See #287/#85/#484. #407 and #523 own latency and quota/retry."
     },
     {
       "id": "mobile-form-continuity",
@@ -761,7 +781,7 @@
       "priority": "P1",
       "track": "Production spine",
       "phase": "Next",
-      "note": "#312/#318/#321 are merged; durable owned jobs, private encoder, authenticated playback and streaming custody were deployed in the 0.1.58 reset. No catalog migration remains. Keep real current-publication/pinning, native playback/host-guest, prolonged listening and load acceptance open with #317/#158."
+      "note": "Owns current streaming and physical playback acceptance, including cold/prolonged and protected paths. The owner confirms one real Product 0.1.94 release in solo and Room. Coordinate with #317/#85/#158."
     },
     {
       "id": "W33",
@@ -771,7 +791,7 @@
       "priority": "P1",
       "track": "Production spine",
       "phase": "Next",
-      "note": "Read-only conservation candidate checks explicit app/media dependencies, account expiry and renewal quota at one finalized block. No renewal or monitoring activation; complete historical inventory, payload availability, bounded renewal, off-volume recovery and protected acceptance remain gates."
+      "note": "Owns full dependency retention, alerts, bounded renewal and protected cold readback. Separate writer expiry from media retention. Reuse archive/authentication work from #451/#453. Deferred real recovery remains a public-pilot gate."
     },
     {
       "id": "W34",

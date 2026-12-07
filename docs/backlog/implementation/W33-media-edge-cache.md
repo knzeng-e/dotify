@@ -1,4 +1,10 @@
-# W33 - Serve encrypted media through a read-through edge cache
+# W33 - Bulletin conservation and protected delivery
+
+## Remaining conservation scope — 6 December 2026
+
+Track the full dependency graph for the active Product and retained releases. Monitor writer authorization, storage and renewal counters, earliest dependency expiry and finalized renewal results. Establish actionable alerts and rehearse bounded renewal and cold readback of every required dependency. Verify that write allowance exhaustion leaves already-retained content playable. Rehearse content expiry/recovery separately with disposable material. Reuse #451/#453 for encrypted archive and independent authentication evidence. The deferred real recovery rehearsal remains a public-pilot gate.
+
+#523 owns admission and the draft refill experience. #407 owns publication latency. #524 tracks the Capacity provider comparison. Existing duties to retain published data continue while those items are evaluated.
 
 ## Listening controls published in 0.1.74, 2026-11-05
 
