@@ -1,5 +1,22 @@
 # Deploy Dotify To Product DevNet
 
+## Studio version reconciliation
+
+The 5 December Devnet deployment of Product **0.1.94** was built from frozen
+source [`8785da34`](https://github.com/knzeng-e/dotify/commit/8785da34c7592cde341c459e8eb91dd933460236)
+and read back at Bulletin CID
+`bafybeidngyytjctc7phwxvrjvce57qvvxxj5nzjpaafbmf63upoxr73oom`.
+The [owner's publication and listening result](../backlog/implementation/evidence/bulletin-publication-progress-2026-12-06.md)
+applies to that build. Its packaging commit was cut from the #519 merge while
+`dev` subsequently merged the parallel 0.1.93 packaging change in #518.
+
+The `dev` manifest now reserves **0.1.95** for the next candidate, which includes
+changes made since the accepted 0.1.94 build. Freeze and test the exact delivery
+commit, record the candidate artifact CID, then read back the final Bulletin
+CID and DotNS executable version after any authorized publication. Record
+device acceptance against the version and source actually loaded by the Host.
+The deployment and the owner's test recorded above still identify 0.1.94.
+
 The [verified 0.1.90 account-client delivery](host-account-0.1.90-delivery-2026-11-22.md) replaces only the
 native info-reader entry with the explicit public-account check, from source
 `ecba4ea0`. Custody is restored/stopped and the finite publication authority is
