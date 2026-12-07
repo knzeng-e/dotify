@@ -58,11 +58,12 @@ export async function readPreparedPublicationBinding(profile: BulletinPublisherP
     policy: profile.releasePolicy,
     audio: profile.budget
   });
-  admission.artistFor(job.scope, job.owner);
+  admission.assertArtistScope(job.scope, job.owner);
   const state = await admission.validate();
   await admission.validateInventories(inventories);
   const entry = state.releases.find(item => releaseIdentity(item.scope) === releaseIdentity(job.scope));
   assert.ok(entry?.audio === name && name === releaseJob(job.scope, 'audio'), 'Recovery requires its original durable audio claim');
+  if (profile.releasePolicy.registeredArtists) assert.equal(entry.owner, job.owner, 'Recovery owner differs from the original release claim');
   const raw = releaseAdmissionLedgerSchema.parse(JSON.parse((await read('admission', join(profile.directory, 'release-admission.json'))).toString('utf8')));
   assert.equal(admissionDigest(raw), admissionDigest(state), 'Admission changed during recovery inspection');
   for (const extension of admissionExtensions(state)) {

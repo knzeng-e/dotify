@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { integer, ownerSchema, privateDirectory, load, save, sync } from './bulletinMediaState.js';
 import { initializeBulletinPublisher, publicationBinding, publisherProfileSchema } from './bulletinPublisherProfile.js';
+import { releasePolicyKeyVersions } from './bulletinReleaseAdmission.js';
 import { contentMasterDigest } from './freshContentKeyBinding.js';
 const keyVersion = z
   .string()
@@ -25,7 +26,7 @@ export async function initializeFreshBulletinDevelopment(input: unknown) {
   const request = freshDevelopmentSchema.parse(input),
     base = request.profile;
   assert.ok(base.releasePolicy && !base.pilotScope && !base.freshContentKey, 'Fresh multi-release profile without an existing key binding required');
-  const versions = new Set(base.releasePolicy.artists.map(a => a.keyVersion));
+  const versions = new Set(releasePolicyKeyVersions(base.releasePolicy));
   assert.equal(versions.size, 1, 'Use one fresh active key version');
   const version = [...versions][0],
     revision = (v: string) => BigInt(v.slice('dotify-content-key-v'.length));

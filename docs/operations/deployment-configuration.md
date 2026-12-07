@@ -633,6 +633,11 @@ installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
 
+For a fresh Studio profile, the
+[registered-artist admission mode](bulletin-fresh-development.md#select-artist-admission)
+uses canonical ownership to admit new artists automatically. Keep the global
+release budget and Bulletin allowance sized for the same cohort.
+
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
 The [5 December publisher activation](studio-autonomous-delivery.md#artist-admission-activated-on-5-december-2026)
 binds those paths to key version v5 on custody and the public API edges.

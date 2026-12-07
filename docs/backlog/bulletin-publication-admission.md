@@ -366,6 +366,15 @@ not separately identified Web/Desktop or both-artist acceptance. #413's storage
 candidate and throughput remain separate; #407 stays open. No new upload,
 service maintenance, signing or budget is performed by this follow-up.
 
+## Registered-artist Studio admission candidate
+
+The [fresh publisher guide](../operations/bulletin-fresh-development.md#select-artist-admission)
+defines a self-service profile that accepts any artist space verified by the
+configured directory and owner checks. Signed upload capabilities and the
+per-release and global Bulletin capacity boundaries still apply. Physical
+acceptance requires at least two fresh artist accounts, a second release in
+the same generation and a refill retry within its configured capacity.
+
 ## Ordered implementation and acceptance
 
 1. **Early, truthful refusal (current candidate).** Reuse the publisher's admission
