@@ -2,6 +2,7 @@ import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Library, Play, Power, PowerOff, Save, ShieldCheck, Pencil } from 'lucide-react';
+import { RightsWorksheet } from './RightsWorksheet';
 import { ReleaseMetadataEditor } from '../../components/ReleaseMetadataEditor';
 import { CoverImage } from '../../components/CoverImage';
 import { EndpointRow } from '../../shared/ui/EndpointRow';
@@ -214,6 +215,8 @@ export function ReleasesTab({
               </div>
             </div>
           </div>
+
+          {mode === 'rights' && <RightsWorksheet key={selectedRelease.id} track={selectedRelease} />}
 
           {mode === 'releases' && (
             <div>

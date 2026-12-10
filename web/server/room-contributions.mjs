@@ -253,7 +253,7 @@ export function createRoomContributions(config, dependencies = {}) {
       const proof = bound ? await signer.signMessage({ message: { raw: digest } }) : '0x';
       // No active host allocation: use a direct tip without requiring a room
       // authority, and retain a bounded intent link for verified chat receipts.
-      if (!bound) {
+      if (!bound && input.shareInChat === true) {
         room.tipIntents ??= new Map();
         for (const [id, intent] of room.tipIntents) if (intent.expiresAt < Date.now()) room.tipIntents.delete(id);
         if (room.tipIntents.size >= 1000) throw new Error('Room contribution limit reached. Try later.');
@@ -266,9 +266,10 @@ export function createRoomContributions(config, dependencies = {}) {
           expiresAt: Date.now() + 30 * 60 * 1000
         });
       }
-      return { ok: true, host: context.host, room: context.room, expiresAt: context.expiresAt.toString(), proof };
+      return { ok: true, announcementProtocol: 1, host: context.host, room: context.room, expiresAt: context.expiresAt.toString(), proof };
     },
-    async notification(room, { runtime, hash, nativeBlock }) {
+    async notification(room, { runtime, hash, nativeBlock, announcementKey }) {
+      if (!hashPattern.test(announcementKey ?? '')) throw new Error('Sharing permission is required for this tip.');
       if (!isAddress(runtime ?? '') || !hashPattern.test(hash ?? '')) throw new Error('Invalid receipt.');
       const rpc = await chain();
       let logs;
@@ -323,6 +324,8 @@ export function createRoomContributions(config, dependencies = {}) {
       const { parseEventLogs } = await import('viem');
       const event = parseEventLogs({ abi, logs, eventName: 'ContributionReceived' }).find(log => {
         if (log.address.toLowerCase() !== runtime.toLowerCase() || log.args.contentHash === zeroHash) return false;
+        const authorizedId = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [log.args.sender, keccak256(announcementKey)]));
+        if (log.args.id !== authorizedId) return false;
         if (log.args.room !== zeroHash && log.args.room === room.tipScope) return true;
         const intent = room.tipIntents?.get(log.args.id);
         return (
@@ -344,11 +347,11 @@ export function createRoomContributions(config, dependencies = {}) {
       if (room.tipNotified.size >= 1000) throw new Error('Room contribution notification limit reached.');
       room.tipNotified.add(id);
       return {
-        id,
+        id: randomBytes(16).toString('hex'),
         senderId: 'dotify-confirmed-tip',
         senderName: 'Dotify',
-        text: `${event.args.sender.slice(0, 6)}…${event.args.sender.slice(-4)} supported “${track.title}”.`,
-        ts: Number(event.args.timestamp) * 1000
+        text: `Someone supported “${track.title}”.`,
+        ts: Date.now()
       };
     }
   };

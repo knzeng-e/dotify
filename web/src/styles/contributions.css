@@ -414,3 +414,108 @@
     gap: 16px;
   }
 }
+
+.contribution-visibility {
+  display: grid;
+  gap: 0;
+  margin-block: 14px;
+  padding: 0 16px;
+  border-inline-start: 3px solid var(--artist);
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--artist) 7%, var(--surface));
+  color: var(--ink);
+}
+.artist-gift-dialog .contribution-visibility > :is(div, label) {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding-block: 12px;
+  margin: 0;
+}
+.contribution-visibility > :nth-child(2) {
+  border-top: 1px solid var(--line);
+}
+.contribution-visibility p {
+  margin: 0;
+}
+.contribution-visibility svg {
+  margin-top: 2px;
+}
+.contribution-visibility strong,
+.contribution-visibility small {
+  display: block;
+  line-height: 1.45;
+}
+.contribution-visibility small {
+  margin-top: 3px;
+  color: var(--muted);
+}
+.artist-gift-dialog .contribution-visibility input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 2px 0 0;
+  accent-color: var(--artist);
+}
+
+.rights-worksheet {
+  border: 1px solid var(--line);
+  border-inline-start: 4px solid var(--action);
+  border-radius: 12px;
+  padding: clamp(14px, 3vw, 26px);
+  display: grid;
+  gap: 16px;
+  background: var(--surface);
+}
+.rights-worksheet-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.rights-worksheet-heading svg {
+  color: var(--action);
+  flex-shrink: 0;
+}
+.rights-worksheet h3,
+.rights-worksheet p {
+  margin: 0;
+}
+.rights-worksheet p {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.rights-worksheet > button {
+  justify-self: start;
+}
+.rights-worksheet-form,
+.worksheet-preview {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.rights-worksheet-form fieldset {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 14px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+.rights-worksheet-form legend {
+  padding-inline-end: 10px;
+  font-weight: 700;
+}
+.rights-worksheet-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.rights-worksheet-form .wide {
+  grid-column: 1 / -1;
+}
+.worksheet-preview .secondary-action {
+  justify-self: start;
+}

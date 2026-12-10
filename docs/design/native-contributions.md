@@ -59,6 +59,16 @@ room attribution authority, not decentralized proof of audible listening.
 Compromise could misattribute host allocations; artists can revoke/rotate the
 authority. Do not describe connected accounts as verified unique humans.
 
+Room chat sharing is off for each new tip. Opting in while preparing a tip
+keeps the random preimage of that intent in memory on the paying client.
+The client releases it to the Room service only to announce its matching
+confirmed receipt. The service verifies the sender and intent commitment.
+The public chat row uses a fresh message ID, the track title and the posting
+time. The account, receipt reference and amount stay out of chat. The public
+native chain still records the transfer and, for host shares, its Room
+reference. An app restart drops the sharing permission and preserves payment
+reconciliation. Mixed-version clients can pay with chat sharing turned off.
+
 Notifications check a successful finalized receipt from a registered artist
 runtime, canonical block and matching room reference. IDs are deduplicated and
 notifications are rate/room bounded. Receipt lookup, not a client chat message

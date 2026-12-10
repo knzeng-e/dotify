@@ -21,7 +21,7 @@ import type { NearbyArea, NearbyReply, NearbySearchReply } from './nearbyTypes';
 type ListenerJoined = { listenerId: string; displayName: string; listenerCount: number };
 export type RoomContributionReply =
   | { ok: false; error: string }
-  | { ok: true; host: `0x${string}`; room: `0x${string}`; expiresAt: string; proof: `0x${string}` };
+  | { ok: true; announcementProtocol?: 1; host: `0x${string}`; room: `0x${string}`; expiresAt: string; proof: `0x${string}` };
 
 export type RoomIncomingEvents = {
   'nearby:updated': [update: { watchId: string; reply: NearbySearchReply }];
@@ -93,9 +93,12 @@ export type RoomRequests = {
   'nearby:report': { input: { discoveryId: string; reason: 'unwanted' | 'misleading' | 'offensive' }; output: NearbyReply };
   'room:pin': { input: { id: string | null }; output: { ok: boolean } };
   'room:tip-bind': { input: { token: string }; output: { ok: boolean; error?: string; code?: 'SESSION_INVALID' } };
-  'room:tip-quote': { input: { runtime: string; contentHash: string; sender: string; intentId: string; amount: string }; output: RoomContributionReply };
+  'room:tip-quote': {
+    input: { runtime: string; contentHash: string; sender: string; intentId: string; amount: string; shareInChat?: boolean };
+    output: RoomContributionReply;
+  };
   'room:tip-notify': {
-    input: { runtime: string; hash: string; nativeBlock?: import('../runtime/runtimePorts').NativeContributionBlock };
+    input: { runtime: string; hash: string; announcementKey: string; nativeBlock?: import('../runtime/runtimePorts').NativeContributionBlock };
     output: { ok: boolean; error?: string };
   };
   'room:realtime-clock': { input: Record<string, never>; output: { ok: true; time: number; server: string } | { ok: false } };

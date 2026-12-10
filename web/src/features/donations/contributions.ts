@@ -32,8 +32,7 @@ export const emptyPolicy: ContributionPolicy = {
   recipients: [],
   shares: []
 };
-export function newContributionContext(contentHash: Hash = zeroHash): ContributionContext {
-  const random = crypto.getRandomValues(new Uint8Array(32));
+export function newContributionContext(contentHash: Hash = zeroHash, random = crypto.getRandomValues(new Uint8Array(32))): ContributionContext {
   return { contentHash, intentId: keccak256(random), host: zeroAddress, room: zeroHash, expiresAt: BigInt(Math.floor(Date.now() / 1000) + 600) };
 }
 export function contributionId(sender: Address, intent: Hash): Hash {

@@ -416,7 +416,7 @@ export function NewReleaseTab({
                 <div className='release-credit-editor-head'>
                   <div>
                     <strong>Credits</strong>
-                    <small>Artist-declared contributors and roles</small>
+                    <small>These names and roles appear in the public catalog. Use the names your collaborators chose.</small>
                   </div>
                   <button
                     className='secondary-action compact-action'
@@ -541,7 +541,7 @@ export function NewReleaseTab({
                   <span>
                     {isFreeAccess
                       ? 'Listening is free. Voluntary tips follow this distribution.'
-                      : 'You receive the unassigned share. Add the rights holders who share this work’s revenue.'}
+                      : 'You receive the unassigned share. Choose the recipients of this recording’s Dotify revenue.'}
                   </span>
                 </div>
                 <button className='secondary-action compact-action' type='button' onClick={onAddRoyaltySplit} disabled={royaltyFieldsDisabled}>

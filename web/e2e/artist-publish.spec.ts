@@ -327,6 +327,24 @@ test('artist can create a runtime, publish a release, and see it in the listener
   await page.getByRole('combobox', { name: 'Access mode', exact: true }).selectOption('free');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeEnabled();
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+  await page.getByRole('button', { name: 'Prepare worksheet' }).click();
+  const sheet = page.getByRole('region', { name: 'Private rights worksheet' });
+  await sheet.getByLabel('Intended administrator').fill('SACEM');
+  await sheet.getByLabel('Writers and composers').fill('Studio test composer');
+  await sheet.getByRole('button', { name: 'Preview private file' }).click();
+  const worksheet = JSON.parse(await sheet.getByLabel('Prepared file').inputValue());
+  expect(worksheet.status).toBe('prepared');
+  expect(worksheet.composition.declaredContributors).toBe('Studio test composer');
+  expect(worksheet.mandate.intendedAdministrator).toBe('SACEM');
+  expect(worksheet.release.title).toBe('E2E Published Signal');
+  expect(worksheet).not.toHaveProperty('royalties');
+  const preparingDownload = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'Save private file' }).click();
+  expect((await preparingDownload).suggestedFilename()).toBe('dotify-private-rights.json');
+  await sheet.getByRole('button', { name: 'Discard worksheet' }).click();
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await expect(sheet.getByLabel('Intended administrator')).toHaveValue('');
+  await sheet.getByRole('button', { name: 'Discard worksheet' }).click();
   await page.screenshot({ path: info.outputPath('studio-rights.png'), animations: 'disabled', fullPage: true });
 
   await page.goto('/');

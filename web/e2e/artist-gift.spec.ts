@@ -165,6 +165,10 @@ for (const width of [320, 390, 1440]) {
         await tip.click();
         await expect(contributionDialog(participant)).toContainText('E2E Protected Room Track');
         await expect(contributionDialog(participant)).toContainText('Listening access stays unchanged');
+        const sharing = contributionDialog(participant).getByRole('checkbox', { name: /Share this tip in Room chat/ });
+        await expect(sharing).not.toBeChecked();
+        await sharing.check();
+        await expect(sharing).toBeChecked();
         await participant.getByRole('button', { name: /^Close (tip|gift)$/ }).click();
       }
       expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0)).toBe(0);
