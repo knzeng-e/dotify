@@ -639,8 +639,9 @@ uses canonical ownership to admit new artists automatically. Keep the global
 release budget and Bulletin allowance sized for the same cohort.
 
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
-The [5 December publisher activation](studio-autonomous-delivery.md#artist-admission-activated-on-5-december-2026)
-binds those paths to key version v5 on custody and the public API edges.
+The [8 December publisher activation](studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026)
+binds those paths to v6 on custody and both public API edges. Future server
+updates use the v6 profile and its queue with the matching active key secret.
 
 The [0.1.92 coordinated delivery candidate](studio-autonomous-delivery.md)
 binds the fresh namespace, runtime and publisher paths for this rollout.
