@@ -1,5 +1,33 @@
 # Prepare the autonomous Studio delivery
 
+## Registered-artist admission activated on 8 December 2026
+
+Product 0.1.95 and the three server machines now use the Studio admission
+flow from source `bc259265da076c5e0086d5f9a34c03a418f26933`. Custody and
+both key-serving API replicas run the tested image
+`registry.fly.io/dotify-api@sha256:2aeca2faf3a8586692d256ca712512dae0f658ef3de70eb4fa16720f76e93284`.
+The machine updates applied staged key management settings. The new key
+version is v6 and earlier versions remain available to read existing releases.
+
+The custody snapshot completed before the image change. The profile now uses
+`/data/contributions/bulletin-development-20261208` and has digest
+`4b2fcd44c38981d7097835e900f5a01473acaf59829ae8fd583a9062418ef529`.
+The registered-artist policy verifies ownership through the configured
+directory on Paseo Asset Hub and has two shared release places. The queue
+started empty, with the verified writer nonce 2470.
+
+At finalized Bulletin block 1,990,209, the account still had nonce 2470
+and 2,988 operations after maintenance. The retained reserve is 2,707
+operations and 658,685,352 bytes. The two-release trial caps new storage at
+76 operations and 2,752,512 bytes, with another 76 operations and 2,752,512
+bytes reserved for renewal. Renewals have their own byte counter.
+
+Custody, both API replicas and public readiness passed. Adang Fobe remained
+visible and its explicit release identity received a free playback key through
+the public API. Two previously unlisted artists still need to publish and play
+their releases on the shipped clients. [#523](../backlog/studio-publication-capacity.md)
+tracks budget isolation, quota recovery and retry of the same draft.
+
 ## Artist admission activated on 5 December 2026
 
 Product 0.1.94 from `8785da34` reached the Studio with a newly registered artist
