@@ -199,7 +199,10 @@ export function createRoomContributions(config, dependencies = {}) {
     },
     async quote(room, input) {
       if (!room.hostId) throw new Error('The room is no longer hosted.');
-      if (!isAddress(input.sender ?? '') || !hashPattern.test(input.intentId ?? '') || !/^[1-9]\d{0,76}$/.test(input.amount ?? ''))
+      if (
+        input.trackOnly !== true &&
+        (!isAddress(input.sender ?? '') || !hashPattern.test(input.intentId ?? '') || !/^[1-9]\d{0,76}$/.test(input.amount ?? ''))
+      )
         throw new Error('Invalid contribution.');
       if (room.track?.hash?.toLowerCase() !== input.contentHash?.toLowerCase()) throw new Error('The room track changed. Review the current track.');
       if (!room.track?.runtimeAddress) await recoverTrack(room, room.track);
@@ -236,6 +239,10 @@ export function createRoomContributions(config, dependencies = {}) {
       )
         throw new Error('The room changed. Review the current track.');
       const bound = Boolean(room.tipHost) && shared;
+      if (input.trackOnly === true) {
+        if (bound) throw new Error('The artist now shares tips with this host. Review the updated payment settings.');
+        return { ok: true, announcementProtocol: 1, host: zeroAddress, room: zeroHash, expiresAt: String(Math.floor(Date.now() / 1000) + 600), proof: '0x' };
+      }
       room.tipScope ??= `0x${randomBytes(32).toString('hex')}`;
       const context = {
         contentHash: input.contentHash,

@@ -68,6 +68,22 @@ async function rejects(promise: Promise<unknown>, message: string) {
 }
 
 describe('Native gifts and tips', () => {
+  it('records the exact agreement revision and pays an odd tip without changing the registered access split', async () => {
+    const { gifts, client, artist, donor, collaborator, context } = await loadFixture(fixture);
+    const agreement = keccak256(toBytes('synthetic signed track support revision'));
+    await gifts.write.musicGiftSetPolicy([hash, { ...policy, campaign: agreement }]);
+    const quote = await gifts.read.musicGiftQuote([context, 101n]);
+    expect(quote.campaign).to.equal(agreement);
+    const before = await Promise.all([artist, collaborator].map(party => client.getBalance({ address: party.account.address })));
+    const tx = await gifts.write.musicGiftContribute([context, quote.digest, '0x'], { account: donor.account, value: 101n });
+    const receipt = await client.waitForTransactionReceipt({ hash: tx });
+    const event = (await gifts.getEvents.ContributionReceived({}, { fromBlock: receipt.blockNumber, toBlock: receipt.blockNumber }))[0];
+    expect(event.args.campaign).to.equal(agreement);
+    const after = await Promise.all([artist, collaborator].map(party => client.getBalance({ address: party.account.address })));
+    expect(after[0] - before[0]).to.equal(71n);
+    expect(after[1] - before[1]).to.equal(30n);
+  });
+
   it('distinguishes unknown scopes from profile gifts and registered works without a policy', async () => {
     const { gifts, reg, context } = await loadFixture(fixture);
     const unknown = keccak256(toBytes('unregistered-work'));

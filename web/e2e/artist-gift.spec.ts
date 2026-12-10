@@ -171,6 +171,21 @@ for (const width of [320, 390, 1440]) {
         await expect(sharing).toBeChecked();
         await participant.getByRole('button', { name: /^Close (tip|gift)$/ }).click();
       }
+      if (width === 390) {
+        await page.getByRole('tab', { name: /People/ }).click();
+        const programme = page.locator('.room-programme');
+        await programme.locator('summary').click();
+        const add = programme.getByRole('button', { name: /Add .*E2E Protected Room Track/ });
+        await add.click();
+        await add.click();
+        await expect(programme).toContainText('2 selections');
+        await programme.getByRole('button', { name: /Remove one selection/ }).click();
+        await expect(programme).toContainText('1 selection');
+        const nextDownload = page.waitForEvent('download');
+        await programme.getByRole('button', { name: 'Save programme' }).click();
+        expect((await nextDownload).suggestedFilename()).toBe('dotify-room-programme.json');
+        await expect(guest.locator('.room-programme')).toHaveCount(0);
+      }
       expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0)).toBe(0);
     } finally {
       await guestContext.close();

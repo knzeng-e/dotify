@@ -13,6 +13,7 @@ import { useWalletContext } from './WalletProvider';
 import { useNavigation } from './NavigationProvider';
 import { useCatalogContext } from './CatalogProvider';
 import { useRoomContributionTrackRecovery } from '../../features/donations/useRoomContributionTrackRecovery';
+import { useRoomProgramme } from '../../features/rooms/useRoomProgramme';
 import { useHostTipBinding } from '../../features/donations/useHostTipBinding';
 import { useNearby } from '../../features/rooms/useNearby';
 import { useRoomVisibilityIntent } from '../../features/rooms/useRoomVisibilityIntent';
@@ -21,6 +22,7 @@ const signalUrl = import.meta.env.VITE_SIGNAL_URL ?? `${window.location.protocol
 const publicAppUrl = import.meta.env.VITE_PUBLIC_APP_URL?.trim() || null;
 
 type SessionValue = ReturnType<typeof useSession> & {
+  programme: ReturnType<typeof useRoomProgramme>;
   hostTipBinding: ReturnType<typeof useHostTipBinding>;
   nearbyHost: ReturnType<typeof useNearby>;
   enableNearbyForRoom: ReturnType<typeof useRoomVisibilityIntent>;
@@ -57,6 +59,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setTrackInfo: catalog.setTrackInfo,
     socketEmit: session.socketEmit
   });
+  const programme = useRoomProgramme(session.mode === 'host' ? session.roomId : null, activeIdentityAddress, expectedChainId);
   const hostSocket = session.socketRef.current;
   const nearbyHost = useNearby(hostSocket, true, session.mode === 'host' ? session.roomId : '');
   const enableNearbyForRoom = useRoomVisibilityIntent(session.mode === 'host' ? session.roomId : '', nearbyHost.session);
@@ -121,7 +124,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, [activeIdentityAddress, hostDisplayName, session.roomId, setDisplayName]);
 
-  return <SessionContext.Provider value={{ ...session, hostTipBinding, nearbyHost, enableNearbyForRoom }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ ...session, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>{children}</SessionContext.Provider>;
 }
 
 export function useSessionContext(): SessionValue {

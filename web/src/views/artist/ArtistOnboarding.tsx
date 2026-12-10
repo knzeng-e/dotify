@@ -1,10 +1,18 @@
 import { Disc3, ExternalLink, FileAudio, LockKeyhole, RefreshCw, Sparkles, UserRoundPlus, Wallet } from 'lucide-react';
 import { useState } from 'react';
+import { SupportAgreements } from './SupportAgreements';
+import { useContributionHistory } from '../../features/donations/useContributionHistory';
+
 import { useNavigation } from '../../app/providers/NavigationProvider';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
 import { shorten } from '../../shared/utils/format';
 import { isTrackManagedByArtist } from '../../features/catalog/trackModel';
 import { useReleaseForm, useWalletContext, useUiFeedback, useCatalogContext, useArtistStudio } from '../../app/providers';
+
+function CollaboratorAgreement() {
+  const history = useContributionHistory();
+  return <SupportAgreements tracks={[]} history={history} />;
+}
 
 // Self-contained via context, mirroring ArtistConsole.
 export function ArtistOnboarding() {
@@ -31,6 +39,7 @@ export function ArtistOnboarding() {
   const onShowWalletModal = () => openWalletModal('artist');
 
   const [consented, setConsented] = useState(false);
+  const [openAgreement, setOpenAgreement] = useState(false);
   const needsWallet = !connectedWallet;
   const canRegister = Boolean(artistRegistrationAvailable && connectedWallet && artistName.trim() && consented && !isRegisteringArtist);
   const registrationBlocker = artistPublicationQuarantined
@@ -100,6 +109,14 @@ export function ArtistOnboarding() {
         </div>
       </section>
 
+      {connectedWallet && (
+        <div>
+          <button type='button' className='secondary-action' aria-expanded={openAgreement} onClick={() => setOpenAgreement(open => !open)}>
+            {openAgreement ? 'Close collaborator workspace' : 'Review a collaborator agreement'}
+          </button>
+          {openAgreement && <CollaboratorAgreement />}
+        </div>
+      )}
       <div className='onboarding-container' id='claim-profile'>
         <div className='onboarding-hero'>
           <div className='onboarding-icon'>

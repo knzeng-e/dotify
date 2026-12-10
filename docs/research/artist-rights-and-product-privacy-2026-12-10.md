@@ -35,3 +35,7 @@ At dev commit `bc259265`, native PAS access events expose the work hash and list
 4. Generate a private sample usage statement from synthetic Rooms. Assess whether a one-listener Room or an unusual time/amount identifies someone even after removing names. For public metrics, suppress small groups and widen time windows where needed. For an authorized recipient, validate the minimum fields, accuracy, lawful scope and retention against the intended pilot agreement before transmitting real reports.
 
 The first delivery can validate the agreement and CASH recovery independently. External rights reporting still needs a qualified mandate, agreed usage definitions and confirmation of what the recipient accepts. Keep proofs of expenditure, proofs of receipt and evidence of licensed use distinct throughout.
+
+## Implementation for review
+
+Studio now provides a local rights worksheet and [versioned two-party agreements for voluntary track tips](../design/native-contributions.md#two-party-support-agreements). A Room host can manually select catalogue entries and preview their monthly counts before exporting a local programme. The programme counts declared selections. A receiving society would still need to agree on the uses, measures, territory, mandate and format relevant to that service. The route has no automatic submission, receipt or audience tracking. Small programmes can still identify a session through context. Keep sharing under the host’s control.

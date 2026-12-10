@@ -167,6 +167,7 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
       const share = Boolean(kind === 'tip' && session.roomId && shareInChat);
       const entropy = crypto.getRandomValues(new Uint8Array(32));
       const context = newContributionContext(kind === 'tip' ? (track.hash as Hash) : zeroHash, entropy);
+      const policy = await reader.policy(runtime, context.contentHash);
       let proof: Hash = '0x';
       if (kind === 'tip' && session.roomId) {
         const socket = session.socketRef.current;
@@ -174,14 +175,16 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         const reply = await new Promise<import('../features/rooms/roomRealtimePort').RoomContributionReply>((resolve, reject) => {
           socket.request(
             'room:tip-quote',
-            {
-              runtime,
-              contentHash: context.contentHash,
-              sender: wallet.listenerEvmAddress!,
-              intentId: context.intentId,
-              amount: value.toString(),
-              shareInChat: share
-            },
+            !share && !policy.hostBps
+              ? { runtime, contentHash: context.contentHash, trackOnly: true }
+              : {
+                  runtime,
+                  contentHash: context.contentHash,
+                  sender: wallet.listenerEvmAddress!,
+                  intentId: context.intentId,
+                  amount: value.toString(),
+                  shareInChat: share
+                },
             { timeoutMs: 15000 },
             (err, result) => (err ? reject(err) : result ? resolve(result) : reject(new Error('The room did not respond.')))
           );
@@ -201,7 +204,6 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         throw new Error('This tip could not be prepared. Check your connection and try again. No payment has been sent.');
       }
       if (account.current !== wallet.listenerEvmAddress) throw new Error('Your account changed. Prepare the contribution again.');
-      const policy = await reader.policy(runtime, context.contentHash);
       if ((await reader.quote(runtime, context, value)).digest !== quote.digest) throw new Error('The contribution settings changed. Review them again.');
       const now = BigInt(Math.floor(Date.now() / 1000));
       setPurpose(now >= policy.startsAt && (!policy.endsAt || now < policy.endsAt) ? policy.description : '');
@@ -351,7 +353,11 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         }
         setOutcome(result);
         setPending(false);
-        if (result.status !== 'confirmed' || !result.receipt) break;
+        if (result.status !== 'confirmed' || !result.receipt) {
+          announcement.current = undefined;
+          setShareInChat(false);
+          break;
+        }
         pushNotice({
           tone: 'success',
           title: kind === 'tip' ? 'Tip sent' : 'Gift sent',
@@ -718,6 +724,8 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
                       setOutcome(undefined);
                       setIntent(undefined);
                       setAmount('');
+                      announcement.current = undefined;
+                      setShareInChat(false);
                       setPendingHash(undefined);
                     }}
                   >

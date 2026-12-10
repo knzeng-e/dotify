@@ -519,3 +519,55 @@
 .worksheet-preview .secondary-action {
   justify-self: start;
 }
+
+.agreement-shares {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.agreement-shares > div {
+  padding: 14px;
+  border-block-start: 2px solid var(--artist);
+  background: var(--surface-soft);
+}
+.agreement-shares > div + div {
+  border-color: var(--action);
+}
+.agreement-shares dd {
+  display: grid;
+  margin: 0;
+  gap: 4px;
+}
+.agreement-shares strong {
+  font: 2.5rem/1.15 var(--font-editorial);
+}
+.support-agreements code {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.agreement-import {
+  display: grid;
+  gap: 8px;
+}
+.agreement-import input {
+  width: 100%;
+  min-width: 0;
+}
+
+.room-programme ul {
+  padding: 0;
+  list-style: none;
+}
+.room-programme li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+  gap: 12px;
+}
+.room-programme small {
+  display: block;
+  color: var(--muted);
+}

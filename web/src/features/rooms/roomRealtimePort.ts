@@ -94,7 +94,9 @@ export type RoomRequests = {
   'room:pin': { input: { id: string | null }; output: { ok: boolean } };
   'room:tip-bind': { input: { token: string }; output: { ok: boolean; error?: string; code?: 'SESSION_INVALID' } };
   'room:tip-quote': {
-    input: { runtime: string; contentHash: string; sender: string; intentId: string; amount: string; shareInChat?: boolean };
+    input:
+      | { runtime: string; contentHash: string; trackOnly: true }
+      | { runtime: string; contentHash: string; sender: string; intentId: string; amount: string; shareInChat?: boolean };
     output: RoomContributionReply;
   };
   'room:tip-notify': {

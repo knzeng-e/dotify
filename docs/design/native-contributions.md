@@ -67,7 +67,10 @@ The public chat row uses a fresh message ID, the track title and the posting
 time. The account, receipt reference and amount stay out of chat. The public
 native chain still records the transfer and, for host shares, its Room
 reference. An app restart drops the sharing permission and preserves payment
-reconciliation. Mixed-version clients can pay with chat sharing turned off.
+reconciliation. When the work has no configured host share and chat sharing
+is off, the client asks the service to verify only the work and runtime.
+Earlier servers reject this track-only request. The client preserves the
+listener's choice and leaves the payment unsubmitted.
 
 Notifications check a successful finalized receipt from a registered artist
 runtime, canonical block and matching room reference. IDs are deduplicated and
@@ -125,3 +128,13 @@ organization controls a destination. UI purpose text is an artist declaration.
 No cause verification badge, impact claim, ranking or ambassador identity is
 fabricated. Later work should add campaign membership, recipient identity
 evidence and abuse-resistant recognition before financial leaderboards.
+
+## Two-party support agreements
+
+An artist opens **Studio → Rights & support**, chooses a registered recording, a payment asset and the collaborator’s share, then reviews and signs. They save the JSON and send it to the collaborator through a channel of their choice. A collaborator without an artist space opens **Review a collaborator agreement** on the Studio welcome screen. An artist with a space opens the same Rights & support tab. The collaborator checks the recording and both shares, signs with their own account, then returns the file. The file is unencrypted. Both parties can read both accounts, signatures and shares. Dotify retains the form in memory and each party controls its downloaded copies.
+
+The signed message binds a salted digest of the schema, network, runtime, recording, both beneficiaries, share, asset and revision. Each revision has a new salt. A revision after the first also references its signed predecessor. Import verifies the signatures locally. A finalized lookup checks the artist’s directory entry and active recording. The RPC can observe the artist and recording lookup. The Product Host can observe the signature request and digest. A party sharing its file can link it to these references.
+
+With two signatures the artist can check the native rule and explicitly activate it. The runtime checks the expected policy version. Studio re-reads the finalized rule before reporting activation. The on-chain policy includes accounts, percentages and the agreement digest. The artist retains authority to change their runtime directly. Studio displays observed settlements by matching the revision and the two recipients’ actual amounts in a finalized receipt. Incoming value, pending claims and an empty or unavailable history have distinct states. A later agreement changes future track tips. Existing recording splits, independent campaigns, Room host shares and schedules can prevent activation.
+
+A CASH agreement records consent. The device qualification and funded acceptance gates belong to the [CASH feasibility ticket](../backlog/product-cash-tip-feasibility.md). A recording licence, authorship share or society mandate needs its own evidence. The [research note](../research/artist-rights-and-product-privacy-2026-12-10.md) explains the worksheet and the host’s optional Room programme.

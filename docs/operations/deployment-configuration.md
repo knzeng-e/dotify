@@ -679,3 +679,9 @@ Its v2 report resolves native-to-Ethereum block identity before pinned reads;
 see the [reader procedure](../how-to/check-artist-onboarding-prerequisites.md).
 This changes the local operator dependency/setup, not any deployed component,
 service namespace, key profile or publication setting.
+
+## Studio support agreements and Room privacy
+
+Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
+
+Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.

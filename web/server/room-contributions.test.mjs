@@ -53,6 +53,19 @@ test('a room proof binds chain, runtime, payer, work, host, unique room, amount 
   await assert.rejects(() => service.quote(room, { ...input, contentHash: zeroHash }), /track changed/);
   await assert.rejects(() => service.quote(room, { ...input, runtime: zeroAddress }), /release could not/);
 });
+test('a track-only review validates the live track without receiving a payment account or creating an announcement', async () => {
+  const { service, room, input } = setup();
+  const request = { runtime: input.runtime, contentHash: input.contentHash, trackOnly: true };
+  const quote = await service.quote(room, request);
+  assert.equal(quote.host, zeroAddress);
+  assert.equal(quote.room, zeroHash);
+  assert.equal(room.tipIntents, undefined);
+  assert.equal(room.tipScope, undefined);
+  await assert.rejects(() => service.quote(room, { ...request, contentHash: zeroHash }), /track changed/);
+  room.tipHost = address;
+  await assert.rejects(() => service.quote(room, request), /now shares tips/);
+});
+
 test('a claimed host identity requires a valid API session on the configured chain', async () => {
   const service = createRoomContributions(config, { fetch: async () => ({ ok: false, status: 401 }), signer: account });
   await assert.rejects(

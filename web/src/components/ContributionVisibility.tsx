@@ -17,7 +17,8 @@ export function ContributionVisibility({ symbol, kind, room, share, onShare }: V
           <strong>Public payment in {symbol}</strong>
           <small>
             The network records your paying account, amount, and recipients.{kind === 'tip' && ' The receipt identifies this track.'}
-            {room && ' The Room service checks the quote. A host share adds a Room reference to the receipt.'}
+            {room &&
+              ' The Room service checks the track. If host sharing is configured or you request a chat post, the service also sees your paying account and amount. A host share adds a Room reference to the receipt.'}
           </small>
         </p>
       </div>

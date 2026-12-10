@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ChangeEvent } from 'react';
 import { Download, FileMusic, FolderLock } from 'lucide-react';
 import type { CatalogTrack } from '../../shared/types';
+import { downloadJson } from '../../shared/utils/downloadJson';
 import { useWalletContext } from '../../app/providers';
 
 type Fields = {
@@ -35,14 +36,6 @@ function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chain
       }
     };
   }
-  function download() {
-    const url = URL.createObjectURL(new Blob([file], { type: 'application/json' }));
-    const anchor = document.createElement('a');
-    anchor.download = 'dotify-private-rights.json';
-    anchor.href = url;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
   function prepare(event: FormEvent) {
     event.preventDefault();
     if (!fields.work.trim()) return;
@@ -63,7 +56,7 @@ function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chain
     );
   }
   return (
-    <form className='rights-worksheet-form' onSubmit={prepare}>
+    <form className='rights-worksheet-form' onSubmit={prepare} autoComplete='off' spellCheck={false}>
       <p>These details stay in this form until you save a file. Closing the worksheet discards your entries.</p>
       <fieldset>
         <legend>Composition</legend>
@@ -118,7 +111,7 @@ function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chain
             <textarea className='field' readOnly rows={7} value={file} />
           </label>
           <p>Only share this file with the intended recipient. Filing and acknowledgement take place separately.</p>
-          <button type='button' className='secondary-action' onClick={download}>
+          <button type='button' className='secondary-action' onClick={() => downloadJson('dotify-private-rights.json', file)}>
             <Download size={16} aria-hidden='true' /> Save private file
           </button>
         </div>
