@@ -161,6 +161,7 @@ media and native payment acceptance.
 
 - [Artist rights, SACEM and listener privacy in Polkadot Products](research/artist-rights-and-product-privacy-2026-12-10.md)
 - [Artist storage on Products Devnet and production design questions](research/polkadot-storage-and-artist-publication-2026-12-06.md)
+- [Muzinga open catalog design proposal](design/muzinga-open-catalog.md)
 - [Paid release access while active](reference/paid-release-access.md): mode changes, deactivation, signed keys and trust boundaries
 - [Directory page bounds](reference/contracts-api.md#directory-page-bounds-a08): maximum page size, cursor handling and compatible readers
 - [Supported personhood evidence](reference/personhood-status-policy.md): raw/typed diagnostics, unsupported tiers and fail-closed access
