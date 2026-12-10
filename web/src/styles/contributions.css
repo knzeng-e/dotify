@@ -522,12 +522,13 @@
 
 .agreement-shares {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
   gap: 12px;
   margin: 0;
 }
 .agreement-shares > div {
-  padding: 14px;
+  min-width: 0;
+  padding: clamp(8px, 2vw, 14px);
   border-block-start: 2px solid var(--artist);
   background: var(--surface-soft);
 }
@@ -570,4 +571,31 @@
 .room-programme small {
   display: block;
   color: var(--muted);
+}
+
+
+.support-agreements .rights-worksheet-heading h2 {
+  margin: 0 0 4px;
+  line-height: 1.15;
+}
+.agreement-identifiers {
+  display: grid;
+  gap: 4px;
+}
+.agreement-identifiers dt {
+  margin-top: 6px;
+  font-weight: 600;
+}
+.agreement-identifiers dd {
+  margin: 0;
+}
+.support-agreements .agreement-file-note {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line);
+  font-size: .9rem;
+}
+.agreement-status:empty {
+  margin: 0;
+  height: 0;
+  position: absolute;
 }

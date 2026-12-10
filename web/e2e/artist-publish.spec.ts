@@ -241,6 +241,10 @@ test('mobile Studio verifies a signed agreement file without publishing it', asy
   await expect(panel.getByRole('button', { name: 'Check active rule' })).toBeVisible();
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await panel.screenshot({ path: info.outputPath('mobile-agreement.png'), animations: 'disabled' });
+  const references = panel.locator('details').filter({ hasText: 'Accounts and signing reference' });
+  await references.locator('summary').click();
+  await expect(references).toContainText(artist.address);
+  await expect(references).toContainText(collaborator.address);
   await panel.getByRole('button', { name: 'Close agreement' }).click();
   await expect(panel.getByText('Studio duet')).toHaveCount(0);
   expect(calls.join('').toLowerCase()).not.toContain(collaborator.address.slice(2).toLowerCase());

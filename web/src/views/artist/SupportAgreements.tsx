@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, FileSignature, Upload } from 'lucide-react';
 import { getAddress } from 'viem';
+import { shortenAddress } from '../../shared/utils/format';
 import { downloadJson } from '../../shared/utils/downloadJson';
 import { useWalletContext } from '../../app/providers';
 import { runtimeAddressFromTrackId } from '../../features/catalog/trackModel';
@@ -121,14 +122,15 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
       <div className='rights-worksheet-heading'>
         <FileSignature size={24} aria-hidden='true' />
         <div>
-          <h2>Track support agreements</h2>
-          <p>Agree how to divide voluntary support for a recording. Each party keeps a signed copy.</p>
+          <h2>{current && record ? record.title : 'Track support agreements'}</h2>
+          <p>
+            {current && record
+              ? record.artist + ' · Revision ' + current.terms.revision + ' · ' + (current.terms.asset === 'native' ? nativeSymbol : 'CASH on Devnet')
+              : 'Agree how to divide voluntary support for a recording. Each party keeps a signed copy.'}
+          </p>
         </div>
       </div>
-      <p>
-        Signing records your consent. Payments, music licences and author royalties are managed separately. Reviewing a file looks up the recording and artist
-        account on the network.
-      </p>
+      {!current && <p>Reviewing a file looks up the recording and artist account on the network. The signed file stays with the parties.</p>}
       {!ready && <p>Connect your Dotify account to prepare or review an agreement.</p>}
       {ready && !current && (
         <>
@@ -196,16 +198,7 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
       )}
       {current && record && (
         <>
-          <header>
-            <h3>{record.title}</h3>
-            <p>
-              {record.artist} · Revision {current.terms.revision} · {current.terms.asset === 'native' ? nativeSymbol : 'CASH on Devnet'}
-            </p>
-          </header>
-          <p>
-            Each share applies to the whole track tip in solo listening and Rooms. The artist receives any rounding remainder. An additional host or beneficiary
-            requires a different allocation.
-          </p>
+          <p>These shares apply to voluntary track tips in solo listening and Rooms. The artist receives any rounding remainder.</p>
           <dl className='agreement-shares'>
             {(
               [
@@ -218,14 +211,29 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
                 <dd>
                   <strong>{bps / 100}%</strong>
                   <span>{current.approvals.some(item => item.account === address) ? 'Signed' : 'Awaiting signature'}</span>
-                  <code>{address}</code>
+                  <code>{shortenAddress(address)}</code>
                 </dd>
               </div>
             ))}
           </dl>
           <details>
-            <summary>Agreement reference</summary>
-            <code>{agreementDigest(current.terms)}</code>
+            <summary>Accounts and signing reference</summary>
+            <dl className='agreement-identifiers'>
+              <dt>Artist</dt>
+              <dd>
+                <code>{current.terms.artist}</code>
+              </dd>
+              <dt>Collaborator</dt>
+              <dd>
+                <code>{current.terms.collaborator}</code>
+              </dd>
+              <dt>Network ID</dt>
+              <dd>{current.terms.chainId}</dd>
+              <dt>Reference shown for signing</dt>
+              <dd>
+                <code>{agreementDigest(current.terms)}</code>
+              </dd>
+            </dl>
             {current.terms.revision > 1 && (
               <p>
                 Previous signed version <code>{current.terms.previous}</code>
@@ -237,8 +245,9 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
               ? 'The artist signs first. Save the signed copy and send it directly to the collaborator.'
               : current.approvals.length === 1
                 ? 'The collaborator can now open this file, sign and return a copy to the artist.'
-                : 'Both parties have signed this revision. Each can save a copy.'}
+                : 'Both parties have signed. Save your copy before closing.'}
           </p>
+          <p className='agreement-file-note'>The saved file is unencrypted and includes both accounts and shares. Choose who receives it.</p>
           <div className='modal-actions'>
             {canSign && (
               <button className='primary-action' disabled={busy} onClick={() => void run(sign)}>
@@ -281,13 +290,11 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
               </button>
             </form>
           )}
-          <p>
-            Save before closing. The downloaded file is unencrypted. Share it directly with your collaborator. It contains both payment accounts and the agreed
-            shares.
-          </p>
         </>
       )}
-      <p role='status'>{busy ? 'Checking agreement…' : problem}</p>
+      <p role='status' className='agreement-status'>
+        {busy ? 'Checking agreement…' : problem}
+      </p>
     </section>
   );
 }
