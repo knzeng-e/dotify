@@ -1,0 +1,43 @@
+/* Keep transaction, permission and error states in the existing components. */
+html[data-dotify-preview='lagon'] .artist-portal-shell {
+  --surface: var(--lagon-panel);
+  --surface-soft: #1c2837;
+  --line: #ffffff20;
+  --muted: #b7c3d4;
+  background: var(--lagon-night);
+}
+html[data-dotify-preview='lagon'] :is(.you-hero, .artist-profile-hero, .artist-claim-hero) {
+  background:
+    radial-gradient(ellipse at 92% 120%, #00cbb738, transparent 60%),
+    radial-gradient(ellipse at 4% 0%, #c5588b1c, transparent 48%),
+    linear-gradient(147deg, #1d2c40, #101a26 70%);
+  color: var(--lagon-text);
+  border-color: #b2deff26;
+  border-radius: var(--radius-xl);
+  box-shadow: inset 0 1px 0 #f6ffff18;
+}
+html[data-dotify-preview='lagon'] :is(.you-hero h2, .artist-profile-copy h1, .artist-console .studio-id h1) {
+  color: var(--lagon-text);
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+html[data-dotify-preview='lagon'] :is(.you-panel, .artist-setup-card, .artist-studio-card,
+  .artist-release-card, .dashboard-metrics > div, .artist-claim-proof) {
+  background: linear-gradient(165deg, #182535, var(--lagon-panel) 65%);
+  border-color: #bacfe526;
+  border-radius: var(--radius-md);
+}
+html[data-dotify-preview='lagon'] .dashboard-metrics > div:first-child {
+  background: radial-gradient(ellipse at 90% 115%, #13877a55, transparent 72%), linear-gradient(125deg, #12363e, #112330);
+  border-color: #70eed64d;
+}
+html[data-dotify-preview='lagon'] :is(.artist-claim-kicker, .artist-console .studio-kicker,
+  .artist-console .console-tabs button[aria-selected='true'], .dashboard-metrics > div:first-child dd) {
+  color: var(--lagon-mint);
+}
+html[data-dotify-preview='lagon'] .artist-console .studio-publish:enabled {
+  background: linear-gradient(165deg, #acfff2, var(--lagon-mint) 48%, #49d9c8);
+  color: #05262d;
+  border-radius: 16px;
+  box-shadow: inset 0 1px 1px #fff9, inset 0 -2px 3px #008d8d68, 0 4px 12px #0002;
+}
