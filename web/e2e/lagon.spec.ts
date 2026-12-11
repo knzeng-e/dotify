@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+
+const fixture = '/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on';
+for (const width of [320, 390, 768, 1440]) {
+  test(`Lagon keeps the playing source when browsing at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: width === 320 ? 650 : 844 });
+    await page.goto(fixture + '&ui=lagon', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
+    await expect(page.getByTestId('track-card').first()).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: testInfo.outputPath('discover.png'), animations: 'disabled' });
+    await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
+    const audio = page.locator('audio').first();
+    await expect(audio).toHaveJSProperty('paused', false);
+    const original = await audio.elementHandle();
+    const start = await audio.evaluate(element => element.currentTime);
+    const invite = page.locator('.solo-room-invite button');
+    await expect(invite).toHaveCSS('border-radius', '19px');
+    await expect(page.locator('.transport-play')).toHaveCSS('color', 'rgb(5, 38, 45)');
+    await expect(page.locator('html')).toHaveJSProperty('scrollWidth', width);
+    await page.screenshot({ path: testInfo.outputPath('solo.png'), animations: 'disabled', fullPage: true });
+    await page.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    if (width <= 768) await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+    else await page.locator('.topbar').getByRole('button', { name: 'Music', exact: true }).click();
+    await expect(page.locator('.player-dock-play')).toBeVisible();
+    await page.locator('.catalogue-card .artist-text-button').first().click();
+    await expect(page.locator('.catalogue-grid')).toHaveCount(0);
+    await expect(page.locator('.player-dock-play')).toBeVisible();
+    await expect(audio).toHaveJSProperty('paused', false);
+    expect(await audio.evaluate((element, source) => element === source, original)).toBe(true);
+    await expect.poll(() => audio.evaluate(element => element.currentTime)).toBeGreaterThan(start);
+  });
+}
+
+test('the default view stays independent of the development query', async ({ page }) => {
+  await page.goto(fixture, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('track-card').first()).toBeVisible();
+  expect(await page.locator('html').getAttribute('data-dotify-preview')).toBe(process.env.VITE_DOTIFY_LAGON_PREVIEW === '1' ? 'lagon' : null);
+});
