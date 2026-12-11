@@ -1,5 +1,51 @@
 # Deploy Dotify To Product DevNet
 
+## Direct CASH rehearsal
+
+Prepare a separate reviewed Product DevNet build after the operator has agreed
+on the consenting test recipient, expected CASH amount and exact wire units.
+Supply the SHA-256 of the approved JSON bytes as
+`VITE_DOTIFY_CASH_TRIAL_DIGEST` for that build only. A standard Product build
+has no trial digest. Retain the file privately with the payer and record the
+source SHA, configuration digest, domain and Host version before approving.
+The expected amount in the file is a value to compare against the native prompt.
+
+The file uses schema `dotify.direct-cash-trial.v1` with these fields.
+
+| Field | Required value |
+| --- | --- |
+| `schema` | `dotify.direct-cash-trial.v1` |
+| `product` | The build's configured Product ID |
+| `asset` | `CASH-Devnet` |
+| `id` | Fresh random 32-byte value, lowercase hex with the `0x` prefix |
+| `destination` | The receiving AccountId32 controlled by the test recipient, lowercase hex with the `0x` prefix |
+| `units` | The exact positive wire amount as a base-10 integer string |
+| `expectedCash` | The approved amount to compare with the Host, up to 1 CASH |
+| `expiresAt` | Deadline as an integer Unix timestamp in milliseconds |
+
+1. On the named iPhone, open **About Dotify → Technical details → Direct CASH
+   trial**. Import the private file and compare the amount and account with
+   the approved test.
+2. Select **Review in Polkadot**. Approve only when the Host confirms the
+   expected CASH amount and the intended receiving account. Decline a
+   mismatch or missing confirmation field. The compatibility check can be
+   run independently before loading this trial.
+3. Reopen Dotify on the same device and select **Check saved payment**. The
+   Product stores the reference in Host local storage before the request.
+   The same reference is used for status checks even after the plan expires.
+   Treat an unknown outcome as unresolved and reconcile with the recipient
+   before planning another test.
+4. Record the amount the recipient confirms independently, the recovery
+   outcome and the fields visible at each step. The Host's completion status
+   and the recipient's observation are separate evidence. Report partial
+   delivery in wire units until the conversion is verified.
+
+The adapter uses the Product SDK payment manager. The approved file stays on
+device and the build contains only its digest. The local reservation stores
+the opaque status reference and exact units. The Host receives the payment
+destination when the user requests approval. The rehearsal grants no listening
+access and emits no Room announcement.
+
 ## Studio 0.1.96 candidate
 
 The Product manifest reserves **0.1.96** for the Studio agreements, private
