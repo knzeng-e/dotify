@@ -1,4 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { encodeFunctionResult, toFunctionSelector, keccak256, toHex, type Hex } from 'viem';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { acceptAgreement, proposeAgreement } from '../src/features/agreements/supportAgreement';
+import { artistDirectoryAbi, musicRegistryAbi } from '../src/generated/contracts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -171,6 +175,82 @@ async function openPublishedTipPolicy(page: Page) {
   return policy;
 }
 
+test('mobile Studio verifies a signed agreement file without publishing it', async ({ page }, info) => {
+  const artist = privateKeyToAccount(generatePrivateKey());
+  const collaborator = privateKeyToAccount(generatePrivateKey());
+  const recording = keccak256(toHex('studio agreement fixture'));
+  const terms = {
+    chainId: 420420417,
+    runtime: E2E_ARTIST_RUNTIME as Hex,
+    recording,
+    artist: artist.address,
+    collaborator: collaborator.address,
+    collaboratorBps: 3000,
+    asset: 'native' as const
+  };
+  const proposal = proposeAgreement(terms);
+  const signedByArtist = await acceptAgreement(proposal, { address: artist.address, signMessage: message => artist.signMessage({ message }) });
+  const signed = await acceptAgreement(signedByArtist, { address: collaborator.address, signMessage: message => collaborator.signMessage({ message }) });
+  const calls: string[] = [];
+  await page.route('https://eth-rpc-testnet.polkadot.io/**', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const { id, method, params } = route.request().postDataJSON();
+    calls.push(route.request().postData() ?? '');
+    let result;
+    if (method === 'eth_getBlockByNumber') result = { number: '0x1', transactions: [], hash: recording };
+    else if (method === 'eth_call' && params[0].data.startsWith(toFunctionSelector('runtimeOf(address)')))
+      result = encodeFunctionResult({ abi: artistDirectoryAbi, functionName: 'runtimeOf', result: terms.runtime });
+    else if (method === 'eth_call' && params[0].data.startsWith(toFunctionSelector('musicRegGetTrack(bytes32)')))
+      result = encodeFunctionResult({
+        abi: musicRegistryAbi,
+        functionName: 'musicRegGetTrack',
+        result: {
+          artist: artist.address,
+          title: 'Studio duet',
+          artistName: 'The duo',
+          description: '',
+          imageRef: '',
+          audioRef: '',
+          metadataRef: '',
+          artistContractRef: '',
+          royaltyBps: 0,
+          accessMode: 0,
+          pricePlanck: 0n,
+          requiredPersonhood: 0,
+          registeredAtBlock: 1n,
+          active: true
+        }
+      });
+    else if (method === 'eth_chainId') result = '0x' + terms.chainId.toString(16);
+    else return route.fulfill({ json: { jsonrpc: '2.0', id, error: { code: -32601, message: 'Unavailable in fixture' } } });
+    return route.fulfill({ json: { jsonrpc: '2.0', id, result } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openArtistScenario(page, 'happy');
+  await page.getByRole('button', { name: 'Review a collaborator agreement' }).click();
+  const panel = page.getByRole('region', { name: 'Track support agreements' });
+  const openFile = (data: unknown) =>
+    panel.locator('input[type=file]').setInputFiles({ name: 'agreement.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) });
+  await openFile({ ...signed, terms: { ...signed.terms, collaboratorBps: 2100 } });
+  await expect(panel.getByRole('status')).toContainText('signature');
+  await openFile(signed);
+  await expect(panel.getByRole('heading', { name: 'Studio duet' })).toBeVisible();
+  await expect(panel.getByText('Signed', { exact: true })).toHaveCount(2);
+  await expect(panel.getByText('70%', { exact: true })).toBeVisible();
+  await expect(panel.getByText('30%', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Check active rule' })).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await panel.screenshot({ path: info.outputPath('mobile-agreement.png'), animations: 'disabled' });
+  const references = panel.locator('details').filter({ hasText: 'Accounts and signing reference' });
+  await references.locator('summary').click();
+  await expect(references).toContainText(artist.address);
+  await expect(references).toContainText(collaborator.address);
+  await panel.getByRole('button', { name: 'Close agreement' }).click();
+  await expect(panel.getByText('Studio duet')).toHaveCount(0);
+  expect(calls.join('').toLowerCase()).not.toContain(collaborator.address.slice(2).toLowerCase());
+  expect(calls.join('')).not.toContain(signed.terms.salt.slice(2));
+});
+
 test('host sharing prepares verification automatically but only persists after artist approval', async ({ page }) => {
   await page.route('**/contributions/config', route => route.fulfill({ json: { chainId: 420420417, attestor: '0x0000000000000000000000000000000000001234' } }));
   const policy = await openPublishedTipPolicy(page);
@@ -327,6 +407,24 @@ test('artist can create a runtime, publish a release, and see it in the listener
   await page.getByRole('combobox', { name: 'Access mode', exact: true }).selectOption('free');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeEnabled();
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+  await page.getByRole('button', { name: 'Prepare worksheet' }).click();
+  const sheet = page.getByRole('region', { name: 'Private rights worksheet' });
+  await sheet.getByLabel('Intended administrator').fill('SACEM');
+  await sheet.getByLabel('Writers and composers').fill('Studio test composer');
+  await sheet.getByRole('button', { name: 'Preview private file' }).click();
+  const worksheet = JSON.parse(await sheet.getByLabel('Prepared file').inputValue());
+  expect(worksheet.status).toBe('prepared');
+  expect(worksheet.composition.declaredContributors).toBe('Studio test composer');
+  expect(worksheet.mandate.intendedAdministrator).toBe('SACEM');
+  expect(worksheet.release.title).toBe('E2E Published Signal');
+  expect(worksheet).not.toHaveProperty('royalties');
+  const preparingDownload = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'Save private file' }).click();
+  expect((await preparingDownload).suggestedFilename()).toBe('dotify-private-rights.json');
+  await sheet.getByRole('button', { name: 'Discard worksheet' }).click();
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await expect(sheet.getByLabel('Intended administrator')).toHaveValue('');
+  await sheet.getByRole('button', { name: 'Discard worksheet' }).click();
   await page.screenshot({ path: info.outputPath('studio-rights.png'), animations: 'disabled', fullPage: true });
 
   await page.goto('/');

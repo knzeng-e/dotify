@@ -1,12 +1,19 @@
 import { CircleCheckBig, Coins, ExternalLink, HandHeart, LoaderCircle, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { formatEther, parseEther, parseAbi, zeroHash, type Address, type Hash } from 'viem';
+import { formatEther, parseEther, parseAbi, toHex, zeroHash, type Address, type Hash } from 'viem';
 import { musicRegistryAbi } from '../generated/contracts/musicRegistry';
 import { contributionE2e } from '../e2e/contributionMock';
+import { ContributionVisibility } from './ContributionVisibility';
 import { Dialog } from './Dialog';
 import { useWalletContext, useSessionContext, useUiFeedback } from '../app/providers';
 import type { CatalogTrack } from '../shared/types';
-import { confirmSubmittedContribution, contributionReader, decodeContributions, newContributionContext } from '../features/donations/contributions';
+import {
+  contributionId,
+  confirmSubmittedContribution,
+  contributionReader,
+  decodeContributions,
+  newContributionContext
+} from '../features/donations/contributions';
 import {
   readSavedContribution,
   recoverSavedContribution,
@@ -60,6 +67,8 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
   const { openWalletModal, showWalletModal, pushNotice } = useUiFeedback();
   const writer = useContributionWriter();
   const { open, setOpen, amount, setAmount, resumeReview, setResumeReview } = draft;
+  const [shareInChat, setShareInChat] = useState(false);
+  const announcement = useRef<{ id: Hash; key: Hash }>();
   const [slow, setSlow] = useState(false);
   const [intent, setIntent] = useState<ContributionIntent>();
   const [outcome, setOutcome] = useState<ContributionOutcome>();
@@ -155,7 +164,10 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         if (balance !== undefined && balance < value)
           throw new Error(`Insufficient funds: ${formatEther(balance)} ${symbol} available; ${formatEther(value)} ${symbol} requested, plus network fees.`);
       }
-      const context = newContributionContext(kind === 'tip' ? (track.hash as Hash) : zeroHash);
+      const share = Boolean(kind === 'tip' && session.roomId && shareInChat);
+      const entropy = crypto.getRandomValues(new Uint8Array(32));
+      const context = newContributionContext(kind === 'tip' ? (track.hash as Hash) : zeroHash, entropy);
+      const policy = await reader.policy(runtime, context.contentHash);
       let proof: Hash = '0x';
       if (kind === 'tip' && session.roomId) {
         const socket = session.socketRef.current;
@@ -163,12 +175,23 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         const reply = await new Promise<import('../features/rooms/roomRealtimePort').RoomContributionReply>((resolve, reject) => {
           socket.request(
             'room:tip-quote',
-            { runtime, contentHash: context.contentHash, sender: wallet.listenerEvmAddress!, intentId: context.intentId, amount: value.toString() },
+            !share && !policy.hostBps
+              ? { runtime, contentHash: context.contentHash, trackOnly: true }
+              : {
+                  runtime,
+                  contentHash: context.contentHash,
+                  sender: wallet.listenerEvmAddress!,
+                  intentId: context.intentId,
+                  amount: value.toString(),
+                  shareInChat: share
+                },
             { timeoutMs: 15000 },
             (err, result) => (err ? reject(err) : result ? resolve(result) : reject(new Error('The room did not respond.')))
           );
         });
         if (!reply.ok) throw new Error(reply.error);
+        if (share && reply.announcementProtocol !== 1)
+          throw new Error('This Room cannot share a tip without posting wallet details. Turn off the chat announcement to continue.');
         context.host = reply.host;
         context.room = reply.room;
         context.expiresAt = BigInt(reply.expiresAt);
@@ -181,10 +204,10 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         throw new Error('This tip could not be prepared. Check your connection and try again. No payment has been sent.');
       }
       if (account.current !== wallet.listenerEvmAddress) throw new Error('Your account changed. Prepare the contribution again.');
-      const policy = await reader.policy(runtime, context.contentHash);
       if ((await reader.quote(runtime, context, value)).digest !== quote.digest) throw new Error('The contribution settings changed. Review them again.');
       const now = BigInt(Math.floor(Date.now() / 1000));
       setPurpose(now >= policy.startsAt && (!policy.endsAt || now < policy.endsAt) ? policy.description : '');
+      announcement.current = share ? { id: contributionId(wallet.listenerEvmAddress, context.intentId), key: toHex(entropy) } : undefined;
       setIntent({ network: expectedChainId, sender: wallet.listenerEvmAddress, runtime, amount: value, context, quote, proof });
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Could not prepare this contribution.');
@@ -330,7 +353,11 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
         }
         setOutcome(result);
         setPending(false);
-        if (result.status !== 'confirmed' || !result.receipt) break;
+        if (result.status !== 'confirmed' || !result.receipt) {
+          announcement.current = undefined;
+          setShareInChat(false);
+          break;
+        }
         pushNotice({
           tone: 'success',
           title: kind === 'tip' ? 'Tip sent' : 'Gift sent',
@@ -339,10 +366,18 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
               ? `${formatEther(result.receipt.amount)} ${symbol} for “${track.title}”. The finalized receipt is ready.`
               : `${formatEther(result.receipt.amount)} ${symbol} for ${track.artist}. The finalized receipt is ready.`
         });
-        if (kind === 'tip' && session.roomId)
+        const permission = announcement.current;
+        announcement.current = undefined;
+        setShareInChat(false);
+        if (session.roomId && permission && permission.id === result.receipt.id)
           session.socketRef.current?.request(
             'room:tip-notify',
-            { runtime: scope.runtime, hash: result.receipt.transactionHash, ...(confirmedNativeBlock ? { nativeBlock: confirmedNativeBlock } : {}) },
+            {
+              runtime: scope.runtime,
+              hash: result.receipt.transactionHash,
+              announcementKey: permission.key,
+              ...(confirmedNativeBlock ? { nativeBlock: confirmedNativeBlock } : {})
+            },
             { timeoutMs: confirmedNativeBlock ? 30000 : 15000 },
             (error, reply) => {
               if (error || !reply?.ok)
@@ -439,6 +474,7 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
           labelledBy='contribution-title'
           onClose={() => {
             setOpen(false);
+            if (!intent && !pending) setShareInChat(false);
             setResumeReview(false);
           }}
         >
@@ -455,6 +491,7 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
               aria-label={kind === 'tip' ? 'Close tip' : 'Close gift'}
               onClick={() => {
                 setOpen(false);
+                if (!intent && !pending) setShareInChat(false);
                 setResumeReview(false);
               }}
             >
@@ -523,6 +560,13 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
                   ? 'A voluntary tip for this track and its contributors. Listening access stays unchanged.'
                   : 'A voluntary gift to the artist or their chosen beneficiaries. It does not unlock listening access.'}
               </p>
+              <ContributionVisibility
+                symbol={symbol}
+                kind={kind}
+                room={Boolean(session.roomId && kind === 'tip')}
+                share={shareInChat}
+                onShare={setShareInChat}
+              />
               <div className='gift-amount-options' role='group' aria-label='Suggested amounts'>
                 {['0.1', '0.5', '1'].map(value => (
                   <button type='button' key={value} aria-pressed={amount === value} onClick={() => setAmount(value)}>
@@ -579,6 +623,7 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
                 )}
               </ul>
               <p>Network fees are additional and shown by your wallet.</p>
+              <ContributionVisibility symbol={symbol} kind={kind} room={Boolean(session.roomId && kind === 'tip')} share={Boolean(announcement.current)} />
               {intent.quote.campaign !== zeroHash && (
                 <details>
                   <summary>Campaign reference</summary>
@@ -679,6 +724,8 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
                       setOutcome(undefined);
                       setIntent(undefined);
                       setAmount('');
+                      announcement.current = undefined;
+                      setShareInChat(false);
                       setPendingHash(undefined);
                     }}
                   >

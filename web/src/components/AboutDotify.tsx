@@ -4,6 +4,7 @@ import { streamingMediaSource } from '../features/catalog/streamingMediaSource';
 import { Check, Copy, Info, X } from 'lucide-react';
 import { useState } from 'react';
 import { AudioFailureDiagnostics } from './AudioFailureDiagnostics';
+import { CashStatusCheck } from './CashStatusCheck';
 import { Dialog } from './Dialog';
 
 const hostMode = resolveProductHostConfig(import.meta.env).mode;
@@ -133,6 +134,7 @@ export function AboutDotify() {
                   ? 'App details copied. No account or listening information included.'
                   : 'Version and compatibility only. For a listening problem, use Copy support report above.'}
             </p>
+            {hostMode !== 'off' && hostSoftware?.status === 'reported' && /^0\.31\.\d+$/.test(hostSoftware.runtimeVersion ?? '') && <CashStatusCheck />}
           </details>
         </Dialog>
       )}

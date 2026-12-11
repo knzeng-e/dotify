@@ -9,6 +9,7 @@ import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
+import { RoomProgramme } from '../components/RoomProgramme';
 import { HostContributions } from '../components/HostContributions';
 import {
   ArrowLeft,
@@ -725,7 +726,12 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             title={roomId ? 'In the room' : 'Listening room'}
             meta={roomId ? (session.socketStatus === 'online' ? `${presenceCount} here` : 'Reconnecting') : 'offline'}
           />
-          {roomId && mode === 'host' && <HostContributions key={roomId} />}
+          {roomId && mode === 'host' && (
+            <>
+              <HostContributions key={roomId} />
+              <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
+            </>
+          )}
 
           {/* State 1: not in any room */}
           {!roomId && (

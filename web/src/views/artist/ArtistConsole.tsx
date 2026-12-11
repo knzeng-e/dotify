@@ -18,6 +18,7 @@ import { ReleasesTab } from './ReleasesTab';
 import { ArtistEarnings } from './ArtistEarnings';
 import { AdvancedTab } from './AdvancedTab';
 import { Plus } from 'lucide-react';
+import { SupportAgreements } from './SupportAgreements';
 import { ContributionPolicyEditor } from './ContributionPolicyEditor';
 import { CoverImage } from '../../components/CoverImage';
 import { summarizeReleaseEarnings } from '../../features/artist-studio/earnings';
@@ -496,6 +497,7 @@ export function ArtistConsole() {
           />
         )}
 
+        {artistTab === 'rights' && <SupportAgreements tracks={artistTracks} history={history} />}
         {artistTab === 'rights' && artistRuntimeAddress && (
           <ContributionPolicyEditor key={artistRuntimeAddress} runtime={artistRuntimeAddress} tracks={artistTracks} />
         )}

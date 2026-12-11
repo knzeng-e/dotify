@@ -53,6 +53,19 @@ test('a room proof binds chain, runtime, payer, work, host, unique room, amount 
   await assert.rejects(() => service.quote(room, { ...input, contentHash: zeroHash }), /track changed/);
   await assert.rejects(() => service.quote(room, { ...input, runtime: zeroAddress }), /release could not/);
 });
+test('a track-only review validates the live track without receiving a payment account or creating an announcement', async () => {
+  const { service, room, input } = setup();
+  const request = { runtime: input.runtime, contentHash: input.contentHash, trackOnly: true };
+  const quote = await service.quote(room, request);
+  assert.equal(quote.host, zeroAddress);
+  assert.equal(quote.room, zeroHash);
+  assert.equal(room.tipIntents, undefined);
+  assert.equal(room.tipScope, undefined);
+  await assert.rejects(() => service.quote(room, { ...request, contentHash: zeroHash }), /track changed/);
+  room.tipHost = address;
+  await assert.rejects(() => service.quote(room, request), /now shares tips/);
+});
+
 test('a claimed host identity requires a valid API session on the configured chain', async () => {
   const service = createRoomContributions(config, { fetch: async () => ({ ok: false, status: 401 }), signer: account });
   await assert.rejects(
@@ -81,7 +94,7 @@ test('a connected host without an active allocation never blocks a direct tip or
     assert.equal(quote.host, zeroAddress);
     assert.equal(quote.room, zeroHash);
     assert.equal(quote.proof, '0x');
-    assert.equal(room.tipIntents.size, 1);
+    assert.equal(room.tipIntents, undefined);
   }
 });
 test('active host sharing fails closed for missing or mismatched authority and supports profile inheritance', async () => {
@@ -193,6 +206,9 @@ test('a host account change invalidates an in-flight quote and a stale identity 
   };
   await assert.rejects(() => service.quote(room, input), /room changed/);
 });
+const announcementKey = `0x${'66'.repeat(32)}`;
+const shareIntent = keccak256(announcementKey);
+const shareId = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [address, shareIntent]));
 test('chat announces only a finalized canonical contribution in this room, once', async () => {
   const { service, room, client } = setup();
   await service.bind(room, 'valid-token');
@@ -209,7 +225,7 @@ test('chat announces only a finalized canonical contribution in this room, once'
         address,
         logIndex: 1,
         transactionHash: hash,
-        topics: encodeEventTopics({ abi, eventName: 'ContributionReceived', args: { id: hash, contentHash: hash, sender: address } }),
+        topics: encodeEventTopics({ abi, eventName: 'ContributionReceived', args: { id: shareId, contentHash: hash, sender: address } }),
         data: encodeAbiParameters(
           [{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'bytes32' }, { type: 'uint64' }],
           [100n, address, room.tipScope, zeroHash, hash, 1700000000n]
@@ -219,20 +235,24 @@ test('chat announces only a finalized canonical contribution in this room, once'
   };
   client.getTransactionReceipt = async () => receipt;
   client.getBlock = async () => ({ number: 9n, hash });
-  await assert.rejects(() => service.notification(room, { runtime: address, hash }), /not finalized/);
+  await assert.rejects(() => service.notification(room, { runtime: address, hash, announcementKey }), /not finalized/);
   client.getBlock = async ({ blockTag }) => ({ number: 10n, hash: blockTag ? hash : zeroHash });
-  await assert.rejects(() => service.notification(room, { runtime: address, hash }), /receipt changed/);
+  await assert.rejects(() => service.notification(room, { runtime: address, hash, announcementKey }), /receipt changed/);
   client.getBlock = async () => ({ number: 10n, hash });
-  await assert.rejects(() => service.notification({ ...room, tipScope: zeroHash }, { runtime: address, hash }), /does not belong/);
-  const message = await service.notification(room, { runtime: address, hash });
+  await assert.rejects(() => service.notification({ ...room, tipScope: zeroHash }, { runtime: address, hash, announcementKey }), /does not belong/);
+  await assert.rejects(() => service.notification(room, { runtime: address, hash }), /Sharing permission/);
+  await assert.rejects(() => service.notification(room, { runtime: address, hash, announcementKey: hash }), /does not belong/);
+  const message = await service.notification(room, { runtime: address, hash, announcementKey });
   assert.equal(message.senderId, 'dotify-confirmed-tip');
-  assert.equal(message.ts, 1700000000000);
+  assert.ok(message.ts > 0);
+  assert.ok(!JSON.stringify(message).includes(hash));
+  assert.ok(!JSON.stringify(message).includes(address.slice(0, 6)));
   assert.match(message.text, /Work/);
-  assert.equal(await service.notification(room, { runtime: address, hash }), null);
-  assert.equal(await service.notification(room, { runtime: address, hash: hash.toUpperCase().replace('0X', '0x') }), null);
+  assert.equal(await service.notification(room, { runtime: address, hash, announcementKey }), null);
+  assert.equal(await service.notification(room, { runtime: address, announcementKey, hash: hash.toUpperCase().replace('0X', '0x') }), null);
 });
 
-function tipLog(room, host = address, id = hash) {
+function tipLog(room, host = address, id = shareId) {
   const abi = parseAbi([
     'event ContributionReceived(bytes32 indexed id,bytes32 indexed contentHash,address indexed sender,uint256 amount,address host,bytes32 room,bytes32 campaign,bytes32 policy,uint64 timestamp)'
   ]);
@@ -250,11 +270,13 @@ function tipLog(room, host = address, id = hash) {
 
 test('an unbound host still permits a full artist tip and its exact room intent announcement', async () => {
   const { service, room, input, client } = setup();
-  const quoted = await service.quote(room, input);
+  await service.quote(room, input);
+  assert.equal(room.tipIntents, undefined);
+  const quoted = await service.quote(room, { ...input, intentId: shareIntent, shareInChat: true });
   assert.equal(quoted.host, zeroAddress);
   assert.equal(quoted.room, zeroHash);
   assert.equal(quoted.proof, '0x');
-  const id = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [address, input.intentId]));
+  const id = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [address, shareIntent]));
   client.getTransactionReceipt = async () => ({
     status: 'success',
     transactionHash: hash,
@@ -263,9 +285,9 @@ test('an unbound host still permits a full artist tip and its exact room intent 
     logs: [tipLog(zeroHash, zeroAddress, id)]
   });
   client.getBlock = async () => ({ number: 10n, hash });
-  await assert.rejects(() => service.notification({ hostId: 'other-room' }, { runtime: address, hash }), /does not belong/);
-  assert.match((await service.notification(room, { runtime: address, hash })).text, /Work/);
-  assert.equal(await service.notification(room, { runtime: address, hash }), null);
+  await assert.rejects(() => service.notification({ hostId: 'other-room' }, { runtime: address, hash, announcementKey }), /does not belong/);
+  assert.match((await service.notification(room, { runtime: address, hash, announcementKey })).text, /Work/);
+  assert.equal(await service.notification(room, { runtime: address, hash, announcementKey }), null);
 });
 
 test('native room announcements use the verified API extrinsic receipt and reject mismatches', async () => {
@@ -292,7 +314,7 @@ test('native room announcements use the verified API extrinsic receipt and rejec
     block: { number: 10, hash, index: 3 },
     logs: [tipLog(room.tipScope)]
   };
-  const input = { runtime: address, hash, nativeBlock: { number: 10, hash, index: 3 } };
+  const input = { runtime: address, hash, announcementKey, nativeBlock: { number: 10, hash, index: 3 } };
   const correct = globalThis.structuredClone(body);
   for (const mutation of [
     { hash: zeroHash },
@@ -324,6 +346,6 @@ test('native announcements require the configured service credential before call
       }
     }
   );
-  await assert.rejects(() => service.notification({}, { runtime: address, hash, nativeBlock: { number: 10 } }), /service credential/);
+  await assert.rejects(() => service.notification({}, { runtime: address, hash, announcementKey, nativeBlock: { number: 10 } }), /service credential/);
   assert.equal(called, false);
 });

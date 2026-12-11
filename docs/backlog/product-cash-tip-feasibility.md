@@ -1,5 +1,19 @@
 # Product CASH work-tip feasibility
 
+## Privacy and installed-Host qualification, 10 December 2026
+
+The source candidate exposes a read-only check in **About Dotify → Technical
+details → CASH compatibility** on a reported 0.31.x Product Host. Start it
+explicitly. It subscribes to the status of a newly generated, unused payment
+reference and unsubscribes on reply, timeout or closing the dialog. Record the
+build, Host software and displayed outcome. A typed unknown-reference response
+qualifies only this lookup. A delivered payment, integer units, beneficiary
+receipts and durable recovery still require a separately authorized rehearsal.
+The [rights and privacy research](../research/artist-rights-and-product-privacy-2026-12-10.md)
+defines the disclosure checks for that rehearsal. For the native public payment
+path, the [contribution design](../design/native-contributions.md#room-trust)
+documents opt-in Room announcements.
+
 ## New iPhone qualification target, 2026-11-20
 
 The [owner's screenshots](implementation/evidence/product-host-ios-031-2026-11-20.md)
