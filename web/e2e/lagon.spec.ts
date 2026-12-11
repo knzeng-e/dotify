@@ -7,6 +7,7 @@ for (const width of [320, 390, 768, 1440]) {
     await page.goto(fixture + '&ui=lagon', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
     await expect(page.getByTestId('track-card').first()).toBeVisible();
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(9, 14, 22)');
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: testInfo.outputPath('discover.png'), animations: 'disabled' });
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
