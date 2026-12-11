@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Dotify"><title>Dotify</title><defs>
+<linearGradient id="base" x2="0" y2="1"><stop stop-color="#020615"/><stop offset=".46" stop-color="#020615"/><stop offset="1" stop-color="#00172A"/></linearGradient>
+<radialGradient id="sky" cx="0" cy="0" r=".61"><stop stop-color="#530027"/><stop offset="1" stop-color="#530027" stop-opacity="0"/></radialGradient>
+<radialGradient id="floor" cx=".49" cy="1.055" r=".69" gradientTransform="translate(0 .52) scale(1 .48)"><stop stop-color="#03E5DD"/><stop offset=".195" stop-color="#03E5DD" stop-opacity=".77"/><stop offset=".58" stop-color="#037388" stop-opacity=".48"/><stop offset="1" stop-color="#037388" stop-opacity="0"/></radialGradient>
+<linearGradient id="ray"><stop stop-color="#03E5DD" stop-opacity="0"/><stop offset=".35" stop-color="#03E5DD" stop-opacity=".58"/><stop offset=".75" stop-color="#98FFF7"/><stop offset=".88" stop-color="#22FFE5"/><stop offset="1" stop-color="#03E5DD" stop-opacity="0"/></linearGradient>
+<linearGradient id="aura"><stop stop-color="#037388" stop-opacity="0"/><stop offset=".54" stop-color="#03E5DD" stop-opacity=".42"/><stop offset=".82" stop-color="#22FFE5"/><stop offset="1" stop-color="#037388" stop-opacity="0"/></linearGradient>
+<filter id="big" x="-.5" y="-.6" width="2" height="2.2" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="42"/></filter>
+<filter id="mid" x="-.25" y="-.4" width="1.5" height="1.8" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="11"/></filter>
+<filter id="tiny" x="-.2" y="-.2" width="1.4" height="1.4" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="3"/></filter></defs>
+<rect width="1024" height="1024" fill="url(#base)"/><rect width="1024" height="1024" fill="url(#sky)"/><rect width="1024" height="1024" fill="url(#floor)"/>
+<g fill="none">
+<path d="M36 716C228 1039 819 967 992 636" stroke="url(#aura)" stroke-width="70" opacity=".48" filter="url(#big)"/>
+<path d="M36 716C228 1039 819 967 992 636" stroke="url(#aura)" stroke-width="17" opacity=".82" filter="url(#mid)"/>
+<path d="M36 716C228 1039 819 967 992 636" stroke="url(#aura)" stroke-width="6" filter="url(#tiny)"/>
+<path d="M36 716C228 1039 819 967 992 636" stroke="url(#ray)" stroke-width="3.6"/></g><g transform="translate(512 475) scale(0.703) translate(-512 -512)"><linearGradient id="t0" gradientUnits="userSpaceOnUse" x1="512" y1="26" x2="512" y2="194"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="512" cy="110" rx="122" ry="84" transform="rotate(0 512 110)" fill="url(#t0)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><linearGradient id="t1" gradientUnits="userSpaceOnUse" x1="761.6775394063422" y1="254.15151717064032" x2="958.6064605936579" y2="367.8484828293597"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="860.142" cy="311" rx="122" ry="84" transform="rotate(60 860.142 311)" fill="url(#t1)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><linearGradient id="t2" gradientUnits="userSpaceOnUse" x1="761.6775394063422" y1="769.8484828293597" x2="958.6064605936579" y2="656.1515171706403"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="860.142" cy="713" rx="122" ry="84" transform="rotate(120 860.142 713)" fill="url(#t2)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><linearGradient id="t3" gradientUnits="userSpaceOnUse" x1="512" y1="998" x2="512" y2="830"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="512" cy="914" rx="122" ry="84" transform="rotate(180 512 914)" fill="url(#t3)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><linearGradient id="t4" gradientUnits="userSpaceOnUse" x1="262.32246059365787" y1="769.8484828293597" x2="65.39353940634217" y2="656.1515171706403"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="163.858" cy="713" rx="122" ry="84" transform="rotate(240 163.858 713)" fill="url(#t4)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><linearGradient id="t5" gradientUnits="userSpaceOnUse" x1="262.32246059365787" y1="254.15151717064032" x2="65.39353940634217" y2="367.8484828293597"><stop stop-color="#FF9CC6"/><stop offset=".075" stop-color="#FF559C"/><stop offset=".42" stop-color="#FF197E"/><stop offset=".72" stop-color="#E50065"/><stop offset="1" stop-color="#BC005C"/></linearGradient><ellipse cx="163.858" cy="311" rx="122" ry="84" transform="rotate(300 163.858 311)" fill="url(#t5)" stroke="#FF72AC" stroke-width="1.7" stroke-opacity=".44"/><path fill-rule="evenodd" transform="translate(512 512) scale(1.04 1) translate(-512 -512)" fill="#FBFDFF" stroke="#FBFDFF" stroke-linejoin="round" stroke-width="1" d="M553 233
+C590 233 611 278 611 319
+C611 373 581 414 532 447
+L543 504
+C602 502 639 540 639 585
+C639 624 614 654 573 669
+C587 741 569 791 508 791
+C464 791 438 768 438 739
+C438 716 454 700 476 700
+C497 700 514 715 514 735
+C514 755 498 769 478 768
+C485 774 497 775 510 775
+C557 775 566 734 555 674
+C464 690 385 640 385 558
+C385 490 428 446 500 398
+C481 306 503 233 553 233Z
+M517 387
+C552 362 583 329 583 301
+C583 287 576 279 565 279
+C535 279 508 333 517 387Z
+M516 459
+C457 502 427 537 427 585
+C427 641 485 670 552 656
+L533 548
+C509 550 487 569 487 595
+C487 610 494 621 508 630
+C511 633 510 636 506 635
+C478 628 461 609 461 583
+C461 546 488 515 525 507Z
+M552 548
+L571 650
+C592 638 604 620 604 598
+C604 572 582 551 552 548Z"/></g></svg>

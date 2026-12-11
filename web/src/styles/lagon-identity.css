@@ -1,0 +1,83 @@
+/* Local fonts keep the preview independent of a remote font response. */
+@font-face {
+  font-family: LagonManrope;
+  src: url('../assets/lagon/Manrope_400Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: LagonManrope;
+  src: url('../assets/lagon/Manrope_700Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: LagonPlayfair;
+  src: url('../assets/lagon/PlayfairDisplay_400Regular_Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+html[data-dotify-preview='lagon'] {
+  --font-interface: LagonManrope, 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols 2', system-ui, sans-serif;
+  --font-editorial: var(--font-interface);
+  --canvas: var(--lagon-night);
+  --surface: var(--lagon-panel);
+  --surface-soft: #1c2837;
+  --surface-cool: #172633;
+  --ink: var(--lagon-text);
+  --ink-soft: #c1ccda;
+  --muted: var(--lagon-muted);
+  --night: #101c29;
+  --night-raised: #192637;
+  --night-soft: #213446;
+  --action: var(--lagon-mint);
+  --action-hover: #adffec;
+  --action-soft: #70eed61c;
+  --line: #ffffff18;
+  --radius-sm: 0.875rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.5rem;
+  --focus: #a4fff3;
+}
+
+html[data-dotify-preview='lagon'] .app-shell .aura-bg { opacity: 0.22; }
+html[data-dotify-preview='lagon'] .topbar,
+html[data-dotify-preview='lagon'] .bottom-nav {
+  background: #090e16f5;
+  border-color: var(--line);
+}
+html[data-dotify-preview='lagon'] .brand {
+  width: 8.5rem;
+  max-width: 35vw;
+  background: url('../assets/lagon/dotify.svg') no-repeat left center / contain;
+}
+html[data-dotify-preview='lagon'] .brand > * { display: none; }
+html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: hidden; }
+html[data-dotify-preview='lagon'] .radar-logo {
+  background: url('../assets/lagon/logo.svg') center / contain no-repeat;
+}
+html[data-dotify-preview='lagon'] .desktop-nav-item[data-active='true'],
+html[data-dotify-preview='lagon'] .bottom-nav-item[data-active='true'] { color: var(--action); }
+html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet) {
+  background: linear-gradient(160deg, #182535, #101925 66%);
+  border: 1px solid #ffffff20;
+  box-shadow: 0 24px 80px #0008;
+}
+@media (max-width: 768px) {
+  html[data-dotify-preview='lagon'] .brand { width: 6.9375rem; }
+  html[data-dotify-preview='lagon'] .artist-portal-topbar .brand {
+    width: 2.5rem;
+    background-image: url('../assets/lagon/logo.svg');
+  }
+}
+@media (max-width: 380px) {
+  html[data-dotify-preview='lagon'] .brand { width: 6.125rem; }
+}
+@media (forced-colors: active) {
+  html[data-dotify-preview='lagon'] .brand { background: none; }
+  html[data-dotify-preview='lagon'] .brand > .brand-mark { display: block; }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: visible; }
+}
