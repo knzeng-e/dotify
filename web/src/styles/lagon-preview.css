@@ -1,5 +1,6 @@
 @import './lagon-identity.css';
 @import './lagon-player.css';
+@import './lagon-discovery.css';
 
 /* Lagon v5 — local colour and material study. No transport layout overrides. */
 html[data-dotify-preview='lagon'] {
@@ -15,7 +16,7 @@ html[data-dotify-preview='lagon'] {
 }
 
 /* Scope these surfaces to the real solo invitation and room dialogs only. */
-html[data-dotify-preview='lagon'] :is(.solo-room-invite, .create-room-modal, .join-room-modal) button.primary-action:enabled {
+html[data-dotify-preview='lagon'] :is(.solo-room-invite, .create-room-modal, .join-room-modal, .lagon-hero) button.primary-action:enabled {
   color: #f6fffe;
   text-shadow: 0 1px 3px #0018218c;
   border: 1px solid transparent;

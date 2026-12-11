@@ -1,3 +1,5 @@
+import { lagonEnabled } from '../app/lagon';
+import { LagonDiscovery } from '../components/LagonDiscovery';
 import { ArrowRight, Radio } from 'lucide-react';
 import type { MutableRefObject } from 'react';
 
@@ -15,6 +17,7 @@ type ListenViewProps = {
   onClearRecent: () => void;
   catalogStatus: string;
   openRooms: OpenRoom[];
+  currentRoomId?: string;
   journey: MutableRefObject<CatalogJourney>;
   selectedTrackId: string;
   catalogAccessByTrackId: Record<string, boolean>;
@@ -35,6 +38,7 @@ export function ListenView({
   onClearRecent,
   catalogStatus,
   openRooms,
+  currentRoomId,
   journey,
   selectedTrackId,
   catalogAccessByTrackId,
@@ -123,16 +127,20 @@ export function ListenView({
 
   return (
     <section className='listen-home listen-home-focused' data-live={openRooms.length > 0} aria-labelledby='now-title'>
-      <header className='now-intro'>
-        <div>
-          <h1 id='now-title'>Listen together.</h1>
-          <p className='now-intro-copy'>Open a room, share the link, and your people hear what you hear. Joining never needs an account.</p>
-        </div>
-        <button className='primary-action' type='button' onClick={() => onStartRoom()}>
-          <Radio size={17} />
-          Open a room
-        </button>
-      </header>
+      {lagonEnabled ? (
+        <LagonDiscovery rooms={openRooms} currentRoomId={currentRoomId} onJoinRoom={onJoinRoom} onStartRoom={() => onStartRoom()} />
+      ) : (
+        <header className='now-intro'>
+          <div>
+            <h1 id='now-title'>Listen together.</h1>
+            <p className='now-intro-copy'>Open a room, share the link, and your people hear what you hear. Joining never needs an account.</p>
+          </div>
+          <button className='primary-action' type='button' onClick={() => onStartRoom()}>
+            <Radio size={17} />
+            Open a room
+          </button>
+        </header>
+      )}
 
       {/* Live rooms lead in the document, not only visually, when people are listening. */}
       {openRooms.length > 0 && liveSection}
