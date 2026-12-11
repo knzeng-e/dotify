@@ -1,4 +1,5 @@
 @import './lagon-identity.css';
+@import './lagon-player.css';
 
 /* Lagon v5 — local colour and material study. No transport layout overrides. */
 html[data-dotify-preview='lagon'] {

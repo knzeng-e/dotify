@@ -1,3 +1,4 @@
+import { lagonEnabled } from '../app/lagon';
 import { Info, ListMusic, Pause, Play, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import type { PlaybackControls } from '../hooks/usePlayback';
@@ -21,6 +22,7 @@ export function PlayerTransport({
 }) {
   const { transport } = playback;
   const immersive = Boolean(onOpenQueue);
+  const inlineModes = lagonEnabled && immersive && !listener;
   const shuffle = (
     <button
       className='transport-secondary'
@@ -70,6 +72,7 @@ export function PlayerTransport({
         <span>{formatTime(duration)}</span>
       </div>
       <div className='transport-cluster' role='group' aria-label={listener ? 'Your listening' : 'Track navigation'} data-listener={listener || undefined}>
+        {inlineModes && shuffle}
         {!listener && (
           <>
             <button
@@ -114,6 +117,7 @@ export function PlayerTransport({
             </button>
           </>
         )}
+        {inlineModes && repeat}
       </div>
       <div className='transport-actions' role='group' aria-label='Secondary playback controls'>
         {onOpenDetails && (
@@ -121,8 +125,8 @@ export function PlayerTransport({
             <Info size={18} />
           </button>
         )}
-        {!listener && shuffle}
-        {!listener && repeat}
+        {!listener && !inlineModes && shuffle}
+        {!listener && !inlineModes && repeat}
         {onOpenQueue && (
           <button
             type='button'
