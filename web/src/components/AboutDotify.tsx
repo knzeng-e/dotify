@@ -2,12 +2,18 @@ import { useProductHostInfo } from '../features/productHost/useProductHostInfo';
 import { resolveProductHostConfig } from '../features/productHost/productHost';
 import { streamingMediaSource } from '../features/catalog/streamingMediaSource';
 import { Check, Copy, Info, X } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AudioFailureDiagnostics } from './AudioFailureDiagnostics';
 import { CashStatusCheck } from './CashStatusCheck';
 import { Dialog } from './Dialog';
 
-const hostMode = resolveProductHostConfig(import.meta.env).mode;
+const hostConfig = resolveProductHostConfig(import.meta.env);
+const hostMode = hostConfig.mode;
+const cashTrialDigest = import.meta.env.MODE === 'product-devnet' ? import.meta.env.VITE_DOTIFY_CASH_TRIAL_DIGEST : undefined;
+const CashDirectTrial =
+  import.meta.env.MODE === 'product-devnet' && import.meta.env.VITE_DOTIFY_CASH_TRIAL_DIGEST && /^[a-f0-9]{64}$/.test(cashTrialDigest)
+    ? lazy(() => import('./CashDirectTrial').then(module => ({ default: module.CashDirectTrial })))
+    : null;
 
 function productVersion(): string | null {
   try {
@@ -135,6 +141,15 @@ export function AboutDotify() {
                   : 'Version and compatibility only. For a listening problem, use Copy support report above.'}
             </p>
             {hostMode !== 'off' && hostSoftware?.status === 'reported' && /^0\.31\.\d+$/.test(hostSoftware.runtimeVersion ?? '') && <CashStatusCheck />}
+            {CashDirectTrial &&
+              hostMode !== 'off' &&
+              hostSoftware?.status === 'reported' &&
+              hostSoftware.platform === 'Ios' &&
+              /^0\.31\.\d+$/.test(hostSoftware.runtimeVersion ?? '') && (
+                <Suspense fallback={<p role='status'>Opening the CASH trial…</p>}>
+                  <CashDirectTrial digest={cashTrialDigest} product={hostConfig.productId} />
+                </Suspense>
+              )}
           </details>
         </Dialog>
       )}

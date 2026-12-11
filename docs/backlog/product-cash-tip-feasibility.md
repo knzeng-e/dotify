@@ -1,5 +1,21 @@
 # Product CASH work-tip feasibility
 
+## Product payment direction, 11 December 2026
+
+CASH is the intended default for listener payments in a Product Host once the
+specific flow is qualified. A conventional browser outside a Product Host can
+offer native PAS or DOT when the artist enables that option. An unavailable
+CASH flow should show its condition and point to a compatible Host.
+
+For the first funded rehearsal, qualify a direct gift to one consenting test
+recipient. The iPhone owner reported the unused-reference result on the
+0.1.96 rollout path. Preserve the observed app and runtime versions in the
+funded trial record. The [direct gift rehearsal](../operations/product-devnet-deployment.md#direct-cash-rehearsal)
+defines the build, private file and recovery steps. The operator must identify
+the unit shown at Host confirmation and confirm the recipient's actual receipt.
+A split and a paid listening grant each need their own settlement evidence.
+[Paid listening qualification](product-cash-access-settlement.md)
+
 ## Privacy and installed-Host qualification, 10 December 2026
 
 The source candidate exposes a read-only check in **About Dotify → Technical
