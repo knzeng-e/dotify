@@ -1,5 +1,15 @@
 # Deploy Dotify To Product DevNet
 
+## Studio 0.1.96 candidate
+
+The Product manifest reserves **0.1.96** for the Studio agreements, private
+rights files and read-only CASH check merged in #529. Version 0.1.95 and its
+device acceptance refer to the earlier delivery. Package 0.1.96 from the
+reviewed delivery commit and follow the
+[signaling-first rollout](deployment-configuration.md#studio-support-agreements-and-room-privacy).
+Record the new CID and executable readback before collecting iPhone results
+under [#406](../backlog/product-cash-tip-feasibility.md).
+
 ## Studio version reconciliation
 
 The 5 December Devnet deployment of Product **0.1.94** was built from frozen
@@ -10,7 +20,7 @@ The [owner's publication and listening result](../backlog/implementation/evidenc
 applies to that build. Its packaging commit was cut from the #519 merge while
 `dev` subsequently merged the parallel 0.1.93 packaging change in #518.
 
-The `dev` manifest now reserves **0.1.95** for the next candidate, which includes
+The 0.1.95 manifest reserved a new version for the candidate, which included
 changes made since the accepted 0.1.94 build. Freeze and test the exact delivery
 commit, record the candidate artifact CID, then read back the final Bulletin
 CID and DotNS executable version after any authorized publication. Record
