@@ -123,7 +123,7 @@ export function CatalogBrowser({
   return (
     <div className='catalog-browser'>
       <div className='catalog-browser-tools'>
-        <MusicSearchField label='Find a track or artist' clearLabel='Clear music search' value={query} onChange={setQuery} />
+        <MusicSearchField id='catalog-search' label='Find a track or artist' clearLabel='Clear music search' value={query} onChange={setQuery} />
         <div className='catalog-browse-actions'>
           <button
             className='catalog-view-toggle'

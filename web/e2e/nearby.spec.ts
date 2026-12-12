@@ -15,10 +15,14 @@ async function openHost(context: BrowserContext, visibility?: 'Nearby' | 'Everyo
   await host.getByRole('tab', { name: /People/ }).click();
   return host;
 }
-async function editVisibility(host: Page, mode: 'Nearby' | 'Everyone' | 'Link only') {
+async function editVisibility(host: Page, mode: 'Nearby' | 'Everyone' | 'Link only', name?: string) {
   await host.getByRole('button', { name: /Who can find this room/ }).click();
   const dialog = host.getByRole('dialog', { name: 'Who can find this room?' });
   await dialog.getByRole('radio', { name: mode, exact: true }).check();
+  if (name) {
+    await dialog.getByText('Room name and invitation', { exact: true }).click();
+    await dialog.getByLabel('Room name (optional)', { exact: true }).fill(name);
+  }
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
 }
 async function rooms(page: Page) {
@@ -67,6 +71,9 @@ test('automatic radar finds a later nearby publication, then joins real guest au
     // A scoped push finds the host before the next 15-second refresh.
     await expect(radar.getByRole('heading', { name: title })).toBeVisible({ timeout: 3000 });
     await expect(radar.locator('.discovery-distance')).toHaveText('≈ 0-5 km');
+    await guest.getByRole('button', { name: 'Music', exact: true }).click();
+    await expect(guest.locator('.home-room-card')).toContainText('Radar host');
+    await guest.getByRole('button', { name: 'All rooms', exact: true }).click();
     expect((await new AxeBuilder({ page: guest }).include('.room-radar').analyze()).violations).toEqual([]);
     await guest.screenshot({ path: testInfo.outputPath('radar-mobile.png'), fullPage: true });
     await guest.setViewportSize({ width: 1440, height: 1000 });
@@ -300,7 +307,8 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     await openHost(otherContext, 'Everyone');
     const guest = await guestContext.newPage();
     await guest.goto('/?e2eRoom=listener');
-    await guest.getByRole('button', { name: 'Rooms', exact: true }).click();
+    await expect(guest.locator('.home-room-card:enabled')).toHaveCount(2);
+    await guest.getByRole('button', { name: 'All rooms', exact: true }).click();
     await guest.getByRole('button', { name: 'Join by link', exact: true }).click();
     await guest.getByLabel('Room code or link').fill(hostRoomCode);
     await guest.getByRole('button', { name: 'Join', exact: true }).first().click();
@@ -434,15 +442,65 @@ test('room identity and reversible Hide update live without another scan', async
       .click();
     await radar.getByRole('button', { name: 'Hide', exact: true }).click();
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toHaveCount(0);
+    await observer.getByRole('button', { name: 'Music', exact: true }).click();
+    await expect(observer.locator('.listen-home')).not.toContainText('Escale à Libreville');
+    await rooms(observer);
     await radar.getByRole('button', { name: 'Hidden rooms (1)' }).click();
     await observer.getByRole('button', { name: 'Show again', exact: true }).click();
     await observer.keyboard.press('Escape');
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toBeVisible();
+    await observer.getByRole('button', { name: 'Music', exact: true }).click();
+    await expect(observer.locator('.lagon-hero h1')).toHaveText('Escale à Libreville');
+    await expect(observer.locator('.lagon-hero')).toContainText('Découvertes et discussion');
+    await expect(observer.locator('.home-room-card').filter({ hasText: 'Escale à Libreville' })).toBeEnabled();
+    await observer.getByRole('button', { name: 'All rooms', exact: true }).click();
     await host.getByRole('button', { name: 'Close room', exact: true }).click();
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toBeVisible();
     await host.getByRole('button', { name: 'Close room and stop', exact: true }).click();
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toHaveCount(0, { timeout: 3000 });
   } finally {
     await Promise.allSettled([hostContext.close(), observerContext.close()]);
+  }
+});
+
+test('Lagon home follows Worldwide visibility and joins from a live card without opening the radar', async ({ browser }, info) => {
+  test.setTimeout(60_000);
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  try {
+    const host = await openHost(hostContext);
+    const guest = await guestContext.newPage();
+    await guest.goto('/?e2eRoom=listener');
+    const live = guest.getByRole('region', { name: 'Live rooms' });
+    const hero = guest.locator('.lagon-hero');
+    const card = live.getByRole('button', { name: /Join .*Soleil de minuit .*Radar host .*1 listening/ });
+    await expect(hero).toContainText('Listen together.');
+    await expect(card).toHaveCount(0);
+    await editVisibility(host, 'Everyone', 'Soleil de minuit');
+    await expect(card).toBeVisible();
+    await expect(hero.locator('h1')).toHaveText('Soleil de minuit');
+    await expect(hero.locator('.lagon-now')).toContainText(title);
+    await expect(hero.getByRole('button', { name: 'Join the room' })).toBeEnabled();
+    expect((await new AxeBuilder({ page: guest }).include('.lagon-hero').include('.live-section').analyze()).violations).toEqual([]);
+    await guest.evaluate(() => document.fonts.ready);
+    for (const width of [1440, 390, 320]) {
+      await guest.setViewportSize({ width, height: 844 });
+      await expect(guest.locator('html')).toHaveJSProperty('scrollWidth', width);
+      expect((await live.boundingBox())!.y).toBeLessThan((await guest.locator('.catalogue-section').boundingBox())!.y);
+      await guest.screenshot({ path: info.outputPath(`live-${width}.png`), animations: 'disabled' });
+    }
+    await guest.getByRole('button', { name: 'Search music' }).click();
+    await expect(guest.getByRole('searchbox', { name: 'Find a track or artist' })).toBeFocused();
+    await editVisibility(host, 'Link only');
+    await expect(card).toHaveCount(0);
+    await expect(guest.locator('.listen-home')).not.toContainText('Soleil de minuit');
+    await editVisibility(host, 'Everyone');
+    await card.click();
+    await guest.getByLabel('Your name or nickname').fill('Home guest');
+    await guest.getByRole('button', { name: 'Join room', exact: true }).click();
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(0);
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
   }
 });
