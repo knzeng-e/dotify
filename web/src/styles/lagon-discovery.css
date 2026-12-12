@@ -166,7 +166,7 @@ html[data-dotify-preview='lagon'] .home-room-host { overflow-wrap: anywhere; col
 }
 @media (max-width: 768px) {
   html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='row']:has(.catalogue-card) {
-    grid-auto-columns: clamp(9.25rem, 44vw, 13rem);
+    grid-auto-columns: clamp(10rem, 44vw, 13rem);
     scroll-snap-type: x proximity;
   }
 }
