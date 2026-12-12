@@ -1,33 +1,40 @@
-import { Headphones, Radio } from 'lucide-react';
-import { roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
-import type { OpenRoom } from '../shared/types';
+import { AudioLines, Headphones, Radio } from 'lucide-react';
+import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import { CoverImage } from './CoverImage';
-import { AvatarStack, roomPresenceNames } from './Presence';
+import { DiscoveryAvatars } from './Presence';
 
 interface DiscoveryProps {
-  rooms: OpenRoom[];
+  featured?: LiveRoom;
   currentRoomId?: string;
   onJoinRoom: (id: string) => void;
   onStartRoom: () => void;
+  joining: boolean;
 }
 
-// The public list is already scoped by the session. A private room can be
-// resumed by its participant without exposing its metadata to discovery.
-export function LagonDiscovery({ rooms, currentRoomId, onJoinRoom, onStartRoom }: DiscoveryProps) {
-  const featured = currentRoomId ? undefined : rooms.find(room => !room.isFull && room.hostConnected !== false);
+function RoomTitle({ name }: { name: string }) {
+  const split = name.lastIndexOf(' ');
+  return split < 1 ? (
+    name
+  ) : (
+    <>
+      {name.slice(0, split)} <em>{name.slice(split + 1)}</em>
+    </>
+  );
+}
+
+export function LagonDiscovery({ featured, currentRoomId, onJoinRoom, onStartRoom, joining }: DiscoveryProps) {
   const target = currentRoomId || featured?.roomId;
-  const host = featured && roomHostDisplayName(featured.hostName);
   return (
-    <header className='now-intro lagon-hero'>
+    <header className='now-intro lagon-hero' data-featured={!!featured}>
       <div className='lagon-lead'>
         <span className='lagon-kicker'>
-          <i />
-          <i />
-          <i />
+          <AudioLines size={22} aria-hidden='true' />
           {currentRoomId ? 'Your room' : featured ? 'Live room' : 'Discover'}
         </span>
         <h1 id='now-title'>
-          {featured?.title?.trim() || (
+          {featured ? (
+            <RoomTitle name={featured.name} />
+          ) : (
             <>
               Listen <em>together.</em>
             </>
@@ -37,36 +44,33 @@ export function LagonDiscovery({ rooms, currentRoomId, onJoinRoom, onStartRoom }
           {currentRoomId
             ? 'Keep listening while you explore.'
             : featured
-              ? host
-                ? 'Hosted by ' + host
-                : 'Join the conversation and hear what’s playing.'
+              ? featured.invitation || `Hosted by ${featured.host}`
               : 'Open a room, share the link, and your people hear what you hear. Joining never needs an account.'}
         </p>
         <div className='lagon-invite'>
-          <button type='button' className='primary-action' onClick={() => (target ? onJoinRoom(target) : onStartRoom())}>
+          <button type='button' className='primary-action' disabled={joining} onClick={() => (target ? onJoinRoom(target) : onStartRoom())}>
             {target ? <Headphones size={19} /> : <Radio size={19} />}
             {currentRoomId ? 'Resume room view' : featured ? 'Join the room' : 'Open a room'}
           </button>
           {featured && (
-            <button type='button' className='secondary-action' onClick={onStartRoom}>
-              Open a room
-            </button>
-          )}
-          {featured && (
             <span className='lagon-presence'>
-              <AvatarStack names={roomPresenceNames(featured.hostName, featured.listenerCount, featured.roomId)} max={3} size={26} />
-              {roomPresenceCount(featured.listenerCount, true)} here
+              <DiscoveryAvatars host={featured.host} count={featured.count} />
+              <span>
+                {featured.invitation && <strong>{featured.host} · </strong>}
+                {featured.presenceLabel}
+              </span>
             </span>
           )}
         </div>
       </div>
-      {featured?.track && (
+      {featured && (
         <div className='lagon-now'>
-          <CoverImage src={featured.track.imageRef} alt='' fallbackLabel={featured.track.title} />
+          <CoverImage src={featured.imageRef} alt='' fallbackLabel={featured.title} sizes='48px' />
           <div>
-            <strong>{featured.track.title}</strong>
-            <span>{featured.track.artist}</span>
+            <strong>{featured.title}</strong>
+            <span>{featured.artist}</span>
           </div>
+          <AudioLines size={22} aria-hidden='true' />
         </div>
       )}
     </header>

@@ -5,14 +5,15 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { CoverImage } from '../components/CoverImage';
 import { TrackArtworkButton } from '../components/TrackArtworkButton';
 import { catalogAccessAriaLabel, normalizeDisplayText } from '../shared/utils/format';
-import { AvatarStack, roomPresenceNames } from '../components/Presence';
-import { roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
-import type { CatalogTrack, OpenRoom, SocketStatus } from '../shared/types';
+import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
+import { DiscoveryAvatars } from '../components/Presence';
+import { roomHostDisplayName } from '../features/rooms/roomState';
+import type { CatalogTrack, SocketStatus } from '../shared/types';
 
 type ArtistProfileViewProps = {
   artistName: string;
   catalogTracks: CatalogTrack[];
-  openRooms: OpenRoom[];
+  openRooms: LiveRoom[];
   catalogAccessByTrackId: Record<string, boolean>;
   nativePaymentSymbol: string;
   onBack: () => void;
@@ -62,11 +63,11 @@ export function ArtistProfileView({
   const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
   const displayArtistName = normalizeDisplayText(artistName);
   const artistTracks = useMemo(() => catalogTracks.filter(track => track.artist === artistName), [artistName, catalogTracks]);
-  const liveRooms = useMemo(() => openRooms.filter(room => room.track?.artist === artistName), [artistName, openRooms]);
+  const liveRooms = useMemo(() => openRooms.filter(room => room.artist === artistName), [artistName, openRooms]);
   const leadTrack = artistTracks[0];
   // Honesty rule: only show stats backed by real data. Track count comes from
   // the on-chain registry; there is no follower system yet, so none is shown.
-  const activeListeners = liveRooms.reduce((total, room) => total + roomPresenceCount(room.listenerCount, true), 0);
+  const activeListeners = liveRooms.some(room => room.count === null) ? 0 : liveRooms.reduce((total, room) => total + (room.count ?? 0), 0);
   const canPlay = (track: CatalogTrack) => !roomGuest && track.active !== false && (track.accessMode === 'free' || catalogAccessByTrackId[track.id] === true);
   const activateTrack = (track: CatalogTrack) => (canPlay(track) ? onPlayTrack(track) : onOpenTrack(track));
 
@@ -157,21 +158,21 @@ export function ArtistProfileView({
             <h2 id='artist-live-title'>Rooms visible to you</h2>
             <div className='artist-live-list'>
               {liveRooms.map(room => {
-                const hostDisplayName = roomHostDisplayName(room.hostName);
+                const hostDisplayName = roomHostDisplayName(room.host);
                 return (
-                  <button className='artist-live-room' type='button' key={room.roomId} onClick={() => onJoinRoom(room.roomId)} disabled={room.isFull}>
+                  <button className='artist-live-room' type='button' key={room.roomId} onClick={() => onJoinRoom(room.roomId)} disabled={!!room.unavailable}>
                     <span>
-                      <strong>{room.track?.title ?? 'Audio session'}</strong>
+                      <strong>{room.name}</strong>
                       <small>
                         <span className='live-dot' data-online={socketStatus === 'online'} aria-hidden='true' />{' '}
                         {hostDisplayName ? `${hostDisplayName} hosts` : 'Live listening room'}
                       </small>
                       <span className='home-room-presence'>
-                        <AvatarStack names={roomPresenceNames(room.hostName, room.listenerCount, room.roomId)} max={4} size={24} />
-                        <small>{roomPresenceCount(room.listenerCount, true)} listening</small>
+                        <DiscoveryAvatars host={room.host} count={room.count} max={4} />
+                        <small>{room.presenceLabel}</small>
                       </span>
                     </span>
-                    <span className='artist-live-pill'>{room.isFull ? 'Full' : 'Join'}</span>
+                    <span className='artist-live-pill'>{room.unavailable ?? 'Join'}</span>
                   </button>
                 );
               })}

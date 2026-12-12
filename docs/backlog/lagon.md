@@ -9,6 +9,28 @@ The source decision, deployment and device acceptance are separate. Keep #532
 open for physical Web and Product review with two listeners, including narrow
 screens, the keyboard and reconnects.
 
+## Live discovery on Music
+
+While outside a Room, Music uses the same scoped Nearby and Worldwide results
+as the radar. The first joinable Room leads the page. Up to four listings
+appear above the catalogue, with joinable Rooms first. **All rooms** opens
+the complete radar with Hide and Report. Full and
+reconnecting Rooms remain visible with their status and cannot be joined.
+An empty result puts the catalogue first. Artist pages filter the same
+listings by the artist on the current track.
+
+Only the host name and the available presence count or range are public in
+the people preview. Other avatars are anonymous marks. The Room name and
+invitation are optional. Without them the title and host identify the session.
+Link-only Rooms stay out of discovery. During a session Music offers My room
+and Resume room view without starting another location search.
+
+Check on two devices. Keep Music open on the guest device. Change the host
+visibility from Link only to Everyone, confirm the invitation and live card
+appear, then return to Link only and confirm both disappear. Repeat with
+Nearby inside the selected range. Check Hide and Show again from All rooms.
+Join from the card and return from Music without interrupting playback.
+
 ## Compare the two interfaces
 
 Use the same local configuration, catalogue and device size for each run.
@@ -32,12 +54,20 @@ With the repository's Playwright browsers and test prerequisites installed, run 
 
 ```sh
 npx playwright test e2e/lagon.spec.ts
+npm run test:nearby
 npx playwright test e2e/design-surfaces.spec.ts e2e/catalog-journey.spec.ts e2e/room-workspace.spec.ts e2e/artist-gift.spec.ts e2e/artist-publish.spec.ts
 npx playwright test e2e/room-continuity.spec.ts
 ```
 
 The room check needs a working WebRTC route. A moving host clock alone does not demonstrate guest audio. Retain the device, browser, revision and any interruptions observed for both Web and Product before changing the default.
 
-## Mobile review
+## Browser review
+
+At [38aabacb](https://github.com/knzeng-e/dotify/commit/38aabacb901bd728bf47e30333adacd1fbea452f),
+two local Chromium sessions exercised a single Worldwide Room with a
+synthetic track. Compare the [390 px invitation](implementation/evidence/assets/lagon-532/live-390.png)
+and [1440 px invitation](implementation/evidence/assets/lagon-532/live-1440.png).
+The host chose the Room name in the test. The Product device check remains open.
+
 
 Chromium at 390 CSS pixels with synthetic titles and participants. See the [discovery view](implementation/evidence/assets/lagon-532/discover.png), [solo player](implementation/evidence/assets/lagon-532/solo.png) and [host conversation](implementation/evidence/assets/lagon-532/room.png). These captures document presentation only. The solo capture includes scrollable content.
