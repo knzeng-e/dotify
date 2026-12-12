@@ -52,15 +52,13 @@ request outcome. Raw Host errors stay out of the trial display and record.
 The Host receives the payment destination when the user requests approval.
 The rehearsal grants no listening access and emits no Room announcement.
 
-## Studio 0.1.96 candidate
+## Lagon 0.1.100 candidate
 
-The Product manifest reserves **0.1.96** for the Studio agreements, private
-rights files and read-only CASH check merged in #529. Version 0.1.95 and its
-device acceptance refer to the earlier delivery. Package 0.1.96 from the
-reviewed delivery commit and follow the
-[signaling-first rollout](deployment-configuration.md#studio-support-agreements-and-room-privacy).
-Record the new CID and executable readback before collecting iPhone results
-under [#406](../backlog/product-cash-tip-feasibility.md).
+The manifest reserves **0.1.100** for the [Lagon default](deployment-configuration.md#lagon-interface-532)
+and CASH request diagnostics. Versions 0.1.97 through 0.1.99 were separate
+rehearsal builds after Studio 0.1.96. Record the merged source, new CID and
+executable readback before collecting device results. The rehearsal above
+requires its own approved file. Deployment alone never initiates a payment.
 
 ## Studio version reconciliation
 

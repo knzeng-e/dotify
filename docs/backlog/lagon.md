@@ -1,10 +1,13 @@
 # Lagon listening interface
 
-[Issue #532](https://github.com/knzeng-e/dotify/issues/532) tracks an opt-in React presentation of the six-dot identity. Keep the current playback providers mounted during discovery, room chat and artist navigation. Explicit dismissal, closing a room and losing access retain their existing semantics.
+[Issue #532](https://github.com/knzeng-e/dotify/issues/532) tracks the React presentation of the six-dot identity. Keep the current playback providers mounted during discovery, room chat and artist navigation. Explicit dismissal, closing a room and losing access retain their existing semantics.
 
 Review controls, identity, player, discovery, rooms and artist/account surfaces in that order. The existing access policy, room permissions, presence, wallet and contribution state remain authoritative. Do not add a sample catalogue or synthesize people. Keep account, volume, queue, price, error recovery and accessibility controls available even when they take space beyond the design reference.
 
-Acceptance requires matching reference and preview journeys, narrow-screen and keyboard checks, and a separate physical Web and Product review before enabling the design by default. This is a candidate with no deployment.
+On 12 December 2026 the owner selected Lagon as the Web and Product default.
+The source decision, deployment and device acceptance are separate. Keep #532
+open for physical Web and Product review with two listeners, including narrow
+screens, the keyboard and reconnects.
 
 ## Compare the two interfaces
 
@@ -16,7 +19,7 @@ npm ci
 npm run dev:listen
 ```
 
-Open [the ordinary interface](http://localhost:5273/) and [Lagon](http://localhost:5273/?ui=lagon) separately. The query applies at startup in development only. No preference is stored. To include deep links or exercise a packaged build, use the [build flag](../operations/deployment-configuration.md#lagon-interface-preview-532).
+Open [Lagon](http://localhost:5273/) and [the classic layout](http://localhost:5273/?ui=classic) separately. The query applies at startup in development only. No preference is stored. Both share the new icons and local font package. Follow the [packaged client checks](../operations/deployment-configuration.md#lagon-interface-532) for deep links.
 
 ## Review the listening journey
 
@@ -29,7 +32,7 @@ With the repository's Playwright browsers and test prerequisites installed, run 
 
 ```sh
 npx playwright test e2e/lagon.spec.ts
-VITE_DOTIFY_LAGON_PREVIEW=1 npx playwright test e2e/design-surfaces.spec.ts e2e/catalog-journey.spec.ts e2e/room-workspace.spec.ts e2e/artist-gift.spec.ts e2e/artist-publish.spec.ts
+npx playwright test e2e/design-surfaces.spec.ts e2e/catalog-journey.spec.ts e2e/room-workspace.spec.ts e2e/artist-gift.spec.ts e2e/artist-publish.spec.ts
 npx playwright test e2e/room-continuity.spec.ts
 ```
 

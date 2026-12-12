@@ -8,7 +8,7 @@ export default defineConfig({
     command: 'npm run dev:qualification',
     url: 'http://127.0.0.1:5278',
     reuseExistingServer: false,
-    env: { DOTIFY_E2E_LOCAL_FONTS: 'true', VITE_E2E_CLASSIC_UNLOCK: 'false', VITE_E2E_ARTIST_PUBLISH: 'false', VITE_E2E_ROOM_JOIN: 'false' }
+    env: { VITE_E2E_CLASSIC_UNLOCK: 'false', VITE_E2E_ARTIST_PUBLISH: 'false', VITE_E2E_ROOM_JOIN: 'false' }
   },
   use: { baseURL: 'http://127.0.0.1:5278', trace: 'retain-on-failure' },
   projects: [

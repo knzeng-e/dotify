@@ -8,14 +8,9 @@ import { AppProviders } from './app/providers';
 import './styles/index.css';
 import './styles/nearby.css';
 import './styles/form-viewport.css';
+import './styles/lagon-preview.css';
 
-// Preview only. Opt in on initial load without persisting a preference.
-if (lagonEnabled) {
-  document.documentElement.dataset.dotifyPreview = 'lagon';
-  void import('./app/lagonTheme').catch(() => {
-    delete document.documentElement.dataset.dotifyPreview;
-  });
-}
+if (lagonEnabled) document.documentElement.dataset.dotifyPreview = 'lagon';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -1,4 +1,4 @@
-/* Local fonts keep the preview independent of a remote font response. */
+/* Local fonts keep the interface independent of a remote font response. */
 @font-face {
   font-family: LagonManrope;
   src: url('../assets/lagon/Manrope_400Regular.ttf') format('truetype');
