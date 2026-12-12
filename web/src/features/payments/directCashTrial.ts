@@ -161,7 +161,7 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
       try {
         subscription = payment.subscribePaymentStatus(saved.id, status => {
           if (finished) return;
-          switch (status.tag) {
+          switch (status?.tag) {
             case 'Processing':
               onStatus({ status: 'processing' });
               return;
@@ -172,7 +172,7 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
               finish({ status: 'host-failed' });
               return;
             case 'ClaimedPartially': {
-              const amount = status.value.actualClaimed;
+              const amount = status.value?.actualClaimed;
               if (typeof amount === 'bigint' && amount >= 0n && amount < BigInt(saved.amount)) {
                 finish({ status: 'partial', reportedUnits: amount.toString() });
                 return;

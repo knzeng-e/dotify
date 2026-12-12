@@ -6,6 +6,9 @@ it('qualifies only the typed unknown-reference result and releases synchronous s
   const ids = new Set<string>();
   for (const [reason, result] of [
     [{ tag: 'Domain', value: { tag: 'V1', value: { tag: 'PaymentNotFound' } } }, 'unknown-reference'],
+    [{ tag: 'PaymentNotFound' }, 'inconclusive'],
+    [{ tag: 'Domain', value: { tag: 'V2', value: { tag: 'PaymentNotFound' } } }, 'inconclusive'],
+    [{ tag: 'Domain', value: { tag: 'V1', value: { tag: 'Denied' } } }, 'inconclusive'],
     [{ tag: 'Denied' }, 'denied'],
     [{ tag: 'Unsupported' }, 'unsupported'],
     [{ tag: 'HostFailure', value: { reason: 'sensitive device information' } }, 'inconclusive']
@@ -19,8 +22,8 @@ it('qualifies only the typed unknown-reference result and releases synchronous s
       })
     ).resolves.toBe(result);
   }
-  expect(unsubscribe).toHaveBeenCalledTimes(4);
-  expect(ids.size).toBe(4);
+  expect(unsubscribe).toHaveBeenCalledTimes(7);
+  expect(ids.size).toBe(7);
 });
 it('releases an unresponsive subscription and skips work after closing', async () => {
   const unsubscribe = vi.fn();
