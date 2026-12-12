@@ -1,12 +1,35 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
-import { openCashTrial, readCashTrial, type CashTrialObservation, type CashTrialPlan } from '../features/payments/directCashTrial';
+import {
+  openCashTrial,
+  readCashTrial,
+  type CashTrialObservation,
+  type CashTrialPlan,
+  type CashTrialRequestOutcome,
+  type CashTrialStatus
+} from '../features/payments/directCashTrial';
 import './CashDirectTrial.css';
 
-const outcome = {
+const requestDescriptions: Record<CashTrialRequestOutcome, string> = {
+  accepted: 'The Host acknowledged the payment request.',
+  rejected: 'The Host reports that payment approval was refused.',
+  denied: 'The Host denied the payment request.',
+  unsupported: 'This Host does not support payment requests.',
+  'balance-low': 'The Host reports insufficient CASH for the request.',
+  'invalid-amount': 'The Host rejected the amount in the request.',
+  'already-exists': 'The Host reports that this payment reference already exists.',
+  unconfirmed: 'The Host could not confirm what happened to the payment request.'
+};
+
+const statusDescriptions: Record<CashTrialStatus, string> = {
   processing: 'The Host is processing the request.',
   'host-complete': 'The Host reported full delivery. Confirm the amount with the recipient.',
   partial: 'The Host reported partial delivery. Check the recipient’s receipt.',
-  unresolved: 'The Host could not confirm the result. Check the same payment again.'
+  'host-failed': 'The Host marked the payment as failed. Check with the recipient before planning another test.',
+  'unknown-reference': 'The Host could not find this reference. Check with the recipient if you approved the payment.',
+  denied: 'The Host denied this status check.',
+  unsupported: 'This Host does not support payment status checks.',
+  timeout: 'The Host did not reply in time. You can check the same payment again.',
+  unresolved: 'The Host returned an inconclusive status. You can check the same payment again.'
 };
 
 export function CashDirectTrial({ digest, product }: { digest: string; product: string }) {
@@ -15,6 +38,7 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [message, setMessage] = useState('');
+  const [requestOutcome, setRequestOutcome] = useState<CashTrialRequestOutcome>();
   const [result, setResult] = useState<CashTrialObservation>();
 
   useLayoutEffect(() => () => operation.current?.abort(), []);
@@ -57,11 +81,12 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
     try {
       const session = await openCashTrial(digest);
       if (signal.aborted) return release();
+      let submittedOutcome: CashTrialRequestOutcome | undefined;
       if (action === 'approve' && plan && !locked) {
         setLocked(true);
         // Even a rejected or interrupted request can leave an outstanding record.
         try {
-          await session.request(plan, signal);
+          submittedOutcome = await session.request(plan, signal);
         } catch {
           if (!signal.aborted) setMessage('Checking whether the Host received the request…');
         }
@@ -73,6 +98,7 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
         return release();
       }
       setLocked(true);
+      setRequestOutcome(saved.requestOutcome ?? submittedOutcome);
       setMessage('');
       session.observe(
         saved,
@@ -125,10 +151,15 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
       <button type='button' className='secondary-action' disabled={busy} onClick={() => void runHostAction('check')}>
         Check saved payment
       </button>
-      <p className='cash-trial-status' role='status'>
-        {result ? outcome[result.status] : message}
-        {result?.reportedUnits !== undefined && <> The Host recorded {result.reportedUnits} units received.</>}
-      </p>
+      <div className='cash-trial-feedback' role='status'>
+        {requestOutcome && <p>{requestDescriptions[requestOutcome]}</p>}
+        {(result || message) && (
+          <p>
+            {result ? statusDescriptions[result.status] : message}
+            {result?.reportedUnits !== undefined && <> The Host recorded {result.reportedUnits} units received.</>}
+          </p>
+        )}
+      </div>
     </section>
   );
 }
