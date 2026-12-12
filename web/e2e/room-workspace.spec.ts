@@ -593,7 +593,7 @@ test('keyboard transition retains an opaque canvas, player geometry and drafts a
       const canvas = await page.evaluate(() =>
         [document.documentElement, document.body, document.querySelector('.app-shell')!].map(element => getComputedStyle(element).backgroundColor)
       );
-      const expectedCanvas = process.env.VITE_DOTIFY_LAGON_PREVIEW === '1' ? 'rgb(9, 14, 22)' : 'rgb(5, 13, 26)';
+      const expectedCanvas = 'rgb(9, 14, 22)';
       expect(canvas).toEqual([expectedCanvas, expectedCanvas, expectedCanvas]);
       await expect(input).toHaveValue(`Draft in ${tab}`);
     }

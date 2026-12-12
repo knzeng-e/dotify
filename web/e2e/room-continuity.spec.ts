@@ -23,7 +23,7 @@ function toneWav(frequency: number): Buffer {
   return bytes;
 }
 
-for (const capture of ['standard', 'without-native-api', 'lagon']) {
+for (const capture of ['standard', 'without-native-api', 'classic']) {
   test(`room audio survives next and home navigation with ${capture} capture`, async ({ browser }, testInfo) => {
     const hostContext = await browser.newContext();
     const guestContext = await browser.newContext();
@@ -50,9 +50,9 @@ for (const capture of ['standard', 'without-native-api', 'lagon']) {
         await new Promise(resolve => setTimeout(resolve, 1_000));
         await route.fulfill({ contentType: 'audio/wav', body: toneWav(660) });
       });
-      const lagon = capture === 'lagon';
-      await host.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eCatalog=sequence&e2eAutoplay=on&e2eTrackDelay=on' + (lagon ? '&ui=lagon' : ''));
-      if (lagon) await expect(host.locator('.lagon-hero')).toBeVisible();
+      const classic = capture === 'classic';
+      await host.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eCatalog=sequence&e2eAutoplay=on&e2eTrackDelay=on' + (classic ? '&ui=classic' : ''));
+      if (!classic) await expect(host.locator('.lagon-hero')).toBeVisible();
       await host.getByRole('button', { name: 'Open a room', exact: true }).click();
       await host.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
       const hostName = `Continuity ${capture}`;
@@ -67,8 +67,8 @@ for (const capture of ['standard', 'without-native-api', 'lagon']) {
       const hostAudio = host.locator('audio.native-player-source').first();
       await expect(hostAudio).toHaveJSProperty('paused', false);
       await expect.poll(() => hostAudio.evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
-      await guest.goto(`/${lagon ? '?ui=lagon' : ''}#/rooms/${roomId}`);
-      if (lagon) await expect(guest.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
+      await guest.goto(`/${classic ? '?ui=classic' : ''}#/rooms/${roomId}`);
+      if (!classic) await expect(guest.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
       await guest.getByLabel('Your name or nickname').fill('Continuous listener');
       await guest.getByRole('button', { name: 'Join and listen', exact: true }).click();
       await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });

@@ -4,7 +4,7 @@ const fixture = '/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on'
 for (const width of [320, 390, 768, 1440]) {
   test(`Lagon keeps the playing source when browsing at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 320 ? 650 : 844 });
-    await page.goto(fixture + '&ui=lagon', { waitUntil: 'domcontentloaded' });
+    await page.goto(fixture, { waitUntil: 'domcontentloaded' });
     await expect(page.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
     await expect(page.getByTestId('track-card').first()).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(9, 14, 22)');
@@ -36,8 +36,12 @@ for (const width of [320, 390, 768, 1440]) {
   });
 }
 
-test('the default view stays independent of the development query', async ({ page }) => {
-  await page.goto(fixture, { waitUntil: 'domcontentloaded' });
+test('classic development comparison applies to one URL only', async ({ page }) => {
+  await page.goto(fixture + '&ui=classic', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('track-card').first()).toBeVisible();
-  expect(await page.locator('html').getAttribute('data-dotify-preview')).toBe(process.env.VITE_DOTIFY_LAGON_PREVIEW === '1' ? 'lagon' : null);
+  await expect(page.locator('.lagon-hero')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(5, 13, 26)');
+  await page.goto(fixture, { waitUntil: 'domcontentloaded' });
+  await expect(page.locator('.lagon-hero')).toBeVisible();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#090e16');
 });
