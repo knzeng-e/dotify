@@ -77,7 +77,7 @@ html[data-dotify-preview='lagon'] .player-room-mode :is(.room-chat-send, .room-c
   html[data-dotify-preview='lagon'] .player-room-mode .player-stage {
     border-radius: 22px;
     background:
-      radial-gradient(ellipse at 26% 43%, color-mix(in srgb, var(--aura-a) 52%, transparent), transparent 56%),
+      radial-gradient(ellipse at 26% 18%, color-mix(in srgb, var(--aura-a) 16%, transparent), transparent 56%),
       linear-gradient(165deg, #1a2a3a, #101925 76%);
   }
   html[data-dotify-preview='lagon'] .room-panel-switch button > .sr-only {
