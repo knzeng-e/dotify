@@ -5,6 +5,14 @@ encoder or signaling delivery. It identifies what to compare and what evidence
 to retain. Component runbooks contain the actual publication and maintenance
 procedures; this guide does not authorize or execute a delivery.
 
+## Lagon interface preview (#532)
+
+Leave `VITE_DOTIFY_LAGON_PREVIEW` unset for the existing interface. A value of
+`1` selects Lagon at build time for a dedicated Web or Product review build.
+Rebuild without the flag to revert. The development server also accepts
+`/?ui=lagon` on initial load. Production bundles ignore this query.
+See the [preview and acceptance steps](../backlog/lagon.md).
+
 ## Native price and NFT removal (#493)
 
 The [#493 candidate model](../reference/native-price-without-nft.md) changes

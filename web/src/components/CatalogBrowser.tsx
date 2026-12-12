@@ -50,6 +50,8 @@ export function CatalogBrowser({
     setQueryState(value);
   };
   const rememberTarget = (target: string) => {
+    // A click can navigate before the browser delivers its next scroll event.
+    if (listRef.current) journey.current.left = listRef.current.scrollLeft;
     journey.current.target = target;
     journey.current.top = window.scrollY;
     // Keep the activation anchor fixed through deferred view-transition capture.

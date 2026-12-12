@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Dotify"><title>Dotify</title><ellipse cx="512" cy="110" rx="129" ry="90" transform="rotate(0 512 110)" fill="#FF197E"/><ellipse cx="860.142" cy="311" rx="129" ry="90" transform="rotate(60 860.142 311)" fill="#FF197E"/><ellipse cx="860.142" cy="713" rx="129" ry="90" transform="rotate(120 860.142 713)" fill="#FF197E"/><ellipse cx="512" cy="914" rx="129" ry="90" transform="rotate(180 512 914)" fill="#FF197E"/><ellipse cx="163.858" cy="713" rx="129" ry="90" transform="rotate(240 163.858 713)" fill="#FF197E"/><ellipse cx="163.858" cy="311" rx="129" ry="90" transform="rotate(300 163.858 311)" fill="#FF197E"/><path fill-rule="evenodd" transform="translate(512 512) scale(1.26 0.96) translate(-512 -512)" fill="#FBFDFF" stroke="#FBFDFF" stroke-linejoin="round" stroke-width="11" d="M553 233
+C590 233 611 278 611 319
+C611 373 581 414 532 447
+L543 504
+C602 502 639 540 639 585
+C639 624 614 654 573 669
+C587 741 569 791 508 791
+C464 791 438 768 438 739
+C438 716 454 700 476 700
+C497 700 514 715 514 735
+C514 755 498 769 478 768
+C485 774 497 775 510 775
+C557 775 566 734 555 674
+C464 690 385 640 385 558
+C385 490 428 446 500 398
+C481 306 503 233 553 233Z
+M517 387
+C552 362 583 329 583 301
+C583 287 576 279 565 279
+C535 279 508 333 517 387Z
+M516 459
+C457 502 427 537 427 585
+C427 641 485 670 552 656
+L533 548
+C509 550 487 569 487 595
+C487 610 494 621 508 630
+C511 633 510 636 506 635
+C478 628 461 609 461 583
+C461 546 488 515 525 507Z
+M552 548
+L571 650
+C592 638 604 620 604 598
+C604 572 582 551 552 548Z"/></svg>

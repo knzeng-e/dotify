@@ -1,0 +1,73 @@
+@import './lagon-identity.css';
+@import './lagon-player.css';
+@import './lagon-discovery.css';
+@import './lagon-rooms.css';
+@import './lagon-studio.css';
+
+/* Lagon v5 — shared colours and materials. */
+html[data-dotify-preview='lagon'] {
+  --lagon-night: #090e16;
+  --lagon-panel: #141d2a;
+  --lagon-text: #f6f7fa;
+  --lagon-muted: #a3afbf;
+  --lagon-mint: #70eed6;
+  --lagon-rose: #ff197e;
+  --lagon-glass: radial-gradient(ellipse 75% 38% at 36% 0%, #d2eaff14, transparent),
+    linear-gradient(172deg, #253345, #172330 47%, #111a26 80%, #182637);
+  --lagon-edge: linear-gradient(166deg, #8699ab9e, #54647682 22%, #283747ad 52%, #45556880 83%, #9daebc96);
+}
+
+/* Keep the illuminated finish on listening and room invitations. */
+html[data-dotify-preview='lagon'] :is(.solo-room-invite, .create-room-modal, .join-room-modal, .artist-profile-actions, .radar-room-preview, .lagon-hero) button.primary-action:enabled {
+  color: #f6fffe;
+  text-shadow: 0 1px 3px #0018218c;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  background:
+    url("lagon-reflet.svg") center bottom 2px / 91% 28% no-repeat padding-box,
+    radial-gradient(ellipse 60% 19% at 34% 0%, #c6fffc89, transparent 83%) padding-box,
+    radial-gradient(ellipse 105% 90% at 50% -23%, #f1ffff1f, transparent 92%) padding-box,
+    radial-gradient(ellipse 56% 40% at 69% 106%, #88fff9, #00eadcce 29%, #00b7b17a 59%, transparent) padding-box,
+    radial-gradient(ellipse 63% 84% at 26% 118%, #00e7d2ab, transparent 90%) padding-box,
+    radial-gradient(ellipse 44% 75% at 0% 3%, #68476488, transparent) padding-box,
+    linear-gradient(178deg, #195864, #063842 42%, #032937 65%, #075160) padding-box,
+    linear-gradient(166deg, #ffc6f4a8, #9efaf6 18%, #31777f 42%, #227476 63%, #87fff9 85%, #40a7b6) border-box;
+  box-shadow: inset 0 1px 1.5px #ceffff61, inset 0 -2px 4px #00e3dd33, 0 1px 3px #010811ab,
+    0 5px 14px #0003, 0 4px 16px #00e6d515;
+}
+html[data-dotify-preview='lagon'] .solo-room-invite button.primary-action.compact-action:enabled {
+  border-radius: 19px;
+}
+html[data-dotify-preview='lagon'] .player-view-grid .track-attribution button.contribution-action:enabled:not([data-confirmed]) {
+  color: #edf4fc;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--lagon-glass) padding-box, var(--lagon-edge) border-box;
+  box-shadow: inset 0 1px 0 #f6ffff42, inset 0 -1px 0 #d9e6ff1a, inset 0 2px 6px #ffffff08,
+    inset 0 -2px 4px #01061350, 0 2px 4px #0004, 0 5px 15px #0001;
+}
+html[data-dotify-preview='lagon'] :is(.player-transport .transport-cluster, .player-dock .player-dock-controls)
+  button:is(.transport-play, .player-dock-play):enabled {
+  border-radius: 50%;
+  color: #05262d;
+  border-color: #9cfff2;
+  background:
+    radial-gradient(ellipse 80% 47% at 37% 7%, #f5fffead 0%, transparent 92%),
+    radial-gradient(ellipse 77% 40% at 62% 104%, #d5fff9ab, transparent),
+    linear-gradient(166deg, #a5fff2 5%, #70f6df 52%, #32cdbf 92%);
+  box-shadow: inset 0 1px 2px white, inset 0 -3px 4px #008d8d73, 0 2px 4px #0006, 0 0 15px #00e9db20;
+}
+html[data-dotify-preview='lagon'] .player-transport[data-playing='true'] .transport-cluster button.transport-play:enabled {
+  box-shadow: inset 0 1px 2px #fff, inset 0 -3px 4px #008d8d73, 0 2px 4px #0006,
+    0 0 0 3px #62ffdd13, 0 0 22px #00e9db42;
+}
+@media (forced-colors: active) {
+  html[data-dotify-preview='lagon'] :is(.solo-room-invite, .create-room-modal, .join-room-modal, .artist-profile-actions, .radar-room-preview, .lagon-hero, .player-view-grid, .player-dock)
+    button:is(.primary-action, .transport-play, .player-dock-play, .contribution-action):enabled {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+    text-shadow: none !important;
+    border: 1px solid ButtonText !important;
+    box-shadow: none !important;
+  }
+}
