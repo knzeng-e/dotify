@@ -267,26 +267,54 @@ test('worldwide discovery resumes after a fast reconnect without another click',
   await expect.poll(() => searches, { timeout: 16_000 }).toBeGreaterThan(before);
 });
 
-test('radar sweep remains live after a fast response and after returning to Rooms; reduced motion stays still', async ({ page, context }) => {
+test('Lagon radar sweep is optional while live discovery stays on', async ({ page, context }) => {
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation(fix);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/?e2eRoom=listener');
-  let radar = await rooms(page);
+  const radar = await rooms(page);
   const sky = radar.getByTestId('room-galaxy');
+  const sweep = sky.locator('.radar-sweep');
+  const toggle = radar.getByRole('checkbox', { name: 'Animate sweep' });
   await expect(sky).toHaveAttribute('data-scanning', 'false');
   await expect(sky).toHaveAttribute('data-live', 'true');
-  const sweep = radar.locator('.radar-sweep');
-  await expect(sweep).toHaveCSS('animation-name', 'radar-turn');
-  const firstTransform = await sweep.evaluate(element => getComputedStyle(element).transform);
-  await expect.poll(() => sweep.evaluate(element => getComputedStyle(element).transform)).not.toBe(firstTransform);
-  // Ordinary navigation used to hide every short scan acknowledgement.
+  await expect(toggle).not.toBeChecked();
+  await expect(sweep).toHaveCSS('animation-play-state', 'paused');
+  await expect(sweep).toHaveCSS('animation-duration', '24s');
+  await expect(sky.locator('.radar-logo')).toHaveCSS('pointer-events', 'none');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await expect(sweep).toHaveCSS('animation-play-state', 'running');
+  const transform = () => sweep.evaluate(element => getComputedStyle(element).transform);
+  const start = await transform();
+  await expect.poll(transform).not.toBe(start);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(toggle).toBeHidden();
+  await expect(sweep).toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await toggle.uncheck();
+  await expect(sweep).toHaveCSS('animation-play-state', 'paused');
+  await expect(sky).toHaveAttribute('data-live', 'true');
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expect(toggle).toBeHidden();
+  await expect(sweep).toBeHidden();
+  await expect(sky.locator('.brand-mark')).toBeVisible();
+  await page.emulateMedia({ forcedColors: 'none' });
   await page.getByRole('button', { name: 'Music', exact: true }).click();
-  radar = await rooms(page);
+  await rooms(page);
+  await expect(sky).toHaveAttribute('data-live', 'true');
+  await expect(sweep).toHaveCSS('animation-play-state', 'paused');
+});
+
+test('classic radar sweep follows the system motion preference', async ({ page, context }) => {
+  await context.grantPermissions(['geolocation']);
+  await context.setGeolocation(fix);
+  await page.goto('/?e2eRoom=listener&ui=classic');
+  const radar = await rooms(page);
+  await expect(radar.getByRole('checkbox', { name: 'Animate sweep' })).toHaveCount(0);
   await expect(radar.locator('.radar-sweep')).toHaveCSS('animation-name', 'radar-turn');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(radar.locator('.radar-sweep')).toHaveCSS('animation-name', 'none');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect(radar.locator('.radar-sweep')).toHaveCSS('animation-name', 'radar-turn');
 });
 
 test('cover galaxies show exact live people and distinguish my room from an identical track next door', async ({ browser }, testInfo) => {

@@ -1,0 +1,54 @@
+/* A static, non-interactive centre. Keep the inline mark for forced colours. */
+@media (forced-colors: none) {
+  html[data-dotify-preview='lagon'] .radar-logo {
+    width: clamp(94px, 32%, 200px);
+    background: url('../assets/lagon/bioluminescence.svg') center / contain no-repeat;
+    filter: none;
+    pointer-events: none;
+  }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: hidden; }
+  html[data-dotify-preview='lagon'] .radar-ring-three { display: none; }
+}
+
+/* The data-live flag belongs to discovery. Only the decorative beam can move. */
+html[data-dotify-preview='lagon'] .room-radar :is(.radar-status-dot, .radar-room-dot, .radar-room-orbit) {
+  animation: none;
+}
+html[data-dotify-preview='lagon'] .radar-sky .radar-sweep {
+  background: conic-gradient(transparent 0 295deg, #55dbc210 340deg, #67f0de24 359deg, transparent);
+  -webkit-mask-image: radial-gradient(transparent 0 20%, black 38%);
+  mask-image: radial-gradient(transparent 0 20%, black 38%);
+  opacity: 1;
+  animation: none;
+  will-change: auto;
+}
+.radar-motion-option { display: none; }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports selector(:has(*)) {
+    html[data-dotify-preview='lagon'] .radar-motion-option {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 44px;
+      cursor: pointer;
+      accent-color: var(--lagon-mint);
+    }
+    html[data-dotify-preview='lagon'] .radar-sky[data-live='true'] .radar-sweep {
+      animation: radar-turn 24s linear infinite paused;
+    }
+    html[data-dotify-preview='lagon'] .radar-stage:has(.radar-motion-option input:checked) .radar-sky[data-live='true'] .radar-sweep {
+      animation-play-state: running;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  html[data-dotify-preview='lagon'] .radar-sweep { display: none; }
+  html[data-dotify-preview='lagon'] .radar-logo { filter: none; }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark-core { fill: Canvas; }
+  html[data-dotify-preview='lagon'] .radar-logo :is(.brand-mark-clef, .brand-mark-orbit) {
+    fill: CanvasText;
+    filter: none;
+  }
+}
