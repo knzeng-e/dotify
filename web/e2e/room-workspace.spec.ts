@@ -13,6 +13,18 @@ async function hostRoom(page: Page, wideCatalog = false) {
   await page.getByLabel('Your name or nickname').fill('Room host');
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
+  // Geometry assertions need the Room entry translation to finish.
+  await expect
+    .poll(() =>
+      page
+        .locator('.player-room-mode')
+        .evaluate(element =>
+          element
+            .getAnimations({ subtree: true })
+            .some(animation => animation instanceof CSSAnimation && animation.animationName === 'room-presence-arrives' && animation.playState === 'running')
+        )
+    )
+    .toBe(false);
   return (await page.getByTestId('room-code').innerText()).trim();
 }
 
