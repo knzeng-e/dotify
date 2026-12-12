@@ -11,7 +11,7 @@ import './CashDirectTrial.css';
 
 const requestDescriptions: Record<CashTrialRequestOutcome, string> = {
   accepted: 'The Host acknowledged the payment request.',
-  rejected: 'The Host reports that payment approval was refused.',
+  rejected: 'Polkadot declined the payment request.',
   denied: 'The Host denied the payment request.',
   unsupported: 'This Host does not support payment requests.',
   'balance-low': 'The Host reports insufficient CASH for the request.',
@@ -133,7 +133,7 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
           <dl>
             <div>
               <dt>Expected amount</dt>
-              <dd>{plan.expectedCash} CASH</dd>
+              <dd>{plan.expectedCash} CASH (pUSD)</dd>
             </div>
             <div>
               <dt>Recipient account</dt>

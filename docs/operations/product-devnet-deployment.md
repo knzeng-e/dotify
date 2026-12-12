@@ -27,16 +27,19 @@ The file uses schema `dotify.direct-cash-trial.v1` with these fields.
    trial**. Import the private file and compare the amount and account with
    the approved test.
 2. Select **Review in Polkadot**. Approve only when the Host confirms the
-   expected CASH amount and the intended receiving account. Decline a
-   mismatch or missing confirmation field. The compatibility check can be
-   run independently before loading this trial.
+   expected amount and the intended receiving account. The DevNet Host may
+   display pUSD for CASH. Decline a mismatch or missing confirmation field.
+   The compatibility check can run independently before loading this trial.
+   [DevNet asset registry](https://developers.polkadot.com/apps/reference/addresses/#native-token-and-stablecoins)
 3. Reopen Dotify on the same device and select **Check saved payment**. The
    Product stores the reference in Host local storage before the request.
    This is a read of the same reference even after the plan expires. The request
    outcome and the status lookup are reported separately when available. An
-   older saved trial may only have the status lookup. A missing reference or
-   a timed-out lookup leaves delivery unverified. Reconcile with the recipient
-   before planning another test.
+   older saved trial may only have the status lookup. A declined request does
+   not identify who or what caused the decline. The Host can use the same
+   response for insufficient balance when balance access is withheld. A missing
+   reference or a timed-out lookup leaves delivery unverified. Reconcile with
+   the recipient before planning another test.
 4. Record the amount the recipient confirms independently, the recovery
    outcome and the fields visible at each step. The Host's completion status
    and the recipient's observation are separate evidence. Report partial

@@ -1,5 +1,5 @@
 import { toHex, type Hex } from 'viem';
-import { cashHostFailureTag } from './cashHostResponse';
+import { cashStatusFailureTag } from './cashHostResponse';
 
 type ProbeResult = 'unknown-reference' | 'denied' | 'unsupported' | 'unexpected-status' | 'inconclusive' | 'timeout' | 'cancelled';
 type Observer = { next: () => void; error: (error: unknown) => void; complete: () => void };
@@ -12,7 +12,7 @@ async function loadStatusReader(): Promise<StatusReader | null> {
 }
 
 function classify(error: unknown): ProbeResult {
-  switch (cashHostFailureTag(error, 'V1')) {
+  switch (cashStatusFailureTag(error)) {
     case 'Unsupported':
       return 'unsupported';
     case 'Denied':
