@@ -33,6 +33,11 @@ export function Avatar({ name, size = 34, host = false, you = false }: AvatarPro
   );
 }
 
+export function DiscoveryAvatars({ host, count, max = 3 }: { host: string; count: number | null; max?: number }) {
+  const anonymous = Math.min(max, count ?? 1) - 1;
+  return <AvatarStack names={roomPresenceNames(host, anonymous)} max={max} size={26} />;
+}
+
 type AvatarStackProps = {
   names: string[];
   max?: number;
@@ -43,7 +48,7 @@ type AvatarStackProps = {
 // Room discovery exposes a real host name and a listener count, not a listener
 // roster. Keep the count visually legible with anonymous marks instead of
 // inventing people or initials that the signaling payload never supplied.
-export function roomPresenceNames(hostName: string, listenerCount: number, _seed: string): string[] {
+export function roomPresenceNames(hostName: string, listenerCount: number, _seed?: string): string[] {
   const listeners = Array.from({ length: Math.max(0, listenerCount) }, () => '');
   return [roomHostDisplayName(hostName) ?? '', ...listeners];
 }

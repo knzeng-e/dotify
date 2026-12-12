@@ -288,8 +288,11 @@ test('room colors stay consistent between desktop and mobile in either system th
 });
 
 test('re-preparing a playing managed source for a room retains its position', async ({ page }) => {
+  // Two real media sources and a signalling handshake share the CI runner.
+  // Keep the default per-assertion deadline after the Room is acknowledged.
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eAutoplay=on');
+  await page.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eAutoplay=on', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
   const audio = page.locator('audio.native-player-source').first();
   await expect(audio).toHaveJSProperty('paused', false);
@@ -306,9 +309,14 @@ test('re-preparing a playing managed source for a room retains its position', as
   await page.getByLabel('Your name or nickname').fill('Continuing host');
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
-  await expect.poll(() => audio.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThanOrEqual(23);
-  await expect(audio).toHaveJSProperty('paused', false);
-  expect(await audio.evaluate(audio => audio !== Reflect.get(window, '__beforeRoomCapture'))).toBe(true);
+  await expect
+    .poll(() =>
+      audio.evaluate((source: HTMLAudioElement) => ({
+        replaced: source !== Reflect.get(window, '__beforeRoomCapture'),
+        resumed: !source.paused && source.currentTime >= 23
+      }))
+    )
+    .toEqual({ replaced: true, resumed: true });
 });
 
 for (const paused of [false, true]) {

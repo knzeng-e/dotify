@@ -57,7 +57,8 @@ async function openRadar(page: Page, product = false) {
     Object.defineProperty(navigator, 'permissions', { value: { query: async () => ({ state: 'denied' }) }, configurable: true });
   });
   await page.goto(product ? '/e2e/fixtures/product-host.html?e2eRoom=listener&location=denied' : '/?e2eRoom=listener');
-  await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Live rooms' })).toContainText('report host', { timeout: 20000 });
+  await page.getByRole('button', { name: 'All rooms', exact: true }).click();
   return page.getByRole('region', { name: 'Room galaxy', exact: true });
 }
 

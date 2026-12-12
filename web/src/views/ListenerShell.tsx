@@ -1,5 +1,7 @@
 import { roomPreparationFailureCopy } from '../features/player/roomPreparationFailure';
 import { isManagedAudioUrl } from '../features/catalog/streamingMediaSource';
+import { lagonEnabled } from '../app/lagon';
+import { liveRoomSummaries } from '../features/rooms/roomDiscoveryPresentation';
 import { useRoomDiscovery } from '../features/rooms/useRoomDiscovery';
 import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // Listener shell - the full listener-facing render tree (top bar, nav rail,
@@ -8,7 +10,7 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // stack, so App.tsx renders it with no props. The artist portal is the other
 // shell (see ArtistPortalView); App switches between the two.
 
-import { Link as LinkIcon } from 'lucide-react';
+import { Link as LinkIcon, Plus, Radio, Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
@@ -74,6 +76,8 @@ export function ListenerShell() {
     productHostStatus
   } = useWalletContext();
   const discovery = useRoomDiscovery(session.socketRef.current, !session.roomId || activeView === 'rooms');
+  const liveRooms = session.roomId ? [] : liveRoomSummaries(discovery.rooms);
+  const featured = liveRooms.find(room => !room.unavailable);
   const { openWalletModal, pushNotice } = useUiFeedback();
   const { artistName } = useReleaseForm();
   const { artistConsole, totalRoyaltyWei } = useArtistStudio();
@@ -297,6 +301,25 @@ export function ListenerShell() {
         </a>
         <TopBar brandHref='#main-content' brandAriaLabel='Dotify home' onBrandClick={() => handleNavSelect('listen')} navAriaLabel='Primary navigation'>
           <DesktopNav items={navItems} activeView={activeView} />
+          {lagonEnabled && (featured || roomId) && activeView === 'listen' && !publicArtistName && (
+            <div className='lagon-shortcuts'>
+              <button type='button' aria-label='Search music' onClick={() => document.getElementById('catalog-search')?.focus()}>
+                <Search size={18} aria-hidden='true' />
+                <span>Search</span>
+              </button>
+              {roomId ? (
+                <button type='button' aria-label='My room' onClick={() => navigateToView('player')}>
+                  <Radio size={18} aria-hidden='true' />
+                  <span>My room</span>
+                </button>
+              ) : (
+                <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
+                  <Plus size={18} aria-hidden='true' />
+                  <span>Open a room</span>
+                </button>
+              )}
+            </div>
+          )}
         </TopBar>
 
         {inspectedRoomTrack && isRoomGuest && (
@@ -324,7 +347,7 @@ export function ListenerShell() {
                 socketStatus={session.socketStatus}
                 artistName={publicArtistName}
                 catalogTracks={catalog.catalogTracks}
-                openRooms={session.openRooms}
+                openRooms={liveRooms}
                 catalogAccessByTrackId={catalog.catalogAccessByTrackId}
                 nativePaymentSymbol={nativePaymentSymbol}
                 onBack={closeArtistProfile}
@@ -341,11 +364,13 @@ export function ListenerShell() {
                 {activeView === 'listen' && (
                   <ListenView
                     currentRoomId={session.roomId || undefined}
+                    featured={featured}
+                    joining={session.sessionAction === 'joining'}
                     recentTrackIds={playback.recentTrackIds}
                     onClearRecent={playback.clearRecentPlays}
                     catalogTracks={catalog.catalogTracks}
                     catalogStatus={catalog.catalogStatus}
-                    openRooms={session.openRooms}
+                    openRooms={liveRooms}
                     journey={catalogJourney}
                     selectedTrackId={catalog.trackInfo ? catalog.selectedTrackId : ''}
                     catalogAccessByTrackId={catalog.catalogAccessByTrackId}
