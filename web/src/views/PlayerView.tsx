@@ -1,3 +1,4 @@
+import { lagonEnabled } from '../app/lagon';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
 import { PlayerTransport } from '../components/PlayerTransport';
@@ -290,6 +291,17 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         </div>
       </Dialog>
     ) : null;
+
+  const story = !roomId && releaseDescription && (
+    <div className='solo-story-preview'>
+      <p className='solo-release-note'>{releaseDescription}</p>
+      {selectedTrack && (
+        <button type='button' className='text-action' onClick={() => setDetailsTrack(selectedTrack)}>
+          Behind this track <Info size={16} />
+        </button>
+      )}
+    </div>
+  );
 
   return (
     <section
@@ -665,16 +677,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         )}
       </div>
 
-      {!roomId && releaseDescription && (
-        <div className='solo-story-preview'>
-          <p className='solo-release-note'>{releaseDescription}</p>
-          {selectedTrack && (
-            <button type='button' className='text-action' onClick={() => setDetailsTrack(selectedTrack)}>
-              Behind this track <Info size={16} />
-            </button>
-          )}
-        </div>
-      )}
+      {!lagonEnabled && story}
 
       {!roomId && canHostSelectedTrack && sessionAction === 'idle' && (
         <div className='solo-room-invite'>
@@ -684,10 +687,12 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           </div>
           <button className='primary-action compact-action' type='button' onClick={onShowCreateModal}>
             <Radio size={16} />
-            Open a room
+            <span>Open a room{lagonEnabled && <span aria-hidden='true'> with this track</span>}</span>
           </button>
         </div>
       )}
+
+      {lagonEnabled && story}
 
       {!roomId && playbackFailure && (
         <div className='solo-session-feedback playback-failure' role='alert' data-testid='playback-failure' data-kind={playbackFailure.kind}>

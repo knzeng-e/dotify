@@ -340,6 +340,7 @@ export function ListenerShell() {
               <>
                 {activeView === 'listen' && (
                   <ListenView
+                    currentRoomId={session.roomId || undefined}
                     recentTrackIds={playback.recentTrackIds}
                     onClearRecent={playback.clearRecentPlays}
                     catalogTracks={catalog.catalogTracks}

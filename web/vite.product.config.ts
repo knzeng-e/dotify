@@ -53,6 +53,8 @@ export default defineConfig(({ command, mode }) => {
       }
     },
     build: {
+      // Exclude the preview graph before Vite emits its image and font files.
+      rollupOptions: { external: env.VITE_DOTIFY_LAGON_PREVIEW === '1' ? [] : ['./app/lagonTheme'] },
       outDir: 'dist-product',
       target: 'esnext'
     },
