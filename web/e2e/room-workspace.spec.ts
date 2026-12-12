@@ -2,36 +2,32 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function hostRoom(page: Page, wideCatalog = false) {
   await page.goto(wideCatalog ? '/?e2eRoom=public&e2eCatalog=wide' : '/?e2eRoom=public');
-  await page.getByRole('button', { name: 'Open a room', exact: true }).click();
+  // Room setup starts at the same control even if the discovery banner updates.
+  await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await page.getByRole('region', { name: 'Join or host a room' }).getByRole('button', { name: 'Open a room', exact: true }).click();
   const setup = page.getByRole('dialog', { name: 'Open a room', exact: true });
-  // At 320px the picker scrolls inside an entering sheet. Wait for its finite
-  // motion before clicking; a click during that scroll/entry can miss the choice.
-  await setup.evaluate(async element => {
-    await Promise.all(
-      element
-        .getAnimations({ subtree: true })
-        .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
-        .map(animation => animation.finished.catch(() => undefined))
-    );
-  });
+  await expect(setup).toBeVisible();
+  // The dialog can move while the mobile track picker scrolls. Wait for
+  // its entry only. Descendant animations may keep running throughout setup.
+  await expect.poll(() => setup.evaluate(element => element.getAnimations().some(animation => animation.playState === 'running'))).toBe(false);
   const publicTrack = setup.getByRole('button', { name: 'Select E2E Public Room Track', exact: true });
   await publicTrack.click();
   await expect(publicTrack).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Your name or nickname').fill('Room host');
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
-  await page.locator('.player-room-mode').evaluate(async element => {
-    await Promise.all(
-      element
-        .getAnimations({ subtree: true })
-        // Settle layout transitions, not the 4.8-second decorative status pulse.
-        .filter(
-          animation =>
-            animation.effect?.getTiming().iterations !== Infinity && !(animation instanceof CSSAnimation && animation.animationName === 'room-online-pulse')
+  // Geometry assertions need the Room entry translation to finish.
+  await expect
+    .poll(() =>
+      page
+        .locator('.player-room-mode')
+        .evaluate(element =>
+          element
+            .getAnimations({ subtree: true })
+            .some(animation => animation instanceof CSSAnimation && animation.animationName === 'room-presence-arrives' && animation.playState === 'running')
         )
-        .map(animation => animation.finished.catch(() => undefined))
-    );
-  });
+    )
+    .toBe(false);
   return (await page.getByTestId('room-code').innerText()).trim();
 }
 
