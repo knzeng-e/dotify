@@ -1,4 +1,5 @@
 import type { HostLocalStorage, PaymentManager, PaymentRequest } from '@parity/product-sdk/host';
+import { cashHostFailureTag } from '../productHost/cashHostResponse';
 
 const schema = 'dotify.direct-cash-trial.v1';
 const hex32 = /^0x[0-9a-f]{64}$/;
@@ -10,10 +11,21 @@ export type CashTrialPlan = PaymentRequest & {
   expiresAt: number;
 };
 
-type Reservation = { id: PaymentRequest['id']; amount: string };
+const requestOutcomes = ['accepted', 'rejected', 'denied', 'unsupported', 'balance-low', 'invalid-amount', 'already-exists', 'unconfirmed'] as const;
+export type CashTrialRequestOutcome = (typeof requestOutcomes)[number];
+type Reservation = { id: PaymentRequest['id']; amount: string; requestOutcome?: CashTrialRequestOutcome };
 type Storage = Pick<HostLocalStorage, 'readJSON' | 'writeJSON'>;
 type Payment = Pick<PaymentManager, 'requestPayment' | 'subscribePaymentStatus'>;
-export type CashTrialStatus = 'processing' | 'host-complete' | 'partial' | 'unresolved';
+export type CashTrialStatus =
+  | 'processing'
+  | 'host-complete'
+  | 'partial'
+  | 'host-failed'
+  | 'unknown-reference'
+  | 'denied'
+  | 'unsupported'
+  | 'timeout'
+  | 'unresolved';
 export type CashTrialObservation = { status: CashTrialStatus; reportedUnits?: string };
 
 export async function readCashTrial(file: ArrayBuffer, digest: string, product: string): Promise<CashTrialPlan> {
@@ -44,6 +56,42 @@ export async function readCashTrial(file: ArrayBuffer, digest: string, product: 
   return { id: input.id, amount: BigInt(input.units), destination: input.destination, expectedCash: input.expectedCash, expiresAt: input.expiresAt };
 }
 
+function savedRequestOutcome(value: unknown): CashTrialRequestOutcome | undefined {
+  return requestOutcomes.find(outcome => outcome === value);
+}
+
+function requestFailure(error: unknown): CashTrialRequestOutcome {
+  switch (cashHostFailureTag(error, 'V2')) {
+    case 'Rejected':
+      return 'rejected';
+    case 'Denied':
+      return 'denied';
+    case 'Unsupported':
+      return 'unsupported';
+    case 'InsufficientBalance':
+      return 'balance-low';
+    case 'InvalidAmount':
+      return 'invalid-amount';
+    case 'AlreadyExists':
+      return 'already-exists';
+    default:
+      return 'unconfirmed';
+  }
+}
+
+function lookupFailure(error: unknown): CashTrialStatus {
+  switch (cashHostFailureTag(error, 'V1')) {
+    case 'PaymentNotFound':
+      return 'unknown-reference';
+    case 'Denied':
+      return 'denied';
+    case 'Unsupported':
+      return 'unsupported';
+    default:
+      return 'unresolved';
+  }
+}
+
 const activeRequests = new Set<string>();
 
 export function cashTrialSession(storage: Storage, payment: Payment, digest: string) {
@@ -63,7 +111,8 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
     ) {
       throw new Error('This trial has a recovery record that needs review.');
     }
-    return { id: saved.id as Reservation['id'], amount: saved.amount };
+    const requestOutcome = 'requestOutcome' in saved ? savedRequestOutcome(saved.requestOutcome) : undefined;
+    return { id: saved.id as Reservation['id'], amount: saved.amount, ...(requestOutcome && { requestOutcome }) };
   }
 
   return {
@@ -79,7 +128,15 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
         if (saved?.id !== id || saved.amount !== amount.toString()) throw new Error('The reference could not be saved for recovery.');
         if (signal.aborted || Date.now() >= expiresAt) return;
         // Every instance uses the same fixed ID. The Host rejects duplicate requests for that ID.
-        await payment.requestPayment({ id, amount, destination });
+        let outcome: CashTrialRequestOutcome = 'accepted';
+        try {
+          await payment.requestPayment({ id, amount, destination });
+        } catch (error) {
+          outcome = requestFailure(error);
+        }
+        // A failure to update the diagnostic leaves the original reservation intact.
+        await storage.writeJSON(key, { ...saved, requestOutcome: outcome }).catch(() => undefined);
+        return outcome;
       } finally {
         activeRequests.delete(key);
       }
@@ -89,7 +146,7 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
       let subscription: ReturnType<Payment['subscribePaymentStatus']> | undefined;
       let removeInterrupt: (() => void) | undefined;
       let finished = false;
-      const timer = setTimeout(() => finish({ status: 'unresolved' }), 10000);
+      const timer = setTimeout(() => finish({ status: 'timeout' }), 10000);
       function finish(result?: CashTrialObservation) {
         if (finished) return;
         finished = true;
@@ -111,6 +168,9 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
             case 'Completed':
               finish({ status: 'host-complete' });
               return;
+            case 'Failed':
+              finish({ status: 'host-failed' });
+              return;
             case 'ClaimedPartially': {
               const amount = status.value.actualClaimed;
               if (typeof amount === 'bigint' && amount >= 0n && amount < BigInt(saved.amount)) {
@@ -123,9 +183,13 @@ export function cashTrialSession(storage: Storage, payment: Payment, digest: str
           finish({ status: 'unresolved' });
         });
         if (finished) subscription.unsubscribe();
-        else removeInterrupt = subscription.onInterrupt(() => finish({ status: 'unresolved' }));
-      } catch {
-        finish({ status: 'unresolved' });
+        else {
+          const detach = subscription.onInterrupt(reason => finish({ status: lookupFailure(reason) }));
+          if (finished) detach();
+          else removeInterrupt = detach;
+        }
+      } catch (error) {
+        finish({ status: lookupFailure(error) });
       }
     }
   };

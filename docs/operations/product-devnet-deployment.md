@@ -32,8 +32,10 @@ The file uses schema `dotify.direct-cash-trial.v1` with these fields.
    run independently before loading this trial.
 3. Reopen Dotify on the same device and select **Check saved payment**. The
    Product stores the reference in Host local storage before the request.
-   The same reference is used for status checks even after the plan expires.
-   Treat an unknown outcome as unresolved and reconcile with the recipient
+   This is a read of the same reference even after the plan expires. The request
+   outcome and the status lookup are reported separately when available. An
+   older saved trial may only have the status lookup. A missing reference or
+   a timed-out lookup leaves delivery unverified. Reconcile with the recipient
    before planning another test.
 4. Record the amount the recipient confirms independently, the recovery
    outcome and the fields visible at each step. The Host's completion status
@@ -42,9 +44,10 @@ The file uses schema `dotify.direct-cash-trial.v1` with these fields.
 
 The adapter uses the Product SDK payment manager. The approved file stays on
 device and the build contains only its digest. The local reservation stores
-the opaque status reference and exact units. The Host receives the payment
-destination when the user requests approval. The rehearsal grants no listening
-access and emits no Room announcement.
+the opaque status reference, exact units and, when available, a normalized
+request outcome. Raw Host errors stay out of the trial display and record.
+The Host receives the payment destination when the user requests approval.
+The rehearsal grants no listening access and emits no Room announcement.
 
 ## Studio 0.1.96 candidate
 

@@ -15,7 +15,7 @@ async function file(data: unknown) {
 function fixture() {
   let saved: unknown = null;
   let status: Parameters<PaymentManager['subscribePaymentStatus']>[1] | undefined;
-  let interrupt: (() => void) | undefined;
+  let interrupt: ((reason?: unknown) => void) | undefined;
   const unsubscribe = vi.fn();
   const storage = {
     readJSON: vi.fn(async () => saved),
@@ -41,7 +41,7 @@ function fixture() {
     payment,
     unsubscribe,
     emit: (item: Parameters<NonNullable<typeof status>>[0]) => status?.(item),
-    interrupt: () => interrupt?.()
+    interrupt: (reason?: unknown) => interrupt?.(reason)
   };
 }
 
@@ -74,7 +74,8 @@ describe('direct CASH qualification', () => {
       throw new Error('lost response');
     });
     const first = cashTrialSession(storage, payment, 'approved');
-    await expect(first.request(plan, signal)).rejects.toThrow();
+    await expect(first.request(plan, signal)).resolves.toBe('unconfirmed');
+    expect(await first.restore()).toEqual({ id, amount: '100', requestOutcome: 'unconfirmed' });
     expect(payment.requestPayment).toHaveBeenCalledExactlyOnceWith({ id, amount: 100n, destination });
     const reopened = cashTrialSession(storage, payment, 'approved');
     await expect(reopened.request(plan, signal)).rejects.toThrow(/already has a reference/);
@@ -86,6 +87,58 @@ describe('direct CASH qualification', () => {
     expect(observed.mock.calls).toEqual([[{ status: 'processing' }], [{ status: 'partial', reportedUnits: '75' }]]);
     expect(unsubscribe).toHaveBeenCalledOnce();
     expect(payment.requestPayment).toHaveBeenCalledOnce();
+  });
+
+  it('restores a typed approval refusal with only its normalized outcome', async () => {
+    const { storage, payment } = fixture();
+    const cause = { reason: { tag: 'Domain', value: { tag: 'V2', value: { tag: 'Rejected' } } } };
+    payment.requestPayment.mockRejectedValueOnce(Object.assign(new Error('Host detail'), { cause }));
+    const trial = cashTrialSession(storage, payment, 'refusal');
+    const signal = new AbortController().signal;
+    await expect(trial.request(plan, signal)).resolves.toBe('rejected');
+    expect(await storage.readJSON()).toEqual({ id, amount: '100', requestOutcome: 'rejected' });
+    await expect(cashTrialSession(storage, payment, 'refusal').restore()).resolves.toMatchObject({ requestOutcome: 'rejected' });
+  });
+
+  it('can read an older saved payment and detach a synchronously interrupted lookup', async () => {
+    const { storage, payment, unsubscribe } = fixture();
+    const trial = cashTrialSession(storage, payment, 'older');
+    await storage.writeJSON('dotify.direct-cash-trial.v1:older', { id, amount: '100' });
+    const detach = vi.fn();
+    payment.subscribePaymentStatus.mockReturnValueOnce({
+      unsubscribe,
+      onInterrupt: callback => {
+        callback({ reason: { tag: 'Domain', value: { tag: 'V1', value: { tag: 'PaymentNotFound' } } } });
+        return detach;
+      }
+    });
+    const saved = (await trial.restore())!;
+    expect(saved).toEqual({ id, amount: '100' });
+    const observed = vi.fn();
+    trial.observe(saved, observed, new AbortController().signal);
+    expect(observed).toHaveBeenCalledExactlyOnceWith({ status: 'unknown-reference' });
+    expect(detach).toHaveBeenCalledOnce();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(payment.requestPayment).not.toHaveBeenCalled();
+  });
+
+  it('reports the lookup deadline independently of the request outcome', async () => {
+    const { storage, payment, unsubscribe } = fixture();
+    const trial = cashTrialSession(storage, payment, 'deadline');
+    const signal = new AbortController().signal;
+    await trial.request(plan, signal);
+    const saved = (await trial.restore())!;
+    const observed = vi.fn();
+    vi.useFakeTimers();
+    try {
+      trial.observe(saved, observed, signal);
+      await vi.advanceTimersByTimeAsync(10000);
+      expect(observed).toHaveBeenCalledExactlyOnceWith({ status: 'timeout' });
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(await trial.restore()).toEqual({ id, amount: '100', requestOutcome: 'accepted' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('blocks simultaneous opens and refuses to pay if saving is unavailable', async () => {
@@ -100,7 +153,7 @@ describe('direct CASH qualification', () => {
     expect(payment.requestPayment).not.toHaveBeenCalled();
   });
 
-  it('treats a failed, interrupted or malformed partial status as unresolved and keeps its reservation', async () => {
+  it('distinguishes a reported failure from an unrecognized interruption or malformed partial status', async () => {
     const { storage, payment, emit, interrupt } = fixture();
     const trial = cashTrialSession(storage, payment, 'unresolved');
     const signal = new AbortController().signal;
@@ -113,7 +166,7 @@ describe('direct CASH qualification', () => {
     interrupt();
     trial.observe(saved, seen, signal);
     emit({ tag: 'ClaimedPartially', value: { actualClaimed: 101n } });
-    expect(seen.mock.calls).toEqual(Array(3).fill([{ status: 'unresolved' }]));
+    expect(seen.mock.calls).toEqual([[{ status: 'host-failed' }], [{ status: 'unresolved' }], [{ status: 'unresolved' }]]);
     expect(await trial.restore()).toEqual(saved);
     expect(payment.requestPayment).toHaveBeenCalledOnce();
   });

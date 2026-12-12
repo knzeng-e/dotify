@@ -1,4 +1,5 @@
 import { toHex, type Hex } from 'viem';
+import { cashHostFailureTag } from './cashHostResponse';
 
 type ProbeResult = 'unknown-reference' | 'denied' | 'unsupported' | 'unexpected-status' | 'inconclusive' | 'timeout' | 'cancelled';
 type Observer = { next: () => void; error: (error: unknown) => void; complete: () => void };
@@ -10,19 +11,17 @@ async function loadStatusReader(): Promise<StatusReader | null> {
   return (id, observer) => client.payment.statusSubscribe({ request: { id } }).subscribe(observer);
 }
 
-function tag(value: unknown): string | undefined {
-  return typeof value === 'object' && value !== null && 'tag' in value && typeof value.tag === 'string' ? value.tag : undefined;
-}
-function member(object: unknown, key: string): unknown {
-  return object && typeof object === 'object' ? Reflect.get(object, key) : undefined;
-}
 function classify(error: unknown): ProbeResult {
-  const reason = member(error, 'reason');
-  if (tag(reason) === 'Unsupported') return 'unsupported';
-  if (tag(reason) === 'Denied') return 'denied';
-  const version = member(reason, 'value');
-  if (tag(reason) === 'Domain' && tag(version) === 'V1' && tag(member(version, 'value')) === 'PaymentNotFound') return 'unknown-reference';
-  return 'inconclusive';
+  switch (cashHostFailureTag(error, 'V1')) {
+    case 'Unsupported':
+      return 'unsupported';
+    case 'Denied':
+      return 'denied';
+    case 'PaymentNotFound':
+      return 'unknown-reference';
+    default:
+      return 'inconclusive';
+  }
 }
 
 /** The Host sees only a fresh random lookup ID. No balance, destination or payment request is accessed. */

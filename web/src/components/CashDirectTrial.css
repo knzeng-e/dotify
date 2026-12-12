@@ -52,7 +52,12 @@
   white-space: normal;
 }
 
-.cash-trial-status:empty {
+.cash-trial-feedback {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.cash-trial-feedback:empty {
   position: absolute;
 }
 
