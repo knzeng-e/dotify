@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cashTrialSession, readCashTrial } from './directCashTrial';
-import type { PaymentManager } from '@parity/product-sdk/host';
+import { getPaymentManager, type PaymentManager } from '@parity/product-sdk/host';
+import { setTruApiClient } from '@parity/product-sdk-host/testing';
+import { ResultAsync, type TrUApiClient } from '@parity/truapi';
 
 const id = ('0x' + '1'.repeat(64)) as `0x${string}`;
 const destination = ('0x' + '2'.repeat(64)) as `0x${string}`;
@@ -89,15 +91,21 @@ describe('direct CASH qualification', () => {
     expect(payment.requestPayment).toHaveBeenCalledOnce();
   });
 
-  it('restores a typed approval refusal with only its normalized outcome', async () => {
-    const { storage, payment } = fixture();
-    const cause = { reason: { tag: 'Domain', value: { tag: 'V2', value: { tag: 'Rejected' } } } };
-    payment.requestPayment.mockRejectedValueOnce(Object.assign(new Error('Host detail'), { cause }));
-    const trial = cashTrialSession(storage, payment, 'refusal');
-    const signal = new AbortController().signal;
-    await expect(trial.request(plan, signal)).resolves.toBe('rejected');
-    expect(await storage.readJSON()).toEqual({ id, amount: '100', requestOutcome: 'rejected' });
-    await expect(cashTrialSession(storage, payment, 'refusal').restore()).resolves.toMatchObject({ requestOutcome: 'rejected' });
+  it('restores the typed refusal returned by the real SDK payment manager', async () => {
+    const { storage } = fixture();
+    const reason = { tag: 'Domain', value: { tag: 'V2', value: { tag: 'Rejected' } } } as const;
+    const request = vi.fn(() => ResultAsync.fromPromise(Promise.reject(reason), () => reason));
+    setTruApiClient({ payment: { request } } as unknown as TrUApiClient);
+    try {
+      const payment = (await getPaymentManager())!;
+      const trial = cashTrialSession(storage, payment, 'refusal');
+      await expect(trial.request(plan, new AbortController().signal)).resolves.toBe('rejected');
+      expect(request).toHaveBeenCalledExactlyOnceWith({ id, amount: 100n, destination, from: undefined });
+      expect(await storage.readJSON()).toEqual({ id, amount: '100', requestOutcome: 'rejected' });
+      await expect(cashTrialSession(storage, payment, 'refusal').restore()).resolves.toMatchObject({ requestOutcome: 'rejected' });
+    } finally {
+      setTruApiClient(null);
+    }
   });
 
   it('can read an older saved payment and detach a synchronously interrupted lookup', async () => {
@@ -192,7 +200,7 @@ describe('direct CASH qualification', () => {
     const { storage, payment, interrupt, emit, unsubscribe } = fixture();
     const trial = cashTrialSession(storage, payment, 'malformed');
     const signal = new AbortController().signal;
-    payment.requestPayment.mockRejectedValueOnce({ cause: { reason: { tag: 'Rejected' } } });
+    payment.requestPayment.mockRejectedValueOnce(Object.assign(new Error('Unversioned failure'), { cause: { tag: 'Rejected' } }));
     await expect(trial.request(plan, signal)).resolves.toBe('unconfirmed');
     const seen = vi.fn();
     trial.observe((await trial.restore())!, seen, signal);
@@ -209,7 +217,7 @@ describe('direct CASH qualification', () => {
     const reopen = () => cashTrialSession(storage, payment, 'duplicate');
     payment.requestPayment.mockImplementationOnce(async () => {
       storage.writeJSON.mockRejectedValueOnce(new Error('diagnostic unavailable'));
-      const cause = { reason: { tag: 'Domain', value: { tag: 'V2', value: { tag: 'AlreadyExists' } } } };
+      const cause = { tag: 'Domain', value: { tag: 'V2', value: { tag: 'AlreadyExists' } } };
       throw Object.assign(new Error('duplicate'), { cause });
     });
     await expect(reopen().request(plan, signal)).resolves.toBe('already-exists');

@@ -1,5 +1,5 @@
 import type { HostLocalStorage, PaymentManager, PaymentRequest } from '@parity/product-sdk/host';
-import { cashHostFailureTag } from '../productHost/cashHostResponse';
+import { cashRequestFailureTag, cashStatusFailureTag } from '../productHost/cashHostResponse';
 
 const schema = 'dotify.direct-cash-trial.v1';
 const hex32 = /^0x[0-9a-f]{64}$/;
@@ -61,7 +61,7 @@ function savedRequestOutcome(value: unknown): CashTrialRequestOutcome | undefine
 }
 
 function requestFailure(error: unknown): CashTrialRequestOutcome {
-  switch (cashHostFailureTag(error, 'V2')) {
+  switch (cashRequestFailureTag(error)) {
     case 'Rejected':
       return 'rejected';
     case 'Denied':
@@ -80,7 +80,7 @@ function requestFailure(error: unknown): CashTrialRequestOutcome {
 }
 
 function lookupFailure(error: unknown): CashTrialStatus {
-  switch (cashHostFailureTag(error, 'V1')) {
+  switch (cashStatusFailureTag(error)) {
     case 'PaymentNotFound':
       return 'unknown-reference';
     case 'Denied':
