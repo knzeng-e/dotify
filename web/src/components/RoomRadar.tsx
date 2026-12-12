@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { ArrowRight, Eye, List, Music2, Pause, Play, Radar, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { lagonEnabled } from '../app/lagon';
 import { Dialog } from './Dialog';
 import { ArtistPresenceBadge } from './ArtistPresenceBadge';
 import { CoverImage } from './CoverImage';
@@ -315,6 +316,12 @@ export function RoomRadar({
                 <RoomScopeIcon worldwide /> Worldwide
               </span>
               {rooms.some(room => room.artistPresent) && <ArtistPresenceBadge />}
+              {lagonEnabled && (
+                <label className='radar-motion-option'>
+                  <input type='checkbox' autoComplete='off' />
+                  Animate sweep
+                </label>
+              )}
               <small>Approximate distances · not a map</small>
             </div>
           </div>

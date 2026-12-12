@@ -31,7 +31,7 @@ function fixture() {
     },
     pop() {
       index--;
-      sheets.onPop();
+      return sheets.onPop();
     },
     forward() {
       index++;
@@ -47,7 +47,7 @@ describe('contextual sheet history', () => {
     const close = vi.fn();
     const release = f.sheets.open(close);
     expect(f.history.state).toMatchObject({ dotifyView: 'player', unrelated: 'preserved' });
-    f.pop();
+    expect(f.pop()).toBe(false);
     expect(close).toHaveBeenCalledOnce();
     release();
     f.flush();
@@ -61,7 +61,7 @@ describe('contextual sheet history', () => {
     f.sheets.open(vi.fn())();
     f.flush();
     expect(f.history.back).toHaveBeenCalledOnce();
-    f.pop();
+    expect(f.pop()).toBe(true);
     f.flush();
     expect(f.history.state).toEqual({ dotifyView: 'player', unrelated: 'preserved' });
   });

@@ -55,10 +55,6 @@ html[data-dotify-preview='lagon'] .brand {
   background: url('../assets/lagon/dotify.svg') no-repeat left center / contain;
 }
 html[data-dotify-preview='lagon'] .brand > * { display: none; }
-html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: hidden; }
-html[data-dotify-preview='lagon'] .radar-logo {
-  background: url('../assets/lagon/logo.svg') center / contain no-repeat;
-}
 html[data-dotify-preview='lagon'] .desktop-nav-item[data-active='true'],
 html[data-dotify-preview='lagon'] .bottom-nav-item[data-active='true'] { color: var(--action); }
 html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet) {
@@ -79,5 +75,4 @@ html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet
 @media (forced-colors: active) {
   html[data-dotify-preview='lagon'] .brand { background: none; }
   html[data-dotify-preview='lagon'] .brand > .brand-mark { display: block; }
-  html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: visible; }
 }
