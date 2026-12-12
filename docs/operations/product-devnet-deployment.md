@@ -52,6 +52,19 @@ request outcome. Raw Host errors stay out of the trial display and record.
 The Host receives the payment destination when the user requests approval.
 The rehearsal grants no listening access and emits no Room announcement.
 
+## Lagon 0.1.101 candidate
+
+The manifest reserves **0.1.101** for the [Lagon device checks](../backlog/lagon.md#live-discovery-on-music)
+after #538 and #539. On Music, verify that a Room appears when it becomes
+discoverable and disappears when switched to Link only. On Rooms, verify the
+static radar and optional sweep. Dismiss release details, open the Room from
+the mini-player and confirm shared playback continues. After leaving, check
+that solo listening can resume.
+
+Use a standard Product DevNet build for these checks. Record the source,
+Bulletin CID and DotNS executable after publication. The 0.1.100 CASH prompt
+and decline evidence applies to its separately approved build.
+
 ## Lagon 0.1.100 candidate
 
 The manifest reserves **0.1.100** for the [Lagon default](deployment-configuration.md#lagon-interface-532)
