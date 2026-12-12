@@ -48,7 +48,14 @@ export function LagonDiscovery({ featured, currentRoomId, onJoinRoom, onStartRoo
               : 'Open a room, share the link, and your people hear what you hear. Joining never needs an account.'}
         </p>
         <div className='lagon-invite'>
-          <button type='button' className='primary-action' disabled={joining} onClick={() => (target ? onJoinRoom(target) : onStartRoom())}>
+          {/* Keep an in-progress press from activating a different Room when discovery updates. */}
+          <button
+            key={target ?? 'create-room'}
+            type='button'
+            className='primary-action'
+            disabled={joining}
+            onClick={() => (target ? onJoinRoom(target) : onStartRoom())}
+          >
             {target ? <Headphones size={19} /> : <Radio size={19} />}
             {currentRoomId ? 'Resume room view' : featured ? 'Join the room' : 'Open a room'}
           </button>

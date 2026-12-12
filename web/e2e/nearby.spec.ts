@@ -475,12 +475,16 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
     const hero = guest.locator('.lagon-hero');
     const card = live.getByRole('button', { name: /Join .*Soleil de minuit .*Radar host .*1 listening/ });
     await expect(hero).toContainText('Listen together.');
+    const createAction = await hero.getByRole('button', { name: 'Open a room', exact: true }).elementHandle();
     await expect(card).toHaveCount(0);
     await editVisibility(host, 'Everyone', 'Soleil de minuit');
     await expect(card).toBeVisible();
     await expect(hero.locator('h1')).toHaveText('Soleil de minuit');
     await expect(hero.locator('.lagon-now')).toContainText(title);
     await expect(hero.getByRole('button', { name: 'Join the room' })).toBeEnabled();
+    // A click begun on the create button cannot be delivered to a join button
+    // reused at the same DOM position when the discovery result arrives.
+    expect(await createAction.evaluate(button => button.isConnected)).toBe(false);
     expect((await new AxeBuilder({ page: guest }).include('.lagon-hero').include('.live-section').analyze()).violations).toEqual([]);
     await guest.evaluate(() => document.fonts.ready);
     for (const width of [1440, 390, 320]) {

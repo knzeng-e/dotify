@@ -2,8 +2,11 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function hostRoom(page: Page, wideCatalog = false) {
   await page.goto(wideCatalog ? '/?e2eRoom=public&e2eCatalog=wide' : '/?e2eRoom=public');
-  await page.getByRole('button', { name: 'Open a room', exact: true }).click();
+  // Room setup starts at the same control even if the discovery banner updates.
+  await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await page.getByRole('region', { name: 'Join or host a room' }).getByRole('button', { name: 'Open a room', exact: true }).click();
   const setup = page.getByRole('dialog', { name: 'Open a room', exact: true });
+  await expect(setup).toBeVisible();
   // The dialog can move while the mobile track picker scrolls. Wait for
   // its entry only. Descendant animations may keep running throughout setup.
   await expect.poll(() => setup.evaluate(element => element.getAnimations().some(animation => animation.playState === 'running'))).toBe(false);
