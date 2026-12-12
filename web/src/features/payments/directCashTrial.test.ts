@@ -187,4 +187,44 @@ describe('direct CASH qualification', () => {
     emit({ tag: 'Completed' });
     expect(observed).toHaveBeenCalledExactlyOnceWith({ status: 'host-complete' });
   });
+
+  it('keeps unversioned domain failures inconclusive and ignores late completion', async () => {
+    const { storage, payment, interrupt, emit, unsubscribe } = fixture();
+    const trial = cashTrialSession(storage, payment, 'malformed');
+    const signal = new AbortController().signal;
+    payment.requestPayment.mockRejectedValueOnce({ cause: { reason: { tag: 'Rejected' } } });
+    await expect(trial.request(plan, signal)).resolves.toBe('unconfirmed');
+    const seen = vi.fn();
+    trial.observe((await trial.restore())!, seen, signal);
+    interrupt({ reason: { tag: 'PaymentNotFound' } });
+    emit({ tag: 'Completed' });
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ status: 'unresolved' });
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(payment.requestPayment).toHaveBeenCalledOnce();
+  });
+
+  it('retains the original reservation when the diagnostic write fails after AlreadyExists', async () => {
+    const { storage, payment } = fixture();
+    const signal = new AbortController().signal;
+    const reopen = () => cashTrialSession(storage, payment, 'duplicate');
+    payment.requestPayment.mockImplementationOnce(async () => {
+      storage.writeJSON.mockRejectedValueOnce(new Error('diagnostic unavailable'));
+      const cause = { reason: { tag: 'Domain', value: { tag: 'V2', value: { tag: 'AlreadyExists' } } } };
+      throw Object.assign(new Error('duplicate'), { cause });
+    });
+    await expect(reopen().request(plan, signal)).resolves.toBe('already-exists');
+    await expect(reopen().restore()).resolves.toEqual({ id, amount: '100' });
+    await expect(reopen().request(plan, signal)).rejects.toThrow(/already has a reference/);
+    expect(payment.requestPayment).toHaveBeenCalledOnce();
+  });
+
+  it('closes a live subscription even when a partial event lacks its payload', () => {
+    const { storage, payment, emit, unsubscribe } = fixture();
+    const seen = vi.fn();
+    cashTrialSession(storage, payment, 'partial').observe({ id, amount: '100' }, seen, new AbortController().signal);
+    emit({ tag: 'ClaimedPartially' } as Parameters<typeof emit>[0]);
+    expect(seen).toHaveBeenCalledExactlyOnceWith({ status: 'unresolved' });
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(payment.requestPayment).not.toHaveBeenCalled();
+  });
 });

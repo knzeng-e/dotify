@@ -10,8 +10,13 @@ function tag(value: unknown): string | undefined {
 /** The SDK wraps request failures in Error.cause. Status interruptions carry the TrUAPI result directly. */
 export function cashHostFailureTag(error: unknown, domainVersion: 'V1' | 'V2'): string | undefined {
   const payload = member(error, 'cause') ?? error;
-  const reason = member(payload, 'reason') ?? payload;
-  if (tag(reason) !== 'Domain') return tag(reason);
+  const reason = member(payload, 'reason');
+  const kind = tag(reason);
+  if (kind === 'Denied' || kind === 'Unsupported') return kind;
+  if (kind !== 'Domain') return undefined;
   const domain = member(reason, 'value');
-  return tag(domain) === domainVersion ? tag(member(domain, 'value')) : undefined;
+  if (tag(domain) !== domainVersion) return undefined;
+  const failure = tag(member(domain, 'value'));
+  if (domainVersion === 'V1') return failure === 'PaymentNotFound' ? failure : undefined;
+  return failure && ['Rejected', 'InsufficientBalance', 'InvalidAmount', 'AlreadyExists'].includes(failure) ? failure : undefined;
 }
