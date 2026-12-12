@@ -21,7 +21,8 @@ for (const width of [390, 1440]) {
     test.use({ viewport: { width, height: width === 390 ? 844 : 1000 }, hasTouch: width === 390 });
 
     test('artwork is a real action and can resume the same source', async ({ page }, testInfo) => {
-      await page.goto('/?e2eRoom=public&e2eCatalog=wide&e2eAutoplay=on');
+      // A two-second fixture can auto-advance while the test changes views.
+      await page.goto('/?e2eRoom=public&e2eCatalog=wide&e2eAutoplay=on&e2eSync=on');
       const action = page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ });
       await action.scrollIntoViewIfNeeded();
       await action.focus();
