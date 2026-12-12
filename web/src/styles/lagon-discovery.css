@@ -1,4 +1,6 @@
-html[data-dotify-preview='lagon'] .content-listen:has(.lagon-hero) { padding-top: clamp(1rem, 2vw, 2rem); }
+@media (min-width: 769px) {
+  html[data-dotify-preview='lagon'] .content-listen:has(.lagon-hero) { padding-top: clamp(1rem, 2vw, 2rem); }
+}
 html[data-dotify-preview='lagon'] .listen-home-focused {
   gap: clamp(1.25rem, 2.5vw, 2.5rem);
   min-width: 0;
