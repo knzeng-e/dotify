@@ -184,6 +184,8 @@ test('clear interface supports doubled text on a narrow screen', async ({ page }
 });
 
 test('clear interface restores individual playback after leaving a room', async ({ page, browser }) => {
+  // Two clients establish real shared playback before the return to solo.
+  test.setTimeout(60_000);
   await page.goto('/?e2eRoom=public');
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
@@ -205,8 +207,43 @@ test('clear interface restores individual playback after leaving a room', async 
     await expect(cover.first()).toBeVisible();
     await guest.getByRole('button', { name: /^View listening options for E2E Public Room Track by Dotify Room Host,/ }).click();
     await expect(guest.getByRole('dialog')).toContainText('Release details');
+    // Deliver the sheet's history cleanup while the next player capture is
+    // pending. The browser's order varies with the runner's rendering load.
+    const dismissal = await guest.evaluateHandle(() => {
+      const back = history.back.bind(history);
+      const start = document.startViewTransition;
+      const race: { pop?: () => Promise<void>; commit?: () => void } = {};
+      history.back = () => {
+        history.back = back;
+        race.pop = () =>
+          new Promise<void>(resolve => {
+            window.addEventListener('popstate', () => resolve(), { once: true });
+            back();
+          });
+      };
+      document.startViewTransition = ((update: () => void) => {
+        document.startViewTransition = start;
+        let finish!: () => void;
+        const done = new Promise<void>(resolve => {
+          finish = resolve;
+        });
+        race.commit = () => {
+          update();
+          finish();
+        };
+        return { ready: Promise.resolve(), finished: done, updateCallbackDone: done, skipTransition() {} };
+      }) as typeof document.startViewTransition;
+      return race;
+    });
     await guest.getByRole('button', { name: 'Stay in room', exact: true }).click();
+    await expect(guest.getByRole('dialog')).toHaveCount(0);
     await guest.locator('.player-dock-art').click();
+    await expect(guest.locator('html')).toHaveAttribute('data-player-motion', 'open');
+    await dismissal.evaluate(async race => {
+      await race.pop!();
+      race.commit!();
+    });
+    await expect(guest.getByTestId('room-code')).toHaveText(code);
     await guest.getByRole('tab', { name: /People/ }).click();
     await guest.getByRole('button', { name: 'Leave', exact: true }).click();
     await guest.getByRole('button', { name: 'Leave room', exact: true }).click();

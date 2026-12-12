@@ -44,7 +44,8 @@ export function createSheetHistory(history: HistoryPort, href: () => string, sch
         schedule(() => {
           if (owner) attach();
         });
-        return;
+        // This traversal only removes the transient entry for a closed sheet.
+        return true;
       }
       if (owner && marker() !== entry) {
         const previous = owner;
@@ -57,15 +58,17 @@ export function createSheetHistory(history: HistoryPort, href: () => string, sch
         // a later navigation. Its underlying page remains a valid destination.
         history.replaceState(historyStateObject(history.state), '', href());
       }
+      return false;
     }
   };
 }
 
 let browserSheets: ReturnType<typeof createSheetHistory> | undefined;
 export function openSheetHistory(close: () => void) {
-  if (!browserSheets) {
-    browserSheets = createSheetHistory(window.history, () => window.location.href);
-    window.addEventListener('popstate', browserSheets.onPop);
-  }
+  browserSheets ??= createSheetHistory(window.history, () => window.location.href);
   return browserSheets.open(close);
+}
+
+export function handleSheetHistoryPop() {
+  return browserSheets?.onPop() ?? false;
 }

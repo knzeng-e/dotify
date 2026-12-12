@@ -16,6 +16,7 @@ import {
   withoutRoomInvitation,
   type NavigationOptions
 } from '../routing';
+import { handleSheetHistoryPop } from '../sheetHistory';
 import { getInitialRoomCode } from '../../features/rooms/roomState';
 import { animatePlayerNavigation, invalidatePlayerNavigation } from '../../features/player/playerMotion';
 import type { View } from '../../shared/types';
@@ -166,6 +167,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       window.history.replaceState({ ...initialState, dotifyView: getInitialView() }, '', window.location.href);
     }
     const onPopState = (event: PopStateEvent) => {
+      // A late sheet cleanup leaves the current route and any pending capture intact.
+      if (handleSheetHistoryPop()) return;
       const artist = historyStateObject(event.state).dotifyArtist;
       if (typeof artist === 'string') {
         if (artist === artistNameRef.current) return;
