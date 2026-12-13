@@ -845,6 +845,9 @@ test('the room cover reflects the live roster and keeps controls within the stag
       [800, 640]
     ]) {
       await page.setViewportSize({ width, height });
+      // useRoomViewport commits the new visual viewport on the next animation frame.
+      await expect(page.locator('.app-shell')).toHaveCSS('--room-viewport-width', width + 'px');
+      await expect(page.locator('.app-shell')).toHaveCSS('--room-viewport-height', height + 'px');
       await expect(page.locator('.cover')).toHaveCSS('border-radius', '50%');
       await expect(page.locator('.room-light')).toBeVisible();
       await expect(page.locator('.cover img')).toHaveCSS('opacity', '1');

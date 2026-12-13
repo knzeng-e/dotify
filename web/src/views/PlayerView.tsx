@@ -498,24 +498,27 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           <div className={'room-cover-glow' + (transport.playing ? ' on' : '')} aria-hidden='true' />
           <div className='cover-card'>
             <div className={`audio-stack${showUnlockAction ? ' has-unlock-action' : ''}${showWideStatus ? ' has-wide-status' : ''}`}>
-              <div className='remote-state' role='status' aria-label='Playback status' data-active={transport.playing} data-busy={isBusy}>
-                {audioStartupDetail === 'Checking your access…' ? (
-                  <ShieldCheck size={16} aria-hidden='true' />
-                ) : isBusy ? (
-                  <span className='remote-state-dots' aria-hidden='true'>
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                ) : lagonEnabled && roomId ? (
-                  <AudioLines size={22} aria-hidden='true' />
-                ) : transport.playing ? (
-                  <span className='on-air-pulse' aria-hidden='true' />
-                ) : (
-                  <Headphones size={16} />
-                )}
-                <span>{statusLabel}</span>
-              </div>
+              {/* The room recovery banner already announces the interruption and offers Resume. */}
+              {!(lagonEnabled && roomId && showHostOutputInterruption && !error && !playbackFailure) && (
+                <div className='remote-state' role='status' aria-label='Playback status' data-active={transport.playing} data-busy={isBusy}>
+                  {audioStartupDetail === 'Checking your access…' ? (
+                    <ShieldCheck size={16} aria-hidden='true' />
+                  ) : isBusy ? (
+                    <span className='remote-state-dots' aria-hidden='true'>
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  ) : lagonEnabled && roomId ? (
+                    <AudioLines size={22} aria-hidden='true' />
+                  ) : transport.playing ? (
+                    <span className='on-air-pulse' aria-hidden='true' />
+                  ) : (
+                    <Headphones size={16} />
+                  )}
+                  <span>{statusLabel}</span>
+                </div>
+              )}
               {showUnlockAction && selectedTrack && (
                 <button
                   className='unlock-cover-action'

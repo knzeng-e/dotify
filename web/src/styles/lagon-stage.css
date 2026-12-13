@@ -259,6 +259,14 @@ html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { 
     .room-chat-form { border-radius: 32px; }
   }
 }
+/* Even 0.01ms leaves the solo widths in place for one frame when the
+   transport moves into a Room. Switch the grid and targets together. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-dotify-preview='lagon'] .player-view-grid,
+  html[data-dotify-preview='lagon'] .player-view-grid * {
+    transition-property: none;
+  }
+}
 @media (forced-colors: active) {
   html[data-dotify-preview='lagon'] .player-room-mode .room-light,
   html[data-dotify-preview='lagon'] .player-room-mode .cover-card::before { display: none; }
