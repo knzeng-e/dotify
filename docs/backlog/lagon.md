@@ -11,8 +11,12 @@ screens, the keyboard and reconnects.
 
 ## Live discovery on Music
 
-While outside a Room, Music uses the same scoped Nearby and Worldwide results
-as the radar. The first joinable Room leads the page. Up to four listings
+Music uses the same scoped Nearby and Worldwide results as the radar,
+excluding the current Room. The banner rotates through joinable Rooms every
+8.5 seconds. The featured track's cover lights the banner without selecting
+audio. Use the arrows, swipe or pause. Hover and a hidden page suspend the
+timer. Manual navigation and keyboard focus pause rotation. Reduced motion
+leaves manual navigation available. Up to four listings
 appear above the catalogue, with joinable Rooms first. **All rooms** opens
 the complete radar with Hide and Report. Full and
 reconnecting Rooms remain visible with their status and cannot be joined.
@@ -23,13 +27,71 @@ Only the host name and the available presence count or range are public in
 the people preview. Other avatars are anonymous marks. The Room name and
 invitation are optional. Without them the title and host identify the session.
 Link-only Rooms stay out of discovery. During a session Music offers My room
-and Resume room view without starting another location search.
+and Resume room view without starting another location search. While
+listening away from Rooms, Worldwide stays live and already authorised
+Nearby results expire on their normal schedule. Returning to Rooms resumes
+the existing consent flow. Radar, Cards and List share local filters for All,
+Nearby and Worldwide. Filtering does not publish a location or extend a lease.
+
+Choosing another Room asks before leaving. A host must explicitly close
+the current Room for everyone. A guest leaves alone. A withdrawn or full
+public invitation disables confirmation. Private links cannot guarantee
+availability. The old session ends before the new join, so a failed join
+cannot restore the previous audience. Browsing, cancelling and rotating
+the banner must all leave the current conversation and sound intact.
 
 Check on two devices. Keep Music open on the guest device. Change the host
 visibility from Link only to Everyone, confirm the invitation and live card
 appear, then return to Link only and confirm both disappear. Repeat with
 Nearby inside the selected range. Check Hide and Show again from All rooms.
 Join from the card and return from Music without interrupting playback.
+
+## Finding and saving music
+
+On Music and Rooms, use Search or press `/` outside an input or dialog.
+Matches come from the current public discovery results and catalogue.
+The shelf search filters tracks and artists only. **See all** opens the
+grid with All tracks and My favorites. **You** also leads to favorites
+and lets the listener edit their room name.
+
+The three dots beside a track open listening, release details, the heart,
+artist support and Room actions. When the catalogue has a unique title
+and artist pair, matching invitations appear below the actions. Beacons
+carry display text, so this is a discovery hint only. The existing player,
+access policy and contribution flow still decide what can play or be paid.
+
+The heart stores public release identifiers in local storage on this device, shared
+by people using this browser profile and origin. Nothing is synced to a
+wallet or published. Remove a favorite with the same heart. If storage is
+unavailable, changes last only for this page session. Listening alone
+never adds a favorite.
+
+## Listening canvas
+
+When there is no active session or joinable Room, Music shows *Le fil*.
+Three people in different places hear the same chorus. **Open a room**
+remains the primary action. The small **Toile · Le fil** signature and eye
+open the full illustration, its story and its credit. The image is bundled
+with the app. A square composition serves screens up to 768 CSS pixels and
+a panoramic composition serves wider screens.
+
+Start solo playback and open the signature. Verify that audio continues
+and Escape returns focus to the signature. With the illustration open,
+make a Worldwide Room visible from a second device. The illustration stays
+open until dismissed. **Back** then reveals the live invitation. During an
+active session, **Resume room view** still takes you back to the same Room.
+
+### Future artist canvases
+
+A host could choose a credited visual work for a persistent Room while
+keeping each live session and its audience ephemeral. The eye would lead
+to the artwork, its creator, the story and its display terms. Keep visual
+credits separate from music credits. Explore artist-authorised editions
+and time-limited display through a subscription with an explicit artist
+share. A prototype should first test attribution, permission expiry,
+withdrawal, and a return to the default canvas without exposing who
+listened. Ownership, rentals and revenue distribution are future design
+questions. This release adds no marketplace or payment mechanism.
 
 ## Artwork and listening presence
 
@@ -67,15 +129,24 @@ Open [Lagon](http://localhost:5273/) and [the classic layout](http://localhost:5
 
 ## Radar motion
 
-In Lagon, open Rooms with a live listing. Check that the turquoise centre,
-status dot and listener orbits stay still while listings continue to update.
-Use **Animate sweep** to start a 24-second turn. Uncheck it to pause in place.
-The control affects only the beam and resets when the radar remounts.
-The system's reduced motion setting and forced colours suppress the control
-and animation. Check the fallback mark in forced colours and confirm that
-the room list, keyboard focus and joining still work at 320 and 390 CSS pixels.
+Open Rooms in Lagon. The beam turns once every 24 seconds while the radar
+is displayed, including when there are no listings. Only the beam rotates.
+The status text tells you whether discovery is working. Return from Music
+and check that the beam starts automatically. Reduced motion keeps it still.
+Forced colours hide the beam and show the fallback mark. Check that the room
+list, keyboard focus and joining still work at 320 and 390 CSS pixels.
 
-Run the radar checks from `web` with `npx playwright test --config playwright.nearby.config.ts -g "radar sweep"`.
+From `web`, run `npx playwright test --config playwright.nearby.config.ts`
+for discovery, the radar beam, visibility changes and Room switching.
+Run `npx playwright test --config playwright.nearby-product.config.ts`
+for simulated Product permission and location checks.
+
+On two devices, listen together in A. While the second listener stays in A,
+have the first browse B and C, cancel a switch and return to A. Confirm
+that playback never stopped on the second device. Repeat as host and as
+guest. Open a track from search and dismiss the options. Confirm that the
+playing track and chat did not change. Check the same flow with motion
+reduced, a private Room, a withdrawn invitation and a locked release.
 
 ## Review the listening journey
 

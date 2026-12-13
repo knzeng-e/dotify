@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useEffect, useRef, useState } from 'react';
 import { useNearby } from './useNearby';
 import type { RoomRealtimePort } from './roomRealtimePort';
 import type { NearbySession } from './nearbySession';
@@ -8,7 +8,7 @@ export type DiscoveredRoom = NearbyResult & { scope: 'nearby' | 'worldwide'; own
 
 // One instance lives in the listener shell, so opening Rooms uses the scan
 // already started on app entry. No coordinates or consent are persisted.
-export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean) {
+export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean, passive = false) {
   const nearby = useNearby(port, false, 'radar');
   const worldwide = useNearby(port, false, 'worldwide');
   const [paused, setPaused] = useState(false);
@@ -19,8 +19,17 @@ export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean
   const denied = useRef(false);
   const pausedRef = useRef(paused);
 
+  useLayoutEffect(() => {
+    nearby.session?.setPassive(passive);
+  }, [nearby.session, passive]);
+
   useEffect(() => {
     if (!port) return;
+    if (!enabled) {
+      nearby.session?.stop();
+      worldwide.session?.stop();
+      return;
+    }
     let disposed = false;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
@@ -39,7 +48,7 @@ export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean
             denied.current = true;
             setLocationDenied(true);
           }
-          if (kind === 'device' && (pausedRef.current || denied.current)) continue;
+          if (kind === 'device' && (passive || pausedRef.current || denied.current)) continue;
           if (state.phase !== 'off' && state.phase !== 'disconnected') continue;
           if (state.retryInSeconds) wait = Math.min(wait, state.retryInSeconds * 1000 + 50);
           else void session.start({ kind }, radiusRef.current);
@@ -62,18 +71,16 @@ export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean
       unsubscribeWorld?.();
       port.off('connect', schedule);
       document.removeEventListener('visibilitychange', schedule);
-      nearby.session?.stop();
-      worldwide.session?.stop();
     };
-  }, [port, enabled, nearby.session, worldwide.session]);
+  }, [port, enabled, passive, nearby.session, worldwide.session]);
 
   useEffect(() => {
-    if (!rangePending || paused || !enabled || !port?.connected || document.visibilityState !== 'visible') return;
+    if (!rangePending || passive || paused || !enabled || !port?.connected || document.visibilityState !== 'visible') return;
     if (nearby.state.retryInSeconds || nearby.state.phase === 'locating' || nearby.state.phase === 'checking') return;
     setRangePending(false);
     if (denied.current) return;
     void nearby.session?.start({ kind: 'device' }, radius);
-  }, [rangePending, paused, enabled, port, radius, nearby.session, nearby.state.phase, nearby.state.retryInSeconds]);
+  }, [rangePending, passive, paused, enabled, port, radius, nearby.session, nearby.state.phase, nearby.state.retryInSeconds]);
 
   const rooms: DiscoveredRoom[] = [];
   for (const [value, scope] of [

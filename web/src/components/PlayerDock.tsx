@@ -3,7 +3,11 @@
 // draggable seek bar, and mute all act in place and never navigate. Only the
 // artwork/title and the explicit "Player" affordance open the full player view.
 
-import { LockKeyhole, Maximize2, Pause, Play, Radio, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
+import { FavoriteButton } from '../features/catalog/Favorites';
+import { PlayerQueueDialog } from './PlayerQueueDialog';
+import { lagonEnabled } from '../app/lagon';
+import { useState } from 'react';
+import { ListMusic, LockKeyhole, Maximize2, Pause, Play, Radio, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { CoverImage } from './CoverImage';
 import { AvatarStack } from './Presence';
@@ -52,6 +56,7 @@ export function PlayerDock({
   onStartRoom,
   onClose
 }: PlayerDockProps) {
+  const [queue, setQueue] = useState(false);
   const currentTrack = playbackTrack(mode, trackInfo, track);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
@@ -107,6 +112,7 @@ export function PlayerDock({
               artist && <span className='player-dock-artist'>{artist}</span>
             )}
           </button>
+          {lagonEnabled && !roomId && track && <FavoriteButton track={track} compact />}
         </div>
 
         <div className='player-dock-center'>
@@ -239,6 +245,14 @@ export function PlayerDock({
             </button>
           ) : (
             <>
+              {lagonEnabled && onStartRoom && (
+                <>
+                  <button className='player-dock-iconbtn dock-queue' type='button' onClick={() => setQueue(true)} aria-label='Open queue'>
+                    <ListMusic size={19} />
+                  </button>
+                  {queue && <PlayerQueueDialog onClose={() => setQueue(false)} />}
+                </>
+              )}
               <button className='player-dock-chip' type='button' onClick={onOpenPlayer} aria-label='Open player'>
                 <Maximize2 size={15} />
                 Player

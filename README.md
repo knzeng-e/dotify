@@ -54,7 +54,7 @@ of native Product support. [Capture source and reproduction](docs/images/release
 
 **Find a listening room**
 
-The **Room view** picker offers **Radar** and **List** over the same live rooms.
+The **Room view** picker offers **Radar**, **Cards** and **List** over the same live rooms. Filter by Nearby or Worldwide, or explore both.
 Hover over a room, or tap it on mobile, to read its invitation, meet the host,
 and see the current music and listeners before joining.
 

@@ -29,6 +29,7 @@ type PlaybackValue = {
   prepareLocalStream: () => void;
   playerDismissed: boolean;
   closePlayer: () => void;
+  exitConfirmedRoomForSwitch: () => void;
   requestRoomExit: (options?: { onConfirm: () => void }) => void;
   pausedTrackProgress: { trackId: string; percent: number } | null;
 };
@@ -203,6 +204,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         playback.transport.currentTime < playback.transport.duration
           ? { trackId: catalog.selectedTrackId, percent: (100 * playback.transport.currentTime) / playback.transport.duration }
           : null,
+      exitConfirmedRoomForSwitch: () => exitRoom(true),
       requestRoomExit: options => requestExit(false, options?.onConfirm),
       openTrack: track => {
         const audio = catalog.localAudioRef.current;

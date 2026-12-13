@@ -398,7 +398,7 @@ Conservation monitoring/renewal and off-volume restore remain open; Capacity sta
 deferred research. Older checkpoints below retain their dated meaning.
 
 > 2026-10-28 owner decision: retire the optional 3D renderer and Three.js.
-> Radar and List remain the supported discovery views. Historical 3D delivery
+> Radar, Cards and List share [live discovery](../backlog/lagon.md#live-discovery-on-music). Historical 3D delivery
 > notes below are evidence, not a request to restore it. Immersive metaverse
 > exploration is deferred, with no implementation commitment.
 

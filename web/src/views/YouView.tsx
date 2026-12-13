@@ -1,3 +1,5 @@
+import { ListeningProfile } from '../components/ListeningProfile';
+import { lagonEnabled } from '../app/lagon';
 import { ArrowRight, ExternalLink, Mic2, Music2, Power, Sparkles, Users, Wallet } from 'lucide-react';
 
 import { AboutDotify } from '../components/AboutDotify';
@@ -11,6 +13,7 @@ type AccountSupportedArtist = { artist: string; artistAddress?: `0x${string}`; t
 type AccountUnlockedTrack = { id: string; title: string; artist: string };
 
 type YouViewProps = {
+  onFavorites?: () => void;
   walletState: WalletState;
   artistName: string;
   artistRuntimeAddress: `0x${string}` | null;
@@ -28,6 +31,7 @@ type YouViewProps = {
 };
 
 export function YouView({
+  onFavorites,
   walletState,
   artistName,
   artistRuntimeAddress,
@@ -59,6 +63,7 @@ export function YouView({
         <p>Your collection and the artists you support.</p>
       </header>
 
+      {lagonEnabled && onFavorites && <ListeningProfile key={identityAddress} onFavorites={onFavorites} />}
       <div className='you-layout'>
         {!isConnected ? (
           <section className='you-panel you-invitation' aria-label='Your collection'>

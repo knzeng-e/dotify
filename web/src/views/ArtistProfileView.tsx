@@ -24,6 +24,7 @@ type ArtistProfileViewProps = {
   roomGuest: boolean;
   socketStatus: SocketStatus;
   onOpenArtistRoom: (track: CatalogTrack) => void;
+  inRoom?: boolean;
   onJoinRoom: (roomId: string) => void;
 };
 
@@ -58,6 +59,7 @@ export function ArtistProfileView({
   roomGuest,
   socketStatus,
   onOpenArtistRoom,
+  inRoom,
   onJoinRoom
 }: ArtistProfileViewProps) {
   const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
@@ -105,7 +107,7 @@ export function ArtistProfileView({
                 Listen to latest release
               </button>
               <button className='secondary-action' type='button' onClick={() => onOpenArtistRoom(leadTrack)}>
-                <Radio size={18} /> Open a room
+                <Radio size={18} /> {inRoom ? 'My room' : 'Open a room'}
               </button>
               <ArtistDonationButton track={leadTrack} />
             </div>

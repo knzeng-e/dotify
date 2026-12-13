@@ -13,6 +13,7 @@ function harness(
   enabled = true,
   options: {
     authorize?: (signal: AbortSignal) => Promise<void>;
+    permission?: (signal: AbortSignal) => Promise<PermissionStatus | null>;
     continuousDevice?: () => boolean;
     reauthorizeOnRefresh?: () => boolean;
     visible?: () => boolean;
@@ -779,4 +780,123 @@ it('rearms the original card expiry when a hidden room is restored after the vis
   await vi.advanceTimersByTimeAsync(3001);
   expect(f.session.snapshot().results).toEqual([]);
   f.session.stop();
+});
+
+describe('passive Music discovery during listening', () => {
+  it('cancels the initial Host request and ignores a late approval without locating', async () => {
+    vi.useFakeTimers();
+    let approve!: () => void;
+    const authorize = vi.fn(
+      (_signal: AbortSignal) =>
+        new Promise<void>(resolve => {
+          approve = resolve;
+        })
+    );
+    const f = harness(false, true, { authorize });
+    const pending = f.session.start({ kind: 'device' }, 5);
+    f.session.setPassive(true);
+    expect(authorize.mock.calls[0][0].aborted).toBe(true);
+    approve();
+    await pending;
+    await f.session.start({ kind: 'device' }, 5);
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(f.locate).not.toHaveBeenCalled();
+    expect(f.events).toEqual([]);
+    expect(f.session.snapshot().phase).toBe('off');
+    f.session.stop();
+  });
+
+  it('discards a delayed permission result even if the user has already returned to the radar', async () => {
+    vi.useFakeTimers();
+    const granted = { state: 'granted' } as PermissionStatus;
+    const permission = vi.fn(async (_signal: AbortSignal): Promise<PermissionStatus | null> => granted);
+    const f = harness(false, true, { permission });
+    await f.session.start({ kind: 'device' }, 5);
+    let approve!: (value: PermissionStatus) => void;
+    permission.mockImplementationOnce(
+      () =>
+        new Promise<PermissionStatus>(resolve => {
+          approve = resolve;
+        })
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.session.setPassive(true);
+    f.session.setPassive(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(permission.mock.calls[1][0].aborted).toBe(true);
+    expect(f.locate).toHaveBeenCalledTimes(2);
+    approve(granted);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.locate).toHaveBeenCalledTimes(2);
+    expect(f.events).toHaveLength(2);
+    f.session.stop();
+  });
+
+  it('keeps only the settled Room lease when a device refresh finishes after joining', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance', 'Date'] });
+    const f = harness();
+    replyWithRooms(f, [result('SHARED', 20_000, 1)]);
+    await f.session.start({ kind: 'device' }, 5);
+    let resolveFix!: (value: string) => void;
+    f.locate.mockImplementationOnce(
+      () =>
+        new Promise<string>(resolve => {
+          resolveFix = resolve;
+        })
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    f.session.setPassive(true);
+    expect(f.locate.mock.calls[1][0].aborted).toBe(true);
+    resolveFix(cell);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(f.events).toHaveLength(1);
+    expect(f.session.snapshot().results).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(f.session.snapshot().results).toEqual([]);
+    f.session.setPassive(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.locate).toHaveBeenCalledTimes(3);
+    expect(f.events).toHaveLength(2);
+    expect(f.session.snapshot().results).toHaveLength(1);
+    f.session.stop();
+  });
+
+  it('does not send the same cell to an older protocol after joining', async () => {
+    vi.useFakeTimers();
+    const f = harness();
+    await f.session.start({ kind: 'device' }, 5);
+    f.port.request = (event, input, _opts, reply) => {
+      f.events.push({ event, input });
+      setTimeout(() => reply(null, { ok: false, code: 'INVALID_AREA' }), 100);
+    };
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.events).toHaveLength(2);
+    f.session.setPassive(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.events).toHaveLength(2);
+    f.session.stop();
+  });
+
+  it('defers device renewals without bypassing a revocation or pausing worldwide rooms', async () => {
+    vi.useFakeTimers();
+    const f = harness();
+    const worldwide = harness();
+    await f.session.start({ kind: 'device' }, 5);
+    f.session.setPassive(true);
+    worldwide.session.setPassive(true);
+    replyWithRooms(worldwide, [result('GLOBAL', 60_000, 1)]);
+    await worldwide.session.start({ kind: 'worldwide' }, 5);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.locate).toHaveBeenCalledOnce();
+    f.revoke();
+    f.session.setPassive(false);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(f.locate).toHaveBeenCalledOnce();
+    expect(f.session.snapshot().phase).toBe('denied');
+    expect(worldwide.events.length).toBeGreaterThan(1);
+    expect(worldwide.locate).not.toHaveBeenCalled();
+    expect(worldwide.session.snapshot().results).toHaveLength(1);
+    f.session.stop();
+    worldwide.session.stop();
+  });
 });

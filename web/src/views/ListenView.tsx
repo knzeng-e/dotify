@@ -6,7 +6,7 @@ import type { MutableRefObject } from 'react';
 import { LiveRooms } from '../components/LiveRooms';
 import { CatalogBrowser, type CatalogJourney } from '../components/CatalogBrowser';
 import { RecentListening } from '../components/RecentListening';
-import { hasReleaseChronology, recentListeningTracks } from '../features/catalog/discoveryShelves';
+import { recentListeningTracks } from '../features/catalog/discoveryShelves';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import type { CatalogTrack } from '../shared/types';
 
@@ -16,13 +16,13 @@ type ListenViewProps = {
   onClearRecent: () => void;
   catalogStatus: string;
   openRooms: LiveRoom[];
-  featured?: LiveRoom;
   joining: boolean;
   currentRoomId?: string;
   journey: MutableRefObject<CatalogJourney>;
   selectedTrackId: string;
   catalogAccessByTrackId: Record<string, boolean>;
   nativePaymentSymbol: string;
+  onOptions: (track: CatalogTrack) => void;
   onOpenTrack: (track: CatalogTrack) => void;
   onPlayTrack: (track: CatalogTrack) => void;
   onTrackIntent: (track: CatalogTrack) => void;
@@ -39,13 +39,13 @@ export function ListenView({
   onClearRecent,
   catalogStatus,
   openRooms,
-  featured,
   joining,
   currentRoomId,
   journey,
   selectedTrackId,
   catalogAccessByTrackId,
   nativePaymentSymbol,
+  onOptions,
   onOpenTrack,
   onPlayTrack,
   onTrackIntent,
@@ -60,7 +60,7 @@ export function ListenView({
   return (
     <section className='listen-home listen-home-focused' data-live={openRooms.length > 0} aria-labelledby='now-title'>
       {lagonEnabled ? (
-        <LagonDiscovery featured={featured} joining={joining} currentRoomId={currentRoomId} onJoinRoom={onJoinRoom} onStartRoom={() => onStartRoom()} />
+        <LagonDiscovery rooms={openRooms} joining={joining} currentRoomId={currentRoomId} onJoinRoom={onJoinRoom} onStartRoom={() => onStartRoom()} />
       ) : (
         <header className='now-intro'>
           <div>
@@ -78,13 +78,8 @@ export function ListenView({
       {openRooms.length > 0 && liveSection}
 
       <section className='catalogue-section' aria-labelledby='tracks-title'>
-        <div className='section-heading'>
-          <div>
-            <h2 id='tracks-title'>{hasReleaseChronology(catalogTracks) ? 'New from artists' : 'Start with the music'}</h2>
-          </div>
-        </div>
-
         <CatalogBrowser
+          onOptions={onOptions}
           journey={journey}
           catalogTracks={catalogTracks}
           catalogStatus={catalogStatus}

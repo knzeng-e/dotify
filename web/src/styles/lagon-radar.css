@@ -22,24 +22,10 @@ html[data-dotify-preview='lagon'] .radar-sky .radar-sweep {
   animation: none;
   will-change: auto;
 }
-.radar-motion-option { display: none; }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  @supports selector(:has(*)) {
-    html[data-dotify-preview='lagon'] .radar-motion-option {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      min-height: 44px;
-      cursor: pointer;
-      accent-color: var(--lagon-mint);
-    }
-    html[data-dotify-preview='lagon'] .radar-sky[data-live='true'] .radar-sweep {
-      animation: radar-turn 24s linear infinite paused;
-    }
-    html[data-dotify-preview='lagon'] .radar-stage:has(.radar-motion-option input:checked) .radar-sky[data-live='true'] .radar-sweep {
-      animation-play-state: running;
-    }
+  html[data-dotify-preview='lagon'] .radar-sky .radar-sweep {
+    animation: radar-turn 24s linear infinite;
   }
 }
 

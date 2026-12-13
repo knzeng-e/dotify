@@ -236,7 +236,7 @@ html[data-dotify-preview='lagon'] .home-room-join {
   .lagon-now svg { display: none; }
   .lagon-now span, .lagon-presence { font-size: var(--text-xs); }
   .lagon-presence { flex: 1 1 auto; gap: 0.375rem; }
-  .lagon-presence strong { display: none; }
+  .lagon-presence strong { overflow-wrap: anywhere; }
   .lagon-presence > span:last-child { white-space: normal; }
   .listen-home-focused .live-section { gap: 0.375rem; }
   html[data-dotify-preview='lagon'] .home-room-strip {
@@ -255,4 +255,59 @@ html[data-dotify-preview='lagon'] .home-room-join {
     grid-auto-columns: clamp(10rem, 44vw, 13rem);
     scroll-snap-type: x proximity;
   }
+}
+
+.lagon-hero[data-featured='true'] {
+  position: relative;
+  overflow: hidden;
+}
+.lagon-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  mix-blend-mode: screen;
+  opacity: .48;
+  mask-image: linear-gradient(110deg, transparent 10%, #000 65%, #0009);
+}
+.lagon-glow img { width: 100%; height: 100%; object-fit: cover; filter: blur(48px) saturate(1.7); }
+@media (prefers-reduced-motion: no-preference) {
+  .lagon-glow { animation: lagon-light-in .8s ease-out; }
+  @keyframes lagon-light-in { from { opacity: 0; } }
+}
+.lagon-hero .resume-current { color: #fff; margin-top: .5rem; }
+.lagon-hero .lagon-lead { min-width: 0; }
+.lagon-hero .lagon-now { min-width: 0; }
+.room-slides {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  font-size: .8125rem;
+  gap: .125rem;
+  color: white;
+  border: 1px solid #ffffff36;
+  background: #05111dc9;
+  border-radius: 2rem;
+}
+.room-slides button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  width: 44px;
+  height: 44px;
+}
+.room-slides button:is(:hover, :focus-visible) { background: #ffffff24; color: var(--lagon-mint); }
+@media (max-width: 768px) {
+  .listen-home-focused > .lagon-hero[data-slides='true'] { gap: 1.5rem; padding-top: 4.75rem; }
+  .lagon-hero[data-slides='true'] .lagon-now { max-width: 94%; }
+  .lagon-glow { mask-image: linear-gradient(#000, transparent 78%); }
+  .room-slides { right: .75rem; top: .75rem; }
+}
+@media (min-width: 769px) and (max-width: 1050px) {
+  .listen-home-focused > .lagon-hero[data-slides='true'] { padding-top: 4.5rem; }
 }

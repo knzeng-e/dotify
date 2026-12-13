@@ -65,6 +65,32 @@ export class NearbySession {
   private deviceSnapshotOnly = false;
   private reauthorizeOnRefresh = false;
   private abort: AbortController | null = null;
+  private passive = false;
+  private refreshDeferred = false;
+
+  // Browsing while listening may use the remaining lease, never a new fix.
+  setPassive(value: boolean) {
+    if (this.host || value === this.passive) return;
+    this.passive = value;
+    if (this.source?.kind !== 'device') return;
+    if (value) {
+      if (!this.leaseDeadline) {
+        // No settled watch yet. Invalidate the initial Host handshake too.
+        this.pause();
+      } else if (this.abort) {
+        // Keep the watch, permission listener and expiry timers on their
+        // current revision. Only the unfinished refresh loses authority.
+        this.refreshDeferred = true;
+        this.abort.abort();
+      }
+    } else if (this.refreshDeferred) {
+      this.refreshDeferred = false;
+      const rev = this.revision;
+      clearTimeout(this.refresh);
+      this.refresh = setTimeout(() => void this.update(rev), Math.max(0, this.nextSearchAt - Date.now()));
+    }
+  }
+
   private refresh: ReturnType<typeof setTimeout> | undefined;
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private resultExpiry: ReturnType<typeof setTimeout> | undefined;
@@ -141,6 +167,7 @@ export class NearbySession {
     const rev = ++this.revision;
     this.source = null;
     this.deviceSnapshotOnly = false;
+    this.refreshDeferred = false;
     this.abort?.abort();
     this.abort = null;
     clearTimeout(this.refresh);
@@ -283,6 +310,7 @@ export class NearbySession {
     if (!this.host) this.showCooldown();
   }
   async start(source: Source, radius: number, automatic = false) {
+    if (source.kind === 'device' && this.passive) return;
     if (this.state.phase === 'locating' || this.state.phase === 'checking') return;
     if (!this.host && Date.now() < this.nextSearchAt) {
       this.showCooldown();
@@ -352,22 +380,28 @@ export class NearbySession {
   private async update(rev: number, explicit = false) {
     const source = this.source;
     if (!source || rev !== this.revision) return;
+    if (source.kind === 'device' && this.passive) {
+      this.refreshDeferred = true;
+      return;
+    }
     if (!this.env.visible()) {
       if (this.host) this.background();
       else this.suspend('Visibility paused while you were away. Your choice is saved.');
       return;
     }
     let acquiringLocation = source.kind === 'device';
+    const controller = new AbortController();
+    this.abort = controller;
+    const { signal } = controller;
     try {
-      this.abort = new AbortController();
       if (source.kind === 'device' && !explicit) {
         if (this.reauthorizeOnRefresh) {
           if (!this.env.authorize) throw new Error('UNAVAILABLE');
-          await this.env.authorize(this.abort.signal);
+          await this.env.authorize(signal);
         }
-        if (rev !== this.revision) return;
-        const permission = await this.env.permission(this.abort.signal);
-        if (rev !== this.revision) return;
+        if (signal.aborted || rev !== this.revision) return;
+        const permission = await this.env.permission(signal);
+        if (signal.aborted || rev !== this.revision) return;
         if (permission?.state === 'denied' || (!this.reauthorizeOnRefresh && permission?.state !== 'granted')) throw new Error('DENIED');
       }
       if (explicit)
@@ -379,8 +413,8 @@ export class NearbySession {
       const coarseFix = () => {
         if (rev === this.revision && this.state.phase === 'locating') this.set({ ...this.state, message: 'Waiting for a more precise location…' });
       };
-      const cell = source.kind === 'device' ? await this.env.locate(this.abort.signal, coarseFix) : source.kind === 'manual' ? source.cell : null;
-      if (rev !== this.revision) return;
+      const cell = source.kind === 'device' ? await this.env.locate(signal, coarseFix) : source.kind === 'manual' ? source.cell : null;
+      if (signal.aborted || rev !== this.revision) return;
       acquiringLocation = false;
       const area =
         source.kind === 'worldwide'
@@ -406,11 +440,11 @@ export class NearbySession {
           } as import('../../../shared/nearby-v2.mjs').DiscoverySearchArea);
       // Negotiate once per session for older signaling releases. Never downgrade on denial or
       // transport failures, and retain the strict reply validator.
-      while (!this.host && !reply.ok && reply.code === 'INVALID_AREA' && this.searchVersion > 2 && rev === this.revision) {
+      while (!this.host && !reply.ok && reply.code === 'INVALID_AREA' && this.searchVersion > 2 && rev === this.revision && !signal.aborted) {
         this.searchVersion = this.searchVersion === 5 ? 4 : this.searchVersion === 4 ? 3 : 2;
         reply = await this.request('nearby:search', { ...area, schemaVersion: this.searchVersion });
       }
-      if (rev !== this.revision) return;
+      if (signal.aborted || rev !== this.revision) return;
       if (!safeNearbyReply(reply, this.host)) throw new Error('UNAVAILABLE');
       if (!reply.ok) {
         if (reply.code === 'RATE_LIMITED' && !this.host) this.nextSearchAt = Date.now() + 60_000;
@@ -460,10 +494,12 @@ export class NearbySession {
       clearTimeout(this.refresh);
       if (!snapshotOnly) this.refresh = setTimeout(() => void this.update(rev), this.host || source.kind === 'worldwide' ? NEARBY_REFRESH_MS : 15_000);
     } catch (error) {
-      if (rev !== this.revision) return;
+      if (signal.aborted || rev !== this.revision) return;
       const code = error instanceof Error ? error.message : '';
       this.failed(code, copy[code] ?? 'Visibility is temporarily unavailable. Your choice is saved; we will retry when connected.', acquiringLocation);
       if (!this.host) this.showCooldown();
+    } finally {
+      if (this.abort === controller) this.abort = null;
     }
   }
   private showCooldown() {

@@ -1,0 +1,74 @@
+.radar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+}
+.radar-filters button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: clamp(0.65rem, 2vw, 1rem);
+  border: 1px solid transparent;
+  border-radius: 100px;
+  color: var(--radar-muted);
+  background: transparent;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.radar-filters button:hover,
+.radar-filters button:focus-visible {
+  color: var(--radar-ink);
+  border-color: var(--radar-line);
+}
+.radar-filters button[aria-pressed='true'] {
+  color: #9af0e2;
+  background: #58deca1f;
+  border-color: #58deca61;
+}
+
+/* The same invitations and actions stay mounted when switching views. */
+.radar-body[data-view='cards'] .nearby-results:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.radar-body[data-view='cards'] .nearby-room {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 0 1rem 1rem;
+  border-radius: 1rem;
+  border: 1px solid var(--radar-line);
+  background: #111b27;
+}
+.radar-body[data-view='cards'] .nearby-room-mark {
+  display: block;
+  grid-column: 1 / -1;
+  width: calc(100% + 2rem);
+  height: auto;
+  aspect-ratio: 16 / 9;
+  margin-inline: -1rem;
+  border-radius: 1rem 1rem 0 0;
+}
+.radar-body[data-view='cards'] :is(.nearby-room-copy, .nearby-report) {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.radar-body[data-view='cards'] .discovery-inspect {
+  overflow-wrap: anywhere;
+}
+.radar-body[data-view='cards'] .discovery-inspect::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  aspect-ratio: 16 / 9;
+  border-radius: 1rem 1rem 0 0;
+}
+.radar-body[data-view='cards'] .discovery-inspect:focus-visible::after {
+  outline: 2px solid var(--action);
+}
+.radar-body[data-view='cards'] .nearby-room-menu {
+  bottom: 100%;
+}
