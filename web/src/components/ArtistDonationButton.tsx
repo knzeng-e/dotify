@@ -1,5 +1,5 @@
 import { CircleCheckBig, Coins, ExternalLink, HandHeart, LoaderCircle, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatEther, parseEther, parseAbi, toHex, zeroHash, type Address, type Hash } from 'viem';
 import { musicRegistryAbi } from '../generated/contracts/musicRegistry';
 import { contributionE2e } from '../e2e/contributionMock';
@@ -30,7 +30,7 @@ import { getTransactionProofUrl } from '../shared/utils/explorer';
 import type { NativeContributionBlock } from '../features/runtime/runtimePorts';
 import { SupportNotSubmittedError } from '../features/payments/supportPayment';
 
-type ContributionButtonProps = { track: CatalogTrack; kind?: 'gift' | 'tip' };
+type ContributionButtonProps = { renderTrigger?: (trigger: ReactNode) => ReactNode; track: CatalogTrack; kind?: 'gift' | 'tip' };
 export function ArtistDonationButton(props: ContributionButtonProps) {
   const wallet = useWalletContext();
   const session = useSessionContext();
@@ -61,7 +61,7 @@ type Draft = {
   resumeReview: boolean;
   setResumeReview: (value: boolean) => void;
 };
-function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonProps & { draft: Draft }) {
+function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: ContributionButtonProps & { draft: Draft }) {
   const wallet = useWalletContext();
   const session = useSessionContext();
   const { openWalletModal, showWalletModal, pushNotice } = useUiFeedback();
@@ -433,39 +433,42 @@ function ContributionButton({ track, kind = 'gift', draft }: ContributionButtonP
       <button className='secondary-action'>Check receipt block</button>
     </form>
   );
+  const trigger = (
+    <button
+      className='secondary-action contribution-action'
+      data-kind={kind}
+      data-confirmed={confirmed || undefined}
+      type='button'
+      aria-label={actionLabel}
+      aria-haspopup='dialog'
+      onClick={event => {
+        event.currentTarget.focus();
+        setOpen(true);
+        if (!contributionScope) return;
+        try {
+          const saved = readSavedContribution(contributionScope, localStorage);
+          if (saved) {
+            setIntent(undefined);
+            setPendingHash(saved.hash);
+            startMonitoring();
+          }
+        } catch (failure) {
+          setError(failure instanceof Error ? failure.message : 'Could not read the saved contribution.');
+        }
+      }}
+    >
+      <ActionIcon size={18} aria-hidden='true' />
+      <span className='contribution-action-label'>{visibleActionLabel}</span>
+      {kind === 'tip' && (
+        <span className='contribution-action-short' aria-hidden='true'>
+          {confirmed ? 'Sent' : 'Tip'}
+        </span>
+      )}
+    </button>
+  );
   return (
     <>
-      <button
-        className='secondary-action contribution-action'
-        data-kind={kind}
-        data-confirmed={confirmed || undefined}
-        type='button'
-        aria-label={actionLabel}
-        aria-haspopup='dialog'
-        onClick={event => {
-          event.currentTarget.focus();
-          setOpen(true);
-          if (!contributionScope) return;
-          try {
-            const saved = readSavedContribution(contributionScope, localStorage);
-            if (saved) {
-              setIntent(undefined);
-              setPendingHash(saved.hash);
-              startMonitoring();
-            }
-          } catch (failure) {
-            setError(failure instanceof Error ? failure.message : 'Could not read the saved contribution.');
-          }
-        }}
-      >
-        <ActionIcon size={18} aria-hidden='true' />
-        <span className='contribution-action-label'>{visibleActionLabel}</span>
-        {kind === 'tip' && (
-          <span className='contribution-action-short' aria-hidden='true'>
-            {confirmed ? 'Sent' : 'Tip'}
-          </span>
-        )}
-      </button>
+      {renderTrigger ? !open && renderTrigger(trigger) : trigger}
       {open && !showWalletModal && (
         <Dialog
           historyDismiss

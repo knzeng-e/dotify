@@ -1,0 +1,130 @@
+import { useEffect, useState } from 'react';
+import { Headphones, Music2, UserRound, X } from 'lucide-react';
+import { normalizeCatalogText, searchCatalog } from '../features/catalog/searchCatalog';
+import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
+import type { CatalogTrack } from '../shared/types';
+import { MusicSearchField } from '../shared/ui/MusicSearchField';
+import { Dialog } from './Dialog';
+
+export function useDiscoverySearch(enabled: boolean) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!enabled) {
+      setOpen(false);
+      return;
+    }
+    function shortcut(event: KeyboardEvent) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input,textarea,select'))) return;
+      event.preventDefault();
+      setOpen(true);
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [enabled]);
+  return { open: enabled && open, setOpen };
+}
+
+export function DiscoverySearch({
+  rooms,
+  tracks,
+  onJoin,
+  onTrack,
+  onArtist,
+  onClose
+}: {
+  rooms: LiveRoom[];
+  tracks: CatalogTrack[];
+  onJoin: (id: string) => void;
+  onTrack: (track: CatalogTrack) => void;
+  onArtist: (name: string) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const term = normalizeCatalogText(query);
+  const hits = searchCatalog(tracks, query);
+  const artists = Array.from(new Set(hits.map(item => item.artist))).filter(name => normalizeCatalogText(name).includes(term));
+  const live = rooms.filter(room => normalizeCatalogText([room.name, room.host, room.title, room.artist].join(' ')).includes(term));
+  return (
+    <Dialog historyDismiss labelledBy='discovery-search-title' onClose={onClose} className='discovery-search'>
+      <h2 id='discovery-search-title'>Search</h2>
+      <MusicSearchField label='Find a room, track or artist' clearLabel='Clear search' value={query} onChange={setQuery} />
+      <button className='library-close' type='button' onClick={onClose} aria-label='Close search'>
+        <X size={20} />
+      </button>
+      {!term ? (
+        <p>Search live rooms, music and artists.</p>
+      ) : (
+        <>
+          {live.length > 0 && (
+            <section>
+              <h3>Live rooms</h3>
+              {live.map(room => (
+                <button
+                  className='library-result'
+                  key={room.roomId}
+                  type='button'
+                  disabled={!!room.unavailable}
+                  onClick={() => {
+                    onClose();
+                    onJoin(room.roomId);
+                  }}
+                >
+                  <Headphones size={18} />
+                  <span>
+                    {room.name}
+                    <small>
+                      {room.host} · {room.unavailable || room.presenceLabel}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </section>
+          )}
+          {artists.length > 0 && (
+            <section>
+              <h3>Artists</h3>
+              {artists.map(artist => (
+                <button
+                  className='library-result'
+                  type='button'
+                  key={artist}
+                  onClick={() => {
+                    onClose();
+                    onArtist(artist);
+                  }}
+                >
+                  <UserRound size={18} />
+                  {artist}
+                </button>
+              ))}
+            </section>
+          )}
+          {hits.length > 0 && (
+            <section>
+              <h3>Tracks</h3>
+              {hits.map(track => (
+                <button
+                  className='library-result'
+                  key={track.id}
+                  type='button'
+                  onClick={() => {
+                    onClose();
+                    onTrack(track);
+                  }}
+                >
+                  <Music2 size={18} />
+                  <span>
+                    {track.title}
+                    <small>{track.artist}</small>
+                  </span>
+                </button>
+              ))}
+            </section>
+          )}
+          {!hits.length && !live.length && <p role='status'>No matches. Try a room name, a track or an artist.</p>}
+        </>
+      )}
+    </Dialog>
+  );
+}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
-import { ArrowRight, Eye, List, Music2, Pause, Play, Radar, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowRight, Eye, LayoutGrid, List, Music2, Pause, Play, Radar, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { ArtistPresenceBadge } from './ArtistPresenceBadge';
 import { CoverImage } from './CoverImage';
@@ -12,6 +12,15 @@ import { NearbyRadius } from './NearbyVisibility';
 import { DiscoveryRoomList } from './DiscoveryRoomList';
 import type { DiscoveredRoom, useRoomDiscovery } from '../features/rooms/useRoomDiscovery';
 import '../styles/room-radar.css';
+import '../styles/room-radar-views.css';
+
+type RoomFilter = 'all' | DiscoveredRoom['scope'];
+const views = { radar: Radar, cards: LayoutGrid, list: List };
+
+// Filtering is local to the view. Discovery owns consent, expiry and moderation.
+export function roomsInScope(rooms: DiscoveredRoom[], scope: RoomFilter) {
+  return scope === 'all' ? rooms : rooms.filter(room => room.scope === scope);
+}
 
 export function roomDistanceLabel(room: Pick<DiscoveredRoom, 'scope' | 'distanceBand'>) {
   return room.scope === 'worldwide' ? 'Worldwide' : room.distanceBand ? `≈ ${room.distanceBand.replace(/\u2013/g, '-')}` : 'Nearby';
@@ -60,9 +69,11 @@ export function RoomRadar({
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [detailsId, dismissedDetailsId]);
-  const [view, setView] = useState<'radar' | 'list'>('radar');
-  const listOnly = view === 'list';
-  const { nearby, worldwide, rooms, paused, radius } = discovery;
+  const [view, setView] = useState<keyof typeof views>('radar');
+  const ViewIcon = views[view];
+  const [scope, setScope] = useState<RoomFilter>('all');
+  const { nearby, worldwide, paused, radius } = discovery;
+  const rooms = roomsInScope(discovery.rooms, scope);
   const [foreground, setForeground] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
   useEffect(() => {
     const update = () => setForeground(document.visibilityState === 'visible');
@@ -92,7 +103,7 @@ export function RoomRadar({
   const selected = rooms.find(room => room.roomId === selectedId);
   if (!nearby.session) return null;
   const locating = nearby.state.phase === 'locating';
-  const scanning = locating || nearby.state.phase === 'checking' || worldwide.state.phase === 'checking';
+  const scanning = (scope !== 'worldwide' && (locating || nearby.state.phase === 'checking')) || (scope !== 'nearby' && worldwide.state.phase === 'checking');
   // A live discovery subscription remains active between replies.
   const livePhases = ['locating', 'checking', 'active', 'empty'];
   const discoveryLive = foreground && ((!paused && livePhases.includes(nearby.state.phase)) || livePhases.includes(worldwide.state.phase));
@@ -108,7 +119,9 @@ export function RoomRadar({
           : failed
             ? nearby.state.message || 'Location access was not granted. Worldwide rooms are still available.'
             : nearby.state.phase === 'active' || nearby.state.phase === 'empty'
-              ? `Around you · about ${radius} km · updating live`
+              ? scope === 'worldwide'
+                ? 'Showing worldwide rooms · Nearby search is still on'
+                : `Around you · about ${radius} km · updating live`
               : 'Connecting to the radar…';
   const join = (room: DiscoveredRoom) => {
     setSelectedId(null);
@@ -142,7 +155,7 @@ export function RoomRadar({
             <span>{radius} km</span>
           </button>
           <label className='radar-tool radar-view-control'>
-            {view === 'list' ? <List size={18} aria-hidden='true' /> : <Radar size={18} aria-hidden='true' />}
+            <ViewIcon size={18} aria-hidden='true' />
             <select
               aria-label='Room view'
               value={view}
@@ -151,13 +164,24 @@ export function RoomRadar({
               }}
             >
               <option value='radar'>Radar</option>
+              <option value='cards'>Cards</option>
               <option value='list'>List</option>
             </select>
           </label>
         </div>
       </header>
+      <div className='radar-filters' role='group' aria-label='Filter rooms'>
+        {(['all', 'nearby', 'worldwide'] as const).map(filter => (
+          <button key={filter} type='button' aria-pressed={scope === filter} onClick={() => setScope(filter)}>
+            {filter === 'all' ? 'All' : filter === 'nearby' ? 'Nearby' : 'Worldwide'}
+          </button>
+        ))}
+      </div>
       <div className='radar-status' role='status'>
         <span className='radar-status-dot' data-scanning={scanning} />
+        <span className='sr-only'>
+          {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'} shown.
+        </span>
         <span>{status}</span>
       </div>
       {!!discovery.hiddenRooms?.length && (
@@ -172,7 +196,7 @@ export function RoomRadar({
         </button>
       )}
       {nearby.state.locationIssue === 'host-unavailable' && <ProductNearbyFallback />}
-      <div className='radar-body' data-list-only={listOnly}>
+      <div className='radar-body' data-list-only={view !== 'radar'} data-view={view}>
         {view === 'radar' && (
           <div className='radar-stage'>
             <div
@@ -324,7 +348,11 @@ export function RoomRadar({
               <Radar size={28} strokeWidth={1.3} />
               <p>{scanning ? 'Listening for a signal…' : 'A little quiet here.'}</p>
               <span>
-                {scanning ? 'Rooms appear here as soon as they are found.' : 'Keep the radar open, widen your range, or invite someone into your own room.'}
+                {scanning
+                  ? 'Rooms appear here as soon as they are found.'
+                  : scope === 'all'
+                    ? 'Keep the radar open, widen your range, or invite someone into your own room.'
+                    : 'Choose All to see other invitations, or open a room of your own.'}
               </span>
             </div>
           )}
@@ -387,7 +415,7 @@ export function RoomRadar({
             </button>
           </header>
           <NearbyRadius value={draftRadius} onChange={setDraftRadius} label='Search range' />
-          <p className='nearby-hint'>Worldwide rooms are always included. Your search never makes your own room public.</p>
+          <p className='nearby-hint'>Range only affects Nearby. Filters change what you see. Your search never makes your own room public.</p>
           <button type='button' className='discovery-pause' onClick={() => discovery.setPaused(!paused)}>
             {paused ? <Play size={18} /> : <Pause size={18} />}
             {paused ? 'Resume nearby search' : 'Pause nearby search'}

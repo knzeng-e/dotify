@@ -1,3 +1,4 @@
+import { normalizeRoomCode } from '../shared/utils/format';
 import { ArrowRight, Link, Radio, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Dialog } from '../components/Dialog';
@@ -11,6 +12,7 @@ type RoomsViewProps = {
   joinCode: string;
   sessionAction: SessionAction;
   onSetJoinCode: (code: string) => void;
+  inRoom?: boolean;
   onJoinRoom: (roomId: string) => void;
   onJoinSession: (event: FormEvent<HTMLFormElement>) => void;
   onStartRoom: () => void;
@@ -23,6 +25,7 @@ export function RoomsView({
   joinCode,
   sessionAction,
   onSetJoinCode,
+  inRoom,
   onJoinRoom,
   onJoinSession,
   onStartRoom,
@@ -30,6 +33,7 @@ export function RoomsView({
   onOpenOwnRoom
 }: RoomsViewProps) {
   const [joinLinkOpen, setJoinLinkOpen] = useState(false);
+  const [invalid, setInvalid] = useState(false);
   const isJoining = sessionAction === 'joining';
   return (
     <section className='rooms-landing rooms-landing-focused' aria-labelledby='rooms-title'>
@@ -44,7 +48,7 @@ export function RoomsView({
           <Link size={18} aria-hidden='true' /> Join by link
         </button>
         <button className='secondary-action' type='button' onClick={onStartRoom} disabled={sessionAction !== 'idle'}>
-          <Radio size={18} aria-hidden='true' /> Open a room
+          <Radio size={18} aria-hidden='true' /> {inRoom ? 'My room' : 'Open a room'}
         </button>
       </section>
       {joinLinkOpen && (
@@ -58,6 +62,11 @@ export function RoomsView({
           <form
             className='session-form'
             onSubmit={event => {
+              if (inRoom && !/^[A-HJ-NP-Z2-9]{6}$/.test(normalizeRoomCode(joinCode))) {
+                event.preventDefault();
+                setInvalid(true);
+                return;
+              }
               setJoinLinkOpen(false);
               onJoinSession(event);
             }}
@@ -68,12 +77,16 @@ export function RoomsView({
               name='room-code'
               className='field code-field'
               value={joinCode}
-              onChange={event => onSetJoinCode(event.target.value)}
+              onChange={event => {
+                setInvalid(false);
+                onSetJoinCode(event.target.value);
+              }}
               placeholder='ABC123 or a room link'
               maxLength={140}
               autoComplete='off'
               spellCheck={false}
             />
+            {invalid && <p role='alert'>Enter a six-character room code or an invitation link.</p>}
             <button className='primary-action discovery-done' type='submit' disabled={sessionAction !== 'idle'}>
               <ArrowRight size={17} aria-hidden='true' /> {isJoining ? 'Joining…' : 'Join'}
             </button>

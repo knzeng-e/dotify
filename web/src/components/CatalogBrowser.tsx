@@ -1,6 +1,9 @@
+import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
+import { lagonEnabled } from '../app/lagon';
+import { useFavorites } from '../features/catalog/Favorites';
 import { MusicSearchField } from '../shared/ui/MusicSearchField';
 import { searchCatalog } from '../features/catalog/searchCatalog';
-import { ArrowLeft, ArrowRight, GalleryHorizontal, Info, LayoutGrid, Library, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, GalleryHorizontal, Info, LayoutGrid, Library, Search } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { TrackArtworkButton } from './TrackArtworkButton';
 import { DotBirth } from './DotBirth';
@@ -10,10 +13,20 @@ import { catalogAccessAriaLabel, catalogAccessShortLabel, normalizeDisplayText }
 import type { CatalogTrack } from '../shared/types';
 
 // In-memory navigation state only. No listening/search history is persisted.
-export type CatalogJourney = { query: string; showAll: boolean; left: number; top: number; target: string | null; targetViewportTop: number | null };
+export type CatalogJourney = {
+  favorites?: boolean;
+  focusLibrary?: boolean;
+  query: string;
+  showAll: boolean;
+  left: number;
+  top: number;
+  target: string | null;
+  targetViewportTop: number | null;
+};
 export const emptyCatalogJourney = (): CatalogJourney => ({ query: '', showAll: false, left: 0, top: 0, target: null, targetViewportTop: null });
 
 type CatalogBrowserProps = {
+  onOptions: (track: CatalogTrack) => void;
   journey: MutableRefObject<CatalogJourney>;
   catalogTracks: CatalogTrack[];
   catalogStatus: string;
@@ -29,6 +42,7 @@ type CatalogBrowserProps = {
 
 export function CatalogBrowser({
   journey,
+  onOptions,
   catalogTracks,
   catalogStatus,
   selectedTrackId,
@@ -41,6 +55,13 @@ export function CatalogBrowser({
   onOpenArtist
 }: CatalogBrowserProps) {
   const [query, setQueryState] = useState(journey.current.query);
+  const favorites = useFavorites();
+  const [onlySaved, setOnlySaved] = useState(!!journey.current.favorites);
+  const chooseSaved = (value: boolean) => {
+    journey.current.favorites = value;
+    journey.current.target = null;
+    setOnlySaved(value);
+  };
   const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
   const [showAll, setShowAll] = useState(journey.current.showAll);
   const previousLayout = useRef<string | null>(null);
@@ -63,7 +84,10 @@ export function CatalogBrowser({
   };
   const [edges, setEdges] = useState({ start: true, end: true });
   const listRef = useRef<HTMLDivElement>(null);
-  const tracks = useMemo(() => searchCatalog(catalogTracks, query), [catalogTracks, query]);
+  const tracks = useMemo(
+    () => searchCatalog(onlySaved ? catalogTracks.filter(track => favorites?.ids.has(track.id)) : catalogTracks, query),
+    [catalogTracks, query, onlySaved, favorites?.ids]
+  );
   const trackIds = tracks.map(track => track.id).join('|');
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -80,7 +104,13 @@ export function CatalogBrowser({
       // Restore the selected card in the viewport, not an obsolete page offset.
       const viewportTop = journey.current.targetViewportTop;
       const savedTop = journey.current.top;
+      const focusLibrary = journey.current.focusLibrary;
       const restore = () => {
+        if (focusLibrary) {
+          list.closest('.catalogue-section')?.scrollIntoView({ block: 'start', behavior: 'instant' });
+          journey.current.focusLibrary = false;
+          return;
+        }
         const top = target && viewportTop !== null ? window.scrollY + target.getBoundingClientRect().top - viewportTop : savedTop;
         window.scrollTo({ top, behavior: 'instant' });
       };
@@ -123,6 +153,11 @@ export function CatalogBrowser({
   return (
     <div className='catalog-browser'>
       <div className='catalog-browser-tools'>
+        <div className='section-heading'>
+          <h2 id='tracks-title'>
+            {lagonEnabled && showAll ? 'Music library' : hasReleaseChronology(catalogTracks) ? 'New from artists' : 'Start with the music'}
+          </h2>
+        </div>
         <MusicSearchField id='catalog-search' label='Find a track or artist' clearLabel='Clear music search' value={query} onChange={setQuery} />
         <div className='catalog-browse-actions'>
           <button
@@ -134,13 +169,23 @@ export function CatalogBrowser({
             onClick={() => {
               journey.current.showAll = !showAll;
               journey.current.target = null;
+              chooseSaved(false);
               setShowAll(!showAll);
             }}
           >
-            {showAll ? <GalleryHorizontal size={18} /> : <LayoutGrid size={18} />}
-            <span>{showAll ? 'Row' : 'Grid'}</span>
+            {lagonEnabled ? (
+              <>
+                <span>{showAll ? 'Back to row' : 'See all'}</span>
+                <ChevronRight size={16} />
+              </>
+            ) : (
+              <>
+                {showAll ? <GalleryHorizontal size={18} /> : <LayoutGrid size={18} />}
+                <span>{showAll ? 'Row' : 'Grid'}</span>
+              </>
+            )}
           </button>
-          {!showAll && (
+          {!showAll && !(edges.start && edges.end) && (
             <div className='catalog-row-controls' role='group' aria-label='Browse tracks'>
               <button type='button' aria-label='Previous tracks' disabled={edges.start} onClick={() => move(-1)}>
                 <ArrowLeft size={18} />
@@ -152,6 +197,17 @@ export function CatalogBrowser({
           )}
         </div>
       </div>
+      {lagonEnabled && showAll && (
+        <div className='library-tabs' role='group' aria-label='Collection'>
+          <button type='button' aria-pressed={!onlySaved} onClick={() => chooseSaved(false)}>
+            All tracks
+          </button>
+          <button type='button' aria-pressed={onlySaved} onClick={() => chooseSaved(true)}>
+            My favorites
+          </button>
+          {onlySaved && <small>{favorites?.temporary ? 'Only available until you reload' : 'Saved on this device'}</small>}
+        </div>
+      )}
       <p className='catalog-results-count' role='status' hidden={!query}>
         {query ? `${tracks.length} matching ${tracks.length === 1 ? 'track' : 'tracks'}` : null}
       </p>
@@ -216,6 +272,22 @@ export function CatalogBrowser({
                   >
                     {title}
                   </button>
+                  {lagonEnabled && (
+                    <button
+                      className='catalogue-options'
+                      type='button'
+                      aria-haspopup='dialog'
+                      aria-label={`Options for ${title}`}
+                      title={`Options for ${title}`}
+                      data-catalog-target={`options:${track.id}`}
+                      onClick={() => {
+                        rememberTarget(`options:${track.id}`);
+                        onOptions(track);
+                      }}
+                    >
+                      <Ellipsis size={20} />
+                    </button>
+                  )}
                   <button
                     className='artist-text-button'
                     type='button'
@@ -227,20 +299,22 @@ export function CatalogBrowser({
                   >
                     {artist}
                   </button>
-                  <div className='catalogue-card-footer'>
-                    <span className='catalogue-card-access' data-access={accessGranted ? 'open' : 'locked'} aria-hidden='true'>
-                      {catalogAccessShortLabel(track, hasCatalogAccess, nativePaymentSymbol)}
-                    </span>
-                    <button
-                      className='catalogue-details-trigger'
-                      type='button'
-                      aria-label={`About ${title}`}
-                      title='About this release'
-                      onClick={() => setDetailsTrack(track)}
-                    >
-                      <Info size={18} />
-                    </button>
-                  </div>
+                  {(!lagonEnabled || track.accessMode !== 'free' || !accessGranted) && (
+                    <div className='catalogue-card-footer'>
+                      <span className='catalogue-card-access' data-access={accessGranted ? 'open' : 'locked'} aria-hidden='true'>
+                        {catalogAccessShortLabel(track, hasCatalogAccess, nativePaymentSymbol)}
+                      </span>
+                      <button
+                        className='catalogue-details-trigger'
+                        type='button'
+                        aria-label={`About ${title}`}
+                        title='About this release'
+                        onClick={() => setDetailsTrack(track)}
+                      >
+                        <Info size={18} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </article>
             );
@@ -250,6 +324,8 @@ export function CatalogBrowser({
             <Search size={20} />
             <span>No tracks match “{query}”. Try another title or artist.</span>
           </div>
+        ) : onlySaved ? (
+          <div className='catalogue-empty'>Use the heart in a track’s options to save it here.</div>
         ) : catalogStatus === 'Loading registry catalog' ? (
           <DotBirth size='panel' label='Finding the music…' />
         ) : (
