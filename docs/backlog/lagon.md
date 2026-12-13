@@ -31,6 +31,28 @@ appear, then return to Link only and confirm both disappear. Repeat with
 Nearby inside the selected range. Check Hide and Show again from All rooms.
 Join from the card and return from Music without interrupting playback.
 
+## Artwork and listening presence
+
+[Issue #541](https://github.com/knzeng-e/dotify/issues/541) follows the artwork
+from discovery into a Room. Hover over a release or focus it with the keyboard.
+A play icon indicates direct playback. An arrow opens the available listening
+options. An available live Room shows headphones. The whole cover or invitation
+remains the target on touch screens. With reduced motion enabled the artwork
+stays still.
+
+Inside a Room, the loaded cover supplies the background light. The desktop
+layout (at least 769 by 640 CSS pixels) places the host and current listeners
+around the track. The preview groups overflow into a count and disappears
+during a signal outage. Select **People** or the header count to see the full
+roster and room controls. **Chat** restores the conversation and draft.
+**Queue** still opens a separate dialog. On shorter or narrower screens the
+player stays compact to leave room for typing.
+
+Check arrival, departure and reconnect on two devices. Change tracks, try a
+protected release and switch panels while composing. Verify that only the host
+can seek and the guest still hears the same track. Review keyboard navigation
+and reduced motion with the same catalogue.
+
 ## Compare the two interfaces
 
 Use the same local configuration, catalogue and device size for each run.

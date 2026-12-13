@@ -1,3 +1,4 @@
+import { io } from 'socket.io-client';
 import { expect, test, type Page } from '@playwright/test';
 
 async function hostRoom(page: Page, wideCatalog = false) {
@@ -345,18 +346,29 @@ test('compact keyboard viewport leaves space to compose and restores after resiz
   await expectConversationFits(page);
 });
 
-test('desktop keeps playback, people and chat visible and returns from artist support', async ({ page }, testInfo) => {
+test('desktop keeps playback visible across People and Chat and returns from artist support', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await hostRoom(page);
   await page.getByRole('textbox', { name: 'Message the room' }).fill('A place to listen together');
   await page.getByRole('button', { name: 'Send message' }).click();
   await expect(page.getByRole('log')).toContainText('A place to listen together');
-  await expect(page.getByLabel('People and room controls')).toBeVisible();
   await expectConversationFits(page);
   const stage = (await page.locator('.player-stage').boundingBox())!;
   const reactions = (await page.locator('.room-reaction-dock').boundingBox())!;
   expect(reactions.width).toBeGreaterThanOrEqual(stage.width - 40);
   await page.screenshot({ path: testInfo.outputPath('room-conversation.png') });
+  const draft = page.getByLabel('Message the room');
+  await draft.fill('Still here');
+  const audio = page.locator('audio').first();
+  const original = await audio.elementHandle();
+  await page.getByRole('tab', { name: /People/ }).click();
+  await expect(page.getByLabel('People and room controls')).toBeVisible();
+  await expect(page.locator('.host-contributions')).toBeVisible();
+  await expect(draft).toBeHidden();
+  expect(await page.locator('.player-stage').boundingBox()).toEqual(stage);
+  await page.getByRole('tab', { name: 'Chat' }).click();
+  await expect(draft).toHaveValue('Still here');
+  expect(await audio.evaluate((element, source) => element === source, original)).toBe(true);
   await page.locator('.player-artist-link').click();
   await expect(page.locator('.player-dock')).toBeVisible();
   await page.getByRole('button', { name: 'Room live', exact: true }).click();
@@ -811,5 +823,41 @@ test('short phone composer keeps incoming messages readable and sends paragraphs
   } finally {
     await hostContext.close();
     await guestContext.close();
+  }
+});
+
+test('the room cover reflects the live roster and keeps controls within the stage', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const roomId = await hostRoom(page);
+  const orbit = page.locator('.room-orbit');
+  await expect(orbit.locator('.ava')).toHaveCount(1);
+  const guests = ['Mina', 'Zed', 'Lou'].map(displayName => ({ displayName, socket: io('http://127.0.0.1:8789', { transports: ['websocket'] }) }));
+  try {
+    for (const { displayName, socket } of guests) {
+      const result = await socket.timeout(5000).emitWithAck('room:join', { roomId, displayName });
+      expect(result.ok).toBe(true);
+    }
+    await expect(orbit.locator('.ava')).toHaveCount(4);
+    await expect(orbit.locator('[title="Mina"]')).toBeVisible();
+    for (const [width, height] of [
+      [1440, 1000],
+      [1024, 768],
+      [800, 640]
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator('.cover')).toHaveCSS('border-radius', '50%');
+      await expect(page.locator('.room-light')).toBeVisible();
+      await expect(page.locator('.cover img')).toHaveCSS('opacity', '1');
+      await expectConversationFits(page);
+      await page.screenshot({ path: testInfo.outputPath('orbit-' + width + '.png') });
+      const stage = page.locator('.player-stage');
+      expect(await stage.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+      expect(await stage.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    guests[0].socket.disconnect();
+    await expect(orbit.locator('[title="Mina"]')).toHaveCount(0);
+    await expect(orbit.locator('.ava')).toHaveCount(3);
+  } finally {
+    for (const { socket } of guests) socket.disconnect();
   }
 });

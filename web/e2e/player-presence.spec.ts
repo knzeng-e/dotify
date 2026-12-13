@@ -83,10 +83,11 @@ for (const [width, height] of [
     await page.screenshot({ path: testInfo.outputPath('room-sharing.png') });
     await page.getByRole('button', { name: 'Close room sharing' }).click();
     await expect(stage.getByRole('slider', { name: 'Seek', exact: true })).toBeEnabled();
-    if (width >= 1100 && height >= 800) {
+    if (width >= 769 && height >= 640) {
       const artworkColumn = await stage.locator('.player-cover-column').boundingBox();
       const progress = await stage.locator('.transport-progress').boundingBox();
-      expect(progress!.x).toBeGreaterThanOrEqual(artworkColumn!.x + artworkColumn!.width - 1);
+      expect(progress!.y).toBeGreaterThanOrEqual(artworkColumn!.y + artworkColumn!.height - 1);
+      expect(Math.abs(progress!.x + progress!.width / 2 - artworkColumn!.x - artworkColumn!.width / 2)).toBeLessThan(1);
     }
     await page.screenshot({ path: testInfo.outputPath('room-player.png') });
   });

@@ -26,11 +26,12 @@ for (const width of [390, 1440]) {
       const action = page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ });
       await action.scrollIntoViewIfNeeded();
       await action.focus();
+      await expect(action.locator('.track-artwork-action')).toHaveCSS('translate', /^(none|0px)$/);
       const artwork = await action.boundingBox();
       const icon = await action.locator('.track-artwork-action').boundingBox();
       expect(icon!.width).toBeGreaterThanOrEqual(44);
-      expect(Math.abs(icon!.x + icon!.width / 2 - artwork!.x - artwork!.width / 2)).toBeLessThan(1);
-      expect(Math.abs(icon!.y + icon!.height / 2 - artwork!.y - artwork!.height / 2)).toBeLessThan(1);
+      expect(Math.abs(icon!.x + icon!.width + 12 - artwork!.x - artwork!.width)).toBeLessThan(1);
+      expect(Math.abs(icon!.y + icon!.height + 12 - artwork!.y - artwork!.height)).toBeLessThan(1);
       await expect(action.locator('.track-artwork-action')).toHaveCSS('opacity', '1');
       await expect(page.locator('.catalogue-card-action')).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath(`music-${width}.png`), fullPage: false });
@@ -141,6 +142,7 @@ test('room presence stays quiet when online and remains honest offline', async (
   await expect(page.getByTestId('room-code')).toHaveText(code);
   const presence = page.locator('.room-live-chip');
   await expect(presence).toHaveText('Hosting');
+  await expect(page.locator('.room-orbit .ava')).toHaveCount(1);
   await expect(presence.locator('.live-dot')).toHaveCSS('background-color', 'rgb(63, 224, 171)');
   await expect(page.getByText('Room signal online', { exact: true })).toHaveCount(0);
   await expect(page.locator('.room-doctrine,.room-chat-connection')).toHaveCount(0);
@@ -150,6 +152,7 @@ test('room presence stays quiet when online and remains honest offline', async (
   await page.getByRole('textbox', { name: 'Message the room', exact: true }).fill('A draft to keep');
   await page.context().setOffline(true);
   await expect(presence).toHaveText('Reconnecting', { timeout: 15_000 });
+  await expect(page.locator('.room-orbit')).toHaveCount(0);
   await expect(presence.locator('.live-dot')).toHaveAttribute('data-online', 'false');
   await expect(page.locator('.room-chat-connection')).toHaveText('Reconnecting. Your draft stays here.');
   await expect(page.getByRole('textbox', { name: 'Message the room', exact: true })).toHaveValue('A draft to keep');

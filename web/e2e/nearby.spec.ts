@@ -480,7 +480,13 @@ test('room identity and reversible Hide update live without another scan', async
     await observer.getByRole('button', { name: 'Music', exact: true }).click();
     await expect(observer.locator('.lagon-hero h1')).toHaveText('Escale à Libreville');
     await expect(observer.locator('.lagon-hero')).toContainText('Découvertes et discussion');
-    await expect(observer.locator('.home-room-card').filter({ hasText: 'Escale à Libreville' })).toBeEnabled();
+    const card = observer.locator('.home-room-card').filter({ hasText: 'Escale à Libreville' });
+    await expect(card).toBeEnabled();
+    await observer.setViewportSize({ width: 1440, height: 900 });
+    await card.hover();
+    await expect(card.locator('.home-room-enter')).toHaveCSS('opacity', '1');
+    await expect(card.locator('.home-room-art img')).toHaveCSS('transform', /matrix\(1\.055,/);
+    await observer.screenshot({ path: info.outputPath('live-hover.png') });
     await observer.getByRole('button', { name: 'All rooms', exact: true }).click();
     await host.getByRole('button', { name: 'Close room', exact: true }).click();
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toBeVisible();

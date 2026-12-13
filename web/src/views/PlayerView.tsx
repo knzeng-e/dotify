@@ -2,6 +2,7 @@ import { lagonEnabled } from '../app/lagon';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
 import { PlayerTransport } from '../components/PlayerTransport';
+import { RoomOrbit, paintRoomLight } from '../components/RoomOrbit';
 import { RoomViewSwitcher } from '../components/RoomViewSwitcher';
 import { RoomQueueDialog } from '../components/RoomQueueDialog';
 import { PlayerQueueDialog } from '../components/PlayerQueueDialog';
@@ -14,6 +15,7 @@ import { RoomProgramme } from '../components/RoomProgramme';
 import { HostContributions } from '../components/HostContributions';
 import {
   ArrowLeft,
+  AudioLines,
   ChevronDown,
   Coins,
   Check,
@@ -111,6 +113,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             ? 'This playback does not match the verified release. Tips stay unavailable.'
             : 'This track has no verified contribution route.';
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
+  const roomLight = useRef<HTMLCanvasElement>(null);
   const coverRef = useRef<HTMLDivElement>(null);
   useListeningCoverTransition(coverRef, roomId, currentTrack?.hash ?? '');
   const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
@@ -170,6 +173,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
     setChatMentions(0);
   }, [roomId]);
   useEffect(() => {
+    if (lagonEnabled) return;
     const desktop = window.matchMedia('(min-width: 769px)');
     const resetPeople = () => {
       if (desktop.matches) setRoomPanel(current => (current === 'people' ? 'chat' : current));
@@ -218,6 +222,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
   const activeListeners = listeners.filter(listener => listener.status !== 'disconnected');
   const disconnectedListeners = listeners.filter(listener => listener.status === 'disconnected');
   const visibleHostName = roomHostDisplayName(mode === 'host' ? hostName || displayName : hostName);
+  const presence = roomPresencePreview(visibleHostName || '', listeners, listenerCount);
   const hostIsAlone = mode === 'host' && activeListeners.length === 0;
   const ownSocketId = session.socketRef.current?.id;
   const showManualAudioStart = Boolean(
@@ -236,8 +241,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
     if (playbackFailure?.kind === 'account-required' || playbackFailure?.kind === 'session-interrupted') onShowSupportWalletModal();
     else openTrack(selectedTrack);
   };
-  // The People tab only exists in the compact layouts; elsewhere the list is
-  // already on screen, so bring it into view instead of hiding the chat.
+  // In classic desktop mode the list is already on screen, so bring it into view instead of hiding the chat.
   const onShowPeople = () => {
     const tab = document.getElementById('room-tab-people');
     if (tab && tab.getClientRects().length > 0) setRoomPanel('people');
@@ -359,7 +363,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
               {session.socketStatus === 'online' ? (mode === 'host' ? 'Hosting' : 'Together') : 'Reconnecting'}
             </span>
             <button className='room-header-meta' type='button' onClick={onShowPeople} title='See who is here'>
-              {session.socketStatus === 'online' && <AvatarStack {...roomPresencePreview(visibleHostName || '', listeners, listenerCount)} max={3} size={22} />}
+              {session.socketStatus === 'online' && <AvatarStack {...presence} max={3} size={22} />}
               {session.socketStatus === 'online' ? `${presenceCount} here · ` : ''}
               {mode === 'host' ? 'you host' : visibleHostName ? `with ${visibleHostName}` : 'listening together'}
             </button>
@@ -489,6 +493,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         />
       )}
       <div className='player-stage'>
+        {roomId && lagonEnabled && <canvas className='room-light' key={currentTrack?.hash} ref={roomLight} width={16} height={16} aria-hidden='true' />}
         <div className='player-cover-column'>
           <div className={'room-cover-glow' + (transport.playing ? ' on' : '')} aria-hidden='true' />
           <div className='cover-card'>
@@ -502,6 +507,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
                     <i />
                     <i />
                   </span>
+                ) : lagonEnabled && roomId ? (
+                  <AudioLines size={22} aria-hidden='true' />
                 ) : transport.playing ? (
                   <span className='on-air-pulse' aria-hidden='true' />
                 ) : (
@@ -524,6 +531,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             </div>
             <div className='cover' ref={coverRef} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
               <CoverImage
+                key={roomId && lagonEnabled ? currentTrack?.hash : undefined}
+                onLoad={roomId && lagonEnabled ? event => paintRoomLight(roomLight.current, event.currentTarget) : undefined}
                 src={currentTrack?.imageRef ?? (mode === 'host' ? coverSource : undefined)}
                 alt=''
                 fallbackLabel={streamTitle || 'Dotify'}
@@ -531,6 +540,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
                 fetchPriority='high'
                 sizes='(max-width: 760px) calc(100vw - 40px), 440px'
               />
+              {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
               <span className='sound-bars' aria-hidden='true'>
                 <i />
                 <i />
