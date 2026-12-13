@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type CSSProperties } from 'react';
 import { ArrowRight, Eye, List, Music2, Pause, Play, Radar, RefreshCw, ShieldCheck, SlidersHorizontal, X } from 'lucide-react';
-import { lagonEnabled } from '../app/lagon';
 import { Dialog } from './Dialog';
 import { ArtistPresenceBadge } from './ArtistPresenceBadge';
 import { CoverImage } from './CoverImage';
@@ -94,10 +93,9 @@ export function RoomRadar({
   if (!nearby.session) return null;
   const locating = nearby.state.phase === 'locating';
   const scanning = locating || nearby.state.phase === 'checking' || worldwide.state.phase === 'checking';
-  // A live discovery subscription remains active between replies. Do not bind
-  // the sweep to a fast HTTP/socket acknowledgement that users may never see.
+  // A live discovery subscription remains active between replies.
   const livePhases = ['locating', 'checking', 'active', 'empty'];
-  const sweeping = foreground && ((!paused && livePhases.includes(nearby.state.phase)) || livePhases.includes(worldwide.state.phase));
+  const discoveryLive = foreground && ((!paused && livePhases.includes(nearby.state.phase)) || livePhases.includes(worldwide.state.phase));
   const failed = discovery.locationDenied || ['denied', 'stale', 'disconnected'].includes(nearby.state.phase);
   const status = paused
     ? 'Nearby paused · worldwide rooms stay open'
@@ -182,7 +180,7 @@ export function RoomRadar({
               role='group'
               aria-label='Room galaxy. Positions are illustrative, not a map.'
               data-scanning={scanning}
-              data-live={sweeping}
+              data-live={discoveryLive}
               data-crowded={slots.size > 4}
               data-testid='room-galaxy'
             >
@@ -316,12 +314,6 @@ export function RoomRadar({
                 <RoomScopeIcon worldwide /> Worldwide
               </span>
               {rooms.some(room => room.artistPresent) && <ArtistPresenceBadge />}
-              {lagonEnabled && (
-                <label className='radar-motion-option'>
-                  <input type='checkbox' autoComplete='off' />
-                  Animate sweep
-                </label>
-              )}
               <small>Approximate distances · not a map</small>
             </div>
           </div>

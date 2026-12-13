@@ -67,13 +67,12 @@ Open [Lagon](http://localhost:5273/) and [the classic layout](http://localhost:5
 
 ## Radar motion
 
-In Lagon, open Rooms with a live listing. Check that the turquoise centre,
-status dot and listener orbits stay still while listings continue to update.
-Use **Animate sweep** to start a 24-second turn. Uncheck it to pause in place.
-The control affects only the beam and resets when the radar remounts.
-The system's reduced motion setting and forced colours suppress the control
-and animation. Check the fallback mark in forced colours and confirm that
-the room list, keyboard focus and joining still work at 320 and 390 CSS pixels.
+Open Rooms in Lagon. The beam turns once every 24 seconds while the radar
+is displayed, including when there are no listings. Only the beam rotates.
+The status text tells you whether discovery is working. Return from Music
+and check that the beam starts automatically. Reduced motion keeps it still.
+Forced colours hide the beam and show the fallback mark. Check that the room
+list, keyboard focus and joining still work at 320 and 390 CSS pixels.
 
 Run the radar checks from `web` with `npx playwright test --config playwright.nearby.config.ts -g "radar sweep"`.
 

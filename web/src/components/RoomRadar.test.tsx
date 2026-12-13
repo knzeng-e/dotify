@@ -46,13 +46,13 @@ it('restores exact presence and one point per connected person, including the ho
   expect(html).not.toContain('Options for Same song');
 });
 
-it('keeps the sweep alive between fast responses and uses the real shared brand mark', () => {
+it('keeps discovery live between fast responses and uses the real shared brand mark', () => {
   const html = renderToStaticMarkup(<RoomRadar discovery={discovery('empty', [])} onJoin={vi.fn()} joining={false} />);
   expect(html).toContain('data-scanning="false" data-live="true"');
   expect(html).toContain(renderToStaticMarkup(<DotifyMark />));
 });
 
-it('stops the sweep with no active discovery but keeps worldwide live through a location refusal', () => {
+it('reports inactive discovery on disconnect but keeps worldwide live through a location refusal', () => {
   const render = (phase: NearbyState['phase'], world: NearbyState['phase']) =>
     renderToStaticMarkup(<RoomRadar discovery={discovery(phase, [], world)} onJoin={vi.fn()} joining={false} />);
   expect(render('disconnected', 'disconnected')).toContain('data-live="false"');
