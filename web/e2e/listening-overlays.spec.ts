@@ -12,7 +12,7 @@ test('room queue and release details share a sheet without dropping drafts, memb
     .locator('audio')
     .first()
     .evaluate(audio => Reflect.set(audio, '__sheetSource', true));
-  const queue = page.getByRole('button', { name: 'Queue', exact: true });
+  const queue = page.getByRole('region', { name: 'Shared listening room' }).getByRole('button', { name: 'Queue', exact: true });
   await queue.click();
   const sheet = page.getByRole('dialog', { name: 'Room queue', exact: true });
   await expect(sheet).toHaveClass(/listening-sheet/);
@@ -71,7 +71,9 @@ test('room queue search stays above a reduced keyboard viewport and keeps its dr
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
   await page.getByLabel('Your name or nickname').fill('Keyboard host');
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  // The solo player also has a Queue button while the room creation is pending.
+  const queue = page.getByRole('region', { name: 'Shared listening room' }).getByRole('button', { name: 'Queue', exact: true });
+  await queue.click();
   const sheet = page.getByRole('dialog', { name: 'Room queue', exact: true });
   const search = sheet.getByRole('textbox', { name: 'Find a track to add next', exact: true });
   await search.fill('Keep this draft');
@@ -90,7 +92,7 @@ test('room queue search stays above a reduced keyboard viewport and keeps its dr
     Reflect.deleteProperty(window.visualViewport!, 'offsetTop');
     window.visualViewport!.dispatchEvent(new Event('resize'));
   });
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await queue.click();
   await expect(search).toHaveValue('Keep this draft');
 });
 
@@ -101,7 +103,8 @@ test('automatic next into denied access dismisses the queue before the access di
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
   await page.getByLabel('Your name or nickname').fill('Access host');
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  const queue = page.getByRole('region', { name: 'Shared listening room' }).getByRole('button', { name: 'Queue', exact: true });
+  await queue.click();
   await page.getByRole('textbox', { name: 'Find a track to add next', exact: true }).fill('Protected');
   await page.getByRole('button', { name: 'Add to queue E2E Protected Room Track by Dotify Room Host', exact: true }).click();
   await page.locator('audio').first().dispatchEvent('ended');
@@ -111,6 +114,6 @@ test('automatic next into denied access dismisses the queue before the access di
   await page.getByRole('button', { name: 'Not now', exact: true }).click();
   await expect(page.locator('#root')).not.toHaveAttribute('inert', '');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Queue', exact: true }).click();
+  await queue.click();
   await expect(page.getByRole('dialog', { name: 'Room queue', exact: true })).toBeVisible();
 });
