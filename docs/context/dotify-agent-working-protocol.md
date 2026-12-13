@@ -36,6 +36,42 @@ For each task:
 6. Run relevant checks.
 7. Update docs if setup, architecture, or behavior changes.
 
+## Parallel delivery
+
+The main agent owns product scope, architecture and integration. Use one agent
+for a small change. When parallel work is requested, choose only the roles
+needed for this change. The [project profiles](../../.codex/agents/) describe
+the same responsibilities for Codex. Other clients can follow this protocol
+directly. Role instructions do not grant permissions or isolate files.
+
+1. Pin the tested dev SHA. Write down the user journey, acceptance checks,
+   exclusions, data contract and one owner per file, including tests. Resolve
+   ambiguous interfaces before assigning dependent edits.
+2. Assign independent UI work to `dotify_experience` and state or service work
+   to `dotify_services`. Send each the base, paths, contract and expected checks.
+   Keep shared integration files with the coordinator. If paths overlap,
+   serialize these edits. Use separate worktrees for independent branches.
+   A worker that needs another file returns the dependency first.
+3. Collect changed paths, checks run, failures and remaining risks. Integrate
+   once. Run independent unit checks concurrently. Queue Playwright suites
+   sharing ports 5274 and 8789 so they cannot interfere with one another.
+4. Give `dotify_review` the integrated diff and acceptance checks. In parallel,
+   add `dotify_privacy` when identity, discovery visibility, location, keys,
+   money or deployment authority changes. Reviewers report findings only.
+   Route corrections to the owner, then repeat affected checks and review.
+5. The coordinator reports the tested revision, evidence, open risks and
+   separate Web and Product device status. Keep merge, publication and
+   on-device approval separate. No worker may use a deployment credential.
+
+Example request for a future Music change
+
+> Use parallel agents to keep public Rooms visible on Music while listening.
+> Have dotify_services own discovery filtering and unit tests. Have
+> dotify_experience own the cards and component tests. Keep ListenerShell
+> and browser checks with the coordinator. Verify that browsing cannot leave
+> the current Room, publish a private invitation or request location again.
+> Ask dotify_review and dotify_privacy to inspect the integrated change.
+
 ## Security posture
 
 Assume public users are not trusted.

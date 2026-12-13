@@ -99,6 +99,11 @@ npm test
 npm run compile
 ```
 
+## Parallel work
+
+When asked to orchestrate agents, follow the [parallel delivery protocol](docs/context/dotify-agent-working-protocol.md#parallel-delivery).
+Keep one integration owner and assign disjoint paths before parallel edits.
+
 ## Implementation discipline
 
 When working on an issue:
