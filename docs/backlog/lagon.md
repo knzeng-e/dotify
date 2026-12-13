@@ -105,3 +105,10 @@ The host chose the Room name in the test. The Product device check remains open.
 
 
 Chromium at 390 CSS pixels with synthetic titles and participants. See the [discovery view](implementation/evidence/assets/lagon-532/discover.png), [solo player](implementation/evidence/assets/lagon-532/solo.png) and [host conversation](implementation/evidence/assets/lagon-532/room.png). These captures document presentation only. The solo capture includes scrollable content.
+
+[Desktop Room at 1440 × 1000](implementation/evidence/assets/lagon-541/room.jpg)
+in Chromium at [5a8c0619](https://github.com/knzeng-e/dotify/commit/5a8c0619d96ee80d9e39a3d74435cfaee5d577b9).
+This local visual check used a test host, three Socket.IO test participants
+and the Luna artwork from the design reference in place of the synthetic
+cover. It demonstrates layout and colour only. It does not establish guest
+audio delivery or device acceptance.
