@@ -196,10 +196,11 @@ test('message actions are quiet on desktop and reachable by keyboard', async ({ 
   await trigger.click();
   await page.getByRole('button', { name: 'Room activity', exact: true }).click();
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await page.screenshot({ path: testInfo.outputPath('quiet-chat-desktop.png') });
+  await page.getByRole('tab', { name: /People/ }).click();
   const people = (await page.getByLabel('People and room controls').boundingBox())!;
   const tipExplanation = (await page.locator('.host-contributions p').first().boundingBox())!;
   expect(tipExplanation.x + tipExplanation.width).toBeLessThanOrEqual(people.x + people.width);
-  await page.screenshot({ path: testInfo.outputPath('quiet-chat-desktop.png') });
 });
 
 test('newest message actions remain inside a full chat viewport', async ({ page }) => {

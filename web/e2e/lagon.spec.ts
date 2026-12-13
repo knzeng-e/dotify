@@ -45,3 +45,23 @@ test('classic development comparison applies to one URL only', async ({ page }) 
   await expect(page.locator('.lagon-hero')).toBeVisible();
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#090e16');
 });
+
+test('cover hover reveals the correct action and respects reduced motion', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/?e2eRoom=public&e2eCatalog=wide');
+  const cover = page.getByRole('button', { name: /^Play E2E Public Room Track by/ });
+  await expect(cover.locator('.track-artwork-action')).toHaveCSS('opacity', '0');
+  await cover.hover();
+  await expect(cover.locator('.track-artwork-action')).toHaveCSS('opacity', '1');
+  await expect(cover.locator('.lucide-play')).toBeVisible();
+  await expect(cover.locator('img')).toHaveCSS('transform', /matrix\(1\.055,/);
+  await page.screenshot({ path: testInfo.outputPath('cover-hover.png') });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const locked = page.getByRole('button', { name: /^View listening options for E2E Protected Room Track by/ });
+  await locked.hover();
+  await expect(locked.locator('.track-artwork-action')).toHaveCSS('opacity', '1');
+  await expect(locked.locator('.lucide-arrow-right')).toBeVisible();
+  await expect(locked.locator('img')).toHaveCSS('transform', 'none');
+  await expect(cover.locator('.track-artwork-action')).toHaveCSS('opacity', '0');
+});

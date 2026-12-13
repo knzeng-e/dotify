@@ -4,6 +4,8 @@
 @import './lagon-rooms.css';
 @import './lagon-radar.css';
 @import './lagon-studio.css';
+@import './lagon-artwork.css';
+@import './lagon-stage.css';
 
 /* Lagon v5 — shared colours and materials. */
 html[data-dotify-preview='lagon'] {

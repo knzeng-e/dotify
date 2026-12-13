@@ -1,0 +1,276 @@
+/* A single decoded cover supplies both the artwork and the room's light. */
+html[data-dotify-preview='lagon'] .player-room-mode {
+  .player-stage {
+    position: relative;
+    isolation: isolate;
+  }
+  .room-light {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    pointer-events: none;
+    opacity: .28;
+    filter: blur(40px);
+    mask-image: linear-gradient(#000 38%, #0006 75%);
+    clip-path: inset(0 round 20px);
+  }
+  .room-orbit { display: none; }
+}
+
+html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { opacity: .06; }
+
+/* Keep one stable player when switching between chat and the room controls. */
+@media (min-width: 769px) and (min-height: 800px) {
+  html[data-dotify-preview='lagon'] .player-room-mode {
+    min-height: 0;
+    .player-stage { grid-row: 3 / 6; }
+    .session-panel { grid-column: 2; grid-row: 4 / 6; }
+    &:not([data-room-panel='people']) .session-panel { display: none; }
+    .room-panel-switch #room-tab-people { display: inline-flex; }
+  }
+}
+
+@media (min-width: 769px) and (min-height: 640px) {
+  html[data-dotify-preview='lagon'] .player-room-mode {
+    row-gap: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(22rem, .9fr);
+    .room-header {
+      margin-bottom: .75rem;
+      background: none;
+      border-color: transparent;
+      box-shadow: none;
+    }
+    .player-stage {
+      display: grid;
+      align-self: stretch;
+      align-content: stretch;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'artwork' 'metadata' 'transport' 'reactions' 'access';
+      grid-template-rows: minmax(10rem, 1fr) auto auto auto auto;
+      gap: .4rem;
+      padding: clamp(.625rem, 1.6vh, 1.25rem);
+      min-height: 0;
+      overflow: auto;
+      border-radius: 22px;
+      background: linear-gradient(155deg, #1d2c43, #162036 56%, #23263e);
+    }
+    .player-cover-column {
+      grid-area: artwork;
+      align-self: stretch;
+      width: 100%;
+      min-height: 0;
+      padding: 0;
+    }
+    .cover-card {
+      display: grid;
+      position: relative;
+      container-type: size;
+      place-items: center;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      max-width: none;
+      padding: 0;
+    }
+    .cover-card::before {
+      content: '';
+      position: absolute;
+      inset: -10% 0 -16%;
+      background: repeating-radial-gradient(circle, transparent 0 42px, #ffffff24 43px, transparent 44px);
+      mask-image: radial-gradient(ellipse, black 32%, transparent 73%);
+      pointer-events: none;
+    }
+    .cover-card .audio-stack {
+      display: flex;
+      position: absolute;
+      top: 0;
+      inset-inline: 0;
+      align-items: center;
+      justify-content: center;
+      z-index: 1;
+    }
+    .remote-state {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      color: var(--lagon-mint);
+      text-transform: uppercase;
+      font-size: .75rem;
+      letter-spacing: .12em;
+    }
+    .cover-card .cover {
+      width: min(76cqw, calc(100cqh - 72px), 40dvh);
+      height: auto;
+      aspect-ratio: 1;
+      margin-top: 32px;
+      border-radius: 50%;
+      overflow: visible;
+      box-shadow: 0 18px 36px #060e236b;
+    }
+    .cover > img { border-radius: inherit; }
+    .cover .sound-bars { display: none; }
+    .room-orbit {
+      display: block;
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .room-seat {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      display: grid;
+      place-items: center;
+      background: #101927;
+      padding: 2px;
+      border-radius: 50%;
+      border: 1px solid #90ffeecc;
+      box-shadow: 0 4px 12px #02071266;
+    }
+    .room-seat .ava, .room-chat-row .ava {
+      background: linear-gradient(145deg, hsl(var(--ava-hue) 46% 45%), hsl(var(--ava-hue) 52% 19%));
+      color: white;
+    }
+    .room-seat-count {
+      min-width: 38px;
+      line-height: 38px;
+      text-align: center;
+      font-size: .85rem;
+    }
+    .player-main-column {
+      grid-area: metadata;
+      padding: 0;
+      text-align: center;
+    }
+    .track-copy:has(.room-release-details-trigger) {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+    }
+    .track-copy .player-track-heading, .track-attribution {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+    }
+    .track-copy h2 { font-size: clamp(1.25rem, 3vh, 1.875rem); }
+    .track-room-label { display: none; }
+    .player-transport {
+      grid-area: transport;
+      justify-self: center;
+      width: min(100%, 32rem);
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto auto;
+      gap: .25rem;
+    }
+    .transport-cluster {
+      justify-self: center;
+      width: min(100%, 156px);
+      grid-template-columns: 1fr auto 1fr;
+    }
+    .transport-cluster[data-listener] { grid-template-columns: 1fr; }
+    .transport-cluster .transport-play { width: 54px; height: 54px; }
+    /* Leave the middle column for previous, play and next. The empty
+       part of the secondary group must let pointer events reach them. */
+    .transport-actions {
+      justify-self: center;
+      grid-area: 2 / 1;
+      display: grid;
+      width: min(100%, 348px);
+      grid-template-columns: 1fr 44px 156px 44px 1fr;
+      gap: 4px;
+      pointer-events: none;
+    }
+    .transport-actions button { pointer-events: auto; }
+    .transport-actions button:first-child { grid-column: 2; }
+    .transport-actions button:nth-child(2) { grid-column: 4; }
+    .transport-actions button:only-child { grid-column: 4; }
+    @container (max-width: 314px) {
+      .transport-actions {
+        display: flex;
+        grid-row: 3;
+        justify-content: center;
+      }
+    }
+    .room-release-details-trigger > svg { transform: none; }
+    .room-reaction-activity {
+      flex: 0 1 auto;
+      max-width: min(46%, 10rem);
+      padding-inline: 1rem .5rem;
+      font-size: .85rem;
+    }
+    .room-reaction-shortcuts { padding-right: .4rem; }
+    .room-reaction-picker { right: max(0px, 50% - 9.5rem); }
+    .room-reaction-dock::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: min(100%, 20rem);
+      background: #090e167a;
+      box-shadow: inset 0 2px 6px #02091552, 0 1px 0 #ffffff17;
+      border-radius: 40px;
+      z-index: -1;
+    }
+    .room-reaction-dock {
+      grid-area: reactions;
+      justify-content: center;
+      box-shadow: none;
+      background: transparent;
+      border: none;
+      padding-block: 2px;
+    }
+    .player-stage > .access-badges { grid-area: access; }
+    .room-panel-switch, .room-conversation-pane, .session-panel {
+      background: #111823;
+      border: 1px solid var(--line);
+      box-shadow: none;
+    }
+    .room-panel-switch {
+      border-radius: 22px 22px 0 0;
+      padding: .35rem .75rem 0;
+    }
+    .room-panel-switch button {
+      flex: 1;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+      color: var(--muted);
+    }
+    .room-panel-switch button[aria-selected='true'] {
+      background: transparent;
+      color: var(--lagon-mint);
+      box-shadow: inset 0 -2px currentColor;
+    }
+    .room-conversation-pane, .session-panel {
+      border-radius: 0 0 22px 22px;
+      border-top: 0;
+    }
+    .room-chat-panel > .panel-title { display: none; }
+    .room-chat-panel { padding: .5rem 1.1rem 1.1rem; }
+    .room-chat-row { gap: .75rem; padding-block: .625rem; }
+    .room-chat-row .ava { width: 34px; height: 34px; flex-basis: 34px; font-size: .8rem; }
+    .room-chat-text { font-size: 1rem; }
+    .room-chat-role { color: #87ead7; background: #1a3039; padding: 2px 6px; border-radius: 6px; }
+    .room-chat-messages { margin-block: 0 auto; }
+    .room-chat-name { color: var(--lagon-text); }
+    .room-chat-form { border-radius: 32px; }
+  }
+}
+/* The shell changes width between Music and Player. Even a 0.01ms
+   transition can restore the catalogue against the previous frame's width
+   or leave solo button widths in the Room grid for a frame. */
+@media (prefers-reduced-motion: reduce) {
+  html[data-dotify-preview='lagon'] main.content,
+  html[data-dotify-preview='lagon'] .player-view-grid,
+  html[data-dotify-preview='lagon'] .player-view-grid * {
+    transition-property: none;
+  }
+}
+@media (forced-colors: active) {
+  html[data-dotify-preview='lagon'] .player-room-mode .room-light,
+  html[data-dotify-preview='lagon'] .player-room-mode .cover-card::before { display: none; }
+  html[data-dotify-preview='lagon'] .room-panel-switch button[aria-selected='true'] { text-decoration: underline; }
+}

@@ -1,4 +1,5 @@
-import { AudioLines, ChevronRight } from 'lucide-react';
+import { AudioLines, ChevronRight, Headphones } from 'lucide-react';
+import { lagonEnabled } from '../app/lagon';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import { Avatar } from './Presence';
 import { CoverImage } from './CoverImage';
@@ -35,6 +36,11 @@ export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom }: LiveRoo
               <span className='home-room-art' aria-hidden='true'>
                 <CoverImage src={room.imageRef} alt='' fallbackLabel={room.title} sizes='(max-width: 768px) 70vw, 320px' />
               </span>
+              {lagonEnabled && !room.unavailable && !joining && (
+                <span className='home-room-enter' aria-hidden='true'>
+                  <Headphones size={20} />
+                </span>
+              )}
               <span className='home-room-copy'>
                 <strong>{room.name}</strong>
                 <span className='home-room-host'>

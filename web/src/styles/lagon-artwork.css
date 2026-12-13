@@ -1,0 +1,67 @@
+/* A quiet edge on the canvas leaves the colours to the releases. */
+html[data-dotify-preview='lagon'] .app-shell:has(.listen-home-focused) .aura-bg {
+  opacity: 1;
+  background:
+    radial-gradient(ellipse 52% 42% at 75% 4%, #185c593d, transparent 82%),
+    radial-gradient(ellipse 38% 36% at 13% 10%, #84435b26, transparent 78%),
+    radial-gradient(ellipse 60% 48% at 70% 102%, color-mix(in srgb, var(--aura-b) 7%, transparent), transparent 80%);
+  filter: none;
+  animation: none;
+}
+html[data-dotify-preview='lagon'] .app-shell:has(.listen-home-focused) {
+  background-image: linear-gradient(180deg, #0b111c, var(--lagon-night) 62%);
+}
+html[data-dotify-preview='lagon'] :is(.track-artwork-action, .home-room-enter) {
+  position: absolute;
+  inset: auto 12px 12px auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid #cafff1ad;
+  color: #04242a;
+  background: linear-gradient(155deg, #acfff2, #70eed6 62%, #41cabc);
+  box-shadow: inset 0 1px 2px #fff9, inset 0 -2px 3px #02716669, 0 5px 16px #00131b70;
+  opacity: 0;
+  pointer-events: none;
+  transform: none;
+}
+html[data-dotify-preview='lagon'] .home-room-enter { inset: 12px 12px auto auto; }
+html[data-dotify-preview='lagon'] .track-artwork-action > svg { width: 20px; height: 20px; }
+html[data-dotify-preview='lagon'] .track-artwork-button:focus-visible .track-artwork-action,
+html[data-dotify-preview='lagon'] .home-room-card:focus-visible .home-room-enter {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-dotify-preview='lagon'] .track-artwork-button:hover .track-artwork-action,
+  html[data-dotify-preview='lagon'] .home-room-card:enabled:hover .home-room-enter { opacity: 1; }
+  html[data-dotify-preview='lagon'] .home-room-card:enabled:hover {
+    color: white;
+    border-color: #9cffe85e;
+    box-shadow: 0 6px 22px #0004;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-dotify-preview='lagon'] :is(.track-artwork-button, .home-room-art) > img {
+    transition: opacity 220ms var(--ease), transform 550ms cubic-bezier(.22,.62,.35,1);
+  }
+  html[data-dotify-preview='lagon'] :is(.track-artwork-action, .home-room-enter) {
+    transition: opacity 200ms ease, translate 240ms ease;
+    translate: 0 4px;
+  }
+  html[data-dotify-preview='lagon'] :is(.track-artwork-button, .home-room-card):focus-visible :is(.track-artwork-action, .home-room-enter) {
+    translate: 0;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    html[data-dotify-preview='lagon'] .track-artwork-button:hover > img,
+    html[data-dotify-preview='lagon'] .home-room-card:enabled:hover .home-room-art > img { transform: scale(1.055); }
+    html[data-dotify-preview='lagon'] :is(.track-artwork-button, .home-room-card):enabled:hover :is(.track-artwork-action, .home-room-enter) {
+      translate: 0;
+    }
+  }
+}
+@media (forced-colors: active) {
+  html[data-dotify-preview='lagon'] :is(.track-artwork-action, .home-room-enter) { background: ButtonFace; color: ButtonText; border-color: ButtonText; }
+}
