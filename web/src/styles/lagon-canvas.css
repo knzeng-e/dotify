@@ -44,14 +44,14 @@
   padding: 0 12px;
   border: none;
   border-radius: 12px;
-  background: transparent;
+  background: #071526cc;
   color: white;
   font-size: 0.75rem;
   font-weight: 400;
   text-shadow: 0 1px 5px #000, 0 1px 2px #000;
 }
 .canvas-credit svg { filter: drop-shadow(0 1px 3px #000); }
-.canvas-credit:is(:hover, :focus-visible) { background: #071526b0; }
+.canvas-credit:is(:hover, :focus-visible) { background: #071526f2; }
 .canvas-credit:is(:hover, :focus-visible) svg:last-child { color: var(--lagon-mint); }
 .canvas-credit:is(:hover, :focus-visible) strong {
   text-decoration: underline;
@@ -99,7 +99,7 @@
   }
   .canvas-scene img { object-position: center 20%; }
   .canvas-scene::after {
-    background: linear-gradient(180deg, #030c19a8, transparent 12%, transparent 53%, #07142099 73%, #071420);
+    background: linear-gradient(180deg, #030c19a8, transparent 12%, transparent 45%, #071420d9 64%, #071420 86%);
   }
   .lagon-hero[data-canvas='true'] .lagon-lead { flex: none; padding: 0 1.25rem 1.25rem; }
   .listen-home-focused .lagon-hero[data-canvas='true'] h1 {
