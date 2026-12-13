@@ -46,7 +46,9 @@ directly. Role instructions do not grant permissions or isolate files.
 
 1. Pin the tested dev SHA. Write down the user journey, acceptance checks,
    exclusions, data contract and one owner per file, including tests. Resolve
-   ambiguous interfaces before assigning dependent edits.
+   ambiguous interfaces before assigning dependent edits. For changes to the
+   experience described [below](#poet-engineer), ask `dotify_poet` for one
+   human acceptance check while the technical contract takes shape.
 2. Assign independent UI work to `dotify_experience` and state or service work
    to `dotify_services`. Send each the base, paths, contract and expected checks.
    Keep shared integration files with the coordinator. If paths overlap,
@@ -57,7 +59,8 @@ directly. Role instructions do not grant permissions or isolate files.
    sharing ports 5274 and 8789 so they cannot interfere with one another.
 4. Give `dotify_review` the integrated diff and acceptance checks. In parallel,
    add `dotify_privacy` when identity, discovery visibility, location, keys,
-   money or deployment authority changes. Reviewers report findings only.
+   money or deployment authority changes. Return the result to `dotify_poet`
+   for the human check when applicable. Reviewers report findings only.
    Route corrections to the owner, then repeat affected checks and review.
 5. The coordinator reports the tested revision, evidence, open risks and
    separate Web and Product device status. Keep merge, publication and
@@ -71,6 +74,29 @@ Example request for a future Music change
 > and browser checks with the coordinator. Verify that browsing cannot leave
 > the current Room, publish a private invitation or request location again.
 > Ask dotify_review and dotify_privacy to inspect the integrated change.
+
+## Poet-engineer
+
+Involve [`dotify_poet`](../../.codex/agents/dotify-poet.toml) when a change
+shapes how people meet through music, how artists are represented or how
+Dotify looks and speaks. This includes defaults that change who can be seen
+or heard. For solo work, the coordinator can apply the same check directly.
+
+Start with the [philosophical north star](dotify-philosophical-north-star.md)
+and the artist's or product owner's intent. Ask what one person can now share
+with another, and what each can still choose to keep private. Agree on a
+specific moment to inspect. At review, compare it with the actual interaction,
+copy or artwork. The coordinator records the observation and decision.
+Keep questions of taste open to the artist. Route consent, attribution or
+access issues to the relevant owner before shipping.
+
+For example, the shared moment in a Room is hearing the same passage at
+the same time. Listeners can be continents apart. On an empty Music page,
+cover the headline and inspect both phone and desktop crops. Can someone
+recognize the shared moment without relying on eye contact or a shared
+location? Restore the controls. Can someone open the first Room without
+mistaking the artwork for live attendance? When credits are available,
+can someone discover the work and return without interrupting the music?
 
 ## Security posture
 
