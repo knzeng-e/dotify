@@ -194,6 +194,8 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
       await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
       await host.getByRole('link', { name: 'Dotify home', exact: true }).click();
       await expect(host.getByRole('heading', { name: 'Listen together.', exact: true })).toBeVisible();
+      await expect(host.getByRole('button', { name: /Toile · Le fil/ })).toHaveCount(0);
+      if (!classic) await expect(host.getByRole('button', { name: 'Resume room view' })).toBeVisible();
       await host.getByRole('button', { name: 'Return to your room', exact: true }).click();
       await expect(code).toHaveText(roomId);
       await expect(host.locator('.room-live-chip')).toHaveText('Hosting');

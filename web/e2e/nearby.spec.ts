@@ -508,11 +508,16 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
     const hero = guest.locator('.lagon-hero');
     const card = live.getByRole('button', { name: /Join .*Soleil de minuit .*Radar host .*1 listening/ });
     await expect(hero).toContainText('Listen together.');
+    const credit = hero.getByRole('button', { name: /Toile · Le fil/ });
+    await expect(credit).toBeVisible();
     const createAction = await hero.getByRole('button', { name: 'Open a room', exact: true }).elementHandle();
     await expect(card).toHaveCount(0);
+    await credit.click();
     await editVisibility(host, 'Everyone', 'Soleil de minuit');
-    await expect(card).toBeVisible();
     await expect(hero.locator('h1')).toHaveText('Soleil de minuit');
+    await guest.getByRole('dialog', { name: 'Le fil' }).getByRole('button', { name: 'Back' }).click();
+    await expect(card).toBeVisible();
+    await expect(credit).toHaveCount(0);
     await expect(hero.locator('.lagon-now')).toContainText(title);
     await expect(hero.getByRole('button', { name: 'Join the room' })).toBeEnabled();
     // A click begun on the create button cannot be delivered to a join button
@@ -531,6 +536,7 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
     await editVisibility(host, 'Link only');
     await expect(card).toHaveCount(0);
     await expect(guest.locator('.listen-home')).not.toContainText('Soleil de minuit');
+    await expect(credit).toBeVisible();
     await editVisibility(host, 'Everyone');
     await card.click();
     await guest.getByLabel('Your name or nickname').fill('Home guest');

@@ -31,6 +31,21 @@ appear, then return to Link only and confirm both disappear. Repeat with
 Nearby inside the selected range. Check Hide and Show again from All rooms.
 Join from the card and return from Music without interrupting playback.
 
+## Listening canvas
+
+When there is no active session or joinable Room, Music shows *Le fil*.
+Three people in different places hear the same chorus. **Open a room**
+remains the primary action. The small **Toile · Le fil** signature and eye
+open the full illustration, its story and its credit. The image is bundled
+with the app. A square composition serves screens up to 768 CSS pixels and
+a panoramic composition serves wider screens.
+
+Start solo playback and open the signature. Verify that audio continues
+and Escape returns focus to the signature. With the illustration open,
+make a Worldwide Room visible from a second device. The illustration stays
+open until dismissed. **Back** then reveals the live invitation. During an
+active session, **Resume room view** still takes you back to the same Room.
+
 ## Artwork and listening presence
 
 [Issue #541](https://github.com/knzeng-e/dotify/issues/541) follows the artwork

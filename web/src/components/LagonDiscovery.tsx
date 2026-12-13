@@ -1,6 +1,7 @@
 import { AudioLines, Headphones, Radio } from 'lucide-react';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import { CoverImage } from './CoverImage';
+import { ListeningCanvas } from './ListeningCanvas';
 import { DiscoveryAvatars } from './Presence';
 
 interface DiscoveryProps {
@@ -25,7 +26,7 @@ function RoomTitle({ name }: { name: string }) {
 export function LagonDiscovery({ featured, currentRoomId, onJoinRoom, onStartRoom, joining }: DiscoveryProps) {
   const target = currentRoomId || featured?.roomId;
   return (
-    <header className='now-intro lagon-hero' data-featured={!!featured}>
+    <header className='now-intro lagon-hero' data-featured={!!featured} data-canvas={!target}>
       <div className='lagon-lead'>
         <span className='lagon-kicker'>
           <AudioLines size={22} aria-hidden='true' />
@@ -45,7 +46,7 @@ export function LagonDiscovery({ featured, currentRoomId, onJoinRoom, onStartRoo
             ? 'Keep listening while you explore.'
             : featured
               ? featured.invitation || `Hosted by ${featured.host}`
-              : 'Open a room, share the link, and your people hear what you hear. Joining never needs an account.'}
+              : 'Open a room and share the link. Your guests can listen from anywhere, no account needed.'}
         </p>
         <div className='lagon-invite'>
           {/* Keep an in-progress press from activating a different Room when discovery updates. */}
@@ -70,6 +71,7 @@ export function LagonDiscovery({ featured, currentRoomId, onJoinRoom, onStartRoo
           )}
         </div>
       </div>
+      <ListeningCanvas visible={!target} />
       {featured && (
         <div className='lagon-now'>
           <CoverImage src={featured.imageRef} alt='' fallbackLabel={featured.title} sizes='48px' />

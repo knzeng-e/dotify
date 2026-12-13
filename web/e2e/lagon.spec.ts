@@ -9,6 +9,11 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(page.getByTestId('track-card').first()).toBeVisible();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(9, 14, 22)');
     await page.evaluate(() => document.fonts.ready);
+    const credit = page.getByRole('button', { name: /Toile · Le fil/ });
+    const scene = page.locator('.canvas-scene img');
+    await scene.evaluate((img: HTMLImageElement) => img.decode());
+    expect(await scene.evaluate((img: HTMLImageElement) => img.naturalWidth === img.naturalHeight)).toBe(width <= 768);
+    await page.locator('.lagon-hero').screenshot({ path: testInfo.outputPath('le-fil.png'), animations: 'disabled' });
     await page.screenshot({ path: testInfo.outputPath('discover.png'), animations: 'disabled' });
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
     const audio = page.locator('audio').first();
@@ -27,6 +32,15 @@ for (const width of [320, 390, 768, 1440]) {
     if (width <= 768) await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
     else await page.locator('.topbar').getByRole('button', { name: 'Music', exact: true }).click();
     await expect(page.locator('.player-dock-play')).toBeVisible();
+    await credit.locator('.lucide-eye').click();
+    const artwork = page.getByRole('dialog', { name: 'Le fil' });
+    await expect(artwork).toBeVisible();
+    await expect(artwork).toContainText('Generated with ImageGen');
+    await artwork.locator('img').evaluate(img => img.decode());
+    await expect(audio).toHaveJSProperty('paused', false);
+    await page.screenshot({ path: testInfo.outputPath('artwork.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(credit).toBeFocused();
     await page.locator('.catalogue-card .artist-text-button').first().click();
     await expect(page.locator('.catalogue-grid')).toHaveCount(0);
     await expect(page.locator('.player-dock-play')).toBeVisible();
