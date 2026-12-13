@@ -259,9 +259,11 @@ html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { 
     .room-chat-form { border-radius: 32px; }
   }
 }
-/* Even 0.01ms leaves the solo widths in place for one frame when the
-   transport moves into a Room. Switch the grid and targets together. */
+/* The shell changes width between Music and Player. Even a 0.01ms
+   transition can restore the catalogue against the previous frame's width
+   or leave solo button widths in the Room grid for a frame. */
 @media (prefers-reduced-motion: reduce) {
+  html[data-dotify-preview='lagon'] main.content,
   html[data-dotify-preview='lagon'] .player-view-grid,
   html[data-dotify-preview='lagon'] .player-view-grid * {
     transition-property: none;
