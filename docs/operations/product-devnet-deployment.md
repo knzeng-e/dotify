@@ -52,6 +52,18 @@ request outcome. Raw Host errors stay out of the trial display and record.
 The Host receives the payment destination when the user requests approval.
 The rehearsal grants no listening access and emits no Room announcement.
 
+## Lagon 0.1.102 candidate
+
+The manifest reserves **0.1.102** for the [artwork and listening presence
+checks](../backlog/lagon.md#artwork-and-listening-presence) after #542. The new
+executable version lets the Product Host refresh the Room and Music UI. Use
+the standard Product DevNet profile for this delivery.
+
+After publication, record the source and verify the Bulletin package and DotNS
+executable. On two devices, check that the desktop preview follows arrival and
+departure, that **People** and **Chat** switch without interrupting playback,
+and that the short mobile layout keeps the conversation reachable.
+
 ## Lagon 0.1.101 candidate
 
 The manifest reserves **0.1.101** for the [Lagon device checks](../backlog/lagon.md#live-discovery-on-music)
