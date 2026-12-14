@@ -52,6 +52,18 @@ request outcome. Raw Host errors stay out of the trial display and record.
 The Host receives the payment destination when the user requests approval.
 The rehearsal grants no listening access and emits no Room announcement.
 
+## Lagon 0.1.103 candidate
+
+The manifest reserves **0.1.103** for the [live discovery and listening canvas
+checks](../backlog/lagon.md#live-discovery-on-music) after #544. Use the standard
+Product DevNet profile. Verify the source SHA, Bulletin CID and DotNS executable
+version on the installed Product before starting device acceptance.
+
+Use the [two-device listening procedure](../backlog/lagon.md#radar-motion) to
+verify browsing while listening, cancelling a switch and confirming a switch
+as host and as guest. On the mobile client, also open *Le fil* from its eye
+button with no live invitation, then check the track options while listening.
+
 ## Lagon 0.1.102 candidate
 
 The manifest reserves **0.1.102** for the [artwork and listening presence
