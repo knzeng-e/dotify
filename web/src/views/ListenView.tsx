@@ -1,3 +1,5 @@
+import { SceneDirectory } from '../features/artist-month/MyArtists';
+import { pilotEnabled } from '../features/artist-month/mode';
 import { lagonEnabled } from '../app/lagon';
 import { LagonDiscovery } from '../components/LagonDiscovery';
 import { Radio } from 'lucide-react';
@@ -27,7 +29,7 @@ type ListenViewProps = {
   onPlayTrack: (track: CatalogTrack) => void;
   onTrackIntent: (track: CatalogTrack) => void;
   roomGuest: boolean;
-  onOpenArtist: (artistName: string) => void;
+  onOpenArtist: (artistName: string, trackId?: string) => void;
   onJoinRoom: (roomId: string) => void;
   onBrowseRooms: () => void;
   onStartRoom: (track?: CatalogTrack) => void;
@@ -95,6 +97,7 @@ export function ListenView({
       </section>
 
       {openRooms.length === 0 && liveSection}
+      {pilotEnabled && <SceneDirectory open={onOpenArtist} />}
       <RecentListening
         tracks={recentListeningTracks(catalogTracks, recentTrackIds)}
         access={catalogAccessByTrackId}

@@ -11,12 +11,13 @@ It does not guarantee perpetual media availability or an immutable runtime.
 the release is active. For an active release, original authorship or the stored
 `paidAccess[contentHash][listener]` grants access independently of its current
 mode. Otherwise Free admits everyone, HumanFree requires supported personhood,
-and Classic requires a purchase. The paid mapping belongs to one runtime;
+and Classic requires a purchase. [Subscription](artist-month.md) grants no new public access. A positive single price on this mode enables a permanent purchase. The paid mapping belongs to one runtime;
 it cannot authorize another wallet, content hash, runtime or chain.
 
 | State after a Classic purchase | Paid wallet | Unpaid wallet without personhood |
 | --- | --- | --- |
 | Active Classic, including a price increase | allowed | denied |
+| Active Subscription, with or without a single price | allowed | no on-chain grant |
 | Active Free | allowed | allowed |
 | Active HumanFree, including missing/unusable proof | allowed | denied |
 | Inactive, any mode | denied | denied |

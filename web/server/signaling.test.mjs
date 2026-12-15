@@ -1506,7 +1506,7 @@ describe('clientKey', () => {
 
 describe('sanitizeTrack', () => {
   it('preserves every supported access mode and strips source-bearing references', () => {
-    for (const accessMode of ['free', 'classic', 'human-free']) {
+    for (const accessMode of ['free', 'classic', 'human-free', 'subscription']) {
       const track = sanitizeTrack({
         accessMode,
         audioRef: 'dotify:enc:ipfs://private-source',

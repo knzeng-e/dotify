@@ -23,7 +23,7 @@ export const dotifyManifestSchema = z
           .positive()
           .max(24 * 60 * 60)
           .nullable(),
-        accessMode: z.enum(['human-free', 'classic', 'free']),
+        accessMode: z.enum(['human-free', 'classic', 'free', 'subscription']),
         priceDot: z.string(),
         requiredPersonhood: z.string(),
         zone: z.string()

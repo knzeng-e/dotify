@@ -43,3 +43,15 @@ it('keeps unavailable rooms out of the invitation and counts a solo host once', 
   expect(summaries.map(item => item.unavailable)).toEqual([null, 'Full', 'Reconnecting']);
   expect(summaries[0].count).toBe(1);
 });
+
+it('labels consented discovery scopes without exposing distance or discovery ids', () => {
+  const summaries = liveRoomSummaries([
+    { ...room, scope: 'nearby' },
+    { ...room, scope: 'worldwide' }
+  ]);
+  expect(summaries.map(r => r.scopeLabel)).toEqual(['Nearby', 'Worldwide']);
+  for (const entry of summaries) {
+    expect(entry).not.toHaveProperty('distanceBand');
+    expect(entry).not.toHaveProperty('discoveryId');
+  }
+});

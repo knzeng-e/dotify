@@ -37,7 +37,7 @@ type CatalogBrowserProps = {
   onPlayTrack: (track: CatalogTrack) => void;
   onTrackIntent: (track: CatalogTrack) => void;
   roomGuest: boolean;
-  onOpenArtist: (artist: string) => void;
+  onOpenArtist: (artist: string, trackId?: string) => void;
 };
 
 export function CatalogBrowser({
@@ -294,7 +294,7 @@ export function CatalogBrowser({
                     data-catalog-target={`artist:${track.id}`}
                     onClick={() => {
                       rememberTarget(`artist:${track.id}`);
-                      onOpenArtist(track.artist);
+                      onOpenArtist(track.artist, track.id);
                     }}
                   >
                     {artist}

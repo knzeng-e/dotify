@@ -1,0 +1,101 @@
+import { useSyncExternalStore } from 'react';
+import type { AccessMode, CatalogTrack } from '../../shared/types';
+import { access, type Book, type Offer, type Release } from './month';
+
+import { pilotEnabled } from './mode';
+export { pilotEnabled };
+const storageKey = 'dotify.artist-month.simulation.v2';
+export type Pilot = { book: Book; offers: Offer[]; following: string[]; offset: number; reminders: string[] };
+const hex = (n: number, size = 40): `0x${string}` => ('0x' + n.toString(16).padStart(size, '0')) as `0x${string}`;
+function release(n: number, title: string, mode: AccessMode, active = true): Release {
+  return { id: hex(n, 64), title, mode, active, price: mode === 'classic' || n === 2 ? 50 : 0, level: 1 };
+}
+function artist(n: number, name: string, price: number, releases: Release[]): Offer {
+  return {
+    name,
+    artist: hex(7100 + n),
+    runtime: hex(8100 + n),
+    price,
+    publicScene: n === 1 ? 'Libreville' : undefined,
+    recipient: name + ' Studio',
+    revision: 1,
+    releases,
+    split: { recording: 7500, work: 2500, accepted: true }
+  };
+}
+export function initialPilot(): Pilot {
+  return {
+    offers: [
+      artist(1, 'Naya', 200, [
+        release(1, 'Estuaire', 'free'),
+        release(2, 'Plein ciel', 'subscription'),
+        release(3, 'Sur le quai', 'classic'),
+        release(4, 'Les voix du soir', 'human-free'),
+        release(5, 'L’aube à Libreville', 'subscription', false)
+      ]),
+      artist(2, 'Sola', 100, [release(6, 'Bord de mer', 'subscription'), release(7, 'Le large', 'subscription')])
+    ],
+    book: { payer: 'demo-listener', main: 500, credit: 0, purchases: [], level: 0, orders: [] },
+    offset: 0,
+    following: [],
+    reminders: []
+  };
+}
+function restore(): Pilot {
+  const saved = sessionStorage.getItem(storageKey);
+  return saved ? JSON.parse(saved) : initialPilot();
+}
+
+let snapshot = pilotEnabled ? restore() : null;
+const watchers = new Set<() => void>();
+function subscribe(notify: () => void) {
+  watchers.add(notify);
+  return () => {
+    watchers.delete(notify);
+  };
+}
+export const usePilot = () => useSyncExternalStore(subscribe, () => snapshot);
+export const pilotNow = () => Date.now() + (snapshot?.offset ?? 0);
+export function change(update: (state: Pilot, now: number) => void) {
+  if (!snapshot) throw Error('Rehearsal unavailable.');
+  const next = structuredClone(snapshot);
+  update(next, pilotNow());
+  sessionStorage.setItem(storageKey, JSON.stringify(next));
+  snapshot = next;
+  watchers.forEach(notify => notify());
+}
+
+export function demoTracks(state: Pilot): CatalogTrack[] {
+  return state.offers.flatMap((offer, index) =>
+    offer.releases.map(
+      (r): CatalogTrack => ({
+        id: offer.runtime + ':' + r.id,
+        source: 'artist',
+        zone: 'Studio',
+        active: r.active,
+        title: r.title,
+        artist: offer.name,
+        artistAddress: offer.artist as `0x${string}`,
+        hash: r.id as `0x${string}`,
+        accessMode: r.mode,
+        personhoodLevel: r.level === 1 ? 'DIM1' : 'DIM2',
+        royaltySplits: [],
+        royaltyBps: 0,
+        priceDot: '0',
+        localUrl: '/e2e/fixtures/continuity-tone.mp3?release=' + r.id,
+        encrypted: false,
+        audioRef: '',
+        imageRef: index ? '/src/assets/lagon/sunset.webp' : '/src/assets/lagon/le-fil-square.webp',
+        durationLabel: 'Demo',
+        bulletinRef: '',
+        metadataRef: '',
+        description: 'Local rehearsal · synthetic audio'
+      })
+    )
+  );
+}
+export function pilotAccess(track: CatalogTrack) {
+  if (!snapshot || track.encrypted || track.audioRef || track.localUrl !== '/e2e/fixtures/continuity-tone.mp3?release=' + track.hash) return false;
+  const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
+  return Boolean(offer && access(snapshot.book, offer, track.hash, pilotNow()));
+}

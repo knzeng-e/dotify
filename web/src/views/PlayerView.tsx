@@ -1,3 +1,4 @@
+import { pilotEnabled } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
@@ -136,8 +137,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
     if (!roomId && sessionAction !== 'idle') navigateToView('listen');
     else animatePlayerNavigation('close', () => navigateToView('listen'));
   };
-  const onOpenArtist = (name: string) => {
-    openArtistProfile(name);
+  const onOpenArtist = (name: string, id?: string) => {
+    openArtistProfile(name, id);
   };
 
   const trackDetails = playbackTrackDetails(mode, trackInfo, selectedTrack, { accessMode, priceDot });
@@ -151,6 +152,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
   const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
   const [roomDetailsOpen, setRoomDetailsOpen] = useState(false);
   const roomDetailsTrack = roomId ? roomReleaseDetails(trackInfo, catalog.catalogTracks) : null;
+  const roomDetailsId = roomDetailsTrack && 'id' in roomDetailsTrack ? roomDetailsTrack.id : undefined;
   const [queueOpen, setQueueOpen] = useState(false);
   const accessGateOpen = Boolean(catalog.accessGate);
   useEffect(() => {
@@ -206,17 +208,21 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           ? 'Full track opened'
           : 'Ready to listen';
   const accessPriceLabel = isRoomGuest
-    ? 'Live room stream'
+    ? 'Live room stream · Solo replay needs your own access'
     : selectedTrackInactive
       ? 'Inactive release'
       : effectiveAccessMode === 'classic'
         ? needsTrackAccess
-          ? effectivePaymentAmount
+          ? pilotEnabled
+            ? 'Single purchase'
+            : effectivePaymentAmount
           : 'Full track opened'
-        : effectiveAccessMode === 'free'
-          ? 'Free for everyone'
-          : 'Free for verified humans';
-  const unlockCtaLabel = effectiveAccessMode === 'classic' ? 'Unlock listening' : 'Check access';
+        : effectiveAccessMode === 'subscription'
+          ? 'Artist subscription'
+          : effectiveAccessMode === 'free'
+            ? 'Free for everyone'
+            : 'Free for verified humans';
+  const unlockCtaLabel = pilotEnabled ? 'See artist options' : effectiveAccessMode === 'classic' ? 'Unlock listening' : 'Check access';
   const canHostSelectedTrack = Boolean(selectedTrack && !selectedTrackInactive && !needsTrackAccess && catalog.audioSource);
   const presenceCount = roomPresenceCount(listenerCount, Boolean(roomId));
   const activeListeners = listeners.filter(listener => listener.status !== 'disconnected');
@@ -524,7 +530,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
                   className='unlock-cover-action'
                   type='button'
                   onClick={() => {
-                    onSetAccessGate(catalog.buildAccessGateInfo(selectedTrack));
+                    if (pilotEnabled) openArtistProfile(selectedTrack.artist, selectedTrack.id);
+                    else onSetAccessGate(catalog.buildAccessGateInfo(selectedTrack));
                   }}
                 >
                   <KeyRound size={16} />
@@ -578,7 +585,12 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             </div>
             <div className='track-attribution'>
               {streamArtist && (
-                <button className='player-artist-link' type='button' onClick={() => onOpenArtist(streamArtist)} title={`View ${streamArtist}`}>
+                <button
+                  className='player-artist-link'
+                  type='button'
+                  onClick={() => onOpenArtist(streamArtist, roomId ? roomDetailsId : selectedTrack?.id)}
+                  title={`View ${streamArtist}`}
+                >
                   {streamArtist}
                 </button>
               )}
@@ -964,7 +976,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           track={detailsTrack}
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setDetailsTrack(null)}
-          onOpenArtist={() => onOpenArtist(detailsTrack.artist)}
+          onOpenArtist={() => onOpenArtist(detailsTrack.artist, detailsTrack.id)}
         />
       )}
       {!accessGateOpen && roomDetailsOpen && roomDetailsTrack && roomId && (
@@ -975,7 +987,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           onClose={() => setRoomDetailsOpen(false)}
           onOpenArtist={() => {
             setRoomDetailsOpen(false);
-            onOpenArtist(roomDetailsTrack.artist);
+            onOpenArtist(roomDetailsTrack.artist, roomDetailsId);
           }}
         />
       )}

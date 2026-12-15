@@ -1,0 +1,80 @@
+.artist-month {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  margin: 1rem 0;
+  color: #eef6ff;
+  background: radial-gradient(ellipse at top right, #123f43 0, transparent 55%), #0b1624;
+  border: 1px solid #284456;
+  border-radius: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.artist-month h3 {
+  margin: 0;
+  font-size: clamp(1.35rem, 3vw, 2rem);
+  letter-spacing: -0.04em;
+}
+.artist-month em {
+  color: #82eadd;
+  font-family: 'Playfair Display', Georgia, serif;
+}
+.artist-month p {
+  margin: 0.25rem 0;
+  color: #bed0df;
+  line-height: 1.5;
+}
+.artist-month strong,
+.artist-month p[role='status'],
+.artist-month .eyebrow {
+  color: #88ecdd;
+}
+.artist-month details {
+  border-top: 1px solid #284456;
+  padding-top: 0.75rem;
+}
+.artist-month summary {
+  cursor: pointer;
+  padding: 0.6rem 0;
+}
+.artist-month label {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+.artist-month .field {
+  width: 100%;
+  min-width: 0;
+}
+.artist-month button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+.artist-month details button {
+  margin: 0.7rem 0.4rem 0.7rem 0;
+}
+.month-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.8rem;
+  justify-content: space-between;
+}
+.month-line label {
+  flex: 1 1 8rem;
+}
+.month-notice {
+  position: fixed;
+  z-index: 40;
+  bottom: 7rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90vw, 33rem);
+  border-radius: 1rem;
+  padding: 0.75rem;
+  color: #e7fffb;
+  background: #064543;
+  text-align: center;
+  pointer-events: none;
+}

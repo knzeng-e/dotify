@@ -12,9 +12,11 @@ export function discoveryPresenceLabel(room: Pick<NearbyResult, 'listenerCount' 
 
 // Keep subscription ownership, report identifiers and proximity out of the
 // listening surfaces. The radar owns expiry and removes hidden listings.
-function liveRoomSummary(room: NearbyResult) {
+type ListedRoom = NearbyResult & { scope?: 'nearby' | 'worldwide' };
+function liveRoomSummary(room: ListedRoom) {
   return {
     roomId: room.roomId,
+    ...(room.scope === 'nearby' ? { scopeLabel: 'Nearby' } : room.scope === 'worldwide' ? { scopeLabel: 'Worldwide' } : {}),
     name: room.roomName?.trim() || room.title,
     invitation: room.introduction?.trim(),
     host: room.hostName,
@@ -31,6 +33,6 @@ export type LiveRoom = ReturnType<typeof liveRoomSummary>;
 
 // Preserve radar order within each group. A reconnecting host must not
 // displace a joinable invitation from the four visible cards.
-export function liveRoomSummaries(rooms: NearbyResult[]) {
+export function liveRoomSummaries(rooms: ListedRoom[]) {
   return rooms.map(liveRoomSummary).sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable));
 }

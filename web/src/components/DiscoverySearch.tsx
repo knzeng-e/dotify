@@ -37,13 +37,15 @@ export function DiscoverySearch({
   tracks: CatalogTrack[];
   onJoin: (id: string) => void;
   onTrack: (track: CatalogTrack) => void;
-  onArtist: (name: string) => void;
+  onArtist: (name: string, trackId?: string) => void;
   onClose: () => void;
 }) {
   const [query, setQuery] = useState('');
   const term = normalizeCatalogText(query);
   const hits = searchCatalog(tracks, query);
-  const artists = Array.from(new Set(hits.map(item => item.artist))).filter(name => normalizeCatalogText(name).includes(term));
+  const artists = Array.from(new Map(hits.map(item => [item.artistAddress?.toLowerCase() ?? item.artist, item])).values()).filter(item =>
+    normalizeCatalogText(item.artist).includes(term)
+  );
   const live = rooms.filter(room => normalizeCatalogText([room.name, room.host, room.title, room.artist].join(' ')).includes(term));
   return (
     <Dialog historyDismiss labelledBy='discovery-search-title' onClose={onClose} className='discovery-search'>
@@ -84,18 +86,23 @@ export function DiscoverySearch({
           {artists.length > 0 && (
             <section>
               <h3>Artists</h3>
-              {artists.map(artist => (
+              {artists.map(({ artist, id, artistAddress }) => (
                 <button
                   className='library-result'
                   type='button'
-                  key={artist}
+                  key={id}
                   onClick={() => {
                     onClose();
-                    onArtist(artist);
+                    onArtist(artist, id);
                   }}
                 >
                   <UserRound size={18} />
                   {artist}
+                  {artistAddress && artists.some(other => other.artist === artist && other.id !== id) && (
+                    <small>
+                      {artistAddress.slice(0, 8)}…{artistAddress.slice(-4)}
+                    </small>
+                  )}
                 </button>
               ))}
             </section>

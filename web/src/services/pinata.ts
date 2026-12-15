@@ -55,7 +55,7 @@ const PIN_FILE_URL = 'https://api.pinata.cloud/pinning/pinFileToIPFS';
 const PIN_JSON_URL = 'https://api.pinata.cloud/pinning/pinJSONToIPFS';
 const PIN_LIST_URL = 'https://api.pinata.cloud/data/pinList';
 
-export type AccessMode = 'human-free' | 'classic' | 'free';
+export type AccessMode = 'human-free' | 'classic' | 'free' | 'subscription';
 export type PersonhoodLevel = 'DIM1' | 'DIM2';
 
 export interface DotifyTrackManifest {

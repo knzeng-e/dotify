@@ -17,6 +17,7 @@
 		"test:e2e": "playwright test",
 		"test:nearby": "playwright test --config playwright.nearby.config.ts && playwright test --config playwright.nearby-product.config.ts",
 		"test:audio-continuity": "playwright test --config playwright.audio.config.ts",
+		"dev:artist-month": "SIGNAL_HOST=127.0.0.1 SIGNAL_ORIGINS=http://127.0.0.1:5274 VITE_SIGNAL_URL=http://127.0.0.1:8788 concurrently -k -n signal,product \"npm:signal\" \"vite --host 127.0.0.1 --mode artist-month --strictPort --port 5274\"",
 		"dev:listen": "concurrently -n signal,web -c magenta,cyan \"npm:signal\" \"npm:dev\"",
 		"build": "tsc -b && vite build",
 		"build:bulletin": "tsc -b && vite build --config vite.bulletin.config.ts && node scripts/bulletin-artifact-smoke.mjs",

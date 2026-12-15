@@ -6,6 +6,10 @@ Dependencies: #406 shipped-Host tip feasibility, #85 compatibility and the exist
 runtime/key-service access boundary. Preserve the dated W16 decision and native
 PAS behavior. This is a new reassessment, not activation of its old prompt.
 
+The [artist-month rehearsal](../reference/artist-month.md) exercises the proposed
+listener experience and failure handling locally. It leaves the live settlement
+and independent verification requirements below open.
+
 ## Deliverable and acceptance
 
 Write a dated go/no-go design with a deterministic settlement harness. Bind exact

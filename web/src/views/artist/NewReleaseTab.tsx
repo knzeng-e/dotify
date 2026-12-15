@@ -492,7 +492,11 @@ export function NewReleaseTab({
                   <option value='free'>Everyone · free</option>
                   <option value='human-free'>Verified humans · free</option>
                   <option value='classic'>Paid listening access</option>
+                  <option value='subscription' disabled>
+                    Artist subscription · rehearsal only
+                  </option>
                 </select>
+                <small>Anyone who can play this release can host it live. Guests need their own access to replay it alone.</small>
               </label>
               <label>
                 <span>Human verification level</span>

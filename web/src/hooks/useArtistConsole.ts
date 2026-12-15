@@ -879,7 +879,18 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     };
   }
 
+  function blockUnverifiedOffer(mode: AccessMode) {
+    if (mode !== 'subscription') return false;
+    setTransactionFeedback({
+      tone: 'error',
+      title: 'Subscription rehearsal only',
+      message: 'Monthly releases need verified payments and access. No change was submitted.'
+    });
+    return true;
+  }
+
   async function registerRights() {
+    if (blockUnverifiedOffer(accessMode)) return;
     if (publication.pending || publicationAttemptRef.current) return;
     if (artistPublicationQuarantined) {
       setRightsStatus('Artist publishing temporarily paused');
@@ -1397,6 +1408,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function updateReleaseAccessMode(track: CatalogTrack, nextAccessMode: AccessMode, nextPriceDot: string, nextPersonhoodLevel: PersonhoodLevel) {
+    if (blockUnverifiedOffer(nextAccessMode)) return;
     if (!connectedWallet) {
       setTransactionFeedback({
         tone: 'error',
