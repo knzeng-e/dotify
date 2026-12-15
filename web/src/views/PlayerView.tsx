@@ -1,4 +1,5 @@
-import { pilotEnabled } from '../features/artist-month/pilot';
+import { TrackOffer } from '../features/artist-month/ArtistMonth';
+import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
@@ -23,7 +24,7 @@ import {
   ExternalLink,
   Headphones,
   Info,
-  KeyRound,
+  ArrowUpRight,
   Library,
   LogOut,
   Pause,
@@ -189,13 +190,18 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
   const audioStartupDetail = mode === 'host' && (status === 'idle' || status === 'preparing') ? (catalog.audioStartupStatus ?? undefined) : undefined;
   const isBusy = status === 'preparing' || status === 'joining' || status === 'buffering' || status === 'recovering' || Boolean(audioStartupDetail);
   const isOnAir = !isBusy && transport.playing;
-  const statusLabel = isOnAir ? 'ON AIR' : !roomId && status === 'ready' ? 'Ready to listen' : playbackStatusLabel(status, mode, audioStartupDetail);
+  const statusLabel = isOnAir
+    ? roomId
+      ? 'ON AIR'
+      : 'Playing'
+    : !roomId && status === 'ready'
+      ? 'Ready to listen'
+      : playbackStatusLabel(status, mode, audioStartupDetail);
   const isRoomGuest = mode === 'listener' && Boolean(roomId);
   const isManagedTrack = Boolean(selectedTrack && isPolicyManagedTrack(selectedTrack));
   const selectedTrackInactive = selectedTrack?.active === false;
   const needsTrackAccess = Boolean(!isRoomGuest && selectedTrack && isManagedTrack && !selectedTrackHasAccess);
   const showUnlockAction = Boolean(needsTrackAccess && selectedTrack && !selectedTrackInactive);
-  const showWideStatus = Boolean(selectedTrack && !showUnlockAction);
   const accessStatusLabel = isRoomGuest
     ? remoteReady
       ? 'Listening with the host'
@@ -207,22 +213,43 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         : effectiveAccessMode === 'classic'
           ? 'Full track opened'
           : 'Ready to listen';
-  const accessPriceLabel = isRoomGuest
-    ? 'Live room stream · Solo replay needs your own access'
-    : selectedTrackInactive
-      ? 'Inactive release'
-      : effectiveAccessMode === 'classic'
-        ? needsTrackAccess
-          ? pilotEnabled
-            ? 'Single purchase'
-            : effectivePaymentAmount
-          : 'Full track opened'
-        : effectiveAccessMode === 'subscription'
-          ? 'Artist subscription'
-          : effectiveAccessMode === 'free'
-            ? 'Free for everyone'
-            : 'Free for verified humans';
-  const unlockCtaLabel = pilotEnabled ? 'See artist options' : effectiveAccessMode === 'classic' ? 'Unlock listening' : 'Check access';
+  const accessPriceLabel =
+    (pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined) ??
+    (isRoomGuest
+      ? 'Live room stream · Solo replay needs your own access'
+      : selectedTrackInactive
+        ? 'Inactive release'
+        : effectiveAccessMode === 'classic'
+          ? needsTrackAccess
+            ? pilotEnabled
+              ? 'Single purchase'
+              : effectivePaymentAmount
+            : 'Full track opened'
+          : effectiveAccessMode === 'subscription'
+            ? 'Artist subscription'
+            : effectiveAccessMode === 'free'
+              ? 'Free for everyone'
+              : 'Free for verified humans');
+  const unlockCtaLabel = effectiveAccessMode === 'classic' ? 'Unlock listening' : 'Check access';
+  const accessPrompt =
+    showUnlockAction &&
+    selectedTrack &&
+    (pilotEnabled ? (
+      <TrackOffer track={selectedTrack} key={selectedTrack.id} />
+    ) : (
+      <div className='listening-choice'>
+        <div>
+          <span className='choice-caption' data-testid='locked-player-state'>
+            {accessStatusLabel}
+          </span>
+          <strong data-testid='player-access-price'>{accessPriceLabel}</strong>
+        </div>
+        <button className='choice-action' type='button' aria-haspopup='dialog' onClick={() => onSetAccessGate(catalog.buildAccessGateInfo(selectedTrack))}>
+          {unlockCtaLabel}
+          <ArrowUpRight size={17} aria-hidden='true' />
+        </button>
+      </div>
+    ));
   const canHostSelectedTrack = Boolean(selectedTrack && !selectedTrackInactive && !needsTrackAccess && catalog.audioSource);
   const presenceCount = roomPresenceCount(listenerCount, Boolean(roomId));
   const activeListeners = listeners.filter(listener => listener.status !== 'disconnected');
@@ -304,7 +331,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
 
   const story = !roomId && releaseDescription && (
     <div className='solo-story-preview'>
-      <p className='solo-release-note'>{releaseDescription}</p>
+      <p className='solo-release-note'>{pilotEnabled ? 'Demo audio · No real funds are used.' : releaseDescription}</p>
       {selectedTrack && (
         <button type='button' className='text-action' onClick={() => setDetailsTrack(selectedTrack)}>
           Behind this track <Info size={16} />
@@ -316,6 +343,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
   return (
     <section
       className={'content-grid player-view-grid' + (roomId ? ' player-room-mode' : '')}
+      data-access-required={showUnlockAction || undefined}
       data-room-preparing={(!roomId && sessionAction === 'creating') || undefined}
       data-room-panel={roomPanel}
       aria-label={roomId ? 'Shared listening room' : 'Player'}
@@ -325,7 +353,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label='Back to Music' title='Back to Music'>
             <ChevronDown size={24} />
           </button>
-          <span>Now playing</span>
+          <span>{showUnlockAction ? 'Listening access' : 'Now playing'}</span>
           <PlayerAccountButton />
         </header>
       )}
@@ -503,10 +531,16 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         <div className='player-cover-column'>
           <div className={'room-cover-glow' + (transport.playing ? ' on' : '')} aria-hidden='true' />
           <div className='cover-card'>
-            <div className={`audio-stack${showUnlockAction ? ' has-unlock-action' : ''}${showWideStatus ? ' has-wide-status' : ''}`}>
+            <div className='audio-stack'>
               {/* The room recovery banner already announces the interruption and offers Resume. */}
               {!(lagonEnabled && roomId && showHostOutputInterruption && !error && !playbackFailure) && (
-                <div className='remote-state' role='status' aria-label='Playback status' data-active={transport.playing} data-busy={isBusy}>
+                <div
+                  className='remote-state'
+                  role='status'
+                  aria-label='Playback status'
+                  data-active={transport.playing}
+                  data-quiet={!isBusy && !transport.playing && (status === 'idle' || status === 'ready')}
+                >
                   {audioStartupDetail === 'Checking your access…' ? (
                     <ShieldCheck size={16} aria-hidden='true' />
                   ) : isBusy ? (
@@ -524,19 +558,6 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
                   )}
                   <span>{statusLabel}</span>
                 </div>
-              )}
-              {showUnlockAction && selectedTrack && (
-                <button
-                  className='unlock-cover-action'
-                  type='button'
-                  onClick={() => {
-                    if (pilotEnabled) openArtistProfile(selectedTrack.artist, selectedTrack.id);
-                    else onSetAccessGate(catalog.buildAccessGateInfo(selectedTrack));
-                  }}
-                >
-                  <KeyRound size={16} />
-                  {unlockCtaLabel}
-                </button>
               )}
             </div>
             <div className='cover' ref={coverRef} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
@@ -564,6 +585,11 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
 
         <div className='player-main-column'>
           <div className='track-copy'>
+            {!roomId && (
+              <span className='solo-kicker'>
+                <AudioLines size={17} aria-hidden='true' /> {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
+              </span>
+            )}
             <div className='player-track-heading'>
               <h2>{streamTitle}</h2>
               {roomId && roomDetailsTrack && (
@@ -620,7 +646,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             )}
             <span className='track-room-label'>{mode === 'host' ? 'Now playing' : visibleHostName ? `With ${visibleHostName}` : 'Listening together'}</span>
 
-            {!roomId && (
+            {accessPrompt}
+            {!roomId && !showUnlockAction && (
               <div className='access-badges' data-needs-access={needsTrackAccess}>
                 {(selectedTrackInactive || needsTrackAccess) && (
                   <span
@@ -684,13 +711,25 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         )}
         <PlayerTransport
           playback={playback}
+          onStart={
+            pilotEnabled &&
+            !isRoomGuest &&
+            !selectedTrackInactive &&
+            selectedTrack &&
+            selectedTrackHasAccess &&
+            !catalog.audioSource &&
+            !catalog.trackSelectionPending &&
+            !catalog.audioSourcePending
+              ? () => openTrack(selectedTrack)
+              : undefined
+          }
           duration={transportDuration}
           listener={isRoomGuest}
           onOpenQueue={!roomId ? () => setQueueOpen(true) : undefined}
           onOpenDetails={!roomId && selectedTrack ? () => setDetailsTrack(selectedTrack) : undefined}
         />
         {roomId && <RoomReactions key={roomId} selfId={ownSocketId} />}
-        {roomId && (
+        {roomId && !showUnlockAction && (
           <div className='access-badges' data-needs-access={needsTrackAccess}>
             <span className='access-chip' data-tone={needsTrackAccess ? 'locked' : 'ready'} data-testid={needsTrackAccess ? 'locked-player-state' : undefined}>
               {accessStatusLabel}

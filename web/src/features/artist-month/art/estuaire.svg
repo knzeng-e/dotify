@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <linearGradient id="lagoon" x2="0.35" y2="1">
+      <stop stop-color="#003a4b"/><stop offset="1" stop-color="#0dbba3"/>
+    </linearGradient>
+    <pattern id="tides" width="104" height="32" patternUnits="userSpaceOnUse" patternTransform="rotate(-25)">
+      <path d="M-52 15Q-26 0 0 15T52 15T104 15T156 15" fill="none" stroke="#90eed1" stroke-width="2"/>
+    </pattern>
+  </defs>
+  <rect width="400" height="400" fill="url(#lagoon)"/>
+  <circle cx="265" cy="142" r="95" fill="#f3e4bb"/>
+  <path d="M0 94Q152 36 221 200T436 254V414H0" fill="#006275"/>
+  <path d="M0 71Q155 44 168 203T411 294V415H0" fill="url(#tides)"/>
+  <path d="M0 252Q56 226 127 351T228 400H0" fill="#092736"/>
+  <path d="M283 188h52l-14 10h-26zM305 181v-48l-19 48z" fill="#e76c41"/>
+  <path d="M311 181v-60l19 60z" fill="#073b43"/>
+</svg>

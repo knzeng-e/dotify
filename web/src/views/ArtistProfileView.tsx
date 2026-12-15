@@ -93,7 +93,11 @@ export function ArtistProfileView({
 
       <header className='artist-profile-hero'>
         <div className='artist-profile-art' aria-hidden='true'>
-          {leadTrack ? <CoverImage src={leadTrack.imageRef} alt='' fallbackLabel={displayArtistName} /> : displayArtistName.slice(0, 2).toUpperCase()}
+          {leadTrack ? (
+            <CoverImage loading='eager' src={leadTrack.imageRef} alt='' fallbackLabel={displayArtistName} />
+          ) : (
+            displayArtistName.slice(0, 2).toUpperCase()
+          )}
         </div>
         <div className='artist-profile-copy'>
           <p className='eyebrow'>Artist</p>
@@ -156,7 +160,7 @@ export function ArtistProfileView({
                         {title}
                       </button>
                       <button className='text-action' type='button' onClick={() => setDetailsTrack(track)}>
-                        <Info size={16} /> About this release
+                        <Info size={16} aria-hidden='true' /> <span>About this release</span>
                       </button>
                     </div>
                   </article>

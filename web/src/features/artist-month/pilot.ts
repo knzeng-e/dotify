@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { AccessMode, CatalogTrack } from '../../shared/types';
-import { access, type Book, type Offer, type Release } from './month';
+import { access, forSale, hasPurchase, type Book, type Offer, type Release } from './month';
 
 import { pilotEnabled } from './mode';
 export { pilotEnabled };
@@ -65,8 +65,19 @@ export function change(update: (state: Pilot, now: number) => void) {
   watchers.forEach(notify => notify());
 }
 
+export function artistPortrait(artist: string) {
+  return artist === hex(7101) ? '/src/assets/lagon/le-fil-square.webp' : '/src/assets/lagon/sunset.webp';
+}
+
+const sleeveByRelease: Record<string, string> = {
+  [hex(1, 64)]: 'estuaire',
+  [hex(2, 64)]: 'plein-ciel',
+  [hex(3, 64)]: 'sur-le-quai',
+  [hex(7, 64)]: 'le-large'
+};
+
 export function demoTracks(state: Pilot): CatalogTrack[] {
-  return state.offers.flatMap((offer, index) =>
+  return state.offers.flatMap(offer =>
     offer.releases.map(
       (r): CatalogTrack => ({
         id: offer.runtime + ':' + r.id,
@@ -85,7 +96,7 @@ export function demoTracks(state: Pilot): CatalogTrack[] {
         localUrl: '/e2e/fixtures/continuity-tone.mp3?release=' + r.id,
         encrypted: false,
         audioRef: '',
-        imageRef: index ? '/src/assets/lagon/sunset.webp' : '/src/assets/lagon/le-fil-square.webp',
+        imageRef: sleeveByRelease[r.id] ? '/src/features/artist-month/art/' + sleeveByRelease[r.id] + '.svg' : artistPortrait(offer.artist),
         durationLabel: 'Demo',
         bulletinRef: '',
         metadataRef: '',
@@ -94,6 +105,20 @@ export function demoTracks(state: Pilot): CatalogTrack[] {
     )
   );
 }
+// Display only. The catalog still authorizes each playback separately.
+export function pilotAccessLabel(track: CatalogTrack, granted: boolean) {
+  if (!snapshot || !track.active) return undefined;
+  const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
+  const release = offer?.releases.find(r => r.active && r.id === track.hash);
+  if (!offer || !release) return undefined;
+  if (granted && hasPurchase(snapshot.book, offer, release)) return 'Purchased';
+  if (release.mode === 'human-free' && snapshot.book.level >= release.level && granted) return 'Verified';
+  if (granted && release.mode !== 'free') return 'Included this month';
+  if (release.mode === 'subscription') return forSale(release) ? 'Month or single' : 'Artist subscription';
+  if (release.mode === 'human-free') return 'Free with verification';
+  return undefined;
+}
+
 export function pilotAccess(track: CatalogTrack) {
   if (!snapshot || track.encrypted || track.audioRef || track.localUrl !== '/e2e/fixtures/continuity-tone.mp3?release=' + track.hash) return false;
   const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);

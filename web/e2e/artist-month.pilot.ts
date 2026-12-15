@@ -109,3 +109,81 @@ test('mobile artist can add a single price and listener can buy without a month'
   await expect(button('Buy Bord de mer · 0.45 CASH')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('mobile verification stays in the player and starts audio only on Play', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/', { waitUntil: 'commit' });
+  await page.getByRole('button', { name: /^View listening options for Les voix du soir/ }).click();
+  await button('Verify access').click();
+  await page.keyboard.press('Escape');
+  await expect(button('Verify access')).toBeFocused();
+  await button('Verify access').click();
+  await button('Simulate verification').click();
+  await expect(page.getByTestId('locked-player-state')).toHaveCount(0);
+  await expect(button('Play').first()).toBeEnabled();
+  await button('Play').first().click();
+  await expect(page.locator('.persistent-audio span audio')).toHaveAttribute('src', /^(blob:|.*continuity-tone)/);
+  await expect(page.locator('.persistent-audio span audio')).toHaveJSProperty('paused', false, { timeout: 16000 });
+  await expect(button('Pause').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('the player offers a month or a single, with a separate credit reservation', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.goto('/', { waitUntil: 'commit' });
+  await page.getByRole('button', { name: /^View listening options for Plein ciel/ }).click();
+  await button('One month · 2.00 CASH').click();
+  await expect(page.getByRole('dialog')).toContainText('Naya Studio');
+  await button('Cancel').click();
+  await button('Buy · 0.50 CASH').click();
+  await button('Reserve 0.50 CASH from main purse').click();
+  await expect(page.getByRole('dialog')).toContainText('Credit reserved');
+  await button('Cancel').click();
+  await expect(page.getByTestId('locked-player-state')).toBeVisible();
+  await button('Buy · 0.50 CASH').click();
+  await button('Confirm purchase · 0.50 CASH').click();
+  await expect(page.getByTestId('locked-player-state')).toHaveCount(0);
+  await expect(page.getByTestId('player-access-price')).toContainText('Purchased');
+  await button('Play').first().click();
+  await expect(page.locator('.persistent-audio span audio')).toHaveJSProperty('paused', false, { timeout: 16000 });
+  await expect(button('Pause').first()).toBeVisible();
+});
+
+test('withdrawal requires confirmation and leaves the rehearsal catalog intact on cancel', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto('/', { waitUntil: 'commit' });
+  await button('You').click();
+  await page.getByText('Studio · Naya', { exact: true }).click();
+  const summary = page.locator('summary').filter({ hasText: 'Plein ciel' });
+  await expect(summary).toContainText('0.50 CASH');
+  await summary.click();
+  await button('Withdraw').click();
+  await expect(button('Cancel')).toBeFocused();
+  await button('Cancel').click();
+  await expect(button('Save terms')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await button('Withdraw').click();
+  await button('Confirm withdrawal').click();
+  await expect(summary).toContainText('withdrawn');
+});
+
+test('a subscription can be checked and activated without leaving the player', async ({ page }) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('/', { waitUntil: 'commit' });
+  await page.getByRole('button', { name: /^View listening options for Bord de mer/ }).click();
+  await button('One month · 1.00 CASH').click();
+  await button('Reserve 1.00 CASH from main purse').click();
+  const review = page.getByRole('dialog');
+  await expect(review).toContainText('Credit reserved');
+  expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await button('Confirm simulated payment · 1.00 CASH').click();
+  await expect(button('One month · 1.00 CASH')).toHaveCount(0);
+  await button('Check payment').click();
+  await button('Verify access').click();
+  await expect(page.getByTestId('player-access-price')).toHaveText('Included this month');
+  await expect(button('Play').first()).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});

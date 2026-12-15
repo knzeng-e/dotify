@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { Check, Plus, X } from 'lucide-react';
-import { Dialog } from '../../components/Dialog';
-import { access, activate, begin, buySingle, forSale, hasPurchase, cash, periods, quote, reconcile, type Offer, type Release, type Terms } from './month';
+import { ArrowUpRight, BadgeCheck, Check, ChevronRight, Plus, ShieldCheck } from 'lucide-react';
+import { ReviewDialog, type Review } from './ReviewDialog';
+import type { CatalogTrack } from '../../shared/types';
+import { access, activate, cash, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
+import { date, toggle, useOperation } from './controls';
 import './month.css';
-
-import { date, label, toggle, useOperation } from './controls';
 
 export function ArtistMonth({ artist }: { artist: string }) {
   const state = usePilot();
@@ -13,187 +13,184 @@ export function ArtistMonth({ artist }: { artist: string }) {
   return state && offer ? <ArtistOffer key={artist} state={state} offer={offer} /> : null;
 }
 
-function ArtistOffer({ state, offer }: { state: Pilot; offer: Offer }) {
+export function TrackOffer({ track }: { track: CatalogTrack }) {
+  const state = usePilot();
+  const offer = state?.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
+  const release = offer?.releases.find(r => r.id === track.hash && r.active);
+  if (!state || !offer || !release) return <p role='status'>This release is unavailable.</p>;
+  return <ArtistOffer state={state} offer={offer} track={release} />;
+}
+
+// The player and artist page share the same review, confirmation and recovery path.
+function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; track?: Release }) {
   const { run, status } = useOperation();
-  const [single, setSingle] = useState<(Release & { revision: number }) | null>(null);
-  const [review, setReview] = useState<Terms | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [error, setError] = useState('');
   const { book } = state;
   const now = pilotNow();
   const last = periods(book, offer).slice(-1)[0];
-  const following = state.following.includes(offer.artist);
   const covered = last?.status === 'active' && now < last.end;
+  const following = state.following.includes(offer.artist);
   const included = offer.releases.filter(r => r.active && r.mode === 'subscription');
-  const excluded = offer.releases.filter(r => r.active && r.mode !== 'subscription');
-  const [error, setError] = useState('');
   const pending = last && last.status !== 'active';
-  const inspect = () => {
+  const inspectMonth = () => {
     try {
-      setReview(quote(book, offer, pilotNow()));
+      setReview({ kind: 'month', terms: quote(book, offer, pilotNow()) });
       setError('');
     } catch (e) {
       setError((e as Error).message);
     }
   };
+  const monthAction = pending ? (
+    <button
+      className='choice-action'
+      onClick={() =>
+        run((s, t) => {
+          if (last.status === 'pending') reconcile(s.book, { ...last, finality: 'final' });
+          else activate(s.book, offer, last.id, t);
+        })
+      }
+    >
+      {last.status === 'pending' ? 'Check payment' : 'Verify access'} <ChevronRight size={16} aria-hidden='true' />
+    </button>
+  ) : (
+    <button
+      className='choice-action'
+      aria-haspopup='dialog'
+      disabled={!included.length || !offer.split.accepted || (covered && last.start > now)}
+      onClick={inspectMonth}
+    >
+      {track ? 'One month · ' + cash(offer.price) : covered ? 'Renew for one month' : 'Subscribe for one month'}
+      <ArrowUpRight size={17} aria-hidden='true' />
+    </button>
+  );
+
+  const trackAction = (item: Release) => {
+    const proof = item.mode === 'human-free';
+    return (
+      <button
+        className={track && track.mode !== 'subscription' ? 'choice-action' : 'choice-action choice-alternate'}
+        aria-haspopup='dialog'
+        onClick={() => setReview({ kind: proof ? 'proof' : 'single', release: item, revision: offer.revision })}
+      >
+        {proof ? (track ? 'Verify access' : 'Verify for free') : 'Buy' + (track ? '' : ' ' + item.title) + ' · ' + cash(item.price)}
+        {proof ? <ShieldCheck size={17} aria-hidden='true' /> : <ArrowUpRight size={17} aria-hidden='true' />}
+      </button>
+    );
+  };
+  const paymentStatus = pending && (
+    <p role='status'>{last.status === 'pending' ? 'Payment pending. Check the same request.' : 'Payment received. Verify access to start listening.'}</p>
+  );
+  const free = offer.releases.filter(r => r.active && r.mode === 'free');
+  const entries = offer.releases.filter(r => r.active && (forSale(r) || hasPurchase(book, offer, r) || r.mode === 'human-free'));
   return (
-    <section className='artist-month'>
-      <div className='month-line'>
-        <div>
-          <p className='eyebrow'>Rehearsal · simulated funds</p>
-          <h3>
-            A month with <em>{offer.name}</em>
-          </h3>
-        </div>
-        <button
-          className='secondary-action'
-          onClick={() =>
-            run(s => {
-              s.following = toggle(s.following, offer.artist);
-            })
-          }
-          aria-pressed={following}
-        >
-          {following ? <Check /> : <Plus />}
-          {following ? 'Following' : 'Follow for free'}
-        </button>
-      </div>
-      <p>
-        {cash(offer.price)} · {included.map(r => r.title).join(', ') || 'No titles available'}. New additions included. Listen solo or host a room.
-      </p>
-      {excluded.length > 0 && <p>Separate access · {excluded.map(r => r.title + ' (' + label[r.mode] + ')').join(', ')}</p>}
-      {covered && <p>Active until {date(last.end)} · Paid terms remain valid until expiry.</p>}
-      {pending ? (
-        <div className='month-line'>
-          <p role='status'>{last.status === 'pending' ? 'Payment pending. Check the same request.' : 'Payment received. Access is being verified.'}</p>
-          <button
-            className='primary-action'
-            onClick={() =>
-              run((s, t) => {
-                if (last.status === 'pending') reconcile(s.book, { ...last, finality: 'final' });
-                else activate(s.book, offer, last.id, t);
-              })
-            }
-          >
-            {last.status === 'pending' ? 'Check payment' : 'Verify access'}
-          </button>
+    <>
+      {track ? (
+        <div className='listening-choice' data-testid='locked-player-state'>
+          <div>
+            <strong data-testid='player-access-price'>
+              {track.mode === 'human-free'
+                ? 'Free with verification'
+                : track.mode === 'classic'
+                  ? 'Keep this track'
+                  : forSale(track)
+                    ? 'Choose how to listen'
+                    : 'A month with ' + offer.name}
+            </strong>
+            <span className='choice-caption'>
+              {track.mode === 'human-free'
+                ? 'Confirm you’re human to listen or host a room.'
+                : track.mode === 'subscription'
+                  ? 'Listen to ' + offer.name + '’s selection' + (forSale(track) ? ' or buy this track to keep it.' : ' for one month.')
+                  : 'One purchase, no monthly renewal.'}
+            </span>
+          </div>
+          {track.mode === 'subscription' && paymentStatus}
+          <div className='choice-buttons'>
+            {track.mode === 'subscription' && monthAction}
+            {(track.mode === 'human-free' || forSale(track)) && trackAction(track)}
+          </div>
         </div>
       ) : (
-        <div className='month-line'>
-          <button className='primary-action' disabled={!included.length || !offer.split.accepted || (covered && last.start > now)} onClick={inspect}>
-            {covered ? 'Renew for one month' : 'Subscribe for one month'}
-          </button>
-          <span>{cash(book.credit)} available · You → Listening credit</span>
-        </div>
-      )}
-      {book.orders
-        .filter(o => o.artist === offer.artist && o.runtime === offer.runtime && o.status === 'refunded')
-        .map(o => (
-          <p key={o.id} role='status'>
-            Selection withdrawn before activation · {cash(o.price)} returned to listening credit.
-          </p>
-        ))}
-      {error && <p role='alert'>{error}</p>}
-      {offer.releases
-        .filter(r => r.active && (forSale(r) || hasPurchase(book, offer, r)))
-        .map(r => (
-          <div key={r.id} className='month-line'>
-            <div>
-              <strong>{r.title}</strong>
-              <p>
-                {hasPurchase(book, offer, r)
-                  ? 'Purchased · yours while the release is available'
-                  : access(book, offer, r.id, now)
-                    ? 'Included this month · buy to keep listening after expiry'
-                    : 'Single purchase · no subscription required'}
-              </p>
-            </div>
-            {!hasPurchase(book, offer, r) && (
-              <button className='secondary-action' onClick={() => setSingle({ ...r, revision: offer.revision })}>
-                Buy {r.title} · {cash(r.price)}
-              </button>
-            )}
-          </div>
-        ))}
-      {single && (
-        <Dialog labelledBy='single-review' size='compact' onClose={() => setSingle(null)}>
-          <div className='artist-month'>
-            <h3 id='single-review'>Keep {single.title}</h3>
-            <p>
-              One simulated payment of {cash(single.price)} to {offer.recipient} from listening credit. Your monthly plan stays unchanged.
-            </p>
-            <p>
-              {access(book, offer, single.id, now) && 'You can already listen this month. '}Keep playing solo and hosting after expiry while this release is
-              available.
-            </p>
-            <button
-              className='primary-action'
-              onClick={() => {
-                if (
-                  run(s => buySingle(s.book, s.offers.find(o => o.artist === offer.artist)!, single.id, single.price, single.revision), 'Purchase confirmed.')
-                )
-                  setSingle(null);
-              }}
-            >
-              Confirm purchase · {cash(single.price)}
-            </button>
-            <button className='secondary-action' onClick={() => setSingle(null)}>
-              Cancel
-            </button>
-            {status}
-          </div>
-        </Dialog>
-      )}
-      {excluded
-        .filter(r => r.mode === 'human-free' && !access(book, offer, r.id, now))
-        .map(r => (
-          <button
-            key={r.id}
-            className='secondary-action'
-            onClick={() =>
-              run(s => {
-                s.book.level = r.level;
-              }, 'Access verified for this rehearsal.')
-            }
-          >
-            Simulate verification for {r.title}
-          </button>
-        ))}
-      {!review && !single && status}
-      {review && (
-        <Dialog labelledBy='month-review' onClose={() => setReview(null)} size='compact'>
-          <div className='artist-month'>
+        <section className='artist-month artist-offer'>
+          <div className='plan-column'>
             <div className='month-line'>
-              <h3 id='month-review'>One month with {offer.name}</h3>
-              <button aria-label='Close review' onClick={() => setReview(null)}>
-                <X />
+              <p className='eyebrow'>Rehearsal · simulated funds</p>
+              <button
+                className='follow-artist'
+                onClick={() =>
+                  run(s => {
+                    s.following = toggle(s.following, offer.artist);
+                  })
+                }
+                aria-pressed={following}
+              >
+                {following ? <Check size={16} aria-hidden='true' /> : <Plus size={16} aria-hidden='true' />}
+                {following ? 'Following' : 'Follow for free'}
               </button>
             </div>
+            <h3>
+              A month with <em>{offer.name}</em>
+            </h3>
+            <strong className='plan-price'>
+              {cash(offer.price)} <small>/ month</small>
+            </strong>
             <p>
-              Simulation · {cash(review.price)} from listening credit to {review.recipient}.
+              {included.length
+                ? 'Includes ' + included.map(r => r.title).join(', ') + ' and new additions. Listen solo or host a room.'
+                : 'No titles available this month.'}
             </p>
-            <p>
-              {date(review.start)} – {date(review.end)} · Starts on activation or after your paid month. Renew manually.
-            </p>
-            <p>{included.map(r => r.title).join(', ')} and new additions. Guests hear your live stream only. Withdrawn releases stop playing.</p>
-            <p>No platform fee. If activation fails, check the same request to recover access.</p>
-            {review.price > book.credit ? (
-              <p>Add {cash(review.price - book.credit)} in You → Listening credit.</p>
-            ) : (
-              <button
-                className='primary-action'
-                onClick={() => {
-                  if (run((s, t) => begin(s.book, s.offers.find(o => o.artist === offer.artist)!, review, crypto.randomUUID(), t))) setReview(null);
-                }}
-              >
-                Confirm simulated payment · {cash(review.price)}
-              </button>
-            )}
-            <button className='secondary-action' onClick={() => setReview(null)}>
-              Cancel
-            </button>
-            {status}
+            {free.length > 0 && <p>Free for everyone · {free.map(r => r.title).join(', ')}</p>}
+            {covered && <p>Active until {date(last.end)} · Your paid selection stays included.</p>}
+            {paymentStatus}
+            {monthAction}
+            <small>{cash(book.credit)} available · You → Listening credit</small>
+            {book.orders
+              .filter(o => o.artist === offer.artist && o.runtime === offer.runtime && o.status === 'refunded')
+              .map(o => (
+                <p key={o.id} role='status'>
+                  Selection withdrawn before activation · {cash(o.price)} returned to listening credit.
+                </p>
+              ))}
           </div>
-        </Dialog>
+          {!!entries.length && (
+            <div className='track-column'>
+              <h4>By the track</h4>
+              {entries.map(r => {
+                const purchased = hasPurchase(book, offer, r);
+                const allowed = access(book, offer, r.id, now);
+                const proof = r.mode === 'human-free';
+                return (
+                  <div key={r.id} className='month-line offer-item'>
+                    <div>
+                      <strong>{r.title}</strong>
+                      <p>
+                        {purchased
+                          ? 'Purchased · yours while the release is available'
+                          : proof
+                            ? allowed
+                              ? book.level >= r.level
+                                ? 'Verified'
+                                : 'Included this month'
+                              : 'Free with verification'
+                            : allowed
+                              ? 'Included this month · buy to keep listening after expiry'
+                              : r.mode === 'subscription'
+                                ? 'Also included in the month'
+                                : 'Single purchase · no subscription required'}
+                      </p>
+                    </div>
+                    {purchased || (proof && allowed) ? <BadgeCheck aria-label='Access confirmed' /> : trackAction(r)}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
-    </section>
+      {error && <p role='alert'>{error}</p>}
+      {!review && status}
+      {review && <ReviewDialog offer={offer} state={state} review={review} close={() => setReview(null)} />}
+    </>
   );
 }

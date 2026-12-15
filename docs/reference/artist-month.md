@@ -31,16 +31,22 @@ Use separate contexts for the host and guest.
    confirm. Check payment and verify access. Try reloading between steps.
    Reserving credit never subscribes anyone. A renewal requires a new
    confirmation even at the same price. Replaying a track costs nothing.
-4. Naya offers both choices on *Plein ciel*. Try buying without a subscription
-   or during a paid month. Cancel to leave the month and credit unchanged.
-   After purchase the same account keeps access while this release is active.
-   Changing the offer or ending the month cannot revoke a prior purchase.
-5. In **Music**, open a Room with the track. Join via the invite link in the
+4. In **Music**, open *Les voix du soir*. Select **Verify access** and review
+   the simulated proof. Cancel leaves it locked. After verification, press
+   **Play** to listen. No identity data is requested.
+5. On *Plein ciel*, review one month with Naya or buy the single. If listening
+   credit is low, you can reserve the difference from the simulated main purse.
+   This transfer is separate from the purchase. Canceling the purchase leaves
+   reserved credit available under **You**. No artist receives a payment until
+   you confirm. Try buying during a paid month from Naya's profile. The same
+   account keeps access while this release is active, even after expiry.
+   In **Studio**, try canceling a withdrawal before you confirm it.
+6. In **Music**, open a Room with the track. Join via the invite link in the
    other context. Guests hear only the live WebRTC stream. To listen later
    they need their own access. Try the rehearsal clock under **You**. At the
    end of the month only a host who has lost every applicable right stops
    sending the track. The Room stays open. Repeat after buying the track.
-6. Publish the draft during the paid month and change the next price. Look
+7. Publish the draft during the paid month and change the next price. Look
    at the subscription statements and simulate settling each remaining share.
    No per-listener play counts enter the calculation.
 

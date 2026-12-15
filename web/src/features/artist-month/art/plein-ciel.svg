@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <linearGradient id="sundown" x2="0" y2="1">
+      <stop stop-color="#b73549"/><stop offset=".62" stop-color="#f28159"/><stop offset="1" stop-color="#fbc57c"/>
+    </linearGradient>
+    <path id="bird" d="M0 0Q35 -9 63 10Q83 -14 124 -18Q92 -8 68 23L61 24Q39 6 0 0" fill="#231b33"/>
+  </defs>
+  <rect width="400" height="400" fill="url(#sundown)"/>
+  <circle cx="160" cy="194" r="131" fill="#ffdb9a"/>
+  <use href="#bird" transform="translate(238 84) rotate(-12) scale(.65)"/>
+  <use href="#bird" transform="translate(90 160) rotate(-8) scale(1.45)"/>
+  <use href="#bird" transform="translate(47 208) rotate(15) scale(.48)"/>
+  <path d="M0 293L59 282 193 340 350 294 400 269V400H0" fill="#de5649"/>
+  <path d="M0 330Q70 289 219 363L400 304V400H0" fill="#932743"/>
+  <path d="M0 401Q171 373 304 352L400 329V400" fill="#261931"/>
+</svg>

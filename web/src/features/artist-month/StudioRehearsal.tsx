@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Dialog } from '../../components/Dialog';
 import { amount, cash, payOutstanding, periods, publish, shares, type Offer, type Release } from './month';
 import { usePilot, type Pilot } from './pilot';
 import { date, label, useOperation } from './controls';
@@ -24,7 +25,7 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
   const { run, status } = useOperation();
   const orders = periods(state.book, offer).filter(o => o.status === 'active');
   return (
-    <details>
+    <details className='month-studio'>
       <summary>Studio · {offer.name}</summary>
       <label>
         <span>
@@ -42,23 +43,25 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
         </span>
       </label>
       <p>All authorized listeners may host a live room. Guests need their own access for solo replay.</p>
-      <label>
-        Monthly price in CASH
-        <input className='field' inputMode='decimal' value={price} onChange={e => setPrice(e.target.value)} />
-      </label>
-      <button
-        className='secondary-action'
-        onClick={() =>
-          run(s => {
-            const o = s.offers.find(item => item.artist === offer.artist)!;
-            if (!amount(price)) throw Error('Enter a positive price with up to two decimals.');
-            o.price = amount(price);
-            o.revision++;
-          }, 'New price applies to future confirmations only.')
-        }
-      >
-        Set monthly price
-      </button>
+      <div className='price-editor'>
+        <label>
+          Monthly price in CASH
+          <input className='field' autoComplete='off' inputMode='decimal' value={price} onChange={e => setPrice(e.target.value)} />
+        </label>
+        <button
+          className='secondary-action'
+          onClick={() =>
+            run(s => {
+              const o = s.offers.find(item => item.artist === offer.artist)!;
+              if (!amount(price)) throw Error('Enter a positive price with up to two decimals.');
+              o.price = amount(price);
+              o.revision++;
+            }, 'New price applies to future confirmations only.')
+          }
+        >
+          Set monthly price
+        </button>
+      </div>
       <p>For a monthly release you can also set a separate purchase price. A buyer keeps access after their month ends, while the release stays active.</p>
       <p>Monthly agreement · 75% recording / 25% composition. No platform fee.</p>
       {offer.releases.map(r => (
@@ -104,12 +107,20 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
 function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
   const { run, status } = useOperation();
   const [draft, set] = useState(release);
+  const [withdrawing, setWithdrawing] = useState(false);
   const [sell, setSell] = useState(release.price > 0);
   const [price, setPrice] = useState((release.price / 100).toFixed(2));
   return (
-    <details>
+    <details className='release-terms'>
       <summary>
-        {release.title} · {release.active ? label[release.mode] : 'Draft / withdrawn'}
+        <strong>{release.title}</strong>
+        <span>
+          {release.active ? label[release.mode] : 'Draft / withdrawn'}
+          {release.active &&
+            release.price > 0 &&
+            (release.mode === 'subscription' || release.mode === 'classic') &&
+            (release.mode === 'subscription' ? ' or ' : ' · ') + cash(release.price)}
+        </span>
       </summary>
       <label>
         Who can listen
@@ -131,7 +142,7 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
       {(draft.mode === 'classic' || (draft.mode === 'subscription' && sell)) && (
         <label>
           Single price in CASH
-          <input className='field' inputMode='decimal' value={price} onChange={e => setPrice(e.target.value)} />
+          <input className='field' autoComplete='off' inputMode='decimal' value={price} onChange={e => setPrice(e.target.value)} />
         </label>
       )}
       {draft.mode === 'human-free' && (
@@ -156,16 +167,32 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
         {release.active ? 'Save terms' : 'Publish demo release'}
       </button>
       {release.active && (
-        <button
-          className='secondary-action'
-          onClick={() =>
-            run((s, t) => publish(s.book, s.offers.find(item => item.artist === offer.artist)!, { ...release, active: false }, t), 'Release unavailable.')
-          }
-        >
+        <button className='secondary-action' aria-haspopup='dialog' onClick={() => setWithdrawing(true)}>
           Withdraw
         </button>
       )}
-      {status}
+      {withdrawing && (
+        <Dialog labelledBy='withdraw-title' size='compact' className='listening-review' onClose={() => setWithdrawing(false)}>
+          <h3 id='withdraw-title'>Withdraw {release.title}?</h3>
+          <p>Listeners will lose access to this rehearsal release, including in rooms and paid selections.</p>
+          <button className='secondary-action' onClick={() => setWithdrawing(false)}>
+            Cancel
+          </button>
+          <button
+            className='choice-action'
+            onClick={() => {
+              if (
+                run((s, t) => publish(s.book, s.offers.find(item => item.artist === offer.artist)!, { ...release, active: false }, t), 'Release unavailable.')
+              )
+                setWithdrawing(false);
+            }}
+          >
+            Confirm withdrawal
+          </button>
+          {status}
+        </Dialog>
+      )}
+      {!withdrawing && status}
     </details>
   );
 }

@@ -177,24 +177,26 @@ export function RoomRadar({
           </button>
         ))}
       </div>
-      <div className='radar-status' role='status'>
-        <span className='radar-status-dot' data-scanning={scanning} />
-        <span className='sr-only'>
-          {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'} shown.
-        </span>
-        <span>{status}</span>
+      <div className='radar-availability'>
+        <div className='radar-status' role='status'>
+          <span className='radar-status-dot' data-scanning={scanning} />
+          <span className='sr-only'>
+            {rooms.length} {rooms.length === 1 ? 'room' : 'rooms'} shown.
+          </span>
+          <span>{status}</span>
+        </div>
+        {!!discovery.hiddenRooms?.length && (
+          <button className='text-action radar-hidden-control' type='button' onClick={() => setHiddenOpen(true)}>
+            <Eye size={16} aria-hidden='true' /> Hidden rooms ({discovery.hiddenRooms.length})
+          </button>
+        )}
+        {failed && (
+          <button className='text-action radar-retry' type='button' disabled={!!nearby.state.retryInSeconds} onClick={discovery.retry}>
+            <RefreshCw size={15} />
+            {nearby.state.retryInSeconds ? `Retry in ${nearby.state.retryInSeconds}s` : 'Try location again'}
+          </button>
+        )}
       </div>
-      {!!discovery.hiddenRooms?.length && (
-        <button className='text-action radar-hidden-control' type='button' onClick={() => setHiddenOpen(true)}>
-          <Eye size={16} aria-hidden='true' /> Hidden rooms ({discovery.hiddenRooms.length})
-        </button>
-      )}
-      {failed && (
-        <button className='text-action radar-retry' type='button' disabled={!!nearby.state.retryInSeconds} onClick={discovery.retry}>
-          <RefreshCw size={15} />
-          {nearby.state.retryInSeconds ? `Retry in ${nearby.state.retryInSeconds}s` : 'Try location again'}
-        </button>
-      )}
       {nearby.state.locationIssue === 'host-unavailable' && <ProductNearbyFallback />}
       <div className='radar-body' data-list-only={view !== 'radar'} data-view={view}>
         {view === 'radar' && (

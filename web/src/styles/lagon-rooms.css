@@ -111,3 +111,55 @@ html[data-dotify-preview='lagon'] .player-room-mode :is(.room-chat-send, .room-c
   }
   html[data-dotify-preview='lagon'] .room-panel-switch button:has(.room-mention-count) > svg { display: none; }
 }
+
+/* Put invitations within reach while the radar looks for public rooms. */
+.rooms-welcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-block: .5rem 1.5rem;
+}
+.rooms-welcome .rooms-intro { flex: 1 1 28rem; min-width: 0; }
+.rooms-welcome .rooms-intro h1 { margin-top: 0; }
+.rooms-welcome .rooms-intro-copy { max-width: none; margin-top: .625rem; }
+.rooms-welcome .room-arrival-compact { padding: 0; border: 0; align-items: center; }
+html[data-dotify-preview='lagon'] .rooms-welcome .room-arrival button:last-child {
+  color: var(--lagon-mint);
+  background: var(--lagon-glass) padding-box, linear-gradient(160deg, #70eed6a6, #70eed633) border-box;
+}
+.rooms-welcome ~ .room-radar { margin-top: .5rem; }
+.radar-availability {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .75rem;
+  margin-block: .65rem 1rem;
+}
+.radar-availability :is(.radar-status, .radar-retry, .radar-hidden-control) { margin: 0; }
+.radar-availability .radar-status { line-height: 1.5; min-width: 0; }
+.radar-availability .radar-retry { min-height: 44px; }
+@media (max-width: 520px) {
+  .rooms-welcome { padding-block: 0 1rem; gap: 1rem; }
+  .rooms-welcome .room-arrival-compact { width: 100%; }
+  .rooms-welcome .room-arrival-compact button { flex: 1 1 auto; padding-inline: .5rem; }
+  .rooms-welcome ~ .room-radar { margin-top: 0; }
+}
+
+@media (max-width: 768px) {
+  /* Do not stretch the invitation text along a vertical flex axis. */
+  html[data-dotify-preview='lagon'] .listen-home-focused .live-empty {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .85rem;
+    align-items: center;
+  }
+  html[data-dotify-preview='lagon'] .live-empty-mark { width: 3rem; height: 3rem; }
+  html[data-dotify-preview='lagon'] .live-empty-action { grid-column: 1 / -1; width: 100%; }
+  html[data-dotify-preview='lagon'] .radar-toolbar { gap: .625rem; }
+  html[data-dotify-preview='lagon'] .radar-tools { margin-inline-start: 0; }
+  html[data-dotify-preview='lagon'] .radar-view-control { padding-block: 0; }
+  html[data-dotify-preview='lagon'] .radar-view-control select { min-height: 44px; }
+}

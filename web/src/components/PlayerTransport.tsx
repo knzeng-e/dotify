@@ -9,12 +9,14 @@ import { formatTime } from '../shared/utils/format';
 // host authority. Room guests see the host clock without a local seek action.
 export function PlayerTransport({
   playback,
+  onStart,
   duration,
   listener,
   onOpenQueue,
   onOpenDetails
 }: {
   playback: PlaybackControls;
+  onStart?: () => void;
   duration: number;
   listener: boolean;
   onOpenQueue?: () => void;
@@ -93,8 +95,8 @@ export function PlayerTransport({
         <button
           className='transport-play'
           type='button'
-          onClick={() => void playback.togglePlay()}
-          disabled={!playback.canUseTransport}
+          onClick={onStart ?? (() => void playback.togglePlay())}
+          disabled={!onStart && !playback.canUseTransport}
           aria-label={listener ? (transport.playing ? 'Pause for me' : 'Resume room audio') : transport.playing ? 'Pause' : 'Play'}
           title={listener ? (transport.playing ? 'Pause for me' : 'Resume room audio') : transport.playing ? 'Pause' : 'Play'}
         >

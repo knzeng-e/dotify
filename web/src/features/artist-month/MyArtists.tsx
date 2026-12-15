@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, MapPin, Wallet } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
 import { activate, amount, cash, fund, periods, reconcile, reserve, supportDevelopment } from './month';
-import { pilotNow, usePilot, type Pilot } from './pilot';
+import { artistPortrait, pilotNow, usePilot, type Pilot } from './pilot';
 import { date, toggle, useOperation } from './controls';
 import { Studio } from './StudioRehearsal';
 import './month.css';
@@ -13,14 +13,16 @@ export function SceneDirectory({ open }: { open: Visit }) {
   const [browse, setBrowse] = useState(false);
   const listings = state?.offers.filter(o => o.publicScene === 'Libreville' && o.releases.some(r => r.active)) ?? [];
   return (
-    <section className='artist-month'>
+    <section className='artist-month scene-directory'>
       <div className='month-line'>
         <div>
-          <h3>Explore a scene</h3>
-          <p>Artist listings · rehearsal only. No location needed.</p>
+          <h3>
+            <MapPin size={19} aria-hidden='true' /> Explore a scene
+          </h3>
+          <p>Rehearsal · Artists choose their scene. No location needed.</p>
         </div>
         <button type='button' className='secondary-action' aria-expanded={browse} onClick={() => setBrowse(!browse)}>
-          Libreville
+          Libreville <ChevronDown size={16} aria-hidden='true' />
         </button>
       </div>
       {browse &&
@@ -84,42 +86,49 @@ function DevelopmentSupport({ state }: { state: Pilot }) {
   );
 }
 
-export function MyArtists({ open }: { open: Visit }) {
-  const state = usePilot();
+function ListeningCredit({ state }: { state: Pilot }) {
   const { run, status } = useOperation();
   const [value, setValue] = useState('5');
-  if (!state) return null;
-  const { book, offers } = state;
-  const now = pilotNow();
+  const { book } = state;
   const f = book.funding;
-  const active = offers.filter(o => periods(book, o).some(p => p.status === 'active' && p.end > now && p.start <= now));
-  const renewable = active.filter(o => {
-    const latest = periods(book, o).slice(-1)[0];
-    return latest?.status === 'active' && latest.start <= now && o.releases.some(r => r.active && r.mode === 'subscription');
-  });
-  const total = renewable.reduce((a, o) => a + o.price, 0);
+  const units = amount(value);
   return (
-    <section className='artist-month'>
-      <p className='eyebrow'>Product rehearsal · fictional accounts and funds</p>
-      <div className='month-line'>
-        <h3>Listening credit</h3>
-        <strong>{cash(book.credit)}</strong>
-      </div>
-      <p>Main purse · {cash(book.main)}. Move unused credit back at any time. No automatic transfers.</p>
-      <div className='month-line'>
+    <section className='listening-credit'>
+      <h3>
+        <Wallet size={22} aria-hidden='true' /> Listening credit
+      </h3>
+      <strong className='available-credit'>{cash(book.credit)}</strong>
+      <p>Main purse · {cash(book.main)}</p>
+      <div className='credit-transfer'>
         <label>
-          CASH
-          <input className='field' value={value} inputMode='decimal' onChange={e => setValue(e.target.value)} />
+          <span>Amount in CASH</span>
+          <input className='field' autoComplete='off' inputMode='decimal' value={value} onChange={e => setValue(e.target.value)} />
         </label>
-        <button className='primary-action' onClick={() => run(s => reserve(s.book, amount(value)), 'Credit reserved. No artist was paid.')}>
-          <ArrowDownLeft />
+        <button
+          className='choice-action'
+          disabled={!units || units > book.main}
+          onClick={() => run(s => reserve(s.book, units), 'Credit reserved. No artist was paid.')}
+        >
+          <ArrowDownLeft size={17} aria-hidden='true' />
           Reserve credit
         </button>
-        <button className='secondary-action' onClick={() => run(s => reserve(s.book, -amount(value)), 'Returned to your main purse.')}>
-          <ArrowUpRight />
+        <button
+          className='choice-action choice-alternate'
+          disabled={!units || units > book.credit}
+          onClick={() => run(s => reserve(s.book, -units), 'Returned to your main purse.')}
+        >
+          <ArrowUpRight size={17} aria-hidden='true' />
           Return credit
         </button>
       </div>
+      <p className='credit-hint'>
+        {!units
+          ? 'Enter a positive amount with up to two decimals.'
+          : units > Math.max(book.main, book.credit)
+            ? 'Enter an amount within your available balance.'
+            : 'Return unused credit at any time. No automatic transfers.'}
+      </p>
+      {status}
       <details>
         <summary>Mobile Money · Gabon simulation</summary>
         {f?.state === 'quoted' && <p>3,000 XAF + 100 XAF fee · Total 3,100 XAF for 5 CASH. Fictional quote valid until {date(f.expires)}.</p>}
@@ -136,8 +145,24 @@ export function MyArtists({ open }: { open: Visit }) {
           </button>
         )}
       </details>
-      {status}
+    </section>
+  );
+}
+
+function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
+  const { book, offers } = state;
+  const { run, status } = useOperation();
+  const now = pilotNow();
+  const active = offers.filter(o => periods(book, o).some(p => p.status === 'active' && p.end > now && p.start <= now));
+  const renewable = active.filter(o => {
+    const latest = periods(book, o).slice(-1)[0];
+    return latest?.status === 'active' && latest.start <= now && o.releases.some(r => r.active && r.mode === 'subscription');
+  });
+  const total = renewable.reduce((a, o) => a + o.price, 0);
+  return (
+    <section className='month-collection'>
       <h3>My artists</h3>
+      <p>Follow for free or choose how to listen.</p>
       {book.orders
         .filter(o => o.status !== 'refunded')
         .map(o => (
@@ -166,12 +191,14 @@ export function MyArtists({ open }: { open: Visit }) {
         const last = periods(book, o).slice(-1)[0];
         const release = o.releases.find(r => r.active);
         return (
-          <div className='month-line' key={o.artist}>
+          <div className='month-line artist-listing' key={o.artist}>
+            <img src={artistPortrait(o.artist)} alt='' width='48' height='48' />
             <div>
-              <strong>{o.name}</strong> · {cash(o.price)} / month
+              <strong>{o.name}</strong>
+              <p>{cash(o.price)} / month</p>
               <p>
-                {state.following.includes(o.artist) ? 'Following · ' : ''}
-                {!last ? 'Discover' : last.status !== 'active' ? 'Payment under review' : (last.end > now ? 'Active until ' : 'Expired ') + date(last.end)}
+                {state.following.includes(o.artist) ? (last ? 'Following · ' : 'Following') : ''}
+                {!last ? '' : last.status !== 'active' ? 'Payment under review' : (last.end > now ? 'Active until ' : 'Expired ') + date(last.end)}
               </p>
             </div>
             {active.includes(o) && (
@@ -204,11 +231,29 @@ export function MyArtists({ open }: { open: Visit }) {
               </button>
             )}
             <button className='secondary-action' disabled={!release} onClick={() => release && open(o.name, o.runtime + ':' + release.id)}>
-              View {o.name}
+              View {o.name} <ChevronRight size={16} aria-hidden='true' />
             </button>
           </div>
         );
       })}
+      {status}
+    </section>
+  );
+}
+
+export function MyArtists({ open }: { open: Visit }) {
+  const state = usePilot();
+  const { run, status } = useOperation();
+  if (!state) return null;
+  const { offers } = state;
+  const now = pilotNow();
+  return (
+    <section className='artist-month month-dashboard'>
+      <p className='eyebrow'>Product rehearsal · fictional accounts and funds</p>
+      <div className='month-columns'>
+        <ListeningCredit state={state} />
+        <ArtistCollection state={state} open={open} />
+      </div>
       {offers.map(o => (
         <Studio key={o.artist} offer={o} state={state} />
       ))}
@@ -237,6 +282,7 @@ export function MyArtists({ open }: { open: Visit }) {
         >
           Jump to 15 seconds before expiry
         </button>
+        {status}
       </details>
     </section>
   );
