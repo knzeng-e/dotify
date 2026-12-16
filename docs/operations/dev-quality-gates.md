@@ -73,40 +73,27 @@ must not consume the time intended for a user flow.
 ## Codec prerequisites
 
 The API codec, offline Bulletin-prototype and two browser jobs use **Ubuntu
-24.04** rather than following `ubuntu-latest` image changes. Before installing
-system packages, they call
-[`use-ubuntu-mirror.sh`](../../scripts/ci/use-ubuntu-mirror.sh). This helper
-refuses outside Linux GitHub Actions / the known Ubuntu 24.04 mirror-list
-contract. It selects the official HTTPS Ubuntu archive, with Ubuntu's security
-archive as a lower-preference fallback. Both serve the configured suites; APT's
-[mirror transport](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html)
-tries the next endpoint when a file cannot be acquired. This avoids depending
-only on the Azure or Kernel Archives endpoints that have timed out in CI.
-Suites, components, Ubuntu signing keys and repository signature checks remain
-unchanged; no key or unsigned package is imported.
-[Ubuntu's archive-verification model](https://documentation.ubuntu.com/security/software-integrity/archive-verification/)
-explains the package trust boundary independently of the delivery mirror.
-The setting exists only on the disposable CI runner, not a production machine.
+24.04**. The prototype and browser jobs call
+[`use-ubuntu-mirror.sh`](../../scripts/ci/use-ubuntu-mirror.sh) on their
+disposable runners. It copies the runner's signed Ubuntu source into an APT
+source directory dedicated to the job. Preconfigured vendor feeds cannot block
+installation of the Ubuntu packages needed by Playwright and PulseAudio.
+The runner's Ubuntu suites, components, signing keys and repository signature
+checks still apply.
 
-The API and prototype jobs then call
-[`scripts/ci/ensure-ffmpeg.sh`](../../scripts/ci/ensure-ffmpeg.sh). An existing
-usable FFmpeg binary is retained; if absent, the helper installs the official
-Ubuntu package with repository signature checks and without recommended extras.
-It never substitutes a third-party binary or skips the codec suite.
+The official HTTPS Ubuntu archive is preferred, with Ubuntu's security archive
+as a fallback. [APT mirror transport](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html)
+tries the next endpoint when a file cannot be acquired.
 
-Package operations use IPv4, two acquisition retries and 20-second HTTP/HTTPS
-timeouts. The update command has a 90-second deadline, installation 180 seconds,
-and each can be killed after a further 10 seconds. The Actions prerequisite
-step is capped at five minutes; the API job is capped at 15 minutes. Browser
-system-package/audio setup steps are capped at seven minutes. DNS or
-mirror failure remains a failed prerequisite rather than hours of silent wait.
-`ffmpeg -version`/`-L` record the selected build/license. Existing real AAC
-encode/decode, nonce, recovery and browser-fixture tests remain required.
+The API codec job uses [`ensure-ffmpeg.sh`](../../scripts/ci/ensure-ffmpeg.sh)
+to download the pinned x64 Linux FFmpeg release and verify its SHA-256 digest
+before putting its binaries on the job's path.
 
-This changes CI runners only, not the production encoder image or a hosted
-setting. Do not modify service configuration or weaken assertions to repair a
-runner repository failure. A clean-runner retry after an external outage still
-needs the actual test results before it can count as passing.
+APT acquisition uses IPv4, two retries and 20-second HTTP/HTTPS timeouts.
+The browser installation and audio setup steps are each capped at seven
+minutes. FFmpeg download and extraction run in a separate five-minute
+prerequisite step. The codec, nonce and browser-fixture tests still run
+after setup succeeds.
 
 ## Compact AAC acceptance
 
