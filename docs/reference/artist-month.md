@@ -5,6 +5,8 @@ music, collect money, query a Host balance or grant access to encrypted audio.
 All people, funds, payment confirmations and rights agreements in the rehearsal
 are fictional. Use the ordinary build for existing releases.
 
+See the [desktop and mobile walkthrough](../backlog/implementation/evidence/lagon-artist-month-2026-12-16.md) for the player, catalogue, Rooms, artist profile and listening credit.
+
 ## Try it locally
 
 From the web directory run `npm run dev:artist-month`. Open
@@ -31,10 +33,11 @@ Use separate contexts for the host and guest.
    confirm. Check payment and verify access. Try reloading between steps.
    Reserving credit never subscribes anyone. A renewal requires a new
    confirmation even at the same price. Replaying a track costs nothing.
-4. In **Music**, open *Les voix du soir*. Select **Verify access** and review
-   the simulated proof. Cancel leaves it locked. After verification, press
+4. In **Music**, open *Les voix du soir*. Select **Verify access** below the title
+   and review the simulated proof. Cancel leaves it locked. After verification, press
    **Play** to listen. No identity data is requested.
-5. On *Plein ciel*, review one month with Naya or buy the single. If listening
+5. On *Plein ciel*, choose **One month · 2.00 CASH** or **Buy · 0.50 CASH**
+   in the player. The review shows the simulated recipient and total. If listening
    credit is low, you can reserve the difference from the simulated main purse.
    This transfer is separate from the purchase. Canceling the purchase leaves
    reserved credit available under **You**. No artist receives a payment until
