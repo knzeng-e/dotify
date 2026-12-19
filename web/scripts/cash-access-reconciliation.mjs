@@ -230,7 +230,8 @@ export function cashAccessRehearsal({ network, store, readPayment, readGrant }) 
         if (!order.quote.releases.includes(requestedRelease)) return result('outside-offer');
         const payment = await readPayment(paymentId);
         if (!matchesPayment(order, payment) || payment.finalizedAt > now) {
-          return result(order.receipt || payment?.status === 'finalized' || payment?.status === 'reverted' ? 'review-required' : 'awaiting-payment');
+          const needsReview = order.receipt || hostNeedsReview(order) || ['finalized', 'reverted', 'partial', 'failed'].includes(payment?.status);
+          return result(needsReview ? 'review-required' : 'awaiting-payment');
         }
         const receipt = { receiptId: payment.receiptId, settlementId: payment.settlementId, finalizedAt: payment.finalizedAt };
         if (order.receipt && !same(order.receipt, receipt)) return result('review-required');

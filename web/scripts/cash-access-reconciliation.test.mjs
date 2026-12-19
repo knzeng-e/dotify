@@ -158,6 +158,7 @@ test('a terminal Host failure or partial result keeps a contradictory independen
       app = f.restart();
     await app.reserve(q, reviewedAt);
     await app.observeHost(q.paymentId, hostStatus);
+    assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).status, 'review-required');
     f.payment(q.paymentId);
     assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).status, 'review-required');
     assert.equal(f.get(q.paymentId).receipt.receiptId, hex('81'));
