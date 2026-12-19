@@ -62,7 +62,7 @@ contract MusicRoyaltiesPallet is MusicContributionsPallet {
   // Write functions
   // -------------------------------------------------------------------------
 
-  /// @notice Pay for access to a Classic track.
+  /// @notice Buy permanent access where a single price is offered.
   ///         `msg.value` must be >= `track.pricePlanck`. Exactly `pricePlanck`
   ///         is distributed to royalty recipients; any excess is refunded to the
   ///         caller. Reverts if the caller already holds paid access.
@@ -72,7 +72,10 @@ contract MusicRoyaltiesPallet is MusicContributionsPallet {
     LibMusicRegistry.requireActive(rs, contentHash);
 
     LibMusicRegistry.TrackRecord storage track = rs.tracks[contentHash];
-    require(track.accessMode == LibMusicRegistry.AccessMode.Classic, 'MusicRoyalties: not a Classic track');
+    require(
+      track.accessMode == LibMusicRegistry.AccessMode.Classic || (track.accessMode == LibMusicRegistry.AccessMode.Subscription && track.pricePlanck > 0),
+      'MusicRoyalties: not a Classic track'
+    );
 
     LibMusicAccess.Storage storage accessStore = LibMusicAccess.store();
     require(!accessStore.paidAccess[contentHash][msg.sender], 'MusicRoyalties: already paid');

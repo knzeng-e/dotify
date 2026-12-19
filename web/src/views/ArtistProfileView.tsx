@@ -1,3 +1,5 @@
+import { ArtistMonth } from '../features/artist-month/ArtistMonth';
+import { pilotEnabled } from '../features/artist-month/pilot';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { ArrowLeft, ArrowRight, Info, Play, Radio } from 'lucide-react';
@@ -12,6 +14,7 @@ import type { CatalogTrack, SocketStatus } from '../shared/types';
 
 type ArtistProfileViewProps = {
   artistName: string;
+  artistTrackId?: string;
   catalogTracks: CatalogTrack[];
   openRooms: LiveRoom[];
   catalogAccessByTrackId: Record<string, boolean>;
@@ -47,6 +50,7 @@ function profileVars(artistName: string): CSSProperties {
 
 export function ArtistProfileView({
   artistName,
+  artistTrackId,
   catalogTracks,
   openRooms,
   catalogAccessByTrackId,
@@ -64,8 +68,15 @@ export function ArtistProfileView({
 }: ArtistProfileViewProps) {
   const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
   const displayArtistName = normalizeDisplayText(artistName);
-  const artistTracks = useMemo(() => catalogTracks.filter(track => track.artist === artistName), [artistName, catalogTracks]);
-  const liveRooms = useMemo(() => openRooms.filter(room => room.artist === artistName), [artistName, openRooms]);
+  const namesakes = useMemo(() => catalogTracks.filter(track => track.artist === artistName), [catalogTracks, artistName]);
+  const ambiguous = new Set(namesakes.map(t => t.artistAddress?.toLowerCase())).size > 1;
+  const source = namesakes.find(track => track.id === artistTrackId);
+  const artistTracks = source
+    ? namesakes.filter(t => t.artistAddress?.toLowerCase() === source.artistAddress?.toLowerCase())
+    : ambiguous || artistTrackId
+      ? []
+      : namesakes;
+  const liveRooms = ambiguous ? [] : openRooms.filter(room => room.artist === artistName);
   const leadTrack = artistTracks[0];
   // Honesty rule: only show stats backed by real data. Track count comes from
   // the on-chain registry; there is no follower system yet, so none is shown.
@@ -82,7 +93,11 @@ export function ArtistProfileView({
 
       <header className='artist-profile-hero'>
         <div className='artist-profile-art' aria-hidden='true'>
-          {leadTrack ? <CoverImage src={leadTrack.imageRef} alt='' fallbackLabel={displayArtistName} /> : displayArtistName.slice(0, 2).toUpperCase()}
+          {leadTrack ? (
+            <CoverImage loading='eager' src={leadTrack.imageRef} alt='' fallbackLabel={displayArtistName} />
+          ) : (
+            displayArtistName.slice(0, 2).toUpperCase()
+          )}
         </div>
         <div className='artist-profile-copy'>
           <p className='eyebrow'>Artist</p>
@@ -115,6 +130,8 @@ export function ArtistProfileView({
         </div>
       </header>
 
+      {ambiguous && !leadTrack && <p>Several artists use this name. Open the artist from a specific release.</p>}
+      {pilotEnabled && leadTrack?.artistAddress && <ArtistMonth artist={leadTrack.artistAddress} />}
       <div className='artist-music-layout' data-live={liveRooms.length > 0}>
         <section className='artist-profile-section artist-releases' aria-labelledby='artist-releases-title'>
           <h2 id='artist-releases-title'>Releases</h2>
@@ -143,7 +160,7 @@ export function ArtistProfileView({
                         {title}
                       </button>
                       <button className='text-action' type='button' onClick={() => setDetailsTrack(track)}>
-                        <Info size={16} /> About this release
+                        <Info size={16} aria-hidden='true' /> <span>About this release</span>
                       </button>
                     </div>
                   </article>

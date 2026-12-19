@@ -32,6 +32,8 @@ describe('exact Classic prices', () => {
     expect(parseExactEvmAmount('0.000000000000000001')).toBe(1n);
   });
   it('checks native precision and uint128 bounds without rounding', () => {
+    expect(() => assertClassicPrice(3, 0n, 10)).not.toThrow();
+    expect(() => assertClassicPrice(3, 1n, 10)).toThrow(/at most 10/);
     expect(() => assertClassicPrice(1, 100_000_000n, 10)).not.toThrow();
     expect(() => assertClassicPrice(1, 100_000_001n, 10)).toThrow(/at most 10/);
     expect(() => assertClassicPrice(1, 1n, 18)).not.toThrow();

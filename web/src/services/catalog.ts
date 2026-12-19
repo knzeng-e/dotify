@@ -34,7 +34,7 @@ export type CatalogApiRelease = {
   metadataRef: string;
   bulletinRef: string;
   artistContractRef: string;
-  accessMode: 'human-free' | 'classic' | 'free';
+  accessMode: 'human-free' | 'classic' | 'free' | 'subscription';
   priceWei: string;
   priceDot: string;
   personhoodLevel: 'DIM1' | 'DIM2';

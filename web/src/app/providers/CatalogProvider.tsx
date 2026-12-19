@@ -1,3 +1,4 @@
+import { usePilot } from '../../features/artist-month/pilot';
 // Catalog provider - wraps the useCatalog hook and publishes it to the tree. The
 // hook keeps its dependency-injection signature untouched; the wiring App.tsx used
 // to do (sourcing wallet identity, UI feedback, navigation, and release-form
@@ -23,6 +24,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const { activeView, navigateToView } = useNavigation();
   const { setTitle, setAccessMode, setPriceDot, setPersonhoodLevel, setArtistName, setDescription } = useReleaseForm();
   const directoryAddress = deployments.directory;
+  const pilot = usePilot();
 
   const catalog = useCatalog({
     ethRpcUrl,
@@ -47,7 +49,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void catalog.refreshCatalogFromRegistry();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directoryAddress, ethRpcUrl]);
+  }, [directoryAddress, ethRpcUrl, pilot]);
 
   // Recompute per-track access + paid access whenever the catalog or the active
   // listener changes. Fails closed to empty maps when the catalog is empty.

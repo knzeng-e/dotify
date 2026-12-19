@@ -1,5 +1,7 @@
 # Dotify documentation
 
+[Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
+
 The [native account qualification 0.1.90 delivery](operations/host-account-0.1.90-delivery-2026-11-22.md) is
 independently verified from source `ecba4ea0`. Its exact finite approval is
 consumed; custody is restored/stopped and protected history is preserved. The

@@ -108,10 +108,12 @@ export function formatRoyaltyPercent(bps: number): string {
 }
 
 export function releasePaymentAmountLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string): string {
+  if (accessMode === 'subscription') return 'Artist subscription';
   return accessMode === 'classic' ? `${priceDot.trim() || '0'} ${nativePaymentSymbol}` : 'No listener payment';
 }
 
 export function releaseAccessConditionLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string, personhoodLevel: PersonhoodLevel): string {
+  if (accessMode === 'subscription') return 'Included in the artist’s monthly selection.';
   if (accessMode === 'free') return 'Free for everyone; no payment or wallet check is required.';
   if (accessMode === 'human-free') {
     return personhoodLevel === 'DIM2' ? 'Free after extended human verification.' : 'Free after basic human verification.';

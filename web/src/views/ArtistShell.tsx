@@ -4,6 +4,8 @@
 // console-vs-onboarding switch. Global artist-identity effects that also feed the
 // listener account view (runtime resolution, initial name sync) live in App.
 
+import { StudioRehearsal } from '../features/artist-month/StudioRehearsal';
+import { pilotEnabled } from '../features/artist-month/pilot';
 import { useEffect } from 'react';
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
@@ -32,5 +34,5 @@ export function ArtistShell() {
     if (showConsole) window.scrollTo({ top: 0 });
   }, [showConsole]);
 
-  return <ArtistPortalView>{showConsole ? <ArtistConsole /> : <ArtistOnboarding />}</ArtistPortalView>;
+  return <ArtistPortalView>{pilotEnabled ? <StudioRehearsal /> : showConsole ? <ArtistConsole /> : <ArtistOnboarding />}</ArtistPortalView>;
 }

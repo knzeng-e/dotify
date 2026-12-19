@@ -1,4 +1,5 @@
 import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
+import { pilotAccessLabel, pilotEnabled } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useFavorites } from '../features/catalog/Favorites';
 import { MusicSearchField } from '../shared/ui/MusicSearchField';
@@ -37,7 +38,7 @@ type CatalogBrowserProps = {
   onPlayTrack: (track: CatalogTrack) => void;
   onTrackIntent: (track: CatalogTrack) => void;
   roomGuest: boolean;
-  onOpenArtist: (artist: string) => void;
+  onOpenArtist: (artist: string, trackId?: string) => void;
 };
 
 export function CatalogBrowser({
@@ -236,7 +237,10 @@ export function CatalogBrowser({
             const accessGranted = track.active !== false && (track.accessMode === 'free' || hasCatalogAccess);
             const title = normalizeDisplayText(track.title);
             const artist = normalizeDisplayText(track.artist);
-            const accessDescription = catalogAccessAriaLabel(track, accessGranted, nativePaymentSymbol);
+            const pilotLabel = pilotEnabled ? pilotAccessLabel(track, accessGranted) : undefined;
+            const accessDescription = pilotLabel
+              ? (accessGranted ? 'Access already available: ' : 'Access required: ') + pilotLabel
+              : catalogAccessAriaLabel(track, accessGranted, nativePaymentSymbol);
 
             return (
               <article
@@ -294,7 +298,7 @@ export function CatalogBrowser({
                     data-catalog-target={`artist:${track.id}`}
                     onClick={() => {
                       rememberTarget(`artist:${track.id}`);
-                      onOpenArtist(track.artist);
+                      onOpenArtist(track.artist, track.id);
                     }}
                   >
                     {artist}
@@ -302,7 +306,7 @@ export function CatalogBrowser({
                   {(!lagonEnabled || track.accessMode !== 'free' || !accessGranted) && (
                     <div className='catalogue-card-footer'>
                       <span className='catalogue-card-access' data-access={accessGranted ? 'open' : 'locked'} aria-hidden='true'>
-                        {catalogAccessShortLabel(track, hasCatalogAccess, nativePaymentSymbol)}
+                        {pilotLabel ?? catalogAccessShortLabel(track, hasCatalogAccess, nativePaymentSymbol)}
                       </span>
                       <button
                         className='catalogue-details-trigger'

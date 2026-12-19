@@ -89,7 +89,8 @@ contract MusicAccessPallet {
       return LibMusicAccess.hasRequiredPersonhood(as_, listener, track.requiredPersonhood);
     }
 
-    // Unpaid Classic listeners have no grant.
+    // Subscription does not expose a subscriber list. Only prior buyers and
+    // the artist have a durable on-chain grant. No CASH verifier is active.
     return false;
   }
 

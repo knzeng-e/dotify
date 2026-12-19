@@ -9,6 +9,8 @@ describe('access mode codec', () => {
     expect(decodeAccessMode(0)).toBe('human-free');
     expect(decodeAccessMode(1)).toBe('classic');
     expect(decodeAccessMode(2)).toBe('free');
+    expect(encodeAccessMode('subscription')).toBe(3);
+    expect(decodeAccessMode(3)).toBe('subscription');
   });
 
   it('decodes unknown values as human-free', () => {

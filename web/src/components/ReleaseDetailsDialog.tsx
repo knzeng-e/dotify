@@ -1,3 +1,4 @@
+import { pilotEnabled } from '../features/artist-month/mode';
 import { ArrowUpRight, Coins, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ListeningNowPlaying } from './ListeningNowPlaying';
@@ -43,16 +44,20 @@ export function ReleaseDetailsDialog({
     release?.active === false
       ? 'Release unavailable'
       : track.accessMode === 'classic'
-        ? track.priceDot
-          ? nativeRuntimeAmountLabel(track.priceDot, { symbol: nativePaymentSymbol })
-          : 'Listening price unavailable'
+        ? pilotEnabled
+          ? 'Single purchase · see the artist’s offer'
+          : track.priceDot
+            ? nativeRuntimeAmountLabel(track.priceDot, { symbol: nativePaymentSymbol })
+            : 'Listening price unavailable'
         : track.accessMode === 'free'
           ? 'Free for everyone'
-          : track.accessMode !== 'human-free'
-            ? 'Listening terms unavailable'
-            : track.personhoodLevel === 'DIM2'
-              ? 'Free with extended human verification'
-              : 'Free with basic human verification';
+          : track.accessMode === 'subscription'
+            ? 'Artist subscription'
+            : track.accessMode !== 'human-free'
+              ? 'Listening terms unavailable'
+              : track.personhoodLevel === 'DIM2'
+                ? 'Free with extended human verification'
+                : 'Free with basic human verification';
 
   useEffect(() => {
     if (!track.metadataRef) {

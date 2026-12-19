@@ -1,3 +1,4 @@
+import { pilotEnabled } from '../features/artist-month/pilot';
 import { TrackOptionsDialog } from '../components/TrackOptionsDialog';
 import { FavoritesProvider } from '../features/catalog/Favorites';
 import { DiscoverySearch, useDiscoverySearch } from '../components/DiscoverySearch';
@@ -67,8 +68,17 @@ export function ListenerShell() {
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { playback, openTrack, prepareLocalStream, requestRoomExit, exitConfirmedRoomForSwitch } = usePlaybackContext();
-  const { activeView, publicArtistName, setPublicArtistName, openArtistProfile, closeArtistProfile, artistReturnLabel, navigateToView, openArtistStudio } =
-    useNavigation();
+  const {
+    activeView,
+    publicArtistName,
+    artistTrackId,
+    setPublicArtistName,
+    openArtistProfile,
+    closeArtistProfile,
+    artistReturnLabel,
+    navigateToView,
+    openArtistStudio
+  } = useNavigation();
   const {
     walletState,
     activeEvmAddress,
@@ -196,8 +206,8 @@ export function ListenerShell() {
     handlePlayTrack(pendingTrack);
   }, [roomId, session.mode, handlePlayTrack]);
 
-  function handleOpenArtistProfile(name: string) {
-    openArtistProfile(name);
+  function handleOpenArtistProfile(name: string, trackId?: string) {
+    openArtistProfile(name, trackId);
   }
 
   // Opens the room after the user has confirmed their display name in the modal.
@@ -210,7 +220,8 @@ export function ListenerShell() {
         ? (roomId: string) => session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide)
         : undefined;
     const trackInfo = catalogTrackToTrackInfo(track);
-    const isCurrentReadyTrack = track.id === catalog.selectedTrackId && Boolean(catalog.audioSource) && !isManagedAudioUrl(catalog.audioSource);
+    const isCurrentReadyTrack =
+      !pilotEnabled && track.id === catalog.selectedTrackId && Boolean(catalog.audioSource) && !isManagedAudioUrl(catalog.audioSource);
     if (isCurrentReadyTrack) {
       prepareLocalStream();
       session.createSession(trackInfo, 'full', undefined, { audioSourceHint: catalog.audioSource, onCreated, creationSignal, profile });
@@ -340,6 +351,7 @@ export function ListenerShell() {
   return (
     <FavoritesProvider>
       <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
+        {pilotEnabled && <p className='sr-only'>Rehearsal only. Manage simulated funds under You.</p>}
         <AuraBackground />
         <a className='skip-link' href='#main-content'>
           Skip to content
@@ -441,8 +453,10 @@ export function ListenerShell() {
           <main className={`content content-${activeView}`} id='main-content'>
             {publicArtistName ? (
               <ArtistProfileView
+                key={artistTrackId ?? publicArtistName}
                 socketStatus={session.socketStatus}
                 artistName={publicArtistName}
+                artistTrackId={artistTrackId}
                 catalogTracks={catalog.catalogTracks}
                 openRooms={liveRooms}
                 catalogAccessByTrackId={catalog.catalogAccessByTrackId}

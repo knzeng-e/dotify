@@ -7,17 +7,19 @@
 
 import type { AccessMode, PersonhoodLevel } from '../../shared/types';
 
-/** Access mode -> chain uint8 (human-free = 0, classic = 1, free = 2). */
+/** Access mode -> chain uint8 (human-free = 0, classic = 1, free = 2, subscription = 3). */
 export function encodeAccessMode(accessMode: AccessMode): number {
   if (accessMode === 'human-free') return 0;
   if (accessMode === 'classic') return 1;
+  if (accessMode === 'subscription') return 3;
   return 2;
 }
 
-/** Chain uint8 -> access mode (1 = classic, 2 = free, anything else = human-free). */
+/** Chain uint8 -> access mode (1 = classic, 2 = free, 3 = subscription, anything else = human-free). */
 export function decodeAccessMode(value: number): AccessMode {
   if (value === 1) return 'classic';
   if (value === 2) return 'free';
+  if (value === 3) return 'subscription';
   return 'human-free';
 }
 

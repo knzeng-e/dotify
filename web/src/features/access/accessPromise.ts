@@ -118,6 +118,16 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
     };
   }
 
+  if (track.accessMode === 'subscription') {
+    return {
+      track,
+      title: 'Artist subscription',
+      message: 'This release is included in the artist’s monthly selection. Previous buyers keep access while the release is available.',
+      hint: 'New subscriptions are in rehearsal only. No payment will be sent.',
+      actionType: connected ? 'none' : 'signin'
+    };
+  }
+
   if (!connected) {
     if (track.accessMode === 'classic') {
       return {

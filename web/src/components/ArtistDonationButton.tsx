@@ -1,3 +1,4 @@
+import { pilotEnabled } from '../features/artist-month/pilot';
 import { CircleCheckBig, Coins, ExternalLink, HandHeart, LoaderCircle, X } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatEther, parseEther, parseAbi, toHex, zeroHash, type Address, type Hash } from 'viem';
@@ -35,6 +36,7 @@ export function ArtistDonationButton(props: ContributionButtonProps) {
   const wallet = useWalletContext();
   const session = useSessionContext();
   const scope = `${wallet.ethRpcUrl}:${props.track.id}:${props.kind}:${session.roomId}`;
+  if (pilotEnabled) return null;
   return <ContributionDraft key={scope} {...props} />;
 }
 

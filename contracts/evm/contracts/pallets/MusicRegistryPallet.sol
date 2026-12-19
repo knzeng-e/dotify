@@ -71,8 +71,6 @@ contract MusicRegistryPallet {
     LibMusicRegistry.Storage storage rs = LibMusicRegistry.store();
     _validateRegistration(rs, reg);
 
-    uint16 totalBps = LibMusicRoyalties.storeSplits(LibMusicRoyalties.store(), reg.contentHash, recipients, bps);
-
     rs.trackHashes.push(reg.contentHash);
 
     LibMusicRegistry.TrackRecord storage track = rs.tracks[reg.contentHash];
@@ -84,12 +82,12 @@ contract MusicRegistryPallet {
     track.audioRef = reg.audioRef;
     track.metadataRef = reg.metadataRef;
     track.artistContractRef = reg.artistContractRef;
-    track.royaltyBps = totalBps;
     track.accessMode = reg.accessMode;
-    track.pricePlanck = reg.accessMode == LibMusicRegistry.AccessMode.Classic ? reg.pricePlanck : 0;
+    track.pricePlanck = _singlePrice(reg.accessMode, reg.pricePlanck);
     track.requiredPersonhood = reg.accessMode == LibMusicRegistry.AccessMode.HumanFree ? reg.requiredPersonhood : LibMusicRegistry.PersonhoodLevel.None;
     track.registeredAtBlock = uint64(block.number);
     track.active = true;
+    track.royaltyBps = LibMusicRoyalties.storeSplits(LibMusicRoyalties.store(), reg.contentHash, recipients, bps);
 
     emit TrackRegistered(reg.contentHash, msg.sender, reg.title, reg.accessMode, track.pricePlanck, track.requiredPersonhood);
   }
@@ -102,8 +100,8 @@ contract MusicRegistryPallet {
   ///         track keeps access through the paidAccess record even if the mode
   ///         later changes and changes back.
   /// @param contentHash         The track to update.
-  /// @param accessMode          New mode: HumanFree, Classic, or Free.
-  /// @param pricePlanck         New price; required > 0 for Classic, stored as 0 otherwise.
+  /// @param accessMode          New mode: HumanFree, Classic, Free, or Subscription.
+  /// @param pricePlanck         Single price. Required for Classic, optional for Subscription, zero otherwise.
   /// @param requiredPersonhood  Required level for HumanFree, stored as None otherwise.
   function musicRegSetAccessMode(
     bytes32 contentHash,
@@ -119,7 +117,7 @@ contract MusicRegistryPallet {
     _validateAccessPolicy(accessMode, pricePlanck, requiredPersonhood);
 
     track.accessMode = accessMode;
-    track.pricePlanck = accessMode == LibMusicRegistry.AccessMode.Classic ? pricePlanck : 0;
+    track.pricePlanck = _singlePrice(accessMode, pricePlanck);
     track.requiredPersonhood = accessMode == LibMusicRegistry.AccessMode.HumanFree ? requiredPersonhood : LibMusicRegistry.PersonhoodLevel.None;
 
     emit TrackAccessModeChanged(contentHash, msg.sender, accessMode, track.pricePlanck, track.requiredPersonhood);
@@ -225,12 +223,17 @@ contract MusicRegistryPallet {
     uint128 pricePlanck,
     LibMusicRegistry.PersonhoodLevel requiredPersonhood
   ) private view {
-    if (accessMode == LibMusicRegistry.AccessMode.Classic) {
+    if (accessMode == LibMusicRegistry.AccessMode.Classic || (accessMode == LibMusicRegistry.AccessMode.Subscription && pricePlanck > 0)) {
       require(pricePlanck > 0, 'MusicRegistry: Classic requires price');
       LibNativePrice.validate(pricePlanck);
     } else if (accessMode == LibMusicRegistry.AccessMode.HumanFree) {
       require(requiredPersonhood != LibMusicRegistry.PersonhoodLevel.None, 'MusicRegistry: HumanFree requires personhood level');
     }
-    // Free: nothing to validate.
+  }
+
+  /// A subscription release can also offer a permanent purchase. Zero
+  /// explicitly disables that option. Monthly terms are never a native price.
+  function _singlePrice(LibMusicRegistry.AccessMode mode, uint128 price) private pure returns (uint128) {
+    return mode == LibMusicRegistry.AccessMode.Classic || mode == LibMusicRegistry.AccessMode.Subscription ? price : 0;
   }
 }

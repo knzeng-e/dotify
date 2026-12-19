@@ -143,11 +143,13 @@ export function ReleasesTab({
                   <span className='release-tab-access'>
                     {track.active === false
                       ? 'Inactive'
-                      : track.accessMode === 'classic'
-                        ? `${track.priceDot} ${nativePaymentSymbol}`
-                        : track.accessMode === 'free'
-                          ? 'Free'
-                          : 'Verified humans'}
+                      : track.accessMode === 'subscription'
+                        ? 'Artist subscription'
+                        : track.accessMode === 'classic'
+                          ? `${track.priceDot} ${nativePaymentSymbol}`
+                          : track.accessMode === 'free'
+                            ? 'Free'
+                            : 'Verified humans'}
                   </span>
                 </button>
               );
@@ -172,11 +174,13 @@ export function ReleasesTab({
               <p className='release-artist-line'>{selectedRelease.artist}</p>
               <div className='access-badges'>
                 <span className='access-chip'>
-                  {selectedRelease.accessMode === 'classic'
-                    ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
-                    : selectedRelease.accessMode === 'free'
-                      ? 'Free'
-                      : 'Free with human verification'}
+                  {selectedRelease.accessMode === 'subscription'
+                    ? 'Artist subscription'
+                    : selectedRelease.accessMode === 'classic'
+                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      : selectedRelease.accessMode === 'free'
+                        ? 'Free'
+                        : 'Free with human verification'}
                 </span>
                 <span className='access-chip' data-tone={selectedReleaseActive ? 'ready' : 'locked'}>
                   {selectedReleaseActive ? 'Active' : 'Inactive'}
@@ -252,17 +256,25 @@ export function ReleasesTab({
           {mode === 'rights' && (
             <form className='release-access-editor' onSubmit={handleAccessSubmit}>
               <label className='release-editor-field'>
-                <span>Access mode</span>
+                <span id='release-access-mode-label'>Access mode</span>
                 <select
                   className='field'
                   value={draftAccessMode}
                   onChange={event => setDraftAccessMode(event.target.value as AccessMode)}
                   disabled={!selectedReleaseActive || isBusy}
+                  aria-labelledby='release-access-mode-label'
+                  aria-describedby='release-access-mode-description'
                 >
                   <option value='human-free'>Free with human verification</option>
                   <option value='classic'>Paid listening access</option>
+                  <option value='subscription' disabled>
+                    Artist subscription · rehearsal only
+                  </option>
                   <option value='free'>Free</option>
                 </select>
+                <small id='release-access-mode-description'>
+                  Anyone who can play this release can host it live. Guests need their own access to replay it alone.
+                </small>
               </label>
               <label className='release-editor-field'>
                 <span>Price {nativePaymentSymbol}</span>
@@ -301,13 +313,15 @@ export function ReleasesTab({
               <EndpointRow
                 label='Access'
                 value={
-                  selectedRelease.accessMode === 'classic'
-                    ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
-                    : selectedRelease.accessMode === 'free'
-                      ? 'Free for everyone'
-                      : selectedRelease.personhoodLevel === 'DIM2'
-                        ? 'Free with extended human verification'
-                        : 'Free with basic human verification'
+                  selectedRelease.accessMode === 'subscription'
+                    ? 'Artist subscription'
+                    : selectedRelease.accessMode === 'classic'
+                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      : selectedRelease.accessMode === 'free'
+                        ? 'Free for everyone'
+                        : selectedRelease.personhoodLevel === 'DIM2'
+                          ? 'Free with extended human verification'
+                          : 'Free with basic human verification'
                 }
               />
               <EndpointRow

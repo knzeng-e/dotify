@@ -43,7 +43,8 @@ type NavigationValue = {
   setIsArtistPortal: Dispatch<SetStateAction<boolean>>;
   publicArtistName: string | null;
   setPublicArtistName: Dispatch<SetStateAction<string | null>>;
-  openArtistProfile: (name: string) => void;
+  artistTrackId?: string;
+  openArtistProfile: (name: string, trackId?: string) => void;
   closeArtistProfile: () => void;
   artistReturnLabel: string;
   railCollapsed: boolean;
@@ -60,6 +61,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [isArtistPortal, setIsArtistPortal] = useNavigationState(() => isArtistPortalPath(window.location.pathname));
   const [publicArtistName, setPublicArtistName] = useNavigationState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const [artistTrackId, setArtistTrackId] = useState<string>();
   const artistNameRef = useRef(publicArtistName);
   useLayoutEffect(() => {
     artistNameRef.current = publicArtistName;
@@ -82,18 +84,19 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       });
   }, [setPublicArtistName]);
   const openArtistProfile = useCallback(
-    (name: string) => {
+    (name: string, trackId?: string) => {
       const top = window.scrollY;
       // A contextual sheet hands its transient entry to the artist visit.
       // Do this at intent time: sheet cleanup must not pop a deferred animation.
       const replacingSheet = window.history.state?.[SHEET_HISTORY_KEY] !== undefined;
       const origin = { top, name, label: activeView === 'player' ? 'Back to listening' : 'Back to discovery' };
-      const nextState = { ...historyStateObject(window.history.state), dotifyView: activeView, dotifyArtist: name, dotifyArtistOrigin: origin };
+      const nextState = { ...historyStateObject(window.history.state), dotifyView: activeView, dotifyArtist: name, dotifyArtistOrigin: { ...origin, trackId } };
       if (replacingSheet) window.history.replaceState(nextState, '', window.location.href);
       else window.history.pushState(nextState, '', window.location.href);
       animatePlayerNavigation('inspect', () => {
         artistOrigin.current = origin;
         setArtistReturnLabel(origin.label);
+        setArtistTrackId(trackId);
         setPublicArtistName(name);
         requestAnimationFrame(() => {
           if (artistNameRef.current === name) window.scrollTo({ top: 0, behavior: 'instant' });
@@ -171,10 +174,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       if (handleSheetHistoryPop()) return;
       const artist = historyStateObject(event.state).dotifyArtist;
       if (typeof artist === 'string') {
-        if (artist === artistNameRef.current) return;
         animatePlayerNavigation('inspect', () => {
           const view = viewFromHistoryState(event.state, getInitialView());
-          const origin = historyStateObject(event.state).dotifyArtistOrigin as { top?: unknown } | undefined;
+          const origin = historyStateObject(event.state).dotifyArtistOrigin as { top?: unknown; trackId?: unknown } | undefined;
+          setArtistTrackId(typeof origin?.trackId === 'string' ? origin.trackId : undefined);
           artistOrigin.current = {
             name: artist,
             top: typeof origin?.top === 'number' && Number.isFinite(origin.top) ? origin.top : 0,
@@ -214,6 +217,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       isArtistPortal,
       setIsArtistPortal,
       publicArtistName,
+      artistTrackId,
       setPublicArtistName,
       openArtistProfile,
       closeArtistProfile,
@@ -228,6 +232,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       activeView,
       isArtistPortal,
       publicArtistName,
+      artistTrackId,
       artistReturnLabel,
       railCollapsed,
       setActiveView,

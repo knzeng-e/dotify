@@ -1,3 +1,6 @@
+import { MyArtists } from '../features/artist-month/MyArtists';
+import { pilotEnabled } from '../features/artist-month/pilot';
+import { useNavigation } from '../app/providers/NavigationProvider';
 import { ListeningProfile } from '../components/ListeningProfile';
 import { lagonEnabled } from '../app/lagon';
 import { ArrowRight, ExternalLink, Mic2, Music2, Power, Sparkles, Users, Wallet } from 'lucide-react';
@@ -47,6 +50,7 @@ export function YouView({
   onShowWalletModal,
   onDisconnectWallet
 }: YouViewProps) {
+  const { openArtistProfile } = useNavigation();
   const wallet = walletState.status === 'connected' ? walletState.wallet : null;
   const isConnected = wallet !== null;
   const identityAddress = wallet?.substrateAddress ?? wallet?.evmAddress ?? '';
@@ -63,6 +67,7 @@ export function YouView({
         <p>Your collection and the artists you support.</p>
       </header>
 
+      {pilotEnabled && <MyArtists open={openArtistProfile} />}
       {lagonEnabled && onFavorites && <ListeningProfile key={identityAddress} onFavorites={onFavorites} />}
       <div className='you-layout'>
         {!isConnected ? (

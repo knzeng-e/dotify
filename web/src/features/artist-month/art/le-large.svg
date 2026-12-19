@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+  <defs>
+    <linearGradient id="ocean" x2="0.1" y2="1">
+      <stop stop-color="#081839"/><stop offset=".52" stop-color="#584dc2"/><stop offset="1" stop-color="#372f7d"/>
+    </linearGradient>
+    <path id="wave" d="M-5 247Q80 136 208 253T422 188V500H-5" stroke="#928ce6" stroke-width="3" fill="#19265f"/>
+  </defs>
+  <rect width="400" height="400" fill="url(#ocean)"/>
+  <path fill="#ffe9d0" d="M258 62a56 56 0 1 0 60 88 64 64 0 0 1 -60 -88"/>
+  <path fill="#c6eef4" d="M74 59l3 16 16 3-16 3-3 16-3-16-16-3 16-3zm81 62 2 9 10 2-10 2-2 10-2-10-10-2 10-2z"/>
+  <use href="#wave"/><use href="#wave" y="16"/><use href="#wave" y="32"/><use href="#wave" y="48"/>
+  <use href="#wave" y="64"/><use href="#wave" y="80"/><use href="#wave" y="96"/><use href="#wave" y="112"/>
+  <use href="#wave" y="128"/><use href="#wave" y="144"/><use href="#wave" y="160"/><use href="#wave" y="176"/>
+</svg>
