@@ -1,21 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { cashProbeDescriptions, probeCashStatus } from '../features/productHost/cashStatusProbe';
+import { coinPaymentProbeDescriptions, probeCoinPayment } from '../features/productHost/coinPaymentProbe';
 
 export function CashStatusCheck() {
   const ongoing = useRef<AbortController>();
   const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [merchantMessage, setMerchantMessage] = useState('');
+  const [busy, setBusy] = useState<'status' | 'merchant' | null>(null);
   useEffect(() => () => ongoing.current?.abort(), []);
-  async function check() {
+  async function check(kind: 'status' | 'merchant') {
     if (ongoing.current) return;
     const controller = new AbortController();
     ongoing.current = controller;
-    setBusy(true);
-    setMessage('');
-    const result = await probeCashStatus(controller.signal);
+    setBusy(kind);
+    const show = kind === 'status' ? setMessage : setMerchantMessage;
+    show('');
+    const description =
+      kind === 'status'
+        ? cashProbeDescriptions[await probeCashStatus(controller.signal)]
+        : coinPaymentProbeDescriptions[await probeCoinPayment(controller.signal)];
     if (!controller.signal.aborted) {
-      setBusy(false);
-      setMessage(cashProbeDescriptions[result]);
+      setBusy(null);
+      show(description);
     }
     ongoing.current = undefined;
   }
@@ -23,11 +29,21 @@ export function CashStatusCheck() {
     <section className='about-dotify-support' aria-label='CASH compatibility'>
       <h3>CASH compatibility</h3>
       <p>Ask this Host to look up an unused payment reference. The check uses no account balance and sends no funds.</p>
-      <button className='secondary-action' type='button' disabled={busy} onClick={() => void check()}>
-        {busy ? 'Checking Host…' : 'Check payment status support'}
+      <button className='secondary-action' type='button' disabled={Boolean(busy)} onClick={() => void check('status')}>
+        {busy === 'status' ? 'Checking Host…' : 'Check payment status support'}
       </button>
       <p role='status' className='about-dotify-note'>
         {message}
+      </p>
+      <p>
+        For artist subscriptions, check the merchant payment interface with a high-numbered test purse identifier. Any returned balance or metadata is
+        discarded.
+      </p>
+      <button className='secondary-action' type='button' disabled={Boolean(busy)} onClick={() => void check('merchant')}>
+        {busy === 'merchant' ? 'Checking Host…' : 'Check merchant payment support'}
+      </button>
+      <p role='status' className='about-dotify-note'>
+        {merchantMessage}
       </p>
     </section>
   );

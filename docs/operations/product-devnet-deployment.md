@@ -1,5 +1,28 @@
 # Deploy Dotify To Product DevNet
 
+## Merchant CASH compatibility check
+
+On a reviewed Product build reporting Runtime 0.31.x, open **About Dotify →
+Technical details → CASH compatibility**. Select **Check merchant payment
+support**. It calls the pinned TrUAPI `coinPayment.queryPurse` V1 method with
+one random high-numbered `u32` identifier. This read creates no purse, cheque,
+receivable or transaction. If an existing purse matches the test identifier,
+Dotify discards the returned metadata and balance and reports an unexpected
+purse. No additional lookup follows automatically.
+
+Record the Product build, Host application and runtime versions, and the
+displayed outcome. A typed `PurseNotFound` qualifies only merchant purse lookup.
+`UserAgentCapabilityUnavailable`, denied, unsupported and inconclusive results
+remain distinct. Timeout or closing About withdraws this request and ignores
+late responses. The probe never requests balance permission or publishes
+results. The ordinary payment-status check remains available separately.
+
+The lower CoinPayment interface declares receivables, encrypted cheques and
+clearing references. A successful lookup cannot qualify their execution,
+units, consent, beneficiary receipts, refunds or a runtime entitlement. Refer
+to [#406](../backlog/product-cash-tip-feasibility.md) and
+[the CASH access reconciliation design](../design/product-cash-access-reconciliation-2026-12-19.md).
+
 ## Direct CASH rehearsal
 
 Prepare a separate reviewed Product DevNet build after the operator has agreed
