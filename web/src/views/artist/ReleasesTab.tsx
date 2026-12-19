@@ -256,12 +256,14 @@ export function ReleasesTab({
           {mode === 'rights' && (
             <form className='release-access-editor' onSubmit={handleAccessSubmit}>
               <label className='release-editor-field'>
-                <span>Access mode</span>
+                <span id='release-access-mode-label'>Access mode</span>
                 <select
                   className='field'
                   value={draftAccessMode}
                   onChange={event => setDraftAccessMode(event.target.value as AccessMode)}
                   disabled={!selectedReleaseActive || isBusy}
+                  aria-labelledby='release-access-mode-label'
+                  aria-describedby='release-access-mode-description'
                 >
                   <option value='human-free'>Free with human verification</option>
                   <option value='classic'>Paid listening access</option>
@@ -270,7 +272,9 @@ export function ReleasesTab({
                   </option>
                   <option value='free'>Free</option>
                 </select>
-                <small>Anyone who can play this release can host it live. Guests need their own access to replay it alone.</small>
+                <small id='release-access-mode-description'>
+                  Anyone who can play this release can host it live. Guests need their own access to replay it alone.
+                </small>
               </label>
               <label className='release-editor-field'>
                 <span>Price {nativePaymentSymbol}</span>
