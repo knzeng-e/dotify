@@ -116,3 +116,71 @@ it('keeps concurrent preflights and inventory snapshots coherent with whole-rele
   for (const entry of state.releases) assert.ok(entry.audio && entry.cover && entry.metadata);
   await assert.rejects(admission.claim(scope('33'), 'audio'), { code: 'STREAMING_PUBLICATION_CAPACITY', capacity: { kind: 'release-slots' } });
 });
+
+it('reserves one complete release per verified owner across concurrent claims, runtimes and restart', async t => {
+  const c = await assetFixture(t, 'registered', undefined, 1);
+  const options = {
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget
+  };
+  const a = createReleaseAdmission(options);
+  const first = scope('11');
+  const anotherRuntime = { ...scope('22'), runtimeAddress: `0x${'aa'.repeat(20)}` };
+  const secondOwner = `0x${'bb'.repeat(20)}`;
+  const second = { ...scope('33'), runtimeAddress: `0x${'cc'.repeat(20)}` };
+  const artistCapacity = { code: 'STREAMING_PUBLICATION_CAPACITY', capacity: { kind: 'release-slots', scope: 'artist' } };
+
+  const registeredArtists = options.policy.registeredArtists!;
+  for (const limit of [0, 3]) {
+    assert.equal(
+      publisherProfileSchema.safeParse({
+        ...c.profile,
+        releasePolicy: { ...options.policy, registeredArtists: { ...registeredArtists, maxReleasesPerArtist: limit } }
+      }).success,
+      false
+    );
+  }
+  const oldPolicy = { ...options.policy, registeredArtists: { chainId: registeredArtists.chainId, keyVersion: registeredArtists.keyVersion } };
+  const oldProfile = { ...c.profile, releasePolicy: oldPolicy };
+  assert.notEqual(publicationBinding(oldProfile).profileSha256, options.profileSha256);
+  await assert.rejects(
+    createReleaseAdmission({ ...options, profileSha256: publicationBinding(oldProfile).profileSha256, policy: oldPolicy }).validate(),
+    /profile changed/
+  );
+
+  await Promise.all([a.check(first, c.owner.address), a.check(anotherRuntime, c.owner.address)]);
+  assert.equal((await a.validate()).releases.length, 0);
+  await assert.rejects(a.check(first), PublicationAdmissionError);
+
+  const claims = await Promise.allSettled([a.claim(first, 'audio', '', c.owner.address), a.claim(anotherRuntime, 'audio', '', c.owner.address)]);
+  assert.equal(claims[0].status, 'fulfilled');
+  assert.equal(claims[1].status, 'rejected');
+  if (claims[1].status === 'rejected') assert.deepEqual(claims[1].reason.capacity, artistCapacity.capacity);
+  await assert.rejects(a.check(anotherRuntime, c.owner.address), artistCapacity);
+  await a.claim(second, 'audio', '', `0x${'BB'.repeat(20)}`);
+
+  const restarted = createReleaseAdmission(options);
+  await restarted.check(first, c.owner.address);
+  await restarted.check(second, secondOwner);
+  await restarted.claim(first, 'cover', 'cover-one', c.owner.address);
+  await restarted.claim(second, 'metadata', 'metadata-two', secondOwner);
+  await assert.rejects(restarted.claim(anotherRuntime, 'metadata', 'new-metadata', c.owner.address), artistCapacity);
+  await assert.rejects(restarted.claim(scope('44'), 'audio', '', `0x${'dd'.repeat(20)}`), {
+    code: 'STREAMING_PUBLICATION_CAPACITY',
+    capacity: { kind: 'release-slots' }
+  });
+  const state = await restarted.validate();
+  assert.deepEqual(
+    state.releases.map(entry => entry.owner),
+    [c.owner.address, secondOwner]
+  );
+
+  // An over-limit saved ledger is rejected instead of silently adopting it.
+  await save(c.profile.directory, 'release-admission.json', {
+    ...state,
+    releases: [state.releases[0], { ...state.releases[1], owner: c.owner.address }]
+  });
+  await assert.rejects(restarted.validate(), /artist cap/);
+});

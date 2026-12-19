@@ -46,13 +46,29 @@ version in the real vault and historical key inventory.
   `{ "chainId": 420420417, "keyVersion": "dotify-content-key-v5" }`, using
   the actual chain and new key version. The API validates the signed account
   and verifies that the artist runtime belongs to it before the publisher
-  reserves capacity. Each release claim records that verified owner.
+  reserves capacity. Each release claim records that verified owner. A new
+  profile can include `registeredArtists.maxReleasesPerArtist` (a positive
+  integer up to `releasePolicy.maxReleases`) to limit complete release
+  reservations per verified owner, across all their runtimes. Choose the
+  limit alongside the global budget and the expected artist cohort.
 
 Both modes share the reviewed release count and aggregate byte and operation
 caps. The registered-artist mode makes that capacity available to any artist
 with a verified runtime on the configured deployment. Use a fresh publisher
 profile with capacity for multiple releases to exercise the full flow. The
 initializer leaves runtime creation to the ordinary wallet flow.
+
+Each artist reservation covers audio, cover, metadata and their configured
+retry/renewal envelope. A preflight consumes no slot. The first durable claim
+charges the whole release, including unfinished or abandoned drafts. The same
+owner can resume that claim after reaching the artist limit. Studio distinguishes
+exhausted artist capacity from the shared publisher limit and preserves the
+draft fingerprint for an operator request. A Bulletin grant refill still belongs
+to the configured writer. Increasing the configured artist allowance requires
+a reviewed profile-change procedure, which this candidate does not provide.
+Existing profiles without the optional field retain their original digest and
+shared allocation. The policy is bound to the private queue and inventory, so
+editing an installed profile in place fails the binding check.
 
 Keep `seedFile` at its existing installed path outside the new destination. This
 is the Bulletin/DotNS signer, different from the new content-encryption master.

@@ -19,4 +19,16 @@ Any artist who controls a registered Dotify space can publish without asking an 
 - Compare a granted and an unavailable/exhausted writer grant with a finalized read. Confirm that wallet-free listeners can still play a previously published fixture during the fixture's retention window when the grant expires.
 - Record deployed environment and signer, grant source, artist approval and catalogue readback. Distinguish a local rehearsal from verified self-service.
 
+## Artist allowance candidate — 2026-12-19
+
+The [registered-artist profile](../operations/bulletin-fresh-development.md#select-artist-admission)
+can bound complete release claims per verified owner as well as globally.
+The reservation is durable across restart and shared by all runtimes of that
+owner. Synthetic publication exercises two unlisted owners: the first reaches
+its allowance, the second completes audio, cover and metadata, and the first
+can retry its existing claim. Studio displays the artist-specific exhaustion
+and keeps its draft. An approved allowance extension for an existing profile,
+actual writer grant recovery, live artist approval and device playback remain
+open. The deployed v6 profile is unchanged.
+
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.

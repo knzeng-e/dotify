@@ -15,7 +15,7 @@ type BulletinRefill = {
 export type PublicationCapacity =
   | (BulletinRefill & { kind: 'bulletin-authorization'; minimumExpiryBlock: number })
   | (BulletinRefill & { kind: 'bulletin-quota'; transactions: number; storageBytes: string; renewalBytes: string; retainedOnly?: true })
-  | { kind: 'release-slots' };
+  | { kind: 'release-slots'; scope?: 'artist' };
 
 export class PublicationCapacityError extends Error {
   readonly code = 'STREAMING_PUBLICATION_CAPACITY';
@@ -23,7 +23,9 @@ export class PublicationCapacityError extends Error {
   constructor(readonly capacity: PublicationCapacity) {
     super(
       capacity.kind === 'release-slots'
-        ? 'Dotify has no new release slots available. Ask the Dotify operator to make room for your release.'
+        ? capacity.scope === 'artist'
+          ? 'Your artist account has used its release allowance. Ask the Dotify operator for more capacity.'
+          : 'Dotify has no new release slots available. Ask the Dotify operator to make room for your release.'
         : capacity.kind === 'bulletin-authorization'
           ? 'Bulletin authorization is unavailable or expiring. Renew the publishing account authorization to continue.'
           : 'Insufficient Bulletin quota including renewal reserve. Refill the publishing account to continue.'
