@@ -28,3 +28,13 @@ A supported reviewed mechanism may lead to a disabled-by-default adapter and a
 separately authorized funded rehearsal. No fake PAS/CASH conversion, funded
 transaction, contract upgrade, deployment or new service follows from planning.
 See [execution order](implementation/listening-and-publication-readiness.md).
+
+## Reconciliation candidate, 2026-12-19
+
+The [dated design](../design/product-cash-access-reconciliation-2026-12-19.md)
+records the Host evidence and the preferred trust boundary. Its offline journal
+binds a reviewed first month or lasting track purchase to an independently
+observed payment, runtime entitlement and exact integer royalty allocation.
+The candidate tests recovery, replay, expiry and current-release access.
+Live receipt/beneficiary verification, authoritative entitlement issuance,
+renewal, actual settlement and refund responsibilities remain open.
