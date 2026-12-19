@@ -177,9 +177,9 @@ export function evaluateStaticCashBoundary(snapshot) {
   pass(
     gates,
     'product-cash-topology',
-    'Product CASH topology',
-    `CASH People asset ${PRODUCT_CASH_TOPOLOGY.peopleCashAssetId}, Asset Hub protected asset ${PRODUCT_CASH_TOPOLOGY.assetHubCashAssetId}, runtime chain ${PRODUCT_CASH_TOPOLOGY.assetHubChainId}.`,
-    'official Product docs'
+    'W16 historical CASH topology',
+    `September 2026 fixture: CASH People asset ${PRODUCT_CASH_TOPOLOGY.peopleCashAssetId}, Asset Hub protected asset ${PRODUCT_CASH_TOPOLOGY.assetHubCashAssetId}, runtime chain ${PRODUCT_CASH_TOPOLOGY.assetHubChainId}. Current deployment requires independent qualification.`,
+    '2026-09-14 W16 decision'
   );
 
   return gates;

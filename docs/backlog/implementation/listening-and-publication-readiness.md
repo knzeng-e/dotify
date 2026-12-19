@@ -1,5 +1,15 @@
 # Publication, listening reliability and CASH — execution order
 
+## CASH subscription research selected — 2026-12-19
+
+The owner selected [#408](../product-cash-access-settlement.md) for the next
+implementation increment after the artist-month rehearsal. The
+[reconciliation design](../../design/product-cash-access-reconciliation-2026-12-19.md)
+tests the link between final payment, exact royalty allocation and canonical
+access. It keeps live settlement pending the matching Host and recipient proof
+under #406. Publication and conservation acceptance below remain open before
+the public pilot.
+
 ## Publication and storage scope — 2026-12-06
 
 The owner published Adang Fobe and confirmed audible solo and Room playback on
