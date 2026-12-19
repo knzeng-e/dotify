@@ -151,6 +151,26 @@ test('Host completion, partial delivery, inclusion and unknown finality never en
   assert.equal(f.get(q.paymentId).receipt, null);
 });
 
+test('a terminal Host failure or partial result keeps a contradictory independent receipt under review', async () => {
+  for (const hostStatus of ['failed', 'partial']) {
+    const f = fixture(),
+      q = quote(),
+      app = f.restart();
+    await app.reserve(q, reviewedAt);
+    await app.observeHost(q.paymentId, hostStatus);
+    f.payment(q.paymentId);
+    assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).status, 'review-required');
+    assert.equal(f.get(q.paymentId).receipt.receiptId, hex('81'));
+    f.grant(q.paymentId);
+    await f.restart().observeHost(q.paymentId, 'unknown');
+    assert.equal(f.get(q.paymentId).hostStatus, hostStatus);
+    await app.observeHost(q.paymentId, 'completed');
+    assert.equal(f.get(q.paymentId).hostStatus, 'conflicting');
+    assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).allowsPlayback, false);
+    assert.equal(f.get(q.paymentId).grant, null);
+  }
+});
+
 test('invalid quote identities, integer units, duplicate release identities and unbalanced shares are refused before reservation', async () => {
   const f = fixture(),
     app = f.restart();

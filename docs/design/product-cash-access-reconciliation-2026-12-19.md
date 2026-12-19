@@ -62,7 +62,10 @@ network, asset, integer amount, approval time, finality and a unique settlement
 identity. The runtime reader binds the same receipt to the exact runtime,
 derived Product H160, release selection, offer revision, grant identity and
 beneficiary allocation. It reads access for a specific requested release.
-Both proofs must still agree after committing the receipt. The journal stores
+Both proofs must still agree after committing the receipt. A lost Host response
+can be recovered using independent evidence. A contradictory terminal failure or
+partial result stays under review even if a matching receipt later appears. The
+journal preserves that receipt and terminal observation for reconciliation. The journal stores
 the grant identity only after checking the runtime and successful persistence.
 Missing, changed or reused evidence requires reconciliation.
 

@@ -12,6 +12,8 @@ const uint128 = (1n << 128n) - 1n;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const identifier = (value, pattern = hex32) => typeof value === 'string' && pattern.test(value) && !/^0x0+$/.test(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const terminalHostStatuses = new Set(['completed', 'partial', 'failed']);
+const hostNeedsReview = order => ['partial', 'failed', 'conflicting'].includes(order.hostStatus);
 
 function units(value) {
   assert.ok(typeof value === 'string' && /^[1-9][0-9]{0,38}$/.test(value) && BigInt(value) <= uint128, 'Invalid atomic amount');
@@ -212,7 +214,13 @@ export function cashAccessRehearsal({ network, store, readPayment, readGrant }) 
     observeHost(paymentId, status) {
       assert.ok(['unknown', 'processing', 'completed', 'partial', 'failed'].includes(status));
       return transaction(orders => {
-        find(orders, paymentId).hostStatus = status;
+        const order = find(orders, paymentId);
+        if (order.hostStatus === 'conflicting') return;
+        if (terminalHostStatuses.has(order.hostStatus)) {
+          if (terminalHostStatuses.has(status) && order.hostStatus !== status) order.hostStatus = 'conflicting';
+          return;
+        }
+        order.hostStatus = status;
       });
     },
     reconcile(paymentId, requestedRelease, now) {
@@ -234,12 +242,13 @@ export function cashAccessRehearsal({ network, store, readPayment, readGrant }) 
           return result('review-required');
         // Persist the receipt before asking the independent runtime reader.
         order.receipt = receipt;
-        return result('paid-awaiting-access');
+        return result(hostNeedsReview(order) ? 'review-required' : 'paid-awaiting-access');
       })
         .then(paymentResult => {
           if (paymentResult.status !== 'paid-awaiting-access') return paymentResult;
           return transaction(async orders => {
             const order = find(orders, paymentId);
+            if (hostNeedsReview(order)) return result('review-required');
             const grant = await readGrant(order.receipt.receiptId, requestedRelease);
             // Recheck the payment after the first commit and before claiming access.
             const payment = await readPayment(paymentId);
