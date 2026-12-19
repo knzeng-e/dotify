@@ -4,6 +4,8 @@
 // dependency-injection signature; the wiring and the one-link-join effect move
 // here from App.tsx. Fail closed: the accessor throws outside the provider.
 
+import { PlaybackLease } from '../../features/artist-month/PlaybackLease';
+import { pilotEnabled } from '../../features/artist-month/pilot';
 import { createContext, useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useSession } from '../../hooks/useSession';
 import { getInitialRoomCode } from '../../features/rooms/roomState';
@@ -124,7 +126,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, [activeIdentityAddress, hostDisplayName, session.roomId, setDisplayName]);
 
-  return <SessionContext.Provider value={{ ...session, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>{children}</SessionContext.Provider>;
+  return (
+    <SessionContext.Provider value={{ ...session, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>
+      {pilotEnabled && <PlaybackLease />}
+      {children}
+    </SessionContext.Provider>
+  );
 }
 
 export function useSessionContext(): SessionValue {

@@ -5,9 +5,9 @@
 
 import type { AccessMode, CatalogTrack, TrackInfo } from '../../shared/types';
 
-/** Price shown/charged for a track: the set price for Classic, free otherwise. */
+/** Price shown/charged for a track: single price for Classic or dual access, zero otherwise. */
 export function priceDotForAccessMode(accessMode: AccessMode, priceDot: string): string {
-  return accessMode === 'classic' ? priceDot : '0';
+  return accessMode === 'classic' || accessMode === 'subscription' ? priceDot : '0';
 }
 
 /** The local (pre-IPFS) audio reference for a track hash. */

@@ -1,3 +1,4 @@
+import { demoTracks, pilotAccess, pilotEnabled, usePilot } from '../features/artist-month/pilot';
 import { RoomAudioPreparation } from '../features/player/roomAudioPreparation';
 import { roomCaptureNeedsCompatibility, streamingMediaSource } from '../features/catalog/streamingMediaSource';
 import { StandbyAudio } from '../features/player/standbyAudio';
@@ -349,7 +350,8 @@ export function useCatalog(deps: UseCatalogDeps) {
     () => createRuntimeWriter({ ethRpcUrl, getViemWalletClient: getActiveWalletClient, config: runtimeAdapterConfig, productAccount: productRuntimeAccount }),
     [ethRpcUrl, getActiveWalletClient, productRuntimeAccount, runtimeAdapterConfig]
   );
-  const usesCatalogApi = isCatalogApiConfigured() && !isClassicUnlockE2e && !isArtistPublishE2e && !isRoomJoinE2e;
+  const pilot = usePilot();
+  const usesCatalogApi = !pilotEnabled && isCatalogApiConfigured() && !isClassicUnlockE2e && !isArtistPublishE2e && !isRoomJoinE2e;
   const [initialCatalogState] = useState<{ tracks: CatalogTrack[]; source: 'cache' | 'bundle' | null }>(() => {
     const cached = usesCatalogApi ? readCachedCatalog() : null;
     if (cached) return { tracks: cached.items.map(catalogApiReleaseToTrack), source: 'cache' };
@@ -609,6 +611,7 @@ export function useCatalog(deps: UseCatalogDeps) {
   }
 
   async function checkTrackAccess(track: CatalogTrack, listenerAddress: `0x${string}` | null): Promise<boolean> {
+    if (pilotEnabled) return pilotAccess(track);
     if (isClassicUnlockE2e && track.id === E2E_CLASSIC_TRACK.id) {
       return track.accessMode === 'free' || classicUnlockE2eHasAccess(listenerAddress);
     }
@@ -644,7 +647,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     if (isRoomJoinE2eTrack(track)) {
       return track.id.includes(':') && roomJoinE2eHostHasAccess();
     }
-    if (!isPolicyManagedTrack(track) || track.accessMode !== 'classic') return false;
+    if (pilotEnabled || !isPolicyManagedTrack(track) || track.accessMode !== 'classic') return false;
     if (!listenerAddress) return false;
     const runtimeAddress = runtimeAddressFromTrackId(track);
     if (!runtimeAddress) return false;
@@ -659,6 +662,14 @@ export function useCatalog(deps: UseCatalogDeps) {
   // door (pay / verify humanity / sign in), and free tracks and rooms are the
   // discovery surface.
   function buildAccessGateInfo(track: CatalogTrack): AccessGate {
+    if (pilotEnabled)
+      return {
+        track,
+        title: 'Check your listening access',
+        message: 'Open ' + track.artist + ' in You → My artists to review this title.',
+        hint: 'Simulation only. Your guests can listen live once you have access.',
+        actionType: 'none'
+      };
     return buildAccessGate({ track, connected: Boolean(connectedWallet), nativePaymentAsset: nativeRuntimePaymentAsset });
   }
 
@@ -1274,7 +1285,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     closeHostPeers?: () => void,
     readOnly = false
   ) {
-    if (supportBusyRef.current) return;
+    if (pilotEnabled || track.accessMode === 'subscription' || supportBusyRef.current) return;
     supportBusyRef.current = true;
     try {
       await performTrackSupport(track, socketEmit, setLocalStreamReady, closeHostPeers, readOnly);
@@ -1559,6 +1570,7 @@ export function useCatalog(deps: UseCatalogDeps) {
   }
 
   async function refreshCatalogFromRegistry(preferredTrackHash?: `0x${string}`, options: { fresh?: boolean } = {}) {
+    if (pilot) return commitCatalog(demoTracks(pilot), preferredTrackHash, 'Listening rehearsal · simulated CASH and synthetic audio');
     setCatalogIsAuthoritative(false);
     if (isClassicUnlockE2e || isArtistPublishE2e || isRoomJoinE2e) {
       const nextCatalog = getDeterministicE2eCatalogTracks().map(normalizeCatalogTrackDisplay);

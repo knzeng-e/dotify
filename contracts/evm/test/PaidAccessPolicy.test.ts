@@ -56,6 +56,7 @@ describe('A05 paid access survives policy changes while the release is active', 
     for (const [mode, price, required] of [
       [0, 0n, 2],
       [2, 0n, 0],
+      [3, 0n, 0],
       [1, 20000n, 0],
       [0, 0n, 1]
     ] as const) {
@@ -66,6 +67,27 @@ describe('A05 paid access survives policy changes while the release is active', 
     }
     await f.registry.write.musicRegSetAccessMode([paidHash, 1, 20000n, 0]);
     await rejects(f.royalties.write.musicRoyPayAccess([paidHash], { value: 20000n }), 'already paid');
+  });
+
+  it('keeps subscriber releases private and rejects individual native payment', async () => {
+    const f = await loadFixture(fixture);
+    const track = { ...f.registration(hash('monthly')), accessMode: 3, pricePlanck: 0n };
+    await f.registry.write.musicRegRegister([track, [f.artist.account.address], [10000]]);
+    expect(await f.access.read.musicAccCanAccess([track.contentHash, f.artist.account.address])).to.equal(true);
+    for (const listener of [zeroAddress, f.newcomer.account.address, f.buyer.account.address])
+      expect(await f.access.read.musicAccCanAccess([track.contentHash, listener])).to.equal(false);
+    await rejects(f.royalties.write.musicRoyPayAccess([track.contentHash], { value: 10000n }), 'not a Classic track');
+  });
+
+  it('lets a listener buy a subscription release once and retain it after single sales close', async () => {
+    const f = await loadFixture(fixture);
+    await f.registry.write.musicRegSetAccessMode([otherHash, 3, 10000n, 0]);
+    await rejects(f.royalties.write.musicRoyPayAccess([otherHash], { value: 9999n }), 'insufficient payment');
+    await f.royalties.write.musicRoyPayAccess([otherHash], { value: 10000n });
+    await rejects(f.royalties.write.musicRoyPayAccess([otherHash], { value: 10000n }), 'already paid');
+    await f.registry.write.musicRegSetAccessMode([otherHash, 3, 0n, 0]);
+    expect(await f.access.read.musicAccCanAccess([otherHash, f.buyer.account.address])).to.equal(true);
+    expect(await f.access.read.musicAccCanAccess([otherHash, f.newcomer.account.address])).to.equal(false);
   });
 
   it('denies inactive releases to buyer and artist, preserves payment history and restores the grant under HumanFree on reactivation', async () => {

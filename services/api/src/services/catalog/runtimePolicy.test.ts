@@ -199,7 +199,11 @@ it('decodes the real release ABI at maximum metadata/split bounds and excludes m
     const release = await gateway.readRelease(runtime, runtime, hash, 100);
     assert.equal(release.description.length, 8000);
     assert.equal(release.royaltySplits.length, 16);
-    for (const invalid of [{ accessMode: 3 }, { royaltyBps: 10001 }, { registeredAtBlock: BigInt(Number.MAX_SAFE_INTEGER) + 1n }]) {
+    track.accessMode = 3;
+    assert.equal((await gateway.readRelease(runtime, runtime, hash, 100)).accessMode, 'subscription');
+    track.accessMode = 2;
+
+    for (const invalid of [{ accessMode: 4 }, { royaltyBps: 10001 }, { registeredAtBlock: BigInt(Number.MAX_SAFE_INTEGER) + 1n }]) {
       const previous = { ...track };
       Object.assign(track, invalid);
       await assert.rejects(

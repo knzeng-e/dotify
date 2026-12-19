@@ -99,6 +99,7 @@ type OnchainTrack = {
 function accessMode(value: number): CatalogRelease['accessMode'] {
   if (value === 1) return 'classic';
   if (value === 2) return 'free';
+  if (value === 3) return 'subscription';
   return 'human-free';
 }
 
@@ -315,7 +316,7 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
       sourceBlock: registeredAtBlock
     };
     if (
-      ![0, 1, 2].includes(Number(track.accessMode)) ||
+      ![0, 1, 2, 3].includes(Number(track.accessMode)) ||
       ![0, 1, 2].includes(Number(track.requiredPersonhood)) ||
       !Number.isSafeInteger(registeredAtBlock) ||
       !catalogReleaseSchema.safeParse(release).success

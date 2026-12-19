@@ -37,20 +37,22 @@ export function RoomsView({
   const isJoining = sessionAction === 'joining';
   return (
     <section className='rooms-landing rooms-landing-focused' aria-labelledby='rooms-title'>
-      <header className='rooms-intro'>
-        <div>
-          <h1 id='rooms-title'>Listening rooms.</h1>
-          <p className='rooms-intro-copy'>Somewhere close. Somewhere across the world. Listen together.</p>
-        </div>
-      </header>
-      <section className='room-arrival room-arrival-compact' aria-label='Join or host a room'>
-        <button className='secondary-action' type='button' onClick={() => setJoinLinkOpen(true)} disabled={sessionAction !== 'idle'}>
-          <Link size={18} aria-hidden='true' /> Join by link
-        </button>
-        <button className='secondary-action' type='button' onClick={onStartRoom} disabled={sessionAction !== 'idle'}>
-          <Radio size={18} aria-hidden='true' /> {inRoom ? 'My room' : 'Open a room'}
-        </button>
-      </section>
+      <div className='rooms-welcome'>
+        <header className='rooms-intro'>
+          <div>
+            <h1 id='rooms-title'>Listening rooms.</h1>
+            <p className='rooms-intro-copy'>Somewhere close. Somewhere across the world. Listen together.</p>
+          </div>
+        </header>
+        <section className='room-arrival room-arrival-compact' aria-label='Join or host a room'>
+          <button className='secondary-action' type='button' onClick={() => setJoinLinkOpen(true)} disabled={sessionAction !== 'idle'}>
+            <Link size={18} aria-hidden='true' /> Join by link
+          </button>
+          <button className='secondary-action' type='button' onClick={onStartRoom} disabled={sessionAction !== 'idle'}>
+            <Radio size={18} aria-hidden='true' /> {inRoom ? 'My room' : 'Open a room'}
+          </button>
+        </section>
+      </div>
       {joinLinkOpen && (
         <Dialog className='discovery-sheet' labelledBy='join-link-title' historyDismiss onClose={() => setJoinLinkOpen(false)}>
           <header className='discovery-sheet-heading'>

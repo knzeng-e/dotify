@@ -24,7 +24,7 @@ export const catalogReleaseSchema = z.object({
   metadataRef: z.string(),
   bulletinRef: z.string(),
   artistContractRef: z.string(),
-  accessMode: z.enum(['human-free', 'classic', 'free']),
+  accessMode: z.enum(['human-free', 'classic', 'free', 'subscription']),
   priceWei: z.string().regex(/^\d+$/),
   priceDot: z.string(),
   personhoodLevel: z.enum(['DIM1', 'DIM2']),

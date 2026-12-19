@@ -46,6 +46,7 @@ export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom }: LiveRoo
                 <span className='home-room-host'>
                   <Avatar name={room.host} size={22} />
                   <span>
+                    {room.scopeLabel && room.scopeLabel + ' · '}
                     {room.host} · {room.artist}
                   </span>
                 </span>

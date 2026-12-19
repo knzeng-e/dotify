@@ -7,6 +7,7 @@ it('keeps tiny native-compatible and EVM prices exact in catalog responses witho
   const runtime = '0x0000000000000000000000000000000000000001' as const;
   const hash = `0x${'11'.repeat(32)}` as const;
   let price = 100_000_000n;
+  let accessMode = 1;
   const client = {
     readContract: async ({ functionName }: { functionName: string }) => {
       if (functionName === 'musicRoySplitCount') return 0n;
@@ -21,7 +22,7 @@ it('keeps tiny native-compatible and EVM prices exact in catalog responses witho
           metadataRef: '',
           artistContractRef: '',
           royaltyBps: 0,
-          accessMode: 1,
+          accessMode,
           pricePlanck: price,
           requiredPersonhood: 0,
           registeredAtBlock: 1n,
@@ -35,6 +36,13 @@ it('keeps tiny native-compatible and EVM prices exact in catalog responses witho
   assert.equal(native.priceWei, '100000000');
   assert.equal(native.priceDot, '0.0000000001');
   assert.equal('tokenId' in native, false);
+  accessMode = 3;
+  const dual = await gateway.readRelease(runtime, runtime, hash, 100);
+  assert.equal(dual.accessMode, 'subscription');
+  assert.equal(dual.priceWei, '100000000');
+  price = 0n;
+  assert.equal((await gateway.readRelease(runtime, runtime, hash, 100)).priceWei, '0');
+  accessMode = 1;
   price = 1n;
   assert.equal((await gateway.readRelease(runtime, runtime, hash, 100)).priceDot, '0.000000000000000001');
 });

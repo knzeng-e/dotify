@@ -404,7 +404,9 @@ test('artist can create a runtime, publish a release, and see it in the listener
   await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Rights & support', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
-  await page.getByRole('combobox', { name: 'Access mode', exact: true }).selectOption('free');
+  const accessMode = page.getByRole('combobox', { name: 'Access mode', exact: true });
+  await expect(accessMode).toHaveAccessibleDescription('Anyone who can play this release can host it live. Guests need their own access to replay it alone.');
+  await accessMode.selectOption('free');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeEnabled();
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   await page.getByRole('button', { name: 'Prepare worksheet' }).click();

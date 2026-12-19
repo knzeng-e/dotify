@@ -46,13 +46,19 @@ for (const [width, height] of [
     await expect(stage).toBeVisible();
     await expectControlsFit(page);
     const cover = await stage.locator('.cover').boundingBox();
-    const status = await stage.getByRole('status', { name: 'Playback status' }).boundingBox();
-    expect(status!.y + status!.height).toBeLessThanOrEqual(cover!.y);
+    const playbackStatus = stage.getByRole('status', { name: 'Playback status' });
+    const status = await playbackStatus.boundingBox();
+    // Lagon uses an inset badge on the sleeve. Quiet states are announced to
+    // assistive technology while the visible artwork stays clear.
+    expect(status!.x).toBeGreaterThanOrEqual(cover!.x);
+    expect(status!.x + status!.width).toBeLessThanOrEqual(cover!.x + cover!.width + 1);
+    expect(status!.y).toBeGreaterThanOrEqual(cover!.y);
+    expect(status!.y + status!.height).toBeLessThanOrEqual(cover!.y + cover!.height + 1);
     if (width <= 768) {
       const metadata = await stage.locator('.track-copy').boundingBox();
       expect(metadata!.y - (cover!.y + cover!.height)).toBeLessThanOrEqual(24);
     }
-    await expect(stage.getByRole('status', { name: 'Playback status' })).not.toContainText('Hosting');
+    await expect(playbackStatus).not.toContainText('Hosting');
     const repeat = stage.getByRole('button', { name: 'Repeat this track', exact: true });
     await expect(repeat).toBeEnabled();
     await repeat.click();

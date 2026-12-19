@@ -15,7 +15,7 @@ export function assertClassicPrice(accessMode: number, price: bigint, nativeDeci
   if (!Number.isInteger(nativeDecimals) || nativeDecimals < 0 || nativeDecimals > 18) {
     throw new Error('The artist space payment precision is unavailable or unsupported. Refresh its configuration before publishing or paying.');
   }
-  if (accessMode !== 1) return;
+  if (accessMode !== 1 && !(accessMode === 3 && price !== 0n)) return;
   if (price <= 0n || price > MAX_REGISTRY_PRICE) throw new Error('The listening price must be positive and within the supported amount limit.');
   const quantum = 10n ** BigInt(18 - nativeDecimals);
   if (price % quantum !== 0n) {

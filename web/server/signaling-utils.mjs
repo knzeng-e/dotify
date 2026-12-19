@@ -48,7 +48,7 @@ export function sanitizeTrack(track) {
     return null;
   }
 
-  const accessMode = ['free', 'classic', 'human-free'].includes(track.accessMode) ? track.accessMode : 'human-free';
+  const accessMode = ['free', 'classic', 'human-free', 'subscription'].includes(track.accessMode) ? track.accessMode : 'human-free';
 
   return {
     title: sanitizeText(track.title, 'Untitled', 120),

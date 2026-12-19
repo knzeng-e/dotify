@@ -1,3 +1,4 @@
+import { pilotEnabled } from '../../features/artist-month/mode';
 import { parseExactEvmAmount } from '../../features/runtime/nativePrice';
 import { formatEther } from 'viem';
 import type { AccessMode, CatalogTrack, PeerStatus, PlayerState } from '../types';
@@ -112,12 +113,15 @@ export function accessModeLabel(track: CatalogTrack) {
 }
 
 export function accessModeLabelFromState(mode: AccessMode) {
+  if (mode === 'subscription') return 'Artist subscription';
   if (mode === 'free') return 'Free for everyone';
   return mode === 'human-free' ? 'Free for verified humans' : 'Paid listening access';
 }
 
 export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'native token') {
   if (track.active === false) return 'Inactive release';
+  if (pilotEnabled && track.accessMode === 'classic') return 'Single purchase';
+  if (track.accessMode === 'subscription') return 'Artist subscription';
   if (track.accessMode === 'free') return 'Free for everyone';
   return track.accessMode === 'classic' ? `${track.priceDot} ${nativePaymentSymbol}` : 'Free for verified humans';
 }
@@ -125,6 +129,8 @@ export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'n
 /** Short, visible access cue for a catalog card. */
 export function catalogAccessShortLabel(track: CatalogTrack, hasAccess: boolean, nativePaymentSymbol = 'native token') {
   if (track.active === false) return 'Unavailable';
+  if (pilotEnabled && track.accessMode === 'classic') return hasAccess ? 'Purchased' : 'Single purchase';
+  if (track.accessMode === 'subscription') return hasAccess ? 'Included' : 'Artist subscription';
   if (track.accessMode === 'free') return 'Free';
   if (track.accessMode === 'human-free') return 'Free for verified humans';
   return hasAccess ? 'Unlocked' : `${track.priceDot} ${nativePaymentSymbol}`;

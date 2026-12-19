@@ -1,0 +1,104 @@
+# A month with an artist
+
+This local rehearsal tests a Polkadot Product experience. It does not publish
+music, collect money, query a Host balance or grant access to encrypted audio.
+All people, funds, payment confirmations and rights agreements in the rehearsal
+are fictional. Use the ordinary build for existing releases.
+
+See the [desktop and mobile walkthrough](../backlog/implementation/evidence/lagon-artist-month-2026-12-16.md) for the player, catalogue, Rooms, artist profile and listening credit.
+
+## Try it locally
+
+From the web directory run `npm run dev:artist-month`. Open
+`http://127.0.0.1:5274` in a fresh browser context. Signaling stays on loopback
+port 8788. The local browser exercises the Product interface and player.
+Use separate contexts for the host and guest.
+
+1. In **You**, reserve up to 5 simulated CASH. Return any unused amount at
+   any time. The separate Gabon example quotes a fictional Mobile Money top-up.
+   Confirm, reload the same tab, then check it. Only the main purse increases.
+   No phone number, payment code, account seed or location is needed.
+   **Support development** offers a separate simulated donation from the
+   main purse. It grants no listening rights and never spends artist credit.
+2. Open **Studio** in the rehearsal. Set a monthly price for one artist and
+   edit individual titles. Free and proof of personhood remain independent.
+   Classic sells single access. Artist subscription includes the track in the
+   monthly selection. Enable **Also sell this track separately** for both.
+   The price of a single purchase is independent of the monthly price.
+   Try listing an artist in the Libreville scene. In **Music**, expand
+   **Libreville** to see voluntary listings without requesting a location.
+   Live Room cards label the discovery scope without showing a distance.
+   A listing makes no claim about the artist's current location.
+3. In **You**, visit Naya or Sola. Follow for free, review one month, then
+   confirm. Check payment and verify access. Try reloading between steps.
+   Reserving credit never subscribes anyone. A renewal requires a new
+   confirmation even at the same price. Replaying a track costs nothing.
+4. In **Music**, open *Les voix du soir*. Select **Verify access** below the title
+   and review the simulated proof. Cancel leaves it locked. After verification, press
+   **Play** to listen. No identity data is requested.
+5. On *Plein ciel*, choose **One month · 2.00 CASH** or **Buy · 0.50 CASH**
+   in the player. The review shows the simulated recipient and total. If listening
+   credit is low, you can reserve the difference from the simulated main purse.
+   This transfer is separate from the purchase. Canceling the purchase leaves
+   reserved credit available under **You**. No artist receives a payment until
+   you confirm. Try buying during a paid month from Naya's profile. The same
+   account keeps access while this release is active, even after expiry.
+   In **Studio**, try canceling a withdrawal before you confirm it.
+6. In **Music**, open a Room with the track. Join via the invite link in the
+   other context. Guests hear only the live WebRTC stream. To listen later
+   they need their own access. Try the rehearsal clock under **You**. At the
+   end of the month only a host who has lost every applicable right stops
+   sending the track. The Room stays open. Repeat after buying the track.
+7. Publish the draft during the paid month and change the next price. Look
+   at the subscription statements and simulate settling each remaining share.
+   No per-listener play counts enter the calculation.
+
+## Policy and accounting
+
+The [rehearsal ledger](../../web/src/features/artist-month/month.ts) uses
+integer hundredths for display experiments only. A month starts on activation
+or extends an unexpired period. UTC day and time anchor renewals, with the
+last valid day used for short months. The end instant is exclusive. A new
+period after a gap starts a fresh anchor. The price and list reviewed are
+bound to the offer revision. Later additions are included. Withdrawal blocks
+playback even for a paid title. Ordinary mode changes preserve paid inclusions.
+
+An order holds listening credit before the simulated settlement check.
+Missing, mismatched and partial evidence cannot activate it. A received
+payment can be activated once. If all its titles have been withdrawn
+before activation, the simulation returns held credit once. A live refund
+would need independently verified settlement. The sample subscription agreement allocates
+75% to recording and 25% to composition. Rounding residue goes to recording.
+Paying a remaining share does not debit the listener. Single purchases, tips
+and donations are separate from that agreement. Dotify takes no subscription fee.
+
+Only Vite development mode `artist-month` enables the synthetic catalog.
+The fixed demo persona and simulated ledger use per-tab session storage.
+They are editable test data, never valid payment evidence. Closing the tab
+can discard them. Real Room signaling can see public release and session
+metadata. It receives no balance, receipt, proof level of the host or payment
+history. Discovery settings remain independent of musical rights.
+
+## Live decision
+
+**No-go for live subscriptions.** Registry value 3 encodes subscription
+inclusion without publishing subscriber identities. An optional positive
+native single price uses existing Classic settlement and its precision rules.
+Zero closes single sales. This is contract source only. No runtime was upgraded.
+The ordinary Studio blocks monthly publication. Existing buyers and artists
+retain the [canonical rule](paid-release-access.md). No simulated payment
+overrides the signed key service or grants access to a protected file.
+
+A local receipt can be forged. A Host status alone cannot bind a final
+settlement to the intended release and recipients. A central operator list
+would expose relationships and add a trusted issuer. Before a live pilot,
+[#408](../backlog/product-cash-access-settlement.md) needs independent finality,
+a private verifiable entitlement bound to the authenticated requester and
+runtime, revocation and expiry at key issuance and resume, and agreed
+reconciliation and refund responsibility. Already delivered keys cannot be
+recalled. Confirm purse isolation, units, recovery and return on actual Hosts.
+Mobile Money also needs a verified funding provider. Do not send funds
+or infer a conversion from the rehearsal.
+
+Run `npm run test:unit -- src/features/artist-month` and
+`npx playwright test -c playwright.artist-month.config.ts` from web.
