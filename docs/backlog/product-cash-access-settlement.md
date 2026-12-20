@@ -38,3 +38,7 @@ observed payment, runtime entitlement and exact integer royalty allocation.
 The candidate tests recovery, replay, expiry and current-release access.
 Live receipt/beneficiary verification, authoritative entitlement issuance,
 renewal, actual settlement and refund responsibilities remain open.
+
+The [merchant compatibility check](../operations/product-devnet-deployment.md#merchant-cash-compatibility-check)
+is the next #406 qualification of the CoinPayment interface declared in the
+pinned SDK. A purse lookup result alone cannot authorize paid listening.

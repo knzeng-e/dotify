@@ -1,5 +1,15 @@
 # Product CASH work-tip feasibility
 
+## Merchant Host lookup candidate, 2026-12-19
+
+After #546 and #547 merged in tested `357cf62f`, the next
+[merchant compatibility check](../operations/product-devnet-deployment.md#merchant-cash-compatibility-check)
+qualifies one read of the CoinPayment interface on the named Host. Its V1
+codec and typed result, cancellation and privacy boundaries have deterministic
+coverage. It leaves merchant cheque, clearing, refund, units and recipient
+delivery unqualified until observed on the shipped Host. No funded operation
+follows from this read.
+
 ## Product payment direction, 11 December 2026
 
 CASH is the intended default for listener payments in a Product Host once the

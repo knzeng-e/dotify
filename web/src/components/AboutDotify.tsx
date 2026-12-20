@@ -62,7 +62,8 @@ export function AboutDotify() {
             : 'Exposed, AAC unavailable'
         : 'Not exposed'
     ],
-    ...(hostSoftwareLabel ? [['Host software', hostSoftwareLabel]] : [])
+    ...(hostSoftwareLabel ? [['Host software', hostSoftwareLabel]] : []),
+    ...(hostSoftware?.status === 'reported' && hostSoftware.runtimeVersion ? [['Host runtime', hostSoftware.runtimeVersion]] : [])
   ];
   // Only public build identifiers, media capabilities and Host software labels. Never serialize the
   // environment, wallet, URL, listening history or diagnostic event buffers.

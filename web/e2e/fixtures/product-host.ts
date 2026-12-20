@@ -10,6 +10,8 @@ declare global {
       requests: number;
       accountRequests: number;
       hostInfoRequests: number;
+      merchantQueries: number;
+      merchantPurse: number | null;
       setHostInfoDelay: (delayed: boolean) => void;
       resolveHostInfo: () => void;
       locationRequests: number;
@@ -39,6 +41,8 @@ window.identityFixture = {
   requests: 0,
   accountRequests: 0,
   hostInfoRequests: 0,
+  merchantQueries: 0,
+  merchantPurse: null,
   setHostInfoDelay: delayed => {
     delayHostInfo = delayed;
   },
@@ -47,6 +51,7 @@ window.identityFixture = {
   locationGranted: new URLSearchParams(location.search).get('location') !== 'denied',
   setProfile(name, key = 17, delayed = false, denied = false) {
     const host = createFakeHost({ primaryUsername: name, publicKey: new Uint8Array(32).fill(key) });
+    const merchantProbe = new URLSearchParams(location.search).get('merchantProbe') === 'on';
     host.client.permissions.requestDevicePermission = permission => {
       if (permission !== 'Location') throw new Error('Unexpected device permission in fixture');
       window.identityFixture.locationRequests++;
@@ -54,7 +59,13 @@ window.identityFixture = {
     };
     host.client.system.info = () => {
       window.identityFixture.hostInfoRequests++;
-      const data = { platform: 'Desktop' as const, name: 'Polkadot Desktop Dev', version: '0.1.4-rc.3', account: 'PRIVATE-UNRELATED-FIELD' };
+      const data = {
+        platform: 'Desktop' as const,
+        name: 'Polkadot Desktop Dev',
+        version: '0.1.4-rc.3',
+        account: 'PRIVATE-UNRELATED-FIELD',
+        ...(merchantProbe && { runtimeVersion: '0.31.0' })
+      };
       const wait = delayHostInfo
         ? new Promise<void>(resolve => {
             finishHostInfo = resolve;
@@ -62,6 +73,13 @@ window.identityFixture = {
         : Promise.resolve();
       return ResultAsync.fromSafePromise(wait.then(() => data));
     };
+    if (merchantProbe) {
+      host.client.coinPayment.queryPurse = request => {
+        window.identityFixture.merchantQueries++;
+        window.identityFixture.merchantPurse = request.purse;
+        return ResultAsync.fromPromise(Promise.reject(), () => ({ tag: 'Domain', value: { tag: 'V1', value: 'PurseNotFound' } }) as const);
+      };
+    }
     const originalAccount = host.client.account.getAccount.bind(host.client.account);
     host.client.account.getAccount = request => {
       window.identityFixture.accountRequests++;

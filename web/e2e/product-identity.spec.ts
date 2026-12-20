@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
+
+const test = base.extend<{ merchantProbe: boolean }>({ merchantProbe: [false, { option: true }] });
 
 async function connect(page: Page) {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -6,8 +8,8 @@ async function connect(page: Page) {
   await expect(page.getByRole('button', { name: 'Disconnect wallet' })).toBeVisible();
 }
 
-test.beforeEach(async ({ page }) => {
-  await page.goto('/e2e/fixtures/product-host.html?e2eRoom=public');
+test.beforeEach(async ({ page, merchantProbe }) => {
+  await page.goto(`/e2e/fixtures/product-host.html?e2eRoom=public${merchantProbe ? '&merchantProbe=on' : ''}`);
   await expect(page.getByRole('region', { name: 'Music catalog', exact: true })).toBeVisible();
   await expect(page.getByTestId('track-card').first()).toBeVisible();
 });
@@ -168,4 +170,28 @@ test('closing About cancels the observation and repeated opens cannot queue Host
   expect(JSON.parse(text).hostSoftware).toEqual({ status: 'unavailable' });
   expect(await page.evaluate(() => window.identityFixture.hostInfoRequests)).toBe(1);
   expect(await page.evaluate(() => window.identityFixture.accountRequests)).toBe(0);
+});
+
+test.describe('merchant compatibility', () => {
+  test.use({ merchantProbe: true });
+  test('reads one test purse only after an explicit About action', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'You', exact: true }).click();
+    await page.getByRole('button', { name: 'About Dotify', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'About Dotify', exact: true });
+    await dialog.getByText('Technical details', { exact: true }).click();
+    await expect(dialog.getByText('0.31.0', { exact: true })).toBeVisible();
+    const cash = dialog.getByRole('region', { name: 'CASH compatibility' });
+    const merchant = cash.getByRole('button', { name: 'Check merchant payment support' });
+    await expect(merchant).toBeVisible();
+    expect(await page.evaluate(() => window.identityFixture.merchantQueries)).toBe(0);
+    await merchant.click();
+    await expect(cash.getByRole('status').filter({ hasText: 'The Host recognized a merchant purse lookup' })).toBeVisible();
+    expect(await page.evaluate(() => window.identityFixture.merchantQueries)).toBe(1);
+    expect(await page.evaluate(() => window.identityFixture.merchantPurse)).toBeGreaterThanOrEqual(0x80000000);
+    await expect(cash.getByRole('button', { name: 'Check payment status support' })).toBeEnabled();
+    await expect(dialog.getByText('PRIVATE-UNRELATED-FIELD')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+  });
 });
