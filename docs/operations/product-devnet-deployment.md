@@ -1,5 +1,27 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.104 merchant qualification candidate
+
+Reserve **0.1.104** for the merchant compatibility check merged in #548 after
+the artist-month and CASH reconciliation rehearsals (#546 and #547). Build the
+standard frozen Product DevNet profile from the reviewed release commit. The
+previous 0.1.103 delivery remains the reference for rollback. Record the exact
+source SHA, Bulletin storage CID and DotNS executable version after publication
+before starting the [merchant compatibility check](#merchant-cash-compatibility-check).
+
+The public API snapshot captured on 20 December contains one release and two
+artists. The API reports a fresh catalogue with a two-block index lag. Its
+reviewed JSON fixture regenerates the same committed bootstrap offline, which
+is used only when the live catalogue cannot respond.
+
+On the named physical Host, verify the loaded version and source in About
+Dotify, then explicitly select **Check merchant payment support**. Record the
+reported Host name, version and runtime plus the fixed compatibility outcome.
+Also check that the ordinary payment-status button remains available. Any
+query result is limited to the read it exercises. Cheque creation, deposits,
+refunds and paid access remain separate qualification gates under #406/#408.
+Use the standard release profile without a direct CASH trial digest.
+
 ## Merchant CASH compatibility check
 
 On a reviewed Product build reporting Runtime 0.31.x, open **About Dotify →
