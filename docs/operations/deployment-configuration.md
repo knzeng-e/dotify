@@ -496,6 +496,11 @@ retention checks, budget, signer handling, readback and rollback. Record the
 commit, app version and executable CID. A completed upload alone is not proof
 that DotNS points to it or that the Host can run it.
 
+The [Product 0.1.104 merchant candidate](product-devnet-deployment.md#product-01104-merchant-qualification-candidate)
+uses the standard frozen profile with the reviewed public catalogue fixture.
+Its device acceptance records the reported runtime and the explicit read-only
+CoinPayment lookup result.
+
 ### Fly backend API
 
 For Node image updates, follow the [runtime selection and validation boundary](../reference/server-runtime.md).

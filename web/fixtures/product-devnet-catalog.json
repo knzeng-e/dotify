@@ -1,5 +1,39 @@
 {
-  "items": [],
+  "items": [
+    {
+      "id": "0x51CD1fd92883b4712d604A3fb07298b7f56Aa463:0xda00c99152af2b9f057e92ae90a11741a0bd2ed29807806d25ccd833199f1eb3",
+      "hash": "0xda00c99152af2b9f057e92ae90a11741a0bd2ed29807806d25ccd833199f1eb3",
+      "runtimeAddress": "0x51CD1fd92883b4712d604A3fb07298b7f56Aa463",
+      "artistAddress": "0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0",
+      "title": "Adang Fobe",
+      "artist": "Lord Ékomy Ndong ☥",
+      "description": "Adang Fob\" de Lord Ekomy Ndong est une œuvre poétique et engagée, conçue comme un conte allégorique qui retrace la longue marche des peuples vers l'émancipation. À travers la figure mystique d'Adang Fob, un esprit de vérité et d'équité, l'artiste gabonais utilise la tradition orale et la métaphore pour dénoncer l'oppression politique et la persécution des justes. Ce morceau résonne ainsi comme un vibrant hommage à la mémoire, à la résilience et à la quête universelle de liberté.",
+      "imageRef": "ipfs://bafykbzaceb4ny367vrfamvkgkk43fzv3pcspcq43d2rewqjqbubourxdtdce4/cover/640.webp",
+      "coverVariants": [
+        "ipfs://bafykbzaceb4ny367vrfamvkgkk43fzv3pcspcq43d2rewqjqbubourxdtdce4/cover/640.webp"
+      ],
+      "audioRef": "dotify:enc:v3:key-v5:ipfs://bafykbzacecwgxbkezdtuzn34gvjkhu6xmj37svpbnn6qlzrr2fyiipmzppuk6",
+      "metadataRef": "ipfs://bafykbzacedqtoh3i2w4vdl7p63rakuuieu6qx4pjhjxu3mxe2y5vu7qhuhui6/release.json",
+      "bulletinRef": "",
+      "artistContractRef": "dotify:self-certified:0xda00c99152af2b9f057e92ae90a11741a0bd2ed29807806d25ccd833199f1eb3",
+      "accessMode": "free",
+      "priceWei": "0",
+      "priceDot": "0",
+      "personhoodLevel": "DIM1",
+      "active": true,
+      "encrypted": true,
+      "royaltyBps": 10000,
+      "royaltySplits": [
+        {
+          "label": "Primary recipient",
+          "recipient": "0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0",
+          "bps": 10000
+        }
+      ],
+      "registeredAtBlock": 16646287,
+      "sourceBlock": 16646287
+    }
+  ],
   "artists": [
     {
       "artistAddress": "0x2f6BF01a6708C927b288a53B9fE3f9edc689FF56",
@@ -8,20 +42,28 @@
       "releaseCount": 0,
       "activeReleaseCount": 0,
       "latestReleaseBlock": 0
+    },
+    {
+      "artistAddress": "0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0",
+      "runtimeAddress": "0x51CD1fd92883b4712d604A3fb07298b7f56Aa463",
+      "name": "Lord Ékomy Ndong ☥",
+      "releaseCount": 1,
+      "activeReleaseCount": 1,
+      "latestReleaseBlock": 16646287
     }
   ],
   "pagination": {
     "limit": 100,
     "nextCursor": null,
-    "total": 0
+    "total": 1
   },
   "meta": {
-    "state": "empty",
+    "state": "fresh",
     "cacheAvailable": true,
-    "indexedAt": "2026-11-27T19:41:03.653Z",
-    "lastIndexedBlock": 16304827,
-    "chainHeadBlock": 16304827,
-    "blockLag": 0,
+    "indexedAt": "2026-12-20T00:26:20.976Z",
+    "lastIndexedBlock": 17250048,
+    "chainHeadBlock": 17250050,
+    "blockLag": 2,
     "staleAfterMs": 60000,
     "lastErrorCode": null
   }
