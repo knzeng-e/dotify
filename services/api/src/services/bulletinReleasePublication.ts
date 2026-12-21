@@ -4,7 +4,7 @@ import { CID } from 'multiformats/cid';
 import { formatStreamingReference } from './streamingReference.js';
 import { bulletinInventoryLayout } from './bulletinMediaState.js';
 import { buildPublicAssetGraph, preservePublicMetadata, type PublicAssetOwner, type PublicAssetKind, type PublicAssetPolicy } from './bulletinPublicAssets.js';
-import { createReleaseAdmission, releaseIdentity, releaseJob, releasePipeline } from './bulletinReleaseAdmission.js';
+import { createReleaseAdmission, releaseIdentity, releaseJob, releasePipeline, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { publicationBinding, type BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import { dotifyManifestSchema } from './releaseManifest.js';
 import { integer, receiptSchema, type BulletinMediaInventory } from './bulletinMediaState.js';
@@ -13,14 +13,19 @@ import type { PinataFile } from './pinata.js';
 import type { StreamingScope } from './streamingFormat.js';
 import { PublicationAdmissionError } from './publicationAdmission.js';
 
-export function createReleasePublication(profile: BulletinPublisherProfile, inventories: () => Promise<BulletinMediaInventory[]>) {
+export function createReleasePublication(
+  profile: BulletinPublisherProfile,
+  inventories: () => Promise<BulletinMediaInventory[]>,
+  assertCanReserve?: (state: ReleaseAdmissionLedger) => Promise<void>
+) {
   assert.ok(profile.releasePolicy);
   const policy = profile.releasePolicy;
   const admission = createReleaseAdmission({
     directory: profile.directory,
     profileSha256: publicationBinding(profile).profileSha256,
     policy,
-    audio: profile.budget
+    audio: profile.budget,
+    assertCanReserve
   });
   const validate = async () => {
     const jobs = await inventories();
@@ -39,6 +44,7 @@ export function createReleasePublication(profile: BulletinPublisherProfile, inve
   return {
     validate,
     check,
+    admissionState: admission.validate,
     audioLayout: admission.audioLayout,
     async pipeline(scope: StreamingScope) {
       admission.assertArtistScope(scope);

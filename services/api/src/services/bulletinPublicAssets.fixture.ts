@@ -11,7 +11,12 @@ import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import type { BulletinBlock } from './bulletinGraph.js';
 import type { BulletinMediaTransport, BulletinReceipt, BulletinSubmissionReceipt } from './bulletinMedia.js';
 import type { PublisherDependencies } from './streamingPublicationStore.js';
-export async function assetFixture(t: TestContext, multi: boolean | 'registered' = false, audioBudget?: BulletinPublisherProfile['budget']) {
+export async function assetFixture(
+  t: TestContext,
+  multi: boolean | 'registered' = false,
+  audioBudget?: BulletinPublisherProfile['budget'],
+  maxReleasesPerArtist?: number
+) {
   const root = await mkdtemp(join(tmpdir(), 'dotify-public-assets-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scope = { chainId: 420420417, runtimeAddress: `0x${'22'.repeat(20)}`, contentHash: `0x${'33'.repeat(32)}`, keyVersion: 'dotify-content-key-v2' };
@@ -32,7 +37,7 @@ export async function assetFixture(t: TestContext, multi: boolean | 'registered'
           releasePolicy: {
             schema: 'dotify.bulletin.release-policy.v1' as const,
             ...(multi === 'registered'
-              ? { artists: [], registeredArtists: { chainId: scope.chainId, keyVersion: scope.keyVersion } }
+              ? { artists: [], registeredArtists: { chainId: scope.chainId, keyVersion: scope.keyVersion, maxReleasesPerArtist } }
               : { artists: [{ owner: owner.address, chainId: scope.chainId, runtimeAddress: scope.runtimeAddress, keyVersion: scope.keyVersion }] }),
             maxReleases: 2,
             cover: budget,
@@ -125,7 +130,7 @@ export async function assetFixture(t: TestContext, multi: boolean | 'registered'
       }
     }
   };
-  const reserves: Array<{ transactions: number; bytes: number }> = [];
+  const reserves: Array<{ transactions: number; bytes: number; storageBytes?: number }> = [];
   const deps: PublisherDependencies = {
     loadSigner: async () => ({
       account: profile.account,

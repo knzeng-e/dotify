@@ -19,4 +19,24 @@ Any artist who controls a registered Dotify space can publish without asking an 
 - Compare a granted and an unavailable/exhausted writer grant with a finalized read. Confirm that wallet-free listeners can still play a previously published fixture during the fixture's retention window when the grant expires.
 - Record deployed environment and signer, grant source, artist approval and catalogue readback. Distinguish a local rehearsal from verified self-service.
 
+## Artist allowance candidate — 2026-12-19
+
+The [21 December rehearsal](implementation/evidence/studio-artist-capacity-2026-12-21.md)
+enforces one base release per
+verified owner by default, with an optional configured limit. It reserves
+remaining storage and renewal capacity for already admitted drafts plus the
+new release using a finalized writer read. Existing profiles keep their
+binding and historical claims. Synthetic integration exercises two unlisted
+owners concurrently, an exhausted artist allowance, a stopped-writer exact
+extension, completion and retry of the same draft, as well as an expired or
+insufficient Bulletin authorization and recovery after a refill.
+
+The [registered-artist profile](../operations/bulletin-fresh-development.md#select-artist-admission)
+explains the reservation; the [Studio procedure](../operations/bulletin-artist-publication.md#resume-after-a-capacity-stop)
+explains the distinct refill/extension feedback. The shared writer's grant and
+exact extensions remain operator actions. Live rollout on the existing v6
+profile, two real artists, actual grant recovery, artist approvals, catalogue
+readback and device playback remain open. No live storage operation follows
+from these tests.
+
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.

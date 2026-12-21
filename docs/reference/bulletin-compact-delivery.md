@@ -137,6 +137,13 @@ physical Host/iPhone background behavior and real first-sound latency remain
 separate acceptance work. A moving media clock alone never satisfies a signal
 check.
 
+The source capture probe identifies the public fixture's 440 Hz tone using
+its measured sample rate. The tone must exceed 0.004 RMS and account for more
+than half of the measured energy. This accommodates the attenuated WebKit
+capture observed in CI while rejecting silence, DC offset, unrelated tones and
+noise. The real decoded-rendition and loopback guest RMS checks retain their
+separate 0.01 floor. Failure evidence records the measured tone and RMS.
+
 The public fixture key and account scope are synthetic. The Node artifact keeps
 the full encrypted graph for dependency checks, while the injected browser
 receives only playback-reachable blocks. Tests reject external HTTP requests,

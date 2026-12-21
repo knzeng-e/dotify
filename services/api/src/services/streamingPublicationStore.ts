@@ -29,12 +29,13 @@ import { pinFilesToPinata, type PinataFile } from './pinata.js';
 import { parseStreamingManifest } from './streamingFormat.js';
 import type { StreamingScope } from './streamingFormat.js';
 import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
-import { releaseJob as releaseJobForReference } from './bulletinReleaseAdmission.js';
+import { releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
+import { releaseQuotaReserve, requireNewReleaseQuota } from './bulletinReleaseCapacity.js';
 import { buildBulletinMediaGraph } from './bulletinGraph.js';
 import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
-type Reserve = { transactions: number; bytes: number };
+type Reserve = { transactions: number; bytes: number; storageBytes?: number };
 export type PublicationStore = {
   /** Read-only preflight; the authoritative check still runs immediately before storage. */
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
@@ -134,19 +135,47 @@ export async function createStreamingPublicationStore(
   let admittedRepair: Awaited<ReturnType<typeof readMetadataRepair>> = null;
   let closed = false;
   let activeSession: ReturnType<PublisherDependencies['openSession']> | undefined;
+  let activeSessionJob: string | undefined;
+  let lastStableJobs: Awaited<ReturnType<typeof inventories>>['jobs'] = [];
   const idleInventories = async () => {
     // A live local writer saves owner/job files in separate durable steps.
     // Admission can use its atomic allowance ledger while those files change;
     // final publication validates the complete history under the writer tail.
     if (activeSession) return undefined;
     try {
-      return await inventories(profile);
+      const snapshot = await inventories(profile);
+      if (activeSession) return undefined;
+      lastStableJobs = snapshot.jobs;
+      return snapshot;
     } catch (error) {
       if (activeSession && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;
     }
   };
-  const releases = profile.releasePolicy ? createReleasePublication(profile, async () => (await idleInventories())?.jobs ?? []) : undefined;
+  const checkNewReleaseQuota = async (state: ReleaseAdmissionLedger) => {
+    // Called while the admission tail holds the new reservation.
+    // The full outstanding release budget includes all renewal obligations, so
+    // ask for the raw finalized quota rather than subtracting the floor twice.
+    // A concurrent writer may already have consumed more than our last stable
+    // snapshot records. Counting its earlier remaining budget is conservative.
+    const activeJob = activeSessionJob;
+    const jobs = (await idleInventories())?.jobs ?? lastStableJobs;
+    const session = selected.openSession(profile, null, { transactions: 0, bytes: 0 });
+    try {
+      assert.ok(session.transport.genesis === profile.genesis && session.transport.account === profile.account, 'Publication transport identity changed');
+      const status = await session.transport.status(AbortSignal.timeout(30_000));
+      requireNewReleaseQuota(profile, state, jobs, status, activeSessionJob ?? activeJob);
+    } finally {
+      session.close();
+    }
+  };
+  const releases = profile.releasePolicy
+    ? createReleasePublication(
+        profile,
+        async () => (await idleInventories())?.jobs ?? [],
+        profile.releasePolicy.registeredArtists ? checkNewReleaseQuota : undefined
+      )
+    : undefined;
   const unlock = await acquireBulletinPublisherLock(profile);
   const release = async () => {
     signer?.dispose();
@@ -204,6 +233,7 @@ export async function createStreamingPublicationStore(
   // permits two requests, so a cover may wait behind the single audio job.
   let waiting = 0;
   let tail: Promise<unknown> = Promise.resolve();
+  const pendingAdmissions = new Set<Promise<string>>();
   const assertAudioAdmission = (scope: StreamingScope, jobs: Awaited<ReturnType<typeof inventories>>['jobs'], name?: string) => {
     if (!profile.pilotScope) return;
     const audioJobs = jobs.filter(job => !isPublicAssetGeneration(job.generation));
@@ -234,6 +264,7 @@ export async function createStreamingPublicationStore(
       await assertPublicationBinding(options.queue, profile);
       assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
       const { owner, jobs } = await inventories(profile);
+      lastStableJobs = jobs;
       if (releases) {
         assert.ok(!owner.activeJob || owner.activeJob === name || asset, 'Previous publication requires reconciliation');
         let graph: Awaited<ReturnType<typeof buildPublicAssetGraph>> | undefined;
@@ -256,18 +287,21 @@ export async function createStreamingPublicationStore(
           if (graph.bytes > budget.maxBytes || graph.blocks.length > budget.maxTransactions) throw new PublicationAdmissionError();
         }
         assert.ok(!owner.activeJob || owner.activeJob === name, 'Previous publication requires reconciliation');
-        const reserve = await retainedPublicationReserve(profile, name);
-        const pipeline = await releases.pipeline(graph!.scope);
-        finishPrepare?.();
-        finishPrepare = undefined;
-        if (!signer) {
-          await preflight(signal);
-          signal.throwIfAborted();
-          await loadSigner();
-        }
-        const session = selected.openSession({ ...profile, budget }, signer!, reserve, timings);
-        activeSession = session;
+        activeSessionJob = name;
         try {
+          const reserve = profile.releasePolicy?.registeredArtists
+            ? releaseQuotaReserve(profile, await releases.admissionState(), (await inventories(profile)).jobs, { excludeJob: name })
+            : await retainedPublicationReserve(profile, name);
+          const pipeline = await releases.pipeline(graph!.scope);
+          finishPrepare?.();
+          finishPrepare = undefined;
+          if (!signer) {
+            await preflight(signal);
+            signal.throwIfAborted();
+            await loadSigner();
+          }
+          const session = selected.openSession({ ...profile, budget }, signer!, reserve, timings);
+          activeSession = session;
           await verifyReleaseDependencies(session.transport, dependencies, signal);
           return await createBulletinMediaStore({
             directory: profile.directory,
@@ -280,8 +314,9 @@ export async function createStreamingPublicationStore(
             ...(graph ? { buildGraph: async () => graph! } : {})
           }).pin(files, name, signal);
         } finally {
-          session.close();
+          activeSession?.close();
           activeSession = undefined;
+          activeSessionJob = undefined;
         }
       }
       let effectiveAssetPolicy = assetPolicy;
@@ -389,16 +424,25 @@ export async function createStreamingPublicationStore(
       ? {
           async admitPreparation(scope: StreamingScope, owner: string) {
             assert.ok(!closed, 'Publisher is closed');
-            await assertPublicationBinding(options.queue, profile);
-            assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
-            if ((await idleInventories())?.owner.activeJob && !activeSession) throw new PublicationAdmissionError();
-            if (
-              profile.releasePolicy?.registeredArtists &&
-              !(await options.assetAuthority!({ address: owner, runtimeAddress: scope.runtimeAddress, chainId: scope.chainId }))
-            ) {
-              throw new PublicationAdmissionError();
+            const task = (async () => {
+              await assertPublicationBinding(options.queue, profile);
+              assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
+              if ((await idleInventories())?.owner.activeJob && !activeSession) throw new PublicationAdmissionError();
+              if (
+                profile.releasePolicy?.registeredArtists &&
+                !(await options.assetAuthority!({ address: owner, runtimeAddress: scope.runtimeAddress, chainId: scope.chainId }))
+              ) {
+                throw new PublicationAdmissionError();
+              }
+              assert.ok(!closed, 'Publisher is closed');
+              return releases.admit(scope, owner);
+            })();
+            pendingAdmissions.add(task);
+            try {
+              return await task;
+            } finally {
+              pendingAdmissions.delete(task);
             }
-            return releases.admit(scope, owner);
           }
         }
       : {}),
@@ -442,6 +486,7 @@ export async function createStreamingPublicationStore(
       // stops observation only; its nonce barrier remains on disk for recovery.
       activeSession?.close();
       await tail;
+      await Promise.allSettled(pendingAdmissions);
       await release();
     }
   };

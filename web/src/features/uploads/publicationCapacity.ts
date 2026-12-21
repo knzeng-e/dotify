@@ -4,7 +4,8 @@ type BulletinAccount = { account: string; genesis: string };
 type PublicationCapacity =
   | (BulletinAccount & { kind: 'bulletin-authorization'; minimumExpiryBlock: number })
   | (BulletinAccount & { kind: 'bulletin-quota'; transactions: number; storageBytes: string; renewalBytes: string; retainedOnly?: true })
-  | { kind: 'release-slots' | 'upload-window' };
+  | { kind: 'release-slots'; scope?: 'artist' }
+  | { kind: 'upload-window' };
 
 export class PublicationCapacityError extends Error {
   constructor(readonly capacity: PublicationCapacity) {
@@ -12,7 +13,9 @@ export class PublicationCapacityError extends Error {
       'account' in capacity
         ? 'Bulletin storage needs a refill'
         : capacity.kind === 'release-slots'
-          ? 'New release slots are full'
+          ? capacity.scope === 'artist'
+            ? 'Your artist release allowance is full'
+            : 'New release slots are full'
           : 'The upload limit has been reached'
     );
     this.name = 'PublicationCapacityError';
@@ -29,8 +32,8 @@ function byteCount(value: unknown): value is string {
 
 export function parsePublicationCapacity(value: unknown): PublicationCapacityError | null {
   if (!value || typeof value !== 'object') return null;
-  const { kind, account, genesis, minimumExpiryBlock, transactions, storageBytes, renewalBytes, retainedOnly } = value as Record<string, unknown>;
-  if (kind === 'release-slots') return new PublicationCapacityError({ kind });
+  const { kind, scope, account, genesis, minimumExpiryBlock, transactions, storageBytes, renewalBytes, retainedOnly } = value as Record<string, unknown>;
+  if (kind === 'release-slots') return new PublicationCapacityError({ kind, ...(scope === 'artist' && { scope }) });
   if (typeof account !== 'string' || !/^[1-9A-HJ-NP-Za-km-z]{46,50}$/.test(account)) return null;
   if (typeof genesis !== 'string' || !/^0x[0-9a-f]{64}$/.test(genesis)) return null;
   if (kind === 'bulletin-authorization' && nonnegativeInteger(minimumExpiryBlock))
@@ -59,20 +62,24 @@ export function publicationCapacityFeedback(
         title: error.message,
         message: 'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.'
       };
+    const artistAllowance = capacity.scope === 'artist';
+    const requestLabel = artistAllowance ? 'Artist release allowance request' : 'Release slot request';
     return {
       title: error.message,
-      message: 'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.',
+      message: artistAllowance
+        ? 'Ask the Dotify operator to review the release allowance for your artist account. Keep this draft to retry after capacity is granted.'
+        : 'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.',
       technicalFacts: [
         { label: 'Artist space', value: release.runtimeAddress ?? 'Unavailable', code: true },
         { label: 'Audio fingerprint', value: release.contentHash, code: true }
       ],
       facts: [
         {
-          label: 'Release slot request',
+          label: requestLabel,
           value: 'Artist space and audio fingerprint',
-          copyLabel: 'Copy release slot request',
+          copyLabel: artistAllowance ? 'Copy artist release allowance request' : 'Copy release slot request',
           copyValue: [
-            'Dotify release slot request',
+            artistAllowance ? 'Dotify artist release allowance request' : 'Dotify release slot request',
             `Artist space: ${release.runtimeAddress ?? 'Unavailable'}`,
             `Audio fingerprint: ${release.contentHash}`
           ].join('\n')

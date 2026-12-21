@@ -29,8 +29,8 @@ documents the relevant network and Host distinctions.
 
 | Phase | Issue | Next verifiable result |
 | --- | --- | --- |
-| Now | [#407 Publication speed](../bulletin-publication-admission.md) | Fix the FFmpeg CI prerequisite affecting #521 and #522. Review matching candidates, then compare live standard and compact publication on comparable inputs, through cold solo and Room playback. |
-| Next | [#523 Publication autonomy](../studio-publication-capacity.md) | Two formerly unlisted artists publish independently. Exhaust one budget, then resume after capacity is granted while the other can finish. Record who writes and who must act when a grant is missing. |
+| Now | [#407 Publication speed](../bulletin-publication-admission.md) | #521 and #522 merged after the shared FFmpeg fix. Compare live standard and compact publication on comparable inputs, through cold solo and Room playback. |
+| Next | [#523 Publication autonomy](../studio-publication-capacity.md) | Local candidate checks whole-release reservations against the finalized shared grant, limits each owner and rehearses exact-draft extension/refill. Verify the matched hosted rollout, two real artists, grant recovery and playback. |
 | Next, before the public pilot | [#288 Bulletin conservation](W33-media-edge-cache.md) | Monitor and renew every required dependency. Prove playback after the writer's quota expires while the media remains retained. Existing retention obligations continue immediately. |
 | Product feasibility | [#524 Parity Capacity](../capacity-media-feasibility.md) | Use the compact Bulletin result as the comparison baseline for a synthetic encrypted release. Decide using upload and cold playback times, retention costs and provider failure recovery. |
 

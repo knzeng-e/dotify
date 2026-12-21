@@ -66,7 +66,7 @@ export async function loadBulletinSigner(profile: BulletinPublisherProfile): Pro
 export function openBulletinPublicationSession(
   profile: BulletinPublisherProfile,
   signer: BulletinSigner | null,
-  reserved: { transactions: number; bytes: number },
+  reserved: { transactions: number; bytes: number; storageBytes?: number },
   timings?: PublicationTimings
 ) {
   const client = createClient(getWsProvider(profile.endpoint, { websocketClass: BoundedWebSocket as unknown as typeof globalThis.WebSocket }));

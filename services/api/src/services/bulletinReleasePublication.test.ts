@@ -46,8 +46,8 @@ function metadataFor(c: Awaited<ReturnType<typeof assetFixture>>, contentHash: s
   return { ...c.metadata, track: { ...c.metadata.track, contentHash }, assets: { ...c.metadata.assets, audioCID, coverCID } };
 }
 const filesFor = (value: unknown) => [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(value)) }];
-it('publishes from two registered artists without listing them and binds retries to the approved owner', async t => {
-  const c = await assetFixture(t, 'registered');
+it('publishes from two unlisted registered artists with isolated allowances and binds retries to the approved owner', async t => {
+  const c = await assetFixture(t, 'registered', undefined, 1);
   const secondArtist = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
   const authorized = new Map([c.owner, secondArtist].map(artist => [artist.address, artist.runtimeAddress]));
   const options = {
@@ -60,6 +60,8 @@ it('publishes from two registered artists without listing them and binds retries
   const firstScope = scopeFor(firstMaster, c);
   const secondMaster = Buffer.alloc(64, 52);
   const secondScope = { ...scopeFor(secondMaster, c), runtimeAddress: secondArtist.runtimeAddress };
+  const blockedMaster = Buffer.alloc(64, 53);
+  const blockedScope = scopeFor(blockedMaster, c);
   const ledgerPath = join(c.profile.directory, 'release-admission.json');
   await queue.start(false);
   try {
@@ -71,6 +73,15 @@ it('publishes from two registered artists without listing them and binds retries
     });
     assert.equal(JSON.parse(await readFile(ledgerPath, 'utf8')).releases.length, 0);
     assert.equal(c.writes, 0);
+    const [first, second] = await Promise.all([
+      queue.enqueue({ owner: c.owner.address, scope: firstScope, master: firstMaster }),
+      queue.enqueue({ owner: secondArtist.address, scope: secondScope, master: secondMaster })
+    ]);
+    assert.notEqual(first.id, second.id);
+    await assert.rejects(queue.enqueue({ owner: c.owner.address, scope: blockedScope, master: blockedMaster }), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'release-slots', scope: 'artist' }
+    });
     for (const [artist, master, scope] of [
       [c.owner, firstMaster, firstScope],
       [secondArtist, secondMaster, secondScope]
@@ -79,27 +90,164 @@ it('publishes from two registered artists without listing them and binds retries
       await queue.runNext();
       const ready = queue.get(job.id, artist.address, scope.chainId);
       assert.equal(ready?.state, 'ready');
+      if (artist === c.owner)
+        assert.deepEqual(c.reserves.at(-1), { transactions: 170, bytes: 5 * c.profile.budget.maxBytes + 1000, storageBytes: 5 * c.profile.budget.maxBytes });
       const cover = await store.pinAsset!(c.cover.files, 'cover', { ...artist, contentHash: scope.contentHash, keyVersion: scope.keyVersion }, signal());
       await store.pinAsset!(filesFor(metadataFor(c, scope.contentHash, ready!.result!.ref, `${cover}/cover/640.webp`)), 'metadata', artist, signal());
       assert.equal((await queue.enqueue({ owner: artist.address, scope, master })).id, job.id);
-      if (artist === c.owner) await assert.rejects(store.assertCanPrepare!(scope, `stream-${job.id}`, secondArtist.address), PublicationAdmissionError);
+      if (artist === c.owner) {
+        await assert.rejects(store.assertCanPrepare!(scope, `stream-${job.id}`, secondArtist.address), PublicationAdmissionError);
+        const writes: number = c.writes;
+        await assert.rejects(queue.enqueue({ owner: artist.address, scope: blockedScope, master: blockedMaster }), {
+          code: 'STREAMING_PUBLICATION_CAPACITY',
+          capacity: { kind: 'release-slots', scope: 'artist' }
+        });
+        assert.equal(c.writes, writes);
+        assert.equal(JSON.parse(await readFile(ledgerPath, 'utf8')).releases.length, 2);
+      }
     }
     const ledger = JSON.parse(await readFile(ledgerPath, 'utf8'));
     assert.deepEqual(
       ledger.releases.map((entry: { owner: string }) => entry.owner),
       [c.owner.address, secondArtist.address]
     );
-    const third = Buffer.alloc(64, 53);
-    await assert.rejects(queue.enqueue({ owner: c.owner.address, scope: scopeFor(third, c), master: third }), {
-      code: 'STREAMING_PUBLICATION_CAPACITY',
-      capacity: { kind: 'release-slots' }
-    });
+    const thirdArtist = { address: `0x${'66'.repeat(20)}`, runtimeAddress: `0x${'77'.repeat(20)}` };
+    authorized.set(thirdArtist.address, thirdArtist.runtimeAddress);
+    const third = Buffer.alloc(64, 54);
+    await assert.rejects(
+      queue.enqueue({ owner: thirdArtist.address, scope: { ...scopeFor(third, c), runtimeAddress: thirdArtist.runtimeAddress }, master: third }),
+      {
+        code: 'STREAMING_PUBLICATION_CAPACITY',
+        capacity: { kind: 'release-slots' }
+      }
+    );
   } finally {
     await queue.stop();
     await store.close();
   }
+  const admission = createReleaseAdmission({
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget
+  });
+  const before = await admission.validate();
+  const protectedBefore = await readFile(join(c.queue, 'nonces', 'ledger.json'));
+  const writes = c.writes;
+  await extendBulletinAdmission(
+    {
+      schema: 'dotify.bulletin.release-extension.v1',
+      profileFile: c.profileFile,
+      queue: c.queue,
+      expectedProfileSha256: publicationBinding(c.profile).profileSha256,
+      expectedAdmissionSha256: admissionDigest(before),
+      owner: c.owner.address,
+      scope: blockedScope
+    },
+    true
+  );
+  assert.equal(c.writes, writes);
+  assert.deepEqual(await readFile(join(c.queue, 'nonces', 'ledger.json')), protectedBefore);
   const restarted = await createStreamingPublicationStore(options, c.deps);
-  await restarted.close();
+  const restartedQueue = queueFor(c, restarted);
+  await restartedQueue.start(false);
+  try {
+    const job = await restartedQueue.enqueue({ owner: c.owner.address, scope: blockedScope, master: blockedMaster });
+    await restartedQueue.runNext();
+    const ready = restartedQueue.get(job.id, c.owner.address, blockedScope.chainId);
+    assert.equal(ready?.state, 'ready');
+    assert.equal(`stream-${job.id}`, releaseJob(blockedScope, 'audio'));
+    const cover = await restarted.pinAsset!(
+      c.cover.files,
+      'cover',
+      { ...c.owner, contentHash: blockedScope.contentHash, keyVersion: blockedScope.keyVersion },
+      signal()
+    );
+    await restarted.pinAsset!(filesFor(metadataFor(c, blockedScope.contentHash, ready!.result!.ref, `${cover}/cover/640.webp`)), 'metadata', c.owner, signal());
+    const settledWrites = c.writes;
+    assert.equal((await restartedQueue.enqueue({ owner: c.owner.address, scope: blockedScope, master: blockedMaster })).id, job.id);
+    assert.equal(c.writes, settledWrites);
+    assert.deepEqual(
+      (
+        await createReleaseAdmission({
+          directory: c.profile.directory,
+          profileSha256: publicationBinding(c.profile).profileSha256,
+          policy: c.profile.releasePolicy!,
+          audio: c.profile.budget
+        }).validate()
+      ).releases.slice(0, 2),
+      before.releases
+    );
+  } finally {
+    await restartedQueue.stop();
+    await restarted.close();
+  }
+});
+
+it('reserves live writer quota before encoding, isolates concurrent drafts and admits the same rejected draft after a refill', async t => {
+  const c = await assetFixture(t, 'registered');
+  const secondOwner = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
+  const originalStatus = c.transport.status.bind(c.transport);
+  let expired = false;
+  let remainingTransactions = 106; // Prior reserve plus all three parts' store and renewal operations.
+  let remainingBytes = 3 * c.profile.budget.maxBytes;
+  let remainingRenewBytes = remainingBytes + c.profile.priorRenewalReserve.bytes;
+  c.transport.status = async signal => {
+    const status = await originalStatus(signal);
+    return {
+      ...status,
+      authorization: { expiresAt: expired ? status.head : status.authorization.expiresAt, remainingTransactions, remainingBytes, remainingRenewBytes }
+    };
+  };
+  const store = await createStreamingPublicationStore(
+    { ...c.options, assetAuthority: async owner => [c.owner, secondOwner].some(a => a.address === owner.address && a.runtimeAddress === owner.runtimeAddress) },
+    c.deps
+  );
+  const queue = queueFor(c, store);
+  const a = Buffer.alloc(64, 61),
+    b = Buffer.alloc(64, 62);
+  const first = { owner: c.owner.address, scope: scopeFor(a, c), master: a };
+  const second = { owner: secondOwner.address, scope: { ...scopeFor(b, c), runtimeAddress: secondOwner.runtimeAddress }, master: b };
+  const ledger = () => readFile(join(c.profile.directory, 'release-admission.json'), 'utf8').then(JSON.parse);
+  await queue.start(false);
+  try {
+    expired = true;
+    await assert.rejects(queue.enqueue(first), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'bulletin-authorization', account: c.profile.account, genesis: c.profile.genesis, minimumExpiryBlock: 1101 }
+    });
+    assert.equal((await ledger()).releases.length, 0);
+    expired = false;
+    const claims = await Promise.allSettled([queue.enqueue(first), queue.enqueue(second)]);
+    assert.equal(claims[0].status, 'fulfilled');
+    assert.equal(claims[1].status, 'rejected');
+    if (claims[1].status === 'rejected')
+      assert.deepEqual(claims[1].reason.capacity, {
+        kind: 'bulletin-quota',
+        account: c.profile.account,
+        genesis: c.profile.genesis,
+        transactions: 96,
+        storageBytes: String(remainingBytes),
+        renewalBytes: String(remainingBytes)
+      });
+    assert.equal((await ledger()).releases.length, 1);
+    assert.equal(c.writes, 0);
+    remainingTransactions += 96;
+    remainingRenewBytes += remainingBytes;
+    remainingBytes *= 2;
+    const retry = await queue.enqueue(second);
+    assert.equal(`stream-${retry.id}`, releaseJob(second.scope, 'audio'));
+    assert.equal((await ledger()).releases.length, 2);
+    assert.equal((await queue.enqueue(second)).id, retry.id);
+    assert.equal(c.writes, 0);
+    c.transport.status = originalStatus;
+    await queue.runNext();
+    await queue.runNext();
+    assert.equal(queue.get(retry.id, second.owner, second.scope.chainId)?.state, 'ready');
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
 });
 
 it('uses an exact extension window for audio, cover and metadata, retains it on restart and refuses a retrospective edit', async t => {
@@ -153,53 +301,57 @@ it('uses an exact extension window for audio, cover and metadata, retains it on 
   await writeFile(file, JSON.stringify(ledger));
   await assert.rejects(createStreamingPublicationStore(c.options, c.deps), /pipeline changed/);
 });
-it('admits another release while this process is actively writing, then serializes both through the same cursor', async t => {
-  const c = await assetFixture(t, true),
-    original = c.transport.store;
-  let release = () => {},
-    entered = () => {},
-    first = true;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
-  const started = new Promise<void>(resolve => {
-    entered = resolve;
-  });
-  c.transport.store = async (...args) => {
-    if (first) {
-      first = false;
-      entered();
-      await gate;
-    }
-    return original(...args);
-  };
-  const store = await createStreamingPublicationStore(c.options, c.deps),
-    queue = queueFor(c, store);
-  await queue.start(false);
-  try {
-    const one = Buffer.alloc(64, 8),
-      two = Buffer.alloc(64, 9);
-    const job = await queue.enqueue({ owner: c.owner.address, scope: scopeFor(one, c), master: one });
-    const publishing = queue.runNext();
-    await started;
-    let next;
+for (const multi of [true, 'registered'] as const) {
+  it(`admits another ${multi === 'registered' ? 'registered-artist' : 'listed-artist'} release while actively writing, then serializes both through the same cursor`, async t => {
+    const c = await assetFixture(t, multi),
+      original = c.transport.store;
+    let release = () => {},
+      entered = () => {},
+      first = true;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const started = new Promise<void>(resolve => {
+      entered = resolve;
+    });
+    c.transport.store = async (...args) => {
+      if (first) {
+        first = false;
+        entered();
+        await gate;
+      }
+      return original(...args);
+    };
+    const store = await createStreamingPublicationStore(c.options, c.deps),
+      queue = queueFor(c, store);
+    await queue.start(false);
     try {
-      next = await queue.enqueue({ owner: c.owner.address, scope: scopeFor(two, c), master: two });
+      const one = Buffer.alloc(64, 8),
+        two = Buffer.alloc(64, 9);
+      const secondOwner = multi === 'registered' ? `0x${'44'.repeat(20)}` : c.owner.address;
+      const secondScope = multi === 'registered' ? { ...scopeFor(two, c), runtimeAddress: `0x${'55'.repeat(20)}` } : scopeFor(two, c);
+      const job = await queue.enqueue({ owner: c.owner.address, scope: scopeFor(one, c), master: one });
+      const publishing = queue.runNext();
+      await started;
+      let next;
+      try {
+        next = await queue.enqueue({ owner: secondOwner, scope: secondScope, master: two });
+      } finally {
+        release();
+      }
+      await publishing;
+      assert(next);
+      assert.equal(queue.get(job.id, c.owner.address, c.policy.scope.chainId)?.state, 'ready');
+      await queue.runNext();
+      assert.equal(queue.get(next.id, secondOwner, c.policy.scope.chainId)?.state, 'ready');
+      assert(c.peak <= 2);
     } finally {
       release();
+      await queue.stop();
+      await store.close();
     }
-    await publishing;
-    assert(next);
-    assert.equal(queue.get(job.id, c.owner.address, c.policy.scope.chainId)?.state, 'ready');
-    await queue.runNext();
-    assert.equal(queue.get(next.id, c.owner.address, c.policy.scope.chainId)?.state, 'ready');
-    assert(c.peak <= 2);
-  } finally {
-    release();
-    await queue.stop();
-    await store.close();
-  }
-});
+  });
+}
 it('serves refill feedback before opening the signer when Bulletin authorization has expired at startup', async t => {
   const c = await assetFixture(t, true);
   const status = c.transport.status.bind(c.transport);

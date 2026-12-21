@@ -17,10 +17,12 @@ const start = (page: Page, layout: 'standard' | 'compact', compatibility = false
     compatibility,
     ahead
   });
+const expectSignal = (page: Page) =>
+  expect.poll(() => page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).signalEvidence())).toMatchObject({ detected: true });
 async function hear(page: Page) {
   await page.getByRole('button', { name: 'Play synthetic audio' }).click();
   await expect.poll(async () => (await snapshot(page)).currentTime).toBeGreaterThan(0.15);
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__compactAudio').power())).toBeGreaterThan(0.01);
+  await expectSignal(page);
   expect(await snapshot(page)).toMatchObject({ paused: false, errors: [], mediaError: null, liveCaptureTracks: 1 });
 }
 const blocked = new WeakMap<Page, string[]>();
@@ -88,10 +90,10 @@ test('compact AAC produces signal and seeks forward and back without a silent cl
   await hear(page);
   await page.evaluate(() => Reflect.get(window, '__compactAudio').seek(18));
   await expect.poll(async () => (await snapshot(page)).currentTime).toBeGreaterThan(18.1);
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__compactAudio').power())).toBeGreaterThan(0.01);
+  await expectSignal(page);
   await page.evaluate(() => Reflect.get(window, '__compactAudio').seek(5));
   await expect.poll(async () => (await snapshot(page)).currentTime).toBeGreaterThan(5.1);
-  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__compactAudio').power())).toBeGreaterThan(0.01);
+  await expectSignal(page);
   expect((await snapshot(page)).firstSignalMs).toBeGreaterThan(0);
 });
 
