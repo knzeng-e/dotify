@@ -1,5 +1,14 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.105 Studio capacity candidate
+
+Reserve **0.1.105** for the [coordinated Studio capacity rollout](studio-autonomous-delivery.md#product-01105-coordinated-capacity-candidate)
+after #551. Publish the standard frozen profile only after reviewing the
+matched custody and edge API image and the writer's finalized quota. The
+current reviewed catalogue fixture has the same public artist/release records
+as the 21 December live read. The [verified 0.1.104 delivery](../backlog/implementation/evidence/product-0.1.104-rollout-2026-12-21.md)
+is the client rollback reference. Device and artist acceptance remain open.
+
 ## Product 0.1.104 merchant qualification candidate
 
 **0.1.104 was published on 21 December 2026** from merged dev `b5f6d36f`
