@@ -21,7 +21,8 @@ Any artist who controls a registered Dotify space can publish without asking an 
 
 ## Artist allowance candidate — 2026-12-19
 
-The candidate developed further on 21 December enforces one base release per
+The [21 December rehearsal](implementation/evidence/studio-artist-capacity-2026-12-21.md)
+enforces one base release per
 verified owner by default, with an optional configured limit. It reserves
 remaining storage and renewal capacity for already admitted drafts plus the
 new release using a finalized writer read. Existing profiles keep their
