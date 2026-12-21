@@ -2,12 +2,14 @@
 
 ## Product 0.1.104 merchant qualification candidate
 
-Reserve **0.1.104** for the merchant compatibility check merged in #548 after
-the artist-month and CASH reconciliation rehearsals (#546 and #547). Build the
-standard frozen Product DevNet profile from the reviewed release commit. The
-previous 0.1.103 delivery remains the reference for rollback. Record the exact
-source SHA, Bulletin storage CID and DotNS executable version after publication
-before starting the [merchant compatibility check](#merchant-cash-compatibility-check).
+**0.1.104 was published on 21 December 2026** from merged dev `b5f6d36f`
+for the merchant compatibility check merged in #548 after the artist-month and
+CASH reconciliation rehearsals (#546 and #547). The [verified rollout](../backlog/implementation/evidence/product-0.1.104-rollout-2026-12-21.md)
+records the exact source, finalized Bulletin and DotNS identities, public CAR
+checks, renewed storage quota and retained 0.1.103 rollback artifact. Physical
+Host observation records an unavailable merchant lookup on iOS 0.10.0 (25) /
+Runtime 0.31.0, bound to the exact published source by the copied app details. Use the standard
+frozen Product DevNet profile.
 
 The public API snapshot captured on 20 December contains one release and two
 artists. The API reports a fresh catalogue with a two-block index lag. Its

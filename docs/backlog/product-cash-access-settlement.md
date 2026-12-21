@@ -39,6 +39,9 @@ The candidate tests recovery, replay, expiry and current-release access.
 Live receipt/beneficiary verification, authoritative entitlement issuance,
 renewal, actual settlement and refund responsibilities remain open.
 
-The [merchant compatibility check](../operations/product-devnet-deployment.md#merchant-cash-compatibility-check)
-is the next #406 qualification of the CoinPayment interface declared in the
-pinned SDK. A purse lookup result alone cannot authorize paid listening.
+The [merchant compatibility observation](implementation/evidence/product-0.1.104-rollout-2026-12-21.md#physical-host-observation-21-december)
+reports `unsupported` on iOS 0.10.0 (25) / Runtime 0.31.0, bound to 0.1.104
+source `b5f6d36f`. Live CASH access
+and subscriptions remain no-go on that target. A supported merchant read would
+qualify only that operation; independently verified receipts, canonical
+entitlements and royalty accounting remain necessary.

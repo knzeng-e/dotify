@@ -1,5 +1,15 @@
 # Publication, listening reliability and CASH — execution order
 
+## Merchant Host qualification result — 2026-12-21
+
+[Product 0.1.104 is delivered](evidence/product-0.1.104-rollout-2026-12-21.md).
+The owner's iOS 0.10.0 (25) / Runtime 0.31.0 observation reports the ordinary
+payment-status lookup recognized and merchant purse lookup unavailable. The
+copied build identity matches the published source `b5f6d36f`. #406/#408 retain their live CASH
+qualification gates. Publication, playback and conservation remain independent readiness work
+while waiting for a compatible merchant Host; a separately approved
+direct gift still requires visible recipient/units and independent receipt proof.
+
 ## CASH subscription research selected — 2026-12-19
 
 The owner selected [#408](../product-cash-access-settlement.md) for the next

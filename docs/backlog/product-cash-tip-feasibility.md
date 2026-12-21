@@ -1,5 +1,16 @@
 # Product CASH work-tip feasibility
 
+## Merchant lookup unavailable on iOS, 2026-12-21
+
+The [0.1.104 delivery and physical observation](implementation/evidence/product-0.1.104-rollout-2026-12-21.md#physical-host-observation-21-december)
+records a recognized payment-status lookup and `unsupported` merchant purse
+lookup on Polkadot App 0.10.0 (25), iOS / Runtime 0.31.0. The copied app
+details bind the observation to 0.1.104 and published source `b5f6d36f`. Merchant cheque, clearing and subscription support remain
+unqualified on this Host. Keep CASH settlement disabled; requalify merchant
+lookup after a relevant Host/SDK change or on another supported physical Host.
+A separate direct gift still needs recipient-confirming consent and independent
+receipt proof before any funded rehearsal.
+
 ## Merchant Host lookup candidate, 2026-12-19
 
 After #546 and #547 merged in tested `357cf62f`, the next
