@@ -11,6 +11,7 @@ describe('release allowance feedback', () => {
 
     expect(feedback.title).toBe('Your artist release allowance is full');
     expect(feedback.message).toContain('Keep this draft');
+    expect(feedback.facts?.[0]?.copyValue).toContain('Dotify artist release allowance request');
     expect(feedback.facts?.[0]?.copyValue).toContain('Audio fingerprint: 0xaudio');
     expect(publicationCapacityFeedback(global, release).title).toBe('New release slots are full');
   });

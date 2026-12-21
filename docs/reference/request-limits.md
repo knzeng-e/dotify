@@ -56,4 +56,7 @@ its owner-scoped status. Refill details contain only a public Bulletin account,
 network genesis, and a finalized minimum expiry or shortfall. Byte counts are
 decimal strings. If the shortfall covers only the retained renewal reserve,
 `retainedOnly` is true. The slot response gives no Bulletin grant details.
+`kind: release-slots` with optional `scope: artist` identifies an owner-level
+allowance rather than the shared slot limit. A new registered-artist claim
+requires a finalized quota check for its whole release and outstanding claims.
 See [resume after a capacity stop](../operations/bulletin-artist-publication.md#resume-after-a-capacity-stop).

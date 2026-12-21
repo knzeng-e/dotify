@@ -86,6 +86,50 @@ it('inspects without changes, then grants one exact new release while preserving
   await assert.rejects(restarted.check({ ...scope('44'), keyVersion: 'dotify-content-key-v3' }), PublicationAdmissionError);
 });
 
+it('binds a registered artist extension to the exact owner and scope without changing the existing profile', async t => {
+  const c = await assetFixture(t, 'registered');
+  const options = {
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget
+  };
+  const original = createReleaseAdmission(options);
+  const secondOwner = `0x${'99'.repeat(20)}`;
+  await original.claim(scope('11'), 'audio', '', c.owner.address);
+  await assert.rejects(original.claim(scope('22'), 'audio', '', c.owner.address), { capacity: { kind: 'release-slots', scope: 'artist' } });
+  const before = await original.validate();
+  const request = {
+    schema: 'dotify.bulletin.release-extension.v1',
+    profileFile: c.profileFile,
+    queue: c.queue,
+    expectedProfileSha256: options.profileSha256,
+    expectedAdmissionSha256: admissionDigest(before),
+    owner: c.owner.address,
+    scope: scope('22')
+  };
+  const profileBytes = await readFile(c.profileFile);
+  await assert.rejects(
+    extendBulletinAdmission({ ...request, writeWindow: { concurrency: 4, maxInFlightBytes: 1024 * 1024 } }, true),
+    /existing publication profile/
+  );
+  await extendBulletinAdmission(request, true);
+  assert.deepEqual(await readFile(c.profileFile), profileBytes);
+  const restarted = createReleaseAdmission(options);
+  await assert.rejects(restarted.check(request.scope, secondOwner), PublicationAdmissionError);
+  await assert.rejects(restarted.claim(request.scope, 'audio', '', secondOwner), PublicationAdmissionError);
+  assert.equal(await restarted.claim(request.scope, 'audio', '', c.owner.address), releaseJob(request.scope, 'audio'));
+  await assert.rejects(restarted.check(scope('33'), c.owner.address), { capacity: { kind: 'release-slots', scope: 'artist' } });
+  await restarted.claim({ ...scope('44'), runtimeAddress: `0x${'aa'.repeat(20)}` }, 'audio', '', secondOwner);
+  assert.equal((await restarted.validate()).releases.length, 3);
+  const state = await restarted.validate();
+  await save(c.profile.directory, 'release-admission.json', {
+    ...state,
+    releases: state.releases.map(entry => (entry.scope.contentHash === request.scope.contentHash ? { ...entry, owner: secondOwner } : entry))
+  });
+  await assert.rejects(restarted.validate(), /extension owner changed/);
+});
+
 it('never refunds or grants again on replay, changed fingerprints or an existing admitted identity', async t => {
   const c = await fixture(t);
   for (const changed of [

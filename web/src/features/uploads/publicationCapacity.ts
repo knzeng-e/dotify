@@ -62,23 +62,24 @@ export function publicationCapacityFeedback(
         title: error.message,
         message: 'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.'
       };
+    const artistAllowance = capacity.scope === 'artist';
+    const requestLabel = artistAllowance ? 'Artist release allowance request' : 'Release slot request';
     return {
       title: error.message,
-      message:
-        capacity.scope === 'artist'
-          ? 'Ask the Dotify operator to review the release allowance for your artist account. Keep this draft to retry after capacity is granted.'
-          : 'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.',
+      message: artistAllowance
+        ? 'Ask the Dotify operator to review the release allowance for your artist account. Keep this draft to retry after capacity is granted.'
+        : 'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.',
       technicalFacts: [
         { label: 'Artist space', value: release.runtimeAddress ?? 'Unavailable', code: true },
         { label: 'Audio fingerprint', value: release.contentHash, code: true }
       ],
       facts: [
         {
-          label: 'Release slot request',
+          label: requestLabel,
           value: 'Artist space and audio fingerprint',
-          copyLabel: 'Copy release slot request',
+          copyLabel: artistAllowance ? 'Copy artist release allowance request' : 'Copy release slot request',
           copyValue: [
-            'Dotify release slot request',
+            artistAllowance ? 'Dotify artist release allowance request' : 'Dotify release slot request',
             `Artist space: ${release.runtimeAddress ?? 'Unavailable'}`,
             `Audio fingerprint: ${release.contentHash}`
           ].join('\n')

@@ -184,3 +184,26 @@ it('reserves one complete release per verified owner across concurrent claims, r
   });
   await assert.rejects(restarted.validate(), /artist cap/);
 });
+
+it('keeps already-admitted legacy registered claims while bounding future claims without a profile rewrite', async t => {
+  const c = await assetFixture(t, 'registered');
+  const options = {
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget
+  };
+  const profileBytes = await readFile(c.profileFile);
+  const legacy = {
+    schema: 'dotify.bulletin.release-admission.v1',
+    profileSha256: options.profileSha256,
+    releases: [scope('11'), scope('22')].map(scope => ({ owner: c.owner.address, scope, audio: releaseJob(scope, 'audio') }))
+  };
+  await save(c.profile.directory, 'release-admission.json', legacy);
+  const admission = createReleaseAdmission(options);
+  assert.deepEqual(await admission.validate(), legacy);
+  await admission.claim(scope('11'), 'cover', 'cover-one', c.owner.address);
+  await admission.claim(scope('22'), 'metadata', 'metadata-two', c.owner.address);
+  await assert.rejects(admission.check(scope('33'), c.owner.address), { capacity: { kind: 'release-slots', scope: 'artist' } });
+  assert.deepEqual(await readFile(c.profileFile), profileBytes);
+});

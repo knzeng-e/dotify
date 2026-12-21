@@ -650,9 +650,10 @@ installation or startup action. Ordinary media still refuses original archives.
 For a fresh Studio profile, the
 [registered-artist admission mode](bulletin-fresh-development.md#select-artist-admission)
 uses canonical ownership to admit new artists automatically. Keep the global
-release budget and Bulletin allowance sized for the same cohort. The optional
-per-artist release limit is defined in that profile reference and requires
-reviewed preparation before activation.
+release budget and Bulletin allowance sized for the same cohort. The
+per-artist release limit and existing-profile behavior are defined in that
+profile reference. The candidate uses the current v6 binding and requires
+reviewed code rollout rather than a new key domain or a profile rewrite.
 
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
 The [8 December publisher activation](studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026)

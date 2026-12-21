@@ -21,14 +21,21 @@ Any artist who controls a registered Dotify space can publish without asking an 
 
 ## Artist allowance candidate — 2026-12-19
 
+The candidate developed further on 21 December enforces one base release per
+verified owner by default, with an optional configured limit. It reserves
+remaining storage and renewal capacity for already admitted drafts plus the
+new release using a finalized writer read. Existing profiles keep their
+binding and historical claims. Synthetic integration exercises two unlisted
+owners concurrently, an exhausted artist allowance, a stopped-writer exact
+extension, completion and retry of the same draft, as well as an expired or
+insufficient Bulletin authorization and recovery after a refill.
+
 The [registered-artist profile](../operations/bulletin-fresh-development.md#select-artist-admission)
-can bound complete release claims per verified owner as well as globally.
-The reservation is durable across restart and shared by all runtimes of that
-owner. Synthetic publication exercises two unlisted owners: the first reaches
-its allowance, the second completes audio, cover and metadata, and the first
-can retry its existing claim. Studio displays the artist-specific exhaustion
-and keeps its draft. An approved allowance extension for an existing profile,
-actual writer grant recovery, live artist approval and device playback remain
-open. The deployed v6 profile is unchanged.
+explains the reservation; the [Studio procedure](../operations/bulletin-artist-publication.md#resume-after-a-capacity-stop)
+explains the distinct refill/extension feedback. The shared writer's grant and
+exact extensions remain operator actions. Live rollout on the existing v6
+profile, two real artists, actual grant recovery, artist approvals, catalogue
+readback and device playback remain open. No live storage operation follows
+from these tests.
 
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.

@@ -27,7 +27,7 @@ export function createPapiMediaTransport({
   identity: BulletinStoreIdentity;
   signer?: Pick<BulletinSigner, 'account' | 'createTransaction'> | null;
   budget: { maxBytes: number; maxTransactions: number; minimumLifetimeBlocks?: number };
-  reserved?: { transactions: number; bytes: number };
+  reserved?: { transactions: number; bytes: number; storageBytes?: number };
   timings?: PublicationTimings;
 }) {
   identity = { ...identity };
@@ -140,7 +140,12 @@ export function createPapiMediaTransport({
   const raw = timings ? timedBulletinTransport(base, timings) : base;
   const floor = { ...reserved };
   assert.ok(
-    Number.isSafeInteger(floor.transactions) && floor.transactions >= 0 && Number.isSafeInteger(floor.bytes) && floor.bytes >= 0,
+    Number.isSafeInteger(floor.transactions) &&
+      floor.transactions >= 0 &&
+      Number.isSafeInteger(floor.bytes) &&
+      floor.bytes >= 0 &&
+      Number.isSafeInteger(floor.storageBytes ?? 0) &&
+      (floor.storageBytes ?? 0) >= 0,
     'Invalid renewal reserve'
   );
   const transport: BulletinMediaTransport = {
@@ -150,8 +155,17 @@ export function createPapiMediaTransport({
       requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + minimumLifetimeBlocks + 1);
       const tx = status.authorization.remainingTransactions - floor.transactions;
       const bytes = BigInt(status.authorization.remainingRenewBytes) - BigInt(floor.bytes);
-      requireBulletinQuota(identity, -tx, 0n, -bytes, { retainedOnly: true });
-      return { ...status, authorization: { ...status.authorization, remainingTransactions: tx, remainingRenewBytes: bytes } };
+      const storage = BigInt(status.authorization.remainingBytes) - BigInt(floor.storageBytes ?? 0);
+      requireBulletinQuota(identity, -tx, -storage, -bytes, floor.storageBytes === undefined ? { retainedOnly: true } : undefined);
+      return {
+        ...status,
+        authorization: {
+          ...status.authorization,
+          remainingTransactions: tx,
+          remainingRenewBytes: bytes,
+          ...(floor.storageBytes !== undefined && { remainingBytes: storage })
+        }
+      };
     }
   };
   return {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compactNumber } from '@polkadot-api/substrate-bindings';
 import { createBulletinRpcTransport, BULLETIN_RECEIPT_BLOCK_MAX, type BulletinRpc } from './bulletinTransport.js';
+import { createPapiMediaTransport } from './bulletinPapiTransport.js';
 import { bulletinBytes, bulletinHex, verifyBulletinSubmission } from './bulletinReceipt.js';
 import { fixture, codecs, proof, rpcFixture } from './bulletinTransport.fixture.js';
 import { createBulletinProofCache, BULLETIN_PROOF_CACHE_BYTES, type BulletinProofBlock } from './bulletinProofCache.js';
@@ -23,6 +24,35 @@ test('a finalized missing authorization returns refill details for the configure
     code: 'STREAMING_PUBLICATION_CAPACITY',
     capacity: { ...fixture.identity, kind: 'bulletin-authorization', minimumExpiryBlock: f.state.head + 251 }
   });
+});
+
+test('writer status reserves other drafts’ store bytes as well as operations and renewal before signing', async () => {
+  const f = rpcFixture();
+  const client = {
+    _request: (method: string, params: unknown[]) => f.request(method, params, signal()),
+    destroy() {},
+    getUnsafeApi() {
+      throw new Error('Read only');
+    }
+  } as unknown as Parameters<typeof createPapiMediaTransport>[0]['client'];
+  const budget = { maxTransactions: 16, maxBytes: 1024 * 1024 };
+  const session = createPapiMediaTransport({ client, identity: fixture.identity, budget, reserved: { transactions: 100, bytes: 500, storageBytes: 1000 } });
+  const status = await session.transport.status(signal());
+  assert.equal(status.authorization.remainingTransactions, 190);
+  assert.equal(status.authorization.remainingBytes, 19998000n);
+  assert.equal(status.authorization.remainingRenewBytes, 19997500n);
+  session.close();
+  const exhausted = createPapiMediaTransport({
+    client,
+    identity: fixture.identity,
+    budget,
+    reserved: { transactions: 100, bytes: 500, storageBytes: 20000000 }
+  });
+  await assert.rejects(exhausted.transport.status(signal()), {
+    code: 'STREAMING_PUBLICATION_CAPACITY',
+    capacity: { ...fixture.identity, kind: 'bulletin-quota', transactions: 0, storageBytes: '1000', renewalBytes: '0' }
+  });
+  exhausted.close();
 });
 
 test('completed block proof reuse still refreshes canonical mapping, retention and each nonce query', async () => {

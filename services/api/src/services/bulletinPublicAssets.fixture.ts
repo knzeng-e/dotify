@@ -130,7 +130,7 @@ export async function assetFixture(
       }
     }
   };
-  const reserves: Array<{ transactions: number; bytes: number }> = [];
+  const reserves: Array<{ transactions: number; bytes: number; storageBytes?: number }> = [];
   const deps: PublisherDependencies = {
     loadSigner: async () => ({
       account: profile.account,

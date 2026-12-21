@@ -48,8 +48,8 @@ version in the real vault and historical key inventory.
   and verifies that the artist runtime belongs to it before the publisher
   reserves capacity. Each release claim records that verified owner. A new
   profile can include `registeredArtists.maxReleasesPerArtist` (a positive
-  integer up to `releasePolicy.maxReleases`) to limit complete release
-  reservations per verified owner, across all their runtimes. Choose the
+  integer up to `releasePolicy.maxReleases`). The limit defaults to one new
+  complete release per verified owner, across all their runtimes. Choose the
   limit alongside the global budget and the expected artist cohort.
 
 Both modes share the reviewed release count and aggregate byte and operation
@@ -59,16 +59,31 @@ profile with capacity for multiple releases to exercise the full flow. The
 initializer leaves runtime creation to the ordinary wallet flow.
 
 Each artist reservation covers audio, cover, metadata and their configured
-retry/renewal envelope. A preflight consumes no slot. The first durable claim
-charges the whole release, including unfinished or abandoned drafts. The same
-owner can resume that claim after reaching the artist limit. Studio distinguishes
-exhausted artist capacity from the shared publisher limit and preserves the
-draft fingerprint for an operator request. A Bulletin grant refill still belongs
-to the configured writer. Increasing the configured artist allowance requires
-a reviewed profile-change procedure, which this candidate does not provide.
+retry/renewal envelope. Before the first durable claim the candidate reads
+finalized writer authorization and both byte counters. It reserves the full
+new release plus the remaining budgets of every unfinished admitted part,
+actual renewal costs for ready parts and `priorRenewalReserve`. Concurrent
+claims share an atomic admission tail. While storage is in progress, the last
+stable inventory may conservatively overestimate the remaining work. The
+writer reserves the other admitted parts during each storage session and
+rechecks actual graph, quota, retention and nonce evidence before submitting.
+A quota read failure or shortfall leaves no new claim. Reservations are local
+to the sole configured publisher; an external writer must be excluded.
+
+The first durable claim charges the whole release, including unfinished or
+abandoned drafts. The same owner can resume that claim after reaching the
+artist limit. Studio distinguishes exhausted artist capacity from the shared
+publisher limit and preserves the draft fingerprint for an operator request.
+A Bulletin grant refill belongs to the configured writer. An operator can add
+one reviewed release for its exact owner and scope through the
+[stopped-writer extension procedure](bulletin-artist-publication.md#prepare-an-exact-release-allowance-extension).
+The extension neither changes other artists' limits nor grants on-chain quota.
+
 Existing profiles without the optional field retain their original digest and
-shared allocation. The policy is bound to the private queue and inventory, so
-editing an installed profile in place fails the binding check.
+all historical claims, including multiple claims by the same owner. The
+candidate applies the default one-release limit to subsequent base claims.
+The profile remains bound to the private queue and inventory. Editing it in
+place fails the binding check.
 
 Keep `seedFile` at its existing installed path outside the new destination. This
 is the Bulletin/DotNS signer, different from the new content-encryption master.

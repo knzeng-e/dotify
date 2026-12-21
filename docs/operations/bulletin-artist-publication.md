@@ -40,10 +40,11 @@ release details** follows once both uploads have settled.
   to choose the refill for that network. The shortfall is a minimum at the
   observed block for the current step. If it only restores the reserve for
   earlier releases, recheck the new release after replenishing the reserve.
-- For **New release slots are full**, share the artist space and audio
-  fingerprint in the release slot request with the Dotify operator. Follow the
-  reviewed admission procedure for that profile. A Bulletin account refill
-  cannot add a Dotify slot.
+- For **Your artist release allowance is full**, keep the same draft and copy
+  its artist allowance request. For **New release slots are full**, copy the
+  shared slot request. Both contain the artist space and audio fingerprint.
+  The operator can review an [exact extension](#prepare-an-exact-release-allowance-extension)
+  for the owner and draft. A Bulletin account refill cannot add a Dotify slot.
 - For a **temporary upload limit**, keep the draft open and retry after the
   upload window releases capacity.
 
@@ -387,7 +388,13 @@ remove locks or alter the request just to bypass refusal.
 
 The report states one additional **whole original per-release allowance**, not
 an observed-use estimate or live quota verification. The original base slots
-remain separate; the grant is usable only by its exact eligible scope. Capture
+remain separate; the grant is usable only by its exact eligible scope. In the
+registered-artist candidate, confirm the owner against the canonical directory
+before approving the request. The extension binds that owner to the new exact
+source; ordinary runtime ownership approval is still required on retry. It
+overrides the base artist limit for that draft alone and uses the existing
+standard layout and write window. New registered-artist claims still require
+finalized writer quota for the complete reservation. Capture
 before/after private hashes and the coherent snapshot under the normal rollout
 procedure. Refresh account-sharing writer exclusion, finalized nonce/quota,
 authorization expiry and all prior retention obligations before activation.
