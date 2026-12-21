@@ -7,6 +7,7 @@ import { registerAudioGain, forgetAudioGain, attachAudioNormalization, normalize
 import { pauseHostAudio, resumeHostAudioOutput, releaseHostAudioOutput } from '../../src/features/player/hostAudioOutput';
 import { audioOutputObservations } from '../../src/features/player/audioOutputLifecycle';
 import type { StreamingScope } from '../../src/features/catalog/streamingFormat';
+import { syntheticTone } from './synthetic-audio-signal';
 
 type Layout = 'standard' | 'compact';
 type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlayback>[0]['onMetric']>>[0];
@@ -34,6 +35,7 @@ let url: string | undefined;
 let progressive = false;
 let startedAt = 0;
 let firstSignalMs: number | null = null;
+let lastSignal = syntheticTone(new Float32Array(), 48_000);
 let probe: AudioContext | undefined;
 let analyser: AnalyserNode | undefined;
 let samples: Float32Array | undefined;
@@ -61,6 +63,7 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
   metrics.length = 0;
   errors.length = 0;
   firstSignalMs = null;
+  lastSignal = syntheticTone(new Float32Array(), 48_000);
   startedAt = performance.now();
   owner = new AbortController();
   const graph = fixture.graphs[layout];
@@ -102,9 +105,15 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
 function power(meter = analyser) {
   if (!meter || !samples) return 0;
   meter.getFloatTimeDomainData(samples);
-  const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-  if (rms > 0.01 && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
-  return rms;
+  return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
+}
+function signalEvidence() {
+  if (analyser && samples && probe) {
+    analyser.getFloatTimeDomainData(samples);
+    lastSignal = syntheticTone(samples, probe.sampleRate);
+    if (lastSignal.detected && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
+  } else lastSignal = syntheticTone(new Float32Array(), 48_000);
+  return lastSignal;
 }
 async function connectGuest() {
   const capture = normalizedAudioCapture(audio);
@@ -189,7 +198,7 @@ export const harness = {
           .map(row => ({ type: row.type, energy: row.totalAudioEnergy, level: row.audioLevel, sent: row.packetsSent, received: row.packetsReceived }))
       )
     ),
-  power,
+  signalEvidence,
   pause: () => pauseHostAudio(audio),
   guestPower: () => power(guestAnalyser),
   seek: (seconds: number) => {
@@ -201,6 +210,7 @@ export const harness = {
     errors,
     progressive,
     firstSignalMs,
+    signalEvidence: lastSignal,
     currentTime: audio.currentTime,
     paused: audio.paused,
     ended: audio.ended,
@@ -215,6 +225,7 @@ export const harness = {
     // Both clocks can run while one graph emits no measurable samples.
     sourceOutput: audioOutputObservations(),
     probeState: probe?.state ?? null,
+    probeSampleRate: probe?.sampleRate ?? null,
     guestState: guestContext?.state ?? null,
     guestPlaying: guestAudio ? !guestAudio.paused : null
   }),
