@@ -3,8 +3,8 @@
 Product 0.1.104 is published on `dotify-test01.dot` from merged `dev`
 `b5f6d36fc4e3f9156842948260589fce8760b0b5` ([#549](https://github.com/knzeng-e/dotify/pull/549)).
 The standard frozen profile exposes the explicit read-only CoinPayment check
-from #548. Physical Host acceptance and live CASH access/settlement remain
-open under [#406](../../product-cash-tip-feasibility.md) and
+from #548. The iOS Host observation below establishes an unavailable merchant lookup.
+Live CASH access/settlement remain open under [#406](../../product-cash-tip-feasibility.md) and
 [#408](../../product-cash-access-settlement.md).
 
 ## Candidate and validation
@@ -23,7 +23,8 @@ open under [#406](../../product-cash-tip-feasibility.md) and
   was queued, and the [merged dev quality gates](https://github.com/knzeng-e/dotify/actions/runs/50695121310)
   were still running at publication. The owner authorized delivery after the
   local exact-source checks and the evaluated PR tree. No GitHub signing
-  authority was used.
+  authority was used. The merged quality gates and exact-source unsigned
+  candidate workflow both subsequently completed successfully.
 
 ## Authorized storage and domain publication
 
@@ -91,12 +92,33 @@ separately approved rollback. This rollout updates the Product executable and
 its name records. The API, signal, artist runtimes and musical media were not
 redeployed. The standard profile activates no direct CASH trial.
 
-## Physical Host gate
+## Physical Host observation, 21 December
 
-On the named physical Host, reopen Dotify and check the identity in About.
-Run the explicit [merchant compatibility check](../../../operations/product-devnet-deployment.md#merchant-cash-compatibility-check)
-and record the Host name/version, runtime and displayed result. Confirm the
-ordinary payment-status control remains available. A successful read qualifies
-only that read; independent recipient receipts, actual payment and canonical
-entitlement/royalty settlement still require their own evidence. This delivery
-has no physical Host acceptance result yet.
+The owner supplied an About Dotify screenshot and copied app details from
+Polkadot App 0.10.0 (25), iOS, reporting Host Runtime 0.31.0. The copied report
+identifies Dotify Product 0.1.104, clean build
+`b5f6d36fc4e3f9156842948260589fce8760b0b5`, matching the deployed source. It
+also reports the selected managed progressive AAC path, which identifies the
+reader but is not an audible playback observation. The screenshot shows the ordinary payment
+status lookup recognized for an unused reference and the merchant check button
+available. In the same session, the owner explicitly ran the merchant check
+and reported `Merchant purse lookup is unavailable in this Host.` The screenshot
+and copied details are retained privately.
+
+The [CoinPayment probe](../../../../web/src/features/productHost/coinPaymentProbe.ts)
+maps the displayed sentence to `unsupported`. That classification covers a
+missing SDK reader/method or a top-level `Unsupported` response. The displayed
+result cannot distinguish these causes. It is separate from the V1
+`UserAgentCapabilityUnavailable` result. The ordinary payment-status check is
+recognized; the merchant read is unavailable on the observed target.
+
+**No-go for live CASH artist subscriptions and purchases on this Host.** The
+[TrUAPI Explorer](https://paritytech.github.io/trinity-user-agents/) documents the
+CoinPayment protocol surface. Installed Host support still needs a successful
+read on an identified compatible Host. Recheck when there is a relevant Host
+or SDK implementation change, or on another supported physical Host. The
+separate [direct gift rehearsal](../../../operations/product-devnet-deployment.md#direct-cash-rehearsal)
+still requires explicit consent with visible recipient and units, independent
+recipient receipt and separate authorization. It cannot certify paid access,
+beneficiary splits or subscription settlement. No purse, payment, refund or
+entitlement was created during this observation.
