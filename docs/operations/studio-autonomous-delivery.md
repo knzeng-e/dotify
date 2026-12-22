@@ -1,5 +1,43 @@
 # Prepare the autonomous Studio delivery
 
+## Product 0.1.105 coordinated capacity candidate
+
+Select tested merged #551 for the matched custody/API/Web/Product rollout under
+[#523](../backlog/studio-publication-capacity.md). Preserve the existing v6
+registered-artist publisher binding, queue, key domain and admitted scopes.
+The [21 December preflight](../backlog/implementation/evidence/studio-0.1.105-preflight-2026-12-21.md)
+records the actual current machines, one existing reservation, both Bulletin
+accounts and the proposed capacity envelope. No live maintenance or grant is
+implied by preparing this candidate.
+
+1. Build the exact reviewed source and record an immutable API image digest,
+   Web build and standard frozen Product 0.1.105 executable. The client
+   identifies artist allowance, shared slot and writer quota failures.
+2. Recheck the private publisher binding, synchronized owner/cursor, queue,
+   writer exclusion, permanent nonce history and finalized authorization.
+   Take the provider snapshot before stopping the same custody machine. Do
+   not initialize an empty generation or change the prior renewal reserve.
+3. With separately approved maintenance and a scoped grant if needed, switch
+   custody and both public edge API replicas to the same reviewed image.
+   Verify the existing v6 key mapping, catalogue, readiness and actual
+   admission feedback. A grant shortfall must leave public read paths usable.
+4. Release matching Web and Product clients. Re-read the distinct Product
+   upload pool grant before the DotNS publication. Verify both executable
+   records and public CAR bytes. Retain the exact 0.1.104 Product rollback
+   artifact and previous server image.
+5. Reconcile the existing reserved draft with its owner before real testing.
+   Prefer resuming it and admitting a second verified owner to the remaining
+   base slot. Exercise owner-limit refusal and grant one exact additional
+   draft only with the writer stopped. If the original draft is unavailable,
+   preserve its reservation and document the extra approved exact extension
+   needed for a second new owner. Confirm wallet approval, independent
+   catalogue identity and audible solo/Room playback on named devices.
+
+A previous custody image may refuse a registered-artist extension recorded by
+#551. Once an extension is committed, keep compatible custody code and all
+state, or suspend new publication during rollback. Client rollback remains
+separate. No older profile, queue or vault snapshot may overwrite later state.
+
 ## Registered-artist admission activated on 8 December 2026
 
 Product 0.1.95 and the three server machines now use the Studio admission

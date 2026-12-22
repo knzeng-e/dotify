@@ -655,6 +655,10 @@ per-artist release limit and existing-profile behavior are defined in that
 profile reference. The candidate uses the current v6 binding and requires
 reviewed code rollout rather than a new key domain or a profile rewrite.
 
+The [0.1.105 coordinated candidate](studio-autonomous-delivery.md#product-01105-coordinated-capacity-candidate)
+uses the existing v6 binding and requires a matched API/custody/Web/Product
+rollout with separately reviewed storage capacity and preservation of history.
+
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
 The [8 December publisher activation](studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026)
 binds those paths to v6 on custody and both public API edges. Future server
