@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { openSheetHistory } from '../app/sheetHistory';
 
@@ -11,7 +11,7 @@ type DialogProps = {
   dismissible?: boolean;
   historyDismiss?: boolean;
   labelledBy: string;
-  initialFocus?: 'dialog' | 'first';
+  initialFocus?: 'dialog' | 'first' | RefObject<HTMLElement>;
   onClose?: () => void;
   open?: boolean;
   size?: 'compact' | 'default' | 'wide';
@@ -79,7 +79,10 @@ export function Dialog({
       if (dialog.contains(document.activeElement)) return;
       dialog.scrollTop = 0;
       const focusable = getFocusableElements(dialog);
-      (initialFocus === 'dialog' ? dialog : (focusable[0] ?? dialog)).focus({ preventScroll: true });
+      // A field can request focus here, after we have captured the opener.
+      const requested = typeof initialFocus === 'object' ? initialFocus.current : null;
+      const first = requested && focusable.includes(requested) ? requested : focusable[0];
+      (initialFocus === 'dialog' ? dialog : (first ?? dialog)).focus({ preventScroll: true });
     });
 
     function handleKeyDown(event: KeyboardEvent) {

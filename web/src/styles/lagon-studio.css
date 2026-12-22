@@ -37,6 +37,11 @@ html[data-dotify-preview='lagon'] :is(.artist-claim-kicker, .artist-console .stu
   .artist-console .console-tabs button[aria-selected='true'], .dashboard-metrics > div:first-child dd) {
   color: var(--lagon-mint);
 }
+/* Native WebKit menus otherwise extend the page at large text sizes. */
+html[data-dotify-preview='lagon'] .contribution-policy select.field {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 html[data-dotify-preview='lagon'] .artist-console .studio-publish:enabled {
   background: linear-gradient(165deg, #acfff2, var(--lagon-mint) 48%, #49d9c8);
   color: #05262d;

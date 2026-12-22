@@ -1,5 +1,5 @@
 import { ArrowRight, Disc3, Headphones, Radio, Users, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Dialog } from './Dialog';
 import { CoverImage } from './CoverImage';
 import { AvatarStack, roomPresenceNames } from './Presence';
@@ -36,6 +36,7 @@ export function JoinRoomModal({
   onRetry,
   onClose
 }: JoinRoomModalProps) {
+  const entryField = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
   const isJoining = sessionAction === 'joining';
   const isResolving = thresholdState === 'resolving';
@@ -102,7 +103,13 @@ export function JoinRoomModal({
             : 'Paste a room code or link.';
 
   return (
-    <Dialog className='join-room-modal' labelledBy='join-room-title' describedBy='join-room-description' onClose={onClose}>
+    <Dialog
+      className='join-room-modal'
+      labelledBy='join-room-title'
+      describedBy='join-room-description'
+      initialFocus={allowAutomaticFocus ? entryField : 'first'}
+      onClose={onClose}
+    >
       <div className='modal-header'>
         <div className='modal-icon'>{isThreshold ? <Radio size={20} /> : <Headphones size={20} />}</div>
         <button className='modal-close' type='button' onClick={onClose} aria-label='Close'>
@@ -152,7 +159,7 @@ export function JoinRoomModal({
               placeholder='e.g. Alex'
               maxLength={32}
               autoComplete='nickname'
-              autoFocus={hasPrefilledCode && allowAutomaticFocus}
+              ref={hasPrefilledCode ? entryField : undefined}
             />
           </>
         )}
@@ -175,7 +182,7 @@ export function JoinRoomModal({
               aria-describedby={invalid ? 'join-room-code-error' : undefined}
               spellCheck={false}
               autoComplete='off'
-              autoFocus={!hasPrefilledCode && allowAutomaticFocus}
+              ref={hasPrefilledCode ? undefined : entryField}
             />
             {invalid && (
               <p id='join-room-code-error' role='alert'>
