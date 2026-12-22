@@ -1746,15 +1746,15 @@ export function useCatalog(deps: UseCatalogDeps) {
       if (superseded()) return [];
       const allTracks = runtimeCatalogs
         .flatMap(result => result.tracks)
-        .map(track => {
-          const latest = confirmedPolicies.current.get(track.id);
-          return latest && snapshot.get(track.id) !== latest ? withReleasePolicy(track, latest) : track;
-        })
         .sort((left, right) => {
           if (left.registeredAtBlock !== right.registeredAtBlock) {
             return right.registeredAtBlock - left.registeredAtBlock;
           }
           return left.title.localeCompare(right.title);
+        })
+        .map(track => {
+          const latest = confirmedPolicies.current.get(track.id);
+          return latest && snapshot.get(track.id) !== latest ? withReleasePolicy(track, latest) : track;
         });
       const nextCatalog = allTracks.filter(track => track.active !== false);
 
