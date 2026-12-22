@@ -11,7 +11,6 @@ async function capture(page: Page, name: string) {
     await document.fonts.ready;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     window.scrollTo({ top: 0, behavior: 'instant' });
-    await Promise.all(Array.from(document.images).map(image => image.decode().catch(() => {})));
   });
   // Room geometry follows the visual viewport on the next animation frame.
   // Wait for that layout after resizing instead of photographing a stale width.
@@ -23,7 +22,33 @@ async function capture(page: Page, name: string) {
       })
     )
     .toBe(true);
+  // The mounted views also contain offscreen, lazy images. Waiting for all
+  // of them can outlast the track and put a different release in the photo.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Array.from(document.images)
+          .filter(image => {
+            const rect = image.getBoundingClientRect();
+            return (
+              rect.width &&
+              rect.height &&
+              rect.bottom > 0 &&
+              rect.top < innerHeight &&
+              rect.left < innerWidth &&
+              rect.right > 0 &&
+              (!image.complete || !image.naturalWidth)
+            );
+          })
+          .map(image => image.alt)
+      )
+    )
+    .toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  if (name === 'room-desktop' || name === 'room-mobile') {
+    await expect(page.getByRole('button', { name: 'Pause for me' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Riverlight', exact: true })).toBeVisible();
+  }
   await page.screenshot({ path: path.join(output, `${name}.jpg`), type: 'jpeg', quality: 85, animations: 'disabled' });
 }
 
@@ -31,6 +56,14 @@ async function seed(context: BrowserContext) {
   // Local mock delivery for synthetic, content-addressed artwork; no pinning.
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
+    // Give Studio its Paseo currency label locally. No other RPC method is supported.
+    if (url.origin === 'https://eth-rpc-testnet.polkadot.io') {
+      const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      const input = route.request().postDataJSON();
+      if (input?.method !== 'eth_chainId') return route.abort();
+      return route.fulfill({ headers, json: { jsonrpc: '2.0', id: input.id, result: '0x' + (420420417).toString(16) } });
+    }
     const cover = covers.find(item => url.pathname === `/ipfs/${item.cid}` || url.hostname.startsWith(`${item.cid}.`));
     if (cover) return route.fulfill({ contentType: 'image/svg+xml', body: cover.body, headers: { 'access-control-allow-origin': '*' } });
     return url.hostname === '127.0.0.1' || url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
@@ -48,7 +81,7 @@ async function openRoom(page: Page, title: string, nickname: string, name: strin
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
   await page.getByRole('button', { name: `Select ${title}`, exact: true }).click();
   await page.getByLabel('Your name or nickname', { exact: true }).fill(nickname);
-  await page.locator('summary').filter({ hasText: 'Name your room' }).click();
+  await page.getByRole('dialog', { name: 'Open a room' }).getByText('Add a short invitation', { exact: true }).click();
   await page.getByLabel('Room name', { exact: false }).fill(name);
   await page.getByLabel('A short invitation', { exact: false }).fill('Come share a discovery. Stay for the conversation.');
   await page.getByRole('radio', { name: visibility, exact: true }).check();
@@ -85,14 +118,28 @@ test('capture current documentation surfaces with disclosed local demo data', as
     const code = await openRoom(host, 'Riverlight', 'Mina', 'Riverlight sessions', 'Everyone');
     const guest = await guestContext.newPage();
     await joinRoom(guest, code, 'Alex');
-    await guest.getByLabel('Message the room').fill('This feels like a good place to start.');
+    await expect
+      .poll(
+        () =>
+          guest.evaluate(() =>
+            Array.from(document.querySelectorAll('audio')).some(
+              audio =>
+                !audio.paused &&
+                audio.srcObject instanceof MediaStream &&
+                audio.srcObject.getAudioTracks().some(track => track.readyState === 'live' && track.enabled && !track.muted)
+            )
+          ),
+        { timeout: 15_000 }
+      )
+      .toBe(true);
+    await guest.getByLabel('Message the room').fill('Where did you record that sound of water?');
     await guest.getByRole('button', { name: 'Send message' }).click();
-    await expect(host.getByRole('log')).toContainText('This feels like a good place to start.');
+    await expect(host.getByRole('log')).toContainText('Where did you record that sound of water?');
     await host.bringToFront();
     await host.setViewportSize({ width: 1440, height: 1400 });
-    await host.getByLabel('Message the room').fill('Welcome! What are you listening to today?');
+    await host.getByLabel('Message the room').fill('At the ferry stop, just before the first boat.');
     await host.getByRole('button', { name: 'Send message' }).click();
-    await expect(guest.getByRole('log')).toContainText('Welcome! What are you listening to today?');
+    await expect(guest.getByRole('log')).toContainText('At the ferry stop, just before the first boat.');
     await expect(host.getByLabel('Message the room')).toHaveValue('');
     await guest.bringToFront();
     await capture(guest, 'room-desktop');
@@ -124,6 +171,8 @@ test('capture current documentation surfaces with disclosed local demo data', as
       }
     }
     await host.bringToFront();
+    // Refresh the emulated fix after the chat and additional joins.
+    await context.setGeolocation({ latitude: 0.392, longitude: 9.454, accuracy: 100 });
     await host.getByRole('button', { name: 'Rooms', exact: true }).click();
     const radar = host.getByRole('region', { name: 'Room galaxy', exact: true });
     await expect(radar.getByRole('button', { name: /^Inspect / }), await radar.innerText()).toHaveCount(3, { timeout: 20_000 });
@@ -135,6 +184,11 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await host.getByRole('tab', { name: 'Releases', exact: true }).click();
     await expect(host.getByText('Riverlight', { exact: true }).first()).toBeVisible();
     await capture(host, 'artist-desktop');
+    await host.getByRole('button', { name: 'Manage rights', exact: true }).click();
+    await expect(host.getByRole('combobox', { name: 'Access mode', exact: true })).toHaveValue('free');
+    await expect(host.getByRole('spinbutton', { name: 'Price PAS', exact: true })).toBeDisabled();
+    await expect(host.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
+    await capture(host, 'rights-desktop');
     await writeFile(
       path.join(output, 'capture.json'),
       JSON.stringify(
@@ -144,7 +198,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
           profile: 'web/playwright.docs.config.ts',
           capturedAt: new Date().toISOString(),
           browser: browser.version(),
-          surfaces: ['music-desktop', 'rooms-desktop', 'room-desktop', 'room-mobile', 'artist-desktop'],
+          surfaces: ['music-desktop', 'rooms-desktop', 'room-desktop', 'room-mobile', 'artist-desktop', 'rights-desktop'],
           galaxy: { rooms: 3, connectedSessions: [2, 3, 1], visibility: ['Worldwide', 'Worldwide', 'Nearby'] },
           data: 'Local synthetic releases, artwork, accounts and participants; not live activity.',
           validation: 'Visual documentation only, not native Product or pilot acceptance.'
