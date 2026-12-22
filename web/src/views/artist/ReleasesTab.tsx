@@ -1,3 +1,4 @@
+import { parseExactEvmAmount } from '../../features/runtime/nativePrice';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -24,6 +25,7 @@ type ReleasesTabProps = {
   onUpdateReleaseAccessMode: (track: CatalogTrack, accessMode: AccessMode, priceDot: string, personhoodLevel: PersonhoodLevel) => void;
   onSetReleaseActive: (track: CatalogTrack, active: boolean) => void;
   releaseActionId: string | null;
+  checkReleaseUpdate?: (trackId: string) => (() => void) | null;
   nativePaymentSymbol: string;
   earnings: ReleaseEarnings[];
   earningsKnown: boolean;
@@ -47,6 +49,7 @@ export function ReleasesTab({
   onUpdateReleaseAccessMode,
   onSetReleaseActive,
   releaseActionId,
+  checkReleaseUpdate,
   nativePaymentSymbol,
   earnings,
   earningsKnown,
@@ -64,25 +67,40 @@ export function ReleasesTab({
   const [draftPriceDot, setDraftPriceDot] = useState(selectedRelease?.priceDot ?? '0');
   const [draftPersonhoodLevel, setDraftPersonhoodLevel] = useState<PersonhoodLevel>(selectedRelease?.personhoodLevel ?? 'DIM1');
 
+  const currentMode = selectedRelease?.accessMode;
+  const currentPrice = selectedRelease?.priceDot;
+  const currentLevel = selectedRelease?.personhoodLevel;
   useEffect(() => {
-    if (!selectedRelease) return;
-    setDraftAccessMode(selectedRelease.accessMode);
-    setDraftPriceDot(selectedRelease.priceDot);
-    setDraftPersonhoodLevel(selectedRelease.personhoodLevel);
-  }, [selectedRelease]);
+    if (!currentMode) return;
+    setDraftAccessMode(currentMode);
+    setDraftPriceDot(currentPrice ?? '0');
+    setDraftPersonhoodLevel(currentLevel ?? 'DIM1');
+  }, [selectedRelease?.id, currentMode, currentPrice, currentLevel]);
 
   const selectedReleaseActive = selectedRelease?.active !== false;
   const accessActionId = selectedRelease ? `${selectedRelease.id}:access` : '';
   const activeActionId = selectedRelease ? `${selectedRelease.id}:active` : '';
   const isAccessBusy = releaseActionId === accessActionId;
   const isActiveBusy = releaseActionId === activeActionId;
-  const isBusy = Boolean(releaseActionId);
+  const retryUpdate = selectedRelease && checkReleaseUpdate?.(selectedRelease.id);
+  const isBusy = Boolean(releaseActionId || retryUpdate);
+  let price = 0n;
+  let priceChanged = false;
+  if (draftAccessMode === 'classic') {
+    try {
+      price = parseExactEvmAmount(draftPriceDot);
+      priceChanged = price !== (selectedRelease?.pricePlanck ?? parseExactEvmAmount(currentPrice ?? '0'));
+    } catch {
+      // Invalid or rounded amounts cannot reach the wallet.
+    }
+  }
+  const validPrice = draftAccessMode !== 'classic' || price > 0n;
   const hasPolicyChanges =
     Boolean(selectedRelease) &&
     (draftAccessMode !== selectedRelease.accessMode ||
-      draftPriceDot.trim() !== selectedRelease.priceDot ||
-      draftPersonhoodLevel !== selectedRelease.personhoodLevel);
-  const canSavePolicy = Boolean(selectedRelease && selectedReleaseActive && hasPolicyChanges && !isBusy);
+      (draftAccessMode === 'classic' && priceChanged) ||
+      (draftAccessMode === 'human-free' && draftPersonhoodLevel !== selectedRelease.personhoodLevel));
+  const canSavePolicy = Boolean(selectedRelease && selectedReleaseActive && validPrice && hasPolicyChanges && !isBusy);
 
   function handleAccessSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -195,7 +213,7 @@ export function ReleasesTab({
                   className='secondary-action compact-action'
                   type='button'
                   onClick={() => onOpenTrack(selectedRelease)}
-                  disabled={!selectedReleaseActive}
+                  disabled={!selectedReleaseActive || isBusy}
                 >
                   <Play size={15} fill='currentColor' />
                   Open track
@@ -220,6 +238,14 @@ export function ReleasesTab({
             </div>
           </div>
 
+          {retryUpdate && (
+            <div className='release-split-note' role='status'>
+              <p>Update not yet confirmed. Check again to see the latest settings. No new signature is needed.</p>
+              <button type='button' className='secondary-action compact-action' disabled={Boolean(releaseActionId)} onClick={retryUpdate}>
+                Check update
+              </button>
+            </div>
+          )}
           {mode === 'rights' && <RightsWorksheet key={selectedRelease.id} track={selectedRelease} />}
 
           {mode === 'releases' && (
@@ -282,8 +308,9 @@ export function ReleasesTab({
                   className='field'
                   type='number'
                   min='0'
-                  step='0.0001'
-                  value={draftPriceDot}
+                  step='any'
+                  value={draftAccessMode === 'classic' ? draftPriceDot : '0'}
+                  aria-invalid={!validPrice}
                   onChange={event => setDraftPriceDot(event.target.value)}
                   disabled={draftAccessMode !== 'classic' || !selectedReleaseActive || isBusy}
                 />
@@ -300,6 +327,7 @@ export function ReleasesTab({
                   <option value='DIM2'>Extended verification</option>
                 </select>
               </label>
+              {!validPrice && <small role='status'>Enter a positive price in the network’s supported precision.</small>}
               <button className='primary-action compact-action' type='submit' disabled={!canSavePolicy}>
                 <Save size={15} />
                 {isAccessBusy ? 'Saving' : 'Save access'}

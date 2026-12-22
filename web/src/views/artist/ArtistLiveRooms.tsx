@@ -1,21 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Headphones, Radio, Users, X } from 'lucide-react';
-import { useSessionContext, useWalletContext, useCatalogContext } from '../../app/providers';
+import { useSessionContext, useWalletContext, useCatalogContext, useNavigation } from '../../app/providers';
 import { Dialog } from '../../components/Dialog';
 import { CoverImage } from '../../components/CoverImage';
 import type { CatalogTrack, OpenRoom } from '../../shared/types';
 import { artistLiveRooms, liveRoomState } from '../../features/artist-studio/liveRooms';
 import { useArtistRoomActivity } from '../../features/artist-studio/useArtistRoomActivity';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
-import { normalizeRoomCode } from '../../shared/utils/format';
+import { invalidRoomInvitation, roomInvitationCode } from '../../features/rooms/roomInvitation';
 
 export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; runtime: string | null }) {
   const session = useSessionContext();
+  const { navigateToView } = useNavigation();
   const wallet = useWalletContext();
   const catalog = useCatalogContext();
   const activity = useArtistRoomActivity(runtime);
   const [visit, setVisit] = useState<OpenRoom | null>(null);
   const [invitation, setInvitation] = useState('');
+  const [invalidInvitation, setInvalidInvitation] = useState(false);
   const [invitedRoomId, setInvitedRoomId] = useState('');
   const [announce, setAnnounce] = useState(false);
   const [name, setName] = useState('');
@@ -28,7 +30,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
   useLayoutEffect(() => {
     attemptRef.current++;
     setJoining(false);
-  }, [visit, invitedRoomId, artistAccount, artistSigner, walletMethod, wallet.expectedChainId]);
+  }, [visit, invitedRoomId, artistAccount, artistSigner, walletMethod, wallet.expectedChainId, session.roomId, session.sessionAction]);
   useEffect(
     () => () => {
       attemptRef.current++;
@@ -45,7 +47,9 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
     setInvitedRoomId('');
   }
   async function enter() {
-    if (!targetRoomId || !online || !name.trim() || joining) return;
+    // A join leaves the old Room even when the new invitation fails.
+    // Keep exits on the player, where the host can explicitly confirm them.
+    if (session.roomId || session.sessionAction !== 'idle' || !targetRoomId || !online || !name.trim() || joining) return;
     const attempt = ++attemptRef.current;
     const identity = wallet.connectedWallet;
     setJoining(true);
@@ -112,8 +116,12 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
         className='room-action-form'
         onSubmit={event => {
           event.preventDefault();
-          const code = normalizeRoomCode(invitation);
-          if (!/^[A-Z2-9]{6}$/.test(code)) return;
+          if (!online) return;
+          const code = roomInvitationCode(invitation, Boolean(session.roomId));
+          if (!code) {
+            setInvalidInvitation(true);
+            return;
+          }
           setVisit(null);
           setInvitedRoomId(code);
           setAnnounce(false);
@@ -127,15 +135,25 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
             id='artist-room-invitation'
             className='field room-action-field'
             value={invitation}
-            onChange={event => setInvitation(event.target.value)}
+            onChange={event => {
+              setInvalidInvitation(false);
+              setInvitation(event.target.value);
+            }}
             placeholder='Paste a room code or link'
-            maxLength={200}
+            aria-invalid={invalidInvitation}
+            aria-describedby={invalidInvitation ? 'artist-room-invitation-error' : undefined}
+            spellCheck={false}
             autoComplete='off'
           />
-          <button className='secondary-action' type='submit' disabled={!online || !/^[A-Z2-9]{6}$/.test(normalizeRoomCode(invitation))}>
+          <button className='secondary-action' type='submit' disabled={!online || !invitation.trim()}>
             Join
           </button>
         </div>
+        {invalidInvitation && (
+          <p id='artist-room-invitation-error' role='alert'>
+            {invalidRoomInvitation}
+          </p>
+        )}
       </form>
       {!online ? (
         <p role='status'>Live updates are unavailable. Reconnecting…</p>
@@ -176,7 +194,29 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
           ))}
         </div>
       )}
-      {(visit || invitedRoomId) && (
+      {(visit || invitedRoomId) && session.roomId && (
+        <Dialog historyDismiss labelledBy='artist-room-active-title' describedBy='artist-room-active-help' size='compact' onClose={closeVisit}>
+          <div className='modal-copy'>
+            <h2 id='artist-room-active-title'>{targetRoomId === session.roomId ? 'You’re already in this room' : 'Your room is still open'}</h2>
+            <p id='artist-room-active-help'>
+              {targetRoomId === session.roomId
+                ? 'Return to the player to continue listening.'
+                : session.mode === 'host'
+                  ? 'To visit another room, close yours in the player first. Closing ends the room for everyone.'
+                  : 'To visit another room, leave your current one in the player first. Everyone else can keep listening.'}
+            </p>
+          </div>
+          <div className='modal-actions'>
+            <button type='button' className='secondary-action' onClick={closeVisit}>
+              Stay in Studio
+            </button>
+            <button type='button' className='primary-action' onClick={() => navigateToView('player')}>
+              Return to my room
+            </button>
+          </div>
+        </Dialog>
+      )}
+      {(visit || invitedRoomId) && !session.roomId && (
         <Dialog historyDismiss labelledBy='artist-visit-title' size='compact' onClose={closeVisit}>
           <div className='modal-header'>
             <h2 id='artist-visit-title'>Drop into the room</h2>
@@ -216,14 +256,19 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
               </small>
             </span>
           </label>
-          {session.roomId && session.roomId !== targetRoomId && (
-            <p>{session.mode === 'host' ? 'Joining will close the room you are hosting.' : 'Joining will leave your current room.'}</p>
-          )}
           {error && <p role='alert'>{error}</p>}
           <button
             type='button'
             className='primary-action'
-            disabled={joining || !name.trim() || !online || !targetRoomId || currentVisit?.room.isFull || currentVisit?.room.hostConnected === false}
+            disabled={
+              joining ||
+              session.sessionAction !== 'idle' ||
+              !name.trim() ||
+              !online ||
+              !targetRoomId ||
+              currentVisit?.room.isFull ||
+              currentVisit?.room.hostConnected === false
+            }
             onClick={enter}
           >
             {joining ? 'Verifying your artist account…' : 'Join'}

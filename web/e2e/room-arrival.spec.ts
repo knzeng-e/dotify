@@ -28,7 +28,12 @@ for (const width of [390, 1440]) {
     // regardless of whether discovery is empty or active.
     await expect(page.getByText('Room signal online', { exact: true })).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath(`room-arrival-${width}.png`), fullPage: true });
-    await code.fill('ABC123');
+    await code.fill('https://muzinga.netlify.app/#/rooms/ABC123extra');
+    await sheet.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(code).toHaveAttribute('aria-invalid', 'true');
+    await expect(sheet.getByRole('alert')).toBeVisible();
+    await code.fill(width === 390 ? 'https://muzinga.netlify.app/#/rooms/ABC234' : 'ABC123');
+    await expect(code).toHaveAttribute('aria-invalid', 'false');
     await sheet.getByRole('button', { name: 'Join', exact: true }).click();
     await expect(page.getByLabel('Your name or nickname')).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

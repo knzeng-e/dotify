@@ -20,6 +20,10 @@ for (const width of [320, 390, 768, 1440]) {
     await expect(audio).toHaveJSProperty('paused', false);
     const original = await audio.elementHandle();
     const start = await audio.evaluate(element => element.currentTime);
+    const favorite = page.locator('.player-track-heading .favorite-action');
+    await expect(favorite).toHaveAccessibleName('Favorite E2E Public Room Track on this device');
+    await favorite.click();
+    await expect(favorite).toHaveAttribute('aria-pressed', 'true');
     const invite = page.locator('.solo-room-invite button');
     await expect(invite).toHaveCSS('border-radius', '19px');
     await expect(page.locator('.transport-play')).toHaveCSS('color', 'rgb(5, 38, 45)');
@@ -32,6 +36,12 @@ for (const width of [320, 390, 768, 1440]) {
     if (width <= 768) await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
     else await page.locator('.topbar').getByRole('button', { name: 'Music', exact: true }).click();
     await expect(page.locator('.player-dock-play')).toBeVisible();
+    const dockFavorite = page.locator('.player-dock .favorite-action');
+    await expect(dockFavorite).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('html')).not.toHaveAttribute('data-player-motion', 'close');
+    await page.screenshot({ path: testInfo.outputPath('favorite-dock.png'), animations: 'disabled' });
+    await dockFavorite.click();
+    await expect(dockFavorite).toHaveAttribute('aria-pressed', 'false');
     await credit.locator('.lucide-eye').click();
     const artwork = page.getByRole('dialog', { name: 'Le fil' });
     await expect(artwork).toBeVisible();

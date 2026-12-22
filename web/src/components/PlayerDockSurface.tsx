@@ -18,6 +18,7 @@ export function PlayerDockSurface({ onStartRoom }: { onStartRoom?: () => void })
   return (
     <PlayerDock
       track={track}
+      catalogTracks={catalog.catalogTracks}
       trackInfo={catalog.trackInfo}
       playback={playback}
       mode={session.mode}

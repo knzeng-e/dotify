@@ -66,6 +66,12 @@ test('room release discovery follows the live track without leaving or requestin
     await testInfo.attach('room-system-artwork', { body: artworkBytes, contentType: 'image/png' });
     await expect.poll(async () => (await readMediaSessionProbe(host)).album).toBe('Dotify');
 
+    const favorite = guest.locator('.player-track-heading .favorite-action');
+    await expect(favorite).toHaveAccessibleName(`Favorite ${PUBLIC_TITLE} on this device`);
+    await favorite.click();
+    await expect(favorite).toHaveAttribute('aria-pressed', 'true');
+    await expect(host.locator('.player-track-heading .favorite-action')).toHaveAttribute('aria-pressed', 'false');
+    await expectRemoteAudioPlaying(guest);
     await guest.screenshot({ path: testInfo.outputPath('room-discovery-entry-mobile.png'), fullPage: true, animations: 'disabled' });
     await host.getByRole('button', { name: 'About this release', exact: true }).click();
     await expect(host.getByRole('dialog')).toContainText(PUBLIC_TITLE);
@@ -82,6 +88,8 @@ test('room release discovery follows the live track without leaving or requestin
     expect((await readMediaSessionProbe(host)).actions).not.toContain('seekbackward');
     await host.evaluate(() => Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.nexttrack({ action: 'nexttrack' }));
     await expect(guest.locator('.track-copy h2')).not.toHaveText(PUBLIC_TITLE);
+    // The sequence-only next release is absent from the guest's catalogue.
+    await expect(favorite).toHaveCount(0);
     await expect(guest.getByRole('dialog').locator('h2')).toHaveText(await guest.locator('.track-copy h2').innerText());
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
     await expectRemoteAudioPlaying(guest);

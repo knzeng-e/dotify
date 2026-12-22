@@ -1,6 +1,5 @@
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { TrackOptionsDialog } from '../components/TrackOptionsDialog';
-import { FavoritesProvider } from '../features/catalog/Favorites';
 import { DiscoverySearch, useDiscoverySearch } from '../components/DiscoverySearch';
 import { roomPreparationFailureCopy } from '../features/player/roomPreparationFailure';
 import { isManagedAudioUrl } from '../features/catalog/streamingMediaSource';
@@ -15,7 +14,7 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // shell (see ArtistPortalView); App switches between the two.
 
 import { Link as LinkIcon, Plus, Radio, Search } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
 import { AuraBackground } from '../components/AuraBackground';
@@ -37,22 +36,15 @@ import { RoomsView } from './RoomsView';
 import { YouView } from './YouView';
 import { ArtistProfileView } from './ArtistProfileView';
 
-import {
-  useCatalogContext,
-  useSessionContext,
-  usePlaybackContext,
-  useNavigation,
-  useWalletContext,
-  useUiFeedback,
-  useReleaseForm,
-  useArtistStudio
-} from '../app/providers';
+import { useCatalogContext, useSessionContext, useNavigation, useWalletContext, useUiFeedback, useReleaseForm, useArtistStudio } from '../app/providers';
+import { useLibraryPlayback } from '../app/providers/LibraryPlayback';
 import { NAV_ITEMS } from '../app/navigation';
 import { catalogTrackToTrackInfo, isTrackManagedByArtist } from '../features/catalog/trackModel';
 import { getStoredDisplayName, isChosenDisplayName } from '../features/identity/walletIdentity';
 import { isProductionReadinessPanelEnabled } from '../features/observability/productionReadiness';
 import { requiresExplicitProductRoomEntry, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
+import { roomInvitationCode } from '../features/rooms/roomInvitation';
 import { getInitialRoomCode } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
 import { deriveSupportSummary } from '../features/wallet/supportSummary';
@@ -67,7 +59,7 @@ const apiConfigured = Boolean((import.meta.env.VITE_DOTIFY_API_URL as string | u
 export function ListenerShell() {
   const catalog = useCatalogContext();
   const session = useSessionContext();
-  const { playback, openTrack, prepareLocalStream, requestRoomExit, exitConfirmedRoomForSwitch } = usePlaybackContext();
+  const { playback, openTrack, prepareLocalStream, requestRoomExit, exitConfirmedRoomForSwitch } = useLibraryPlayback();
   const {
     activeView,
     publicArtistName,
@@ -121,7 +113,7 @@ export function ListenerShell() {
   const roomId = session.roomId;
   const setSessionDisplayName = session.setDisplayName;
   const initialRoomCode = getInitialRoomCode();
-  const targetRoomCode = initialRoomCode || normalizeRoomCode(session.joinCode);
+  const targetRoomCode = !roomId && initialRoomCode ? initialRoomCode : joinRoomOpen && roomInvitationCode(session.joinCode, Boolean(roomId));
   const thresholdRoom = session.openRooms.find(room => room.roomId === targetRoomCode);
   const explicitProductRoomEntry = requiresExplicitProductRoomEntry();
   const thresholdState = resolveRoomEntryState({
@@ -333,11 +325,6 @@ export function ListenerShell() {
     session.joinRoom(pendingJoin.to, { displayName: pendingJoin.alias });
   }, [activeIdentityAddress, pendingJoin, roomId, session, switchRoom]);
 
-  function handleJoinSession(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    handleJoinRoomRequest(session.joinCode, true);
-  }
-
   // Shared navigation model: rendered as a bottom tab bar on mobile and a
   // collapsible left rail on desktop.
   function handleNavSelect(view: View) {
@@ -349,310 +336,309 @@ export function ListenerShell() {
   const roomShellRef = useRoomViewport(roomFocused);
 
   return (
-    <FavoritesProvider>
-      <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
-        {pilotEnabled && <p className='sr-only'>Rehearsal only. Manage simulated funds under You.</p>}
-        <AuraBackground />
-        <a className='skip-link' href='#main-content'>
-          Skip to content
-        </a>
-        <TopBar brandHref='#main-content' brandAriaLabel='Dotify home' onBrandClick={() => handleNavSelect('listen')} navAriaLabel='Primary navigation'>
-          <DesktopNav items={navItems} activeView={activeView} />
-          {lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms') && (
-            <div className='lagon-shortcuts'>
-              <button type='button' aria-label='Search music' aria-keyshortcuts='/' onClick={() => search.setOpen(true)}>
-                <Search size={18} aria-hidden='true' />
-                <span>Search</span>
-              </button>
-              {activeView === 'listen' &&
-                (featured || roomId) &&
-                (roomId ? (
-                  <button type='button' aria-label='My room' onClick={() => navigateToView('player')}>
-                    <Radio size={18} aria-hidden='true' />
-                    <span>My room</span>
-                  </button>
-                ) : (
-                  <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
-                    <Plus size={18} aria-hidden='true' />
-                    <span>Open a room</span>
-                  </button>
-                ))}
-            </div>
-          )}
-        </TopBar>
-        {search.open && (
-          <DiscoverySearch
-            rooms={liveRooms}
-            tracks={catalog.catalogTracks}
-            onJoin={handleJoinRoomRequest}
-            onTrack={showOptions}
-            onArtist={handleOpenArtistProfile}
-            onClose={() => search.setOpen(false)}
-          />
+    <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
+      {pilotEnabled && <p className='sr-only'>Rehearsal only. Manage simulated funds under You.</p>}
+      <AuraBackground />
+      <a className='skip-link' href='#main-content'>
+        Skip to content
+      </a>
+      <TopBar brandHref='#main-content' brandAriaLabel='Dotify home' onBrandClick={() => handleNavSelect('listen')} navAriaLabel='Primary navigation'>
+        <DesktopNav items={navItems} activeView={activeView} />
+        {lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms') && (
+          <div className='lagon-shortcuts'>
+            <button type='button' aria-label='Search music' aria-keyshortcuts='/' onClick={() => search.setOpen(true)}>
+              <Search size={18} aria-hidden='true' />
+              <span>Search</span>
+            </button>
+            {activeView === 'listen' &&
+              (featured || roomId) &&
+              (roomId ? (
+                <button type='button' aria-label='My room' onClick={() => navigateToView('player')}>
+                  <Radio size={18} aria-hidden='true' />
+                  <span>My room</span>
+                </button>
+              ) : (
+                <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
+                  <Plus size={18} aria-hidden='true' />
+                  <span>Open a room</span>
+                </button>
+              ))}
+          </div>
         )}
+      </TopBar>
+      {search.open && (
+        <DiscoverySearch
+          rooms={liveRooms}
+          tracks={catalog.catalogTracks}
+          onJoin={handleJoinRoomRequest}
+          onTrack={showOptions}
+          onArtist={handleOpenArtistProfile}
+          onClose={() => search.setOpen(false)}
+        />
+      )}
 
-        {options && (
-          <TrackOptionsDialog
-            key={options.id}
-            track={options}
-            catalog={catalog.catalogTracks}
-            rooms={liveRooms}
-            guest={isRoomGuest}
-            inRoom={!!roomId}
-            access={options.active !== false && (options.accessMode === 'free' || catalog.catalogAccessByTrackId[options.id] === true)}
-            symbol={nativePaymentSymbol}
-            onClose={() => setOptionsId(null)}
-            onListen={() => {
-              setOptionsId(null);
-              if (isRoomGuest) setInspectedRoomTrack(options);
-              else handlePlayTrack(options);
-            }}
-            onRoom={() => {
-              setOptionsId(null);
-              handleOpenArtistRoom(options);
-            }}
-            onJoin={id => {
-              setOptionsId(null);
-              handleJoinRoomFromProfile(id);
-            }}
-          />
-        )}
-        {inspectedRoomTrack && isRoomGuest && (
-          <RoomReleaseDialog
-            track={inspectedRoomTrack}
-            hostName={session.hostName}
-            nativePaymentSymbol={nativePaymentSymbol}
-            onClose={() => setInspectedRoomTrack(null)}
-            onLeaveAndOpen={() => {
-              setInspectedRoomTrack(null);
-              requestRoomExit({
-                onConfirm: () => {
-                  pendingSoloTrackRef.current = inspectedRoomTrack;
-                }
-              });
-            }}
-          />
-        )}
-        {switchRoom && switchRoom.from === roomId && switchRoom.identity === activeIdentityAddress && (
-          <RoomSwitchDialog
-            choice={switchRoom}
-            rooms={liveRooms}
-            hosting={!isRoomGuest}
-            busy={session.sessionAction !== 'idle' || session.socketStatus !== 'online'}
-            onCancel={() => setSwitchRoom(null)}
-            onConfirm={() => {
-              setPendingJoin({ to: switchRoom.to, alias: switchRoom.alias, identity: activeIdentityAddress });
-              setSwitchRoom(null);
-              exitConfirmedRoomForSwitch();
-            }}
-          />
-        )}
-        <AccountWalletModal />
+      {options && (
+        <TrackOptionsDialog
+          key={options.id}
+          track={options}
+          catalog={catalog.catalogTracks}
+          rooms={liveRooms}
+          guest={isRoomGuest}
+          inRoom={!!roomId}
+          access={options.active !== false && (options.accessMode === 'free' || catalog.catalogAccessByTrackId[options.id] === true)}
+          symbol={nativePaymentSymbol}
+          onClose={() => setOptionsId(null)}
+          onListen={() => {
+            setOptionsId(null);
+            if (isRoomGuest) setInspectedRoomTrack(options);
+            else handlePlayTrack(options);
+          }}
+          onRoom={() => {
+            setOptionsId(null);
+            handleOpenArtistRoom(options);
+          }}
+          onJoin={id => {
+            setOptionsId(null);
+            handleJoinRoomFromProfile(id);
+          }}
+        />
+      )}
+      {inspectedRoomTrack && isRoomGuest && (
+        <RoomReleaseDialog
+          track={inspectedRoomTrack}
+          hostName={session.hostName}
+          nativePaymentSymbol={nativePaymentSymbol}
+          onClose={() => setInspectedRoomTrack(null)}
+          onLeaveAndOpen={() => {
+            setInspectedRoomTrack(null);
+            requestRoomExit({
+              onConfirm: () => {
+                pendingSoloTrackRef.current = inspectedRoomTrack;
+              }
+            });
+          }}
+        />
+      )}
+      {switchRoom && switchRoom.from === roomId && switchRoom.identity === activeIdentityAddress && (
+        <RoomSwitchDialog
+          choice={switchRoom}
+          rooms={liveRooms}
+          hosting={!isRoomGuest}
+          busy={session.sessionAction !== 'idle' || session.socketStatus !== 'online'}
+          onCancel={() => setSwitchRoom(null)}
+          onConfirm={() => {
+            setPendingJoin({ to: switchRoom.to, alias: switchRoom.alias, identity: activeIdentityAddress });
+            setSwitchRoom(null);
+            exitConfirmedRoomForSwitch();
+          }}
+        />
+      )}
+      <AccountWalletModal />
 
-        <div className='app-content'>
-          <main className={`content content-${activeView}`} id='main-content'>
-            {publicArtistName ? (
-              <ArtistProfileView
-                key={artistTrackId ?? publicArtistName}
-                socketStatus={session.socketStatus}
-                artistName={publicArtistName}
-                artistTrackId={artistTrackId}
-                catalogTracks={catalog.catalogTracks}
-                openRooms={liveRooms}
-                catalogAccessByTrackId={catalog.catalogAccessByTrackId}
-                nativePaymentSymbol={nativePaymentSymbol}
-                onBack={closeArtistProfile}
-                backLabel={artistReturnLabel}
-                onOpenTrack={handleInspectTrack}
-                onPlayTrack={handlePlayTrack}
-                onTrackIntent={catalog.prefetchTrackAudio}
-                roomGuest={isRoomGuest}
-                inRoom={!!roomId}
-                onOpenArtistRoom={handleOpenArtistRoom}
-                onJoinRoom={handleJoinRoomFromProfile}
-              />
-            ) : (
-              <>
-                {activeView === 'listen' && (
-                  <ListenView
-                    onOptions={showOptions}
-                    currentRoomId={session.roomId || undefined}
-                    joining={session.sessionAction === 'joining'}
-                    recentTrackIds={playback.recentTrackIds}
-                    onClearRecent={playback.clearRecentPlays}
-                    catalogTracks={catalog.catalogTracks}
-                    catalogStatus={catalog.catalogStatus}
-                    openRooms={liveRooms}
-                    journey={catalogJourney}
-                    selectedTrackId={catalog.trackInfo ? catalog.selectedTrackId : ''}
-                    catalogAccessByTrackId={catalog.catalogAccessByTrackId}
-                    nativePaymentSymbol={nativePaymentSymbol}
-                    onOpenTrack={handleInspectTrack}
-                    onPlayTrack={handlePlayTrack}
-                    onTrackIntent={catalog.prefetchTrackAudio}
-                    roomGuest={isRoomGuest}
-                    onOpenArtist={handleOpenArtistProfile}
-                    onJoinRoom={handleJoinRoomRequest}
-                    onBrowseRooms={() => handleNavSelect('rooms')}
-                    onStartRoom={showCreateRoom}
-                  />
-                )}
+      <div className='app-content'>
+        <main className={`content content-${activeView}`} id='main-content'>
+          {publicArtistName ? (
+            <ArtistProfileView
+              key={artistTrackId ?? publicArtistName}
+              socketStatus={session.socketStatus}
+              artistName={publicArtistName}
+              artistTrackId={artistTrackId}
+              catalogTracks={catalog.catalogTracks}
+              openRooms={liveRooms}
+              catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+              nativePaymentSymbol={nativePaymentSymbol}
+              onBack={closeArtistProfile}
+              backLabel={artistReturnLabel}
+              onOpenTrack={handleInspectTrack}
+              onPlayTrack={handlePlayTrack}
+              onTrackIntent={catalog.prefetchTrackAudio}
+              roomGuest={isRoomGuest}
+              inRoom={!!roomId}
+              onOpenArtistRoom={handleOpenArtistRoom}
+              onJoinRoom={handleJoinRoomFromProfile}
+            />
+          ) : (
+            <>
+              {activeView === 'listen' && (
+                <ListenView
+                  onOptions={showOptions}
+                  currentRoomId={session.roomId || undefined}
+                  joining={session.sessionAction === 'joining'}
+                  recentTrackIds={playback.recentTrackIds}
+                  onClearRecent={playback.clearRecentPlays}
+                  catalogTracks={catalog.catalogTracks}
+                  catalogStatus={catalog.catalogStatus}
+                  openRooms={liveRooms}
+                  journey={catalogJourney}
+                  selectedTrackId={catalog.trackInfo ? catalog.selectedTrackId : ''}
+                  catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+                  nativePaymentSymbol={nativePaymentSymbol}
+                  onOpenTrack={handleInspectTrack}
+                  onPlayTrack={handlePlayTrack}
+                  onTrackIntent={catalog.prefetchTrackAudio}
+                  roomGuest={isRoomGuest}
+                  onOpenArtist={handleOpenArtistProfile}
+                  onJoinRoom={handleJoinRoomRequest}
+                  onBrowseRooms={() => handleNavSelect('rooms')}
+                  onStartRoom={showCreateRoom}
+                />
+              )}
 
-                {activeView === 'player' && <PlayerView onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
+              {activeView === 'player' && <PlayerView onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
 
-                {activeView === 'rooms' && (
-                  <RoomsView
-                    discovery={discovery}
-                    joinCode={session.joinCode}
-                    sessionAction={session.sessionAction}
-                    onSetJoinCode={session.setJoinCode}
-                    onJoinRoom={handleJoinRoomRequest}
-                    onJoinSession={handleJoinSession}
-                    onStartRoom={() => showCreateRoom()}
-                    inRoom={!!session.roomId}
-                    ownRoomId={session.mode === 'host' ? session.roomId : undefined}
-                    onOpenOwnRoom={() => navigateToView('player')}
-                  />
-                )}
+              {activeView === 'rooms' && (
+                <RoomsView
+                  discovery={discovery}
+                  joinCode={session.joinCode}
+                  sessionAction={session.sessionAction}
+                  onSetJoinCode={session.setJoinCode}
+                  onJoinRoom={handleJoinRoomRequest}
+                  onJoinSession={code => handleJoinRoomRequest(code, true)}
+                  onStartRoom={() => showCreateRoom()}
+                  inRoom={!!session.roomId}
+                  ownRoomId={session.mode === 'host' ? session.roomId : undefined}
+                  onOpenOwnRoom={() => navigateToView('player')}
+                />
+              )}
 
-                {activeView === 'you' && (
-                  <YouView
-                    onFavorites={() => {
-                      catalogJourney.current = { ...emptyCatalogJourney(), showAll: true, favorites: true, focusLibrary: true };
-                      navigateToView('listen');
-                    }}
-                    walletState={walletState}
-                    artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
-                    artistRuntimeAddress={artistConsole.artistRuntimeAddress}
-                    artistReleaseCount={artistTracks.length}
-                    totalRoyaltyWei={totalRoyaltyWei}
-                    unlockedTrackCount={paidTracks.length}
-                    supportedArtistCount={supportedArtists.length}
-                    supportedArtists={supportedArtists}
-                    nativePaymentSymbol={nativePaymentSymbol}
-                    unlockedTracks={paidTracks.map(track => ({
-                      id: track.id,
-                      title: track.title,
-                      artist: track.artist
-                    }))}
-                    productionReadiness={
-                      showProductionReadinessPanel
-                        ? {
-                            catalogTracks: catalog.catalogTracks,
-                            catalogStatus: catalog.catalogStatus,
-                            ethRpcUrl,
+              {activeView === 'you' && (
+                <YouView
+                  onFavorites={() => {
+                    catalogJourney.current = { ...emptyCatalogJourney(), showAll: true, favorites: true, focusLibrary: true };
+                    navigateToView('listen');
+                  }}
+                  walletState={walletState}
+                  artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
+                  artistRuntimeAddress={artistConsole.artistRuntimeAddress}
+                  artistReleaseCount={artistTracks.length}
+                  totalRoyaltyWei={totalRoyaltyWei}
+                  unlockedTrackCount={paidTracks.length}
+                  supportedArtistCount={supportedArtists.length}
+                  supportedArtists={supportedArtists}
+                  nativePaymentSymbol={nativePaymentSymbol}
+                  unlockedTracks={paidTracks.map(track => ({
+                    id: track.id,
+                    title: track.title,
+                    artist: track.artist
+                  }))}
+                  productionReadiness={
+                    showProductionReadinessPanel
+                      ? {
+                          catalogTracks: catalog.catalogTracks,
+                          catalogStatus: catalog.catalogStatus,
+                          ethRpcUrl,
+                          expectedChainId,
+                          walletChainId: connectedWallet?.chainId,
+                          firstSoundEvidence: {
+                            buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
+                            buildConfigDigest: (import.meta.env.VITE_DOTIFY_BUILD_CONFIG_DIGEST as string | undefined) ?? null,
+                            buildClean: import.meta.env.VITE_DOTIFY_BUILD_CLEAN === 'true',
+                            productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null
+                          },
+                          productCdmHostSmoke: {
+                            buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
+                            productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null,
+                            deployedCid: null,
+                            productId: productHostConfig.productId,
+                            publicAppUrl: (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ?? null,
+                            cdmRegistry: (import.meta.env.VITE_DOTIFY_CDM_REGISTRY as string | undefined) ?? null,
+                            productHostMode,
+                            productHostStatus,
+                            runtimeAdapterKind: runtimeAdapterConfig.kind,
+                            walletMethod: connectedWallet?.method ?? null,
+                            listenerAddress: listenerEvmAddress,
+                            substrateAddress: connectedWallet?.substrateAddress ?? null,
+                            productPublicKey:
+                              connectedWallet?.keyRequestSigner && 'productPublicKey' in connectedWallet.keyRequestSigner
+                                ? connectedWallet.keyRequestSigner.productPublicKey
+                                : null,
                             expectedChainId,
-                            walletChainId: connectedWallet?.chainId,
-                            firstSoundEvidence: {
-                              buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
-                              buildConfigDigest: (import.meta.env.VITE_DOTIFY_BUILD_CONFIG_DIGEST as string | undefined) ?? null,
-                              buildClean: import.meta.env.VITE_DOTIFY_BUILD_CLEAN === 'true',
-                              productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null
-                            },
-                            productCdmHostSmoke: {
-                              buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
-                              productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null,
-                              deployedCid: null,
-                              productId: productHostConfig.productId,
-                              publicAppUrl: (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ?? null,
-                              cdmRegistry: (import.meta.env.VITE_DOTIFY_CDM_REGISTRY as string | undefined) ?? null,
-                              productHostMode,
-                              productHostStatus,
-                              runtimeAdapterKind: runtimeAdapterConfig.kind,
-                              walletMethod: connectedWallet?.method ?? null,
-                              listenerAddress: listenerEvmAddress,
-                              substrateAddress: connectedWallet?.substrateAddress ?? null,
-                              productPublicKey:
-                                connectedWallet?.keyRequestSigner && 'productPublicKey' in connectedWallet.keyRequestSigner
-                                  ? connectedWallet.keyRequestSigner.productPublicKey
-                                  : null,
-                              expectedChainId,
-                              apiConfigured
-                            },
-                            productRoomSmoke: {
-                              buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
-                              productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null,
-                              productId: productHostConfig.productId,
-                              publicAppUrl: (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ?? null,
-                              productHostStatus,
-                              hostOrigin:
-                                window.location.origin !== 'null'
-                                  ? window.location.origin
-                                  : `${window.location.protocol}//${window.location.host || productHostConfig.productId}`,
-                              mode: session.mode,
-                              roomId: session.roomId,
-                              sessionLink: session.sessionLink,
-                              listenerCount: session.listenerCount,
-                              localStreamReady: session.localStreamReady
-                            }
+                            apiConfigured
+                          },
+                          productRoomSmoke: {
+                            buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
+                            productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null,
+                            productId: productHostConfig.productId,
+                            publicAppUrl: (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ?? null,
+                            productHostStatus,
+                            hostOrigin:
+                              window.location.origin !== 'null'
+                                ? window.location.origin
+                                : `${window.location.protocol}//${window.location.host || productHostConfig.productId}`,
+                            mode: session.mode,
+                            roomId: session.roomId,
+                            sessionLink: session.sessionLink,
+                            listenerCount: session.listenerCount,
+                            localStreamReady: session.localStreamReady
                           }
-                        : null
-                    }
-                    onOpenArtistStudio={openArtistStudio}
-                    onShowWalletModal={() => openWalletModal('account')}
-                    onDisconnectWallet={disconnectWallet}
-                  />
-                )}
-              </>
-            )}
+                        }
+                      : null
+                  }
+                  onOpenArtistStudio={openArtistStudio}
+                  onShowWalletModal={() => openWalletModal('account')}
+                  onDisconnectWallet={disconnectWallet}
+                />
+              )}
+            </>
+          )}
 
-            {session.sessionLink && (
-              <button hidden={roomFocused} className='floating-link' type='button' aria-label='Return to your room' onClick={() => navigateToView('player')}>
-                <LinkIcon size={15} />
-                {session.roomId}
-              </button>
-            )}
+          {session.sessionLink && (
+            <button hidden={roomFocused} className='floating-link' type='button' aria-label='Return to your room' onClick={() => navigateToView('player')}>
+              <LinkIcon size={15} />
+              {session.roomId}
+            </button>
+          )}
 
-            <TransactionModal />
-            <ToastRegion />
-          </main>
-        </div>
-
-        <PlayerDockSurface onStartRoom={() => showCreateRoom()} />
-
-        {createRoomOpen && (
-          <CreateRoomModal
-            tracks={catalog.catalogTracks}
-            initialTrack={pendingArtistTrack ?? selectedTrack ?? catalog.catalogTracks[0]}
-            displayName={session.displayName}
-            onSetDisplayName={session.setDisplayName}
-            onTrackIntent={catalog.prefetchTrackAudio}
-            onClose={() => {
-              setCreateRoomOpen(false);
-              setPendingArtistTrack(null);
-            }}
-            onOpenRoom={(track, visibility, profile) => {
-              setCreateRoomOpen(false);
-              setPendingArtistTrack(null);
-              void executeArtistRoom(track, visibility, profile);
-            }}
-          />
-        )}
-
-        {joinRoomOpen && (
-          <JoinRoomModal
-            displayName={session.displayName}
-            joinCode={session.joinCode}
-            room={thresholdRoom}
-            thresholdState={thresholdState}
-            sessionAction={session.sessionAction}
-            onSetDisplayName={session.setDisplayName}
-            onSetJoinCode={session.setJoinCode}
-            onJoin={code => {
-              setJoinRoomOpen(false);
-              if (session.roomId) handleJoinRoomRequest(code, true);
-              else session.joinRoom(code);
-            }}
-            onRetry={() => session.requestOpenRooms(true)}
-            onClose={() => {
-              setJoinRoomOpen(false);
-              if (!session.roomId && getInitialRoomCode()) navigateToView('listen', { replace: true, clearRoomLink: true });
-            }}
-          />
-        )}
-
-        <BottomNav items={navItems} activeView={activeView} />
+          <TransactionModal />
+          <ToastRegion />
+        </main>
       </div>
-    </FavoritesProvider>
+
+      <PlayerDockSurface onStartRoom={() => showCreateRoom()} />
+
+      {createRoomOpen && (
+        <CreateRoomModal
+          tracks={catalog.catalogTracks}
+          initialTrack={pendingArtistTrack ?? selectedTrack ?? catalog.catalogTracks[0]}
+          displayName={session.displayName}
+          onSetDisplayName={session.setDisplayName}
+          onTrackIntent={catalog.prefetchTrackAudio}
+          onClose={() => {
+            setCreateRoomOpen(false);
+            setPendingArtistTrack(null);
+          }}
+          onOpenRoom={(track, visibility, profile) => {
+            setCreateRoomOpen(false);
+            setPendingArtistTrack(null);
+            void executeArtistRoom(track, visibility, profile);
+          }}
+        />
+      )}
+
+      {joinRoomOpen && (
+        <JoinRoomModal
+          displayName={session.displayName}
+          joinCode={session.joinCode}
+          room={thresholdRoom}
+          inRoom={Boolean(roomId)}
+          thresholdState={thresholdState}
+          sessionAction={session.sessionAction}
+          onSetDisplayName={session.setDisplayName}
+          onSetJoinCode={session.setJoinCode}
+          onJoin={code => {
+            setJoinRoomOpen(false);
+            if (session.roomId) handleJoinRoomRequest(code, true);
+            else session.joinRoom(code);
+          }}
+          onRetry={() => session.requestOpenRooms(true)}
+          onClose={() => {
+            setJoinRoomOpen(false);
+            if (!session.roomId && getInitialRoomCode()) navigateToView('listen', { replace: true, clearRoomLink: true });
+          }}
+        />
+      )}
+
+      <BottomNav items={navItems} activeView={activeView} />
+    </div>
   );
 }

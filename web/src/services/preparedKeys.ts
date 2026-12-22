@@ -27,6 +27,10 @@ export function createPreparedKeys(now = Date.now) {
   }
   return {
     clear,
+    invalidate(track: PreparedTrack) {
+      grants.delete(preparedTrackKey(track, 'individual'));
+      grants.delete(preparedTrackKey(track, 'room_host'));
+    },
     bind(next: string) {
       if (scope !== next) {
         clear();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CatalogTrack, TrackInfo } from '../../shared/types';
-import { playbackTrack, playbackTrackDetails, roomPlaybackPresentation, roomReleaseDetails } from './playbackPresentation';
+import { listeningRelease, playbackTrack, playbackTrackDetails, roomPlaybackPresentation, roomReleaseDetails } from './playbackPresentation';
 
 const solo = {
   title: 'Solo track',
@@ -59,6 +59,25 @@ describe('room release discovery', () => {
     expect(roomReleaseDetails(snapshot, [second, first])).toBe(first);
     expect(roomReleaseDetails(null, [first])).toBeNull();
     expect(roomReleaseDetails({ ...snapshot, title: '' }, [first])).toBeNull();
+  });
+  it('saves the Room release for a guest and restores the local selection after leaving', () => {
+    const tracks = [second, first];
+    expect(listeningRelease('listener', 'ABC123', snapshot, second, tracks).favoriteTrack).toBe(first);
+    expect(listeningRelease('host', 'ABC123', snapshot, first, tracks).favoriteTrack).toBe(first);
+    expect(listeningRelease('host', 'ABC123', snapshot, second, tracks).favoriteTrack).toBeUndefined();
+    expect(listeningRelease('host', '', snapshot, second, tracks).favoriteTrack).toBe(second);
+    expect(listeningRelease('host', '', snapshot, { ...second, active: false }, tracks).favoriteTrack).toBeUndefined();
+    expect(listeningRelease('listener', 'ABC123', snapshot, second, [{ ...first, active: false }]).favoriteTrack).toBeUndefined();
+  });
+  it('never promotes a missing, ambiguous or host-supplied identity to a favorite', () => {
+    const guest = (info: TrackInfo | null, tracks = [first, second]) => listeningRelease('listener', 'ABC123', info, second, tracks).favoriteTrack;
+    expect(guest(null)).toBeUndefined();
+    const forged = { ...snapshot, runtimeAddress: undefined, id: second.id };
+    expect(guest(forged)).toBeUndefined();
+    expect(guest(snapshot, [second])).toBeUndefined();
+    expect(guest(forged, [first])).toBeUndefined();
+    const local = { ...first, id: 'public-track' };
+    expect(guest(forged, [local])).toBe(local);
   });
   it('keeps a useful host snapshot for missing or ambiguous catalog identity', () => {
     expect(roomReleaseDetails({ ...snapshot, runtimeAddress: undefined }, [first, second])?.title).toBe('Room track');

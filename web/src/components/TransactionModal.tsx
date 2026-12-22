@@ -43,13 +43,14 @@ export function TransactionModal() {
   }
 
   const isPublication = feedback.operationKind === 'publication';
+  const isReleaseUpdate = feedback.operationKind === 'release-update';
   const canCheckPreparation = isPublication && feedback.recoveryAction?.checkPreparation && !feedback.txHash;
   if (feedback.operationId && dismissedOperation === feedback.operationId && (!isPublication || feedback.tone !== 'error')) {
     return (
       <button className='payment-status-resume' type='button' onClick={() => setDismissedOperation(null)}>
         <Icon size={16} />
         <span>
-          View {isPublication ? 'publication' : 'payment'} status: {feedback.title}
+          View {isReleaseUpdate ? 'release update' : isPublication ? 'publication' : 'payment'} status: {feedback.title}
         </span>
       </button>
     );
@@ -79,8 +80,8 @@ export function TransactionModal() {
           {catalogPending ? 'Approval confirmed' : feedback.tone === 'pending' ? 'In progress' : feedback.tone === 'success' ? 'Confirmed' : 'Attention'}
         </p>
         <h2 id='transaction-modal-title'>{feedback.title}</h2>
-        <p role={isPublication && feedback.tone === 'pending' ? 'status' : undefined}>{feedback.message}</p>
-        {feedback.tone === 'pending' && feedback.operationId && (
+        <p role={(isReleaseUpdate || isPublication) && feedback.tone === 'pending' ? 'status' : undefined}>{feedback.message}</p>
+        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && (
           <p>
             {isPublication
               ? canCheckPreparation
@@ -214,7 +215,7 @@ export function TransactionModal() {
       )}
       {dismissible && (
         <div className='modal-actions'>
-          {feedback.recoveryAction && (feedback.tone !== 'pending' || canCheckPreparation || catalogPending) && (
+          {feedback.recoveryAction && (feedback.tone !== 'pending' || canCheckPreparation || catalogPending || (isReleaseUpdate && feedback.txHash)) && (
             <button className='modal-action' type='button' onClick={feedback.recoveryAction.run} disabled={feedback.recoveryAction.disabled}>
               {feedback.recoveryAction.label}
             </button>

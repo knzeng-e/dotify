@@ -14,6 +14,7 @@ import {
   musicRoyaltiesAbi
 } from '../../shared/config/contracts';
 import {
+  RuntimeTransactionReverted,
   MAX_ROYALTY_SPLITS,
   MAX_RUNTIME_TRACKS,
   assertBoundedCount,
@@ -262,7 +263,17 @@ async function blockTimestampMs(client: ViemPublicClient, blockNumber: bigint): 
 export function createViemRuntimeReader(deps: ViemRuntimeReaderDeps): RuntimeReadPort {
   const client = () => resolvePublicClient(deps);
 
+  async function readTrack(runtimeAddress: Address, hash: Hash) {
+    return (await client().readContract({
+      address: runtimeAddress,
+      abi: musicRegistryAbi,
+      functionName: 'musicRegGetTrack',
+      args: [hash]
+    })) as OnchainTrackRecord;
+  }
+
   return {
+    readTrack,
     async getNativeTokenDecimals(runtimeAddress) {
       return Number(await client().readContract({ address: runtimeAddress, abi: musicRegistryAbi, functionName: 'musicRegNativeDecimals' }));
     },
@@ -337,13 +348,7 @@ export function createViemRuntimeReader(deps: ViemRuntimeReaderDeps): RuntimeRea
       }
       return Promise.all(
         hashes.map(async (hash): Promise<RuntimeTrackSnapshot> => {
-          const record = (await client().readContract({
-            address: runtimeAddress,
-            abi: musicRegistryAbi,
-            functionName: 'musicRegGetTrack',
-            args: [hash]
-          })) as OnchainTrackRecord;
-
+          const record = await readTrack(runtimeAddress, hash);
           const splitCount = (await client()
             .readContract({
               address: runtimeAddress,
@@ -599,11 +604,11 @@ export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWri
           timeout: TRANSACTION_RECEIPT_TIMEOUT_MS,
           pollingInterval: TRANSACTION_RECEIPT_POLLING_INTERVAL_MS
         });
-        if (receipt.status === 'reverted') throw new Error(receiptRevertedMessage(txHash));
+        if (receipt.status === 'reverted') throw new RuntimeTransactionReverted(receiptRevertedMessage(txHash));
       } catch (error) {
         const lookup = await lookupTransaction(deps, txHash);
         if (lookup.kind === 'confirmed') return;
-        if (lookup.kind === 'reverted') throw new Error(receiptRevertedMessage(txHash, lookup.rpcUrl));
+        if (lookup.kind === 'reverted') throw new RuntimeTransactionReverted(receiptRevertedMessage(txHash, lookup.rpcUrl));
 
         if (transactionWaitTimedOut(error)) {
           if (lookup.kind === 'pending') throw new Error(pendingTransactionMessage(txHash, lookup.rpcUrl));

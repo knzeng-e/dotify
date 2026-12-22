@@ -517,7 +517,7 @@ export function NewReleaseTab({
                   type='number'
                   data-testid='release-price-input'
                   min={0}
-                  step={0.1}
+                  step='any'
                   value={priceDot}
                   onChange={event => onSetPriceDot(event.target.value)}
                   disabled={artistStudioLocked || !isDirectSupportAccess}

@@ -63,3 +63,19 @@ it('can refresh a near-expiry key without deleting the still-usable grant', () =
   expect(keys.read('session', track, 'individual', 10_000)).toBeNull();
   expect(keys.read('session', track, 'individual')).toEqual(response);
 });
+
+it('invalidates both playback purposes for one release without canceling another request', () => {
+  const keys = createPreparedKeys(() => 100);
+  const generation = keys.bind('session');
+  const other = { ...track, release: { ...track.release, releaseId: 'other' } };
+  for (const purpose of ['individual', 'room_host'] as const) {
+    keys.store('session', generation, track, purpose, response, 1000);
+    keys.store('session', generation, other, purpose, response, 1000);
+  }
+  keys.invalidate(track);
+  expect(keys.current('session', generation)).toBe(true);
+  for (const purpose of ['individual', 'room_host'] as const) {
+    expect(keys.read('session', track, purpose)).toBeNull();
+    expect(keys.read('session', other, purpose)).toEqual(response);
+  }
+});

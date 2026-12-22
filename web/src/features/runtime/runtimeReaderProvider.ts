@@ -86,6 +86,7 @@ export function createRuntimeReader(deps: RuntimeReaderDeps): RuntimeReadPort {
     resolveArtistRuntime: (...args) => portForRead().then(port => port.resolveArtistRuntime(...args)),
     getArtistCount: (...args) => portForRead().then(port => port.getArtistCount(...args)),
     listArtistRuntimes: (...args) => portForRead().then(port => port.listArtistRuntimes(...args)),
+    readTrack: (...args) => portForRead().then(port => port.readTrack(...args)),
     listRuntimeTracks: (...args) => portForRead().then(port => port.listRuntimeTracks(...args)),
     canAccess: (...args) => portForRead().then(port => port.canAccess(...args)),
     hasPaid: (...args) => portForRead().then(port => port.hasPaid(...args)),

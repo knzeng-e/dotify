@@ -47,6 +47,14 @@ function track(overrides: Partial<CatalogTrack> = {}): CatalogTrack {
 }
 
 describe('access promise copy', () => {
+  it.each([true, false])('never asks for payment or identity on a free or unpriced release (connected %s)', connected => {
+    for (const accessMode of ['free', 'classic'] as const) {
+      const gate = buildAccessGate({ track: track({ accessMode, priceDot: '0', pricePlanck: 0n }), connected, nativePaymentAsset });
+      expect(gate.actionType).toBe('none');
+      expect(gate.message).not.toMatch(/PAS|verified humans|unlock/i);
+    }
+  });
+
   it('shows inactive releases as unavailable without a payment action', () => {
     const gate = buildAccessGate({ track: track({ active: false }), connected: true, nativePaymentAsset });
 

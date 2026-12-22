@@ -1,9 +1,10 @@
 import { ArrowRight, Disc3, Headphones, Radio, Users, X } from 'lucide-react';
-import type { FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Dialog } from './Dialog';
 import { CoverImage } from './CoverImage';
 import { AvatarStack, roomPresenceNames } from './Presence';
 import { isChosenDisplayName } from '../features/identity/walletIdentity';
+import { invalidRoomInvitation, roomInvitationCode } from '../features/rooms/roomInvitation';
 import type { RoomEntryState } from '../features/rooms/roomEntryState';
 import { roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import type { OpenRoom, SessionAction } from '../shared/types';
@@ -12,6 +13,7 @@ type JoinRoomModalProps = {
   displayName: string;
   joinCode: string;
   room?: OpenRoom;
+  inRoom?: boolean;
   thresholdState?: RoomEntryState;
   sessionAction: SessionAction;
   onSetDisplayName: (name: string) => void;
@@ -25,6 +27,7 @@ export function JoinRoomModal({
   displayName,
   joinCode,
   room,
+  inRoom,
   thresholdState = 'idle',
   sessionAction,
   onSetDisplayName,
@@ -33,6 +36,7 @@ export function JoinRoomModal({
   onRetry,
   onClose
 }: JoinRoomModalProps) {
+  const [invalid, setInvalid] = useState(false);
   const isJoining = sessionAction === 'joining';
   const isResolving = thresholdState === 'resolving';
   const isServiceUnavailable = thresholdState === 'service-unavailable';
@@ -48,7 +52,13 @@ export function JoinRoomModal({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!isResolving && !isServiceUnavailable && !isRoomUnavailable && !isFull && joinCode.trim() && hasChosenName) onJoin(joinCode.trim());
+    if (isJoining || isResolving || isServiceUnavailable || isRoomUnavailable || isFull || !hasChosenName) return;
+    const code = isThreshold ? (room?.roomId ?? joinCode.trim()) : roomInvitationCode(joinCode, inRoom);
+    if (!code) {
+      setInvalid(true);
+      return;
+    }
+    onJoin(code);
   }
 
   const eyebrow = isFull
@@ -150,18 +160,28 @@ export function JoinRoomModal({
         {!isThreshold && (
           <>
             <label className='create-room-label' htmlFor='join-room-code'>
-              Room code
+              Room code or link
             </label>
             <input
               id='join-room-code'
               className='field code-field'
               value={joinCode}
-              onChange={event => onSetJoinCode(event.target.value.toUpperCase())}
-              placeholder='ABC123'
-              maxLength={12}
+              onChange={event => {
+                setInvalid(false);
+                onSetJoinCode(event.target.value);
+              }}
+              placeholder='ABC234 or a room link'
+              aria-invalid={invalid}
+              aria-describedby={invalid ? 'join-room-code-error' : undefined}
+              spellCheck={false}
               autoComplete='off'
               autoFocus={!hasPrefilledCode && allowAutomaticFocus}
             />
+            {invalid && (
+              <p id='join-room-code-error' role='alert'>
+                {invalidRoomInvitation}
+              </p>
+            )}
           </>
         )}
 

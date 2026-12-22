@@ -9,6 +9,13 @@ The source decision, deployment and device acceptance are separate. Keep #532
 open for physical Web and Product review with two listeners, including narrow
 screens, the keyboard and reconnects.
 
+## Listening and Studio consistency
+
+The [cross-screen review](implementation/listening-coherence.md) covers the
+candidate changes to access confirmation, favorites, pasted Room links and
+library rendering. Check these flows together on Web and Product before
+accepting the client on a device.
+
 ## Live discovery on Music
 
 Music uses the same scoped Nearby and Worldwide results as the radar,
@@ -59,6 +66,12 @@ artist support and Room actions. When the catalogue has a unique title
 and artist pair, matching invitations appear below the actions. Beacons
 carry display text, so this is a discovery hint only. The existing player,
 access policy and contribution flow still decide what can play or be paid.
+
+The heart beside the current song, in the mini-player or in track options
+uses the same saved state. In a Room the heart by the title is private to the
+browser profile. The reaction bar sends a reaction to the Room. A guest can
+save a uniquely matched release without interrupting the live stream. Solo
+replay still follows the artist’s current access settings.
 
 The heart stores public release identifiers in local storage on this device, shared
 by people using this browser profile and origin. Nothing is synced to a
