@@ -29,7 +29,7 @@ release registration. The [file and quota limits](../reference/request-limits.md
 apply to files chosen from the device.
 
 The registered-artist 0.1.106 delivery reserves the measured encrypted audio
-graph when it exceeds the base allowance. The matching 0.1.107 candidate
+graph when it exceeds the base allowance. The matching 0.1.107 delivery
 extends this to the validated cover and metadata graphs, preserving the
 original image and its responsive variants. If sufficient finalized quota is
 unavailable, Studio reports the Bulletin shortfall. After a refill, resume the

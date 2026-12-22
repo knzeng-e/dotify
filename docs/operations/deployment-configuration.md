@@ -683,7 +683,9 @@ admission ledger to v5 after verifying the measured cover or metadata graph.
 Retain v5-compatible custody and recovery tools once that reservation is
 persisted. Recheck finalized quota and ready audio dependencies before the
 matched rollout. Existing environment variables, secrets, mounts, origins and
-scale settings support this candidate.
+scale settings support this change. The [22 December 0.1.107 rollout](../backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+verifies matched deployment and retained audio. Actual full-release retry and
+device playback remain open.
 
 The [0.1.92 coordinated delivery candidate](studio-autonomous-delivery.md)
 binds the fresh namespace, runtime and publisher paths for this rollout.
