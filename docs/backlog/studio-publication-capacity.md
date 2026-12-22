@@ -61,10 +61,13 @@ same-draft retry, wallet approval and physical listening remain open.
 
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.
 
-## Public-asset recovery candidate — 2026-12-22
+## Public-asset recovery activation — 2026-12-22
 
 The [22 December public-asset diagnosis](implementation/evidence/studio-public-asset-capacity-2026-12-22.md)
 confirms that 0.1.106 recovered the complete encrypted audio. It identifies the
 fixed cover allowance as the next blocker and records the 0.1.107 candidate for
-measured public-asset admission. Matched delivery and complete artist publication
-remain acceptance gates.
+measured public-asset admission. The [0.1.107 coordinated rollout](implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+confirms matching custody, API, Web and Product builds, ready audio retention
+and capacity for the measured cover. Complete artist publication, wallet
+approval, catalogue verification, device playback and the second artist remain
+acceptance gates.

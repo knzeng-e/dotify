@@ -1,5 +1,15 @@
 # Prepare the autonomous Studio delivery
 
+## Public-asset reservation activation on 22 December 2026
+
+Web, Product, custody and both API replicas now deliver 0.1.107 from merged
+source `d48655155f36f3d77f1493850de5bf6a9e9f3e1e`. The
+[verified rollout](../backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+records the retained v6 profile, v4 admission, verified 151-block audio and
+capacity for the measured cover and second base allowance. Keep v5-compatible
+writer and recovery code once an enlarged public part is reserved. The artist
+must complete the actual retry, wallet approval and device playback.
+
 ## Prepared audio recovery activation on 22 December 2026
 
 Web, Product and the three API/custody machines now deliver 0.1.106 from merged source

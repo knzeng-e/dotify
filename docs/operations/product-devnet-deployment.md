@@ -1,5 +1,14 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.107 public-asset reservation
+
+**0.1.107 was published on 22 December 2026** from merged dev `d4865515`.
+The [verified rollout](../backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+records Web and Product readback, matched custody and API activation, preserved
+ready audio and the finalized quota for the measured cover. The verified
+0.1.106 artifact remains the client rollback reference. Actual release
+registration and device playback remain open.
+
 ## Product 0.1.106 prepared audio recovery
 
 **0.1.106 was published on 22 December 2026** from merged dev `9b171132`.
