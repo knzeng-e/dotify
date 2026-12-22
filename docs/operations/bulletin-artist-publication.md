@@ -28,14 +28,16 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
-The registered-artist 0.1.106 candidate also reserves the measured encrypted
-audio graph when it exceeds the base allowance. If sufficient finalized quota
-is unavailable, the saved graph remains available and Studio reports the
-Bulletin shortfall. After a refill, resume the same release; the queue reuses
-its prepared ciphertext and checks current artist authority again. A legacy
-registered-artist job with a persisted publication-admission refusal can offer
-this explicit retry under the matched client and custody version. Never discard
-that draft to obtain a new reservation. The [profile reference](bulletin-fresh-development.md#select-artist-admission)
+The registered-artist 0.1.106 delivery reserves the measured encrypted audio
+graph when it exceeds the base allowance. The matching 0.1.107 candidate
+extends this to the validated cover and metadata graphs, preserving the
+original image and its responsive variants. If sufficient finalized quota is
+unavailable, Studio reports the Bulletin shortfall. After a refill, resume the
+same release with the same files. The queue reuses its prepared ciphertext and
+checks current artist authority again. A legacy registered-artist job with a
+persisted publication-admission refusal can offer this explicit retry under the
+matched client and custody version. Keep that draft to retain its reservation.
+The [profile reference](bulletin-fresh-development.md#select-artist-admission)
 explains the durable graph binding and compatibility requirements.
 
 The Studio progress candidate shows confirmed audio storage while the backend

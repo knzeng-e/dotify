@@ -38,7 +38,6 @@ The guard mitigates request amplification independently of the validator. The
 [#432 candidate](api-schema-compatibility.md) replaces Zod 3 with patched Zod 4
 while retaining these limits; a source update is not a deployment record.
 
-
 ## Artist upload limits
 
 The [upload routes](../../services/api/src/routes/uploads.ts) enforce ceilings
@@ -59,4 +58,7 @@ decimal strings. If the shortfall covers only the retained renewal reserve,
 `kind: release-slots` with optional `scope: artist` identifies an owner-level
 allowance rather than the shared slot limit. A new registered-artist claim
 requires a finalized quota check for its whole release and outstanding claims.
+The registered-artist 0.1.107 candidate also checks the finalized quota for
+larger measured cover and metadata graphs under the existing release claim.
+See the [profile reservation rules](../operations/bulletin-fresh-development.md#select-artist-admission).
 See [resume after a capacity stop](../operations/bulletin-artist-publication.md#resume-after-a-capacity-stop).

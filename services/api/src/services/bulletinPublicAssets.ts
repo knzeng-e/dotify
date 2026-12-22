@@ -82,11 +82,27 @@ export function publicAssetPath(path: string): { kind: PublicAssetKind; maxBytes
   if (/^cover\/original\.(?:jpg|png|webp|gif)$/.test(path)) return { kind: 'cover', maxBytes: 5 * 1024 * 1024 };
   return null;
 }
-export async function buildPublicAssetGraph(
+export function buildPublicAssetGraph(files: PinataFile[], kind: PublicAssetKind, policy: PublicAssetPolicy, signal: AbortSignal): Promise<BulletinGraph> {
+  return validatedPublicAssetGraph(files, kind, policy.scope, signal, policy[kind]);
+}
+
+/** Measure validated public files before the admission service reserves their
+ * actual graph. This does not grant capacity or allow a storage write. */
+export function measurePublicAssetGraph(
   files: PinataFile[],
   kind: PublicAssetKind,
-  policy: PublicAssetPolicy,
+  scope: PublicAssetPolicy['scope'],
   signal: AbortSignal
+): Promise<BulletinGraph> {
+  return validatedPublicAssetGraph(files, kind, scope, signal);
+}
+
+async function validatedPublicAssetGraph(
+  files: PinataFile[],
+  kind: PublicAssetKind,
+  scope: PublicAssetPolicy['scope'],
+  signal: AbortSignal,
+  budget?: PublicAssetPolicy[PublicAssetKind]
 ): Promise<BulletinGraph> {
   const expected = kind === 'metadata' ? ['release.json'] : ['cover/placeholder.webp', 'cover/64.webp', 'cover/160.webp', 'cover/320.webp', 'cover/640.webp'];
   assert.equal(files.length, kind === 'metadata' ? 1 : 6, 'Invalid public asset file count');
@@ -105,14 +121,14 @@ export async function buildPublicAssetGraph(
     }
     total += file.bytes.length;
   }
-  assert.ok(total <= policy[kind].maxBytes, 'Public asset exceeds approved byte cap');
+  if (budget) assert.ok(total <= budget.maxBytes, 'Public asset exceeds approved byte cap');
   if (kind === 'metadata') {
     const manifest = dotifyManifestSchema.parse(JSON.parse(Buffer.from(files[0].bytes).toString('utf8')));
-    assert.equal(manifest.track.contentHash.toLowerCase(), policy.scope.contentHash, 'Metadata is outside the approved release');
+    assert.equal(manifest.track.contentHash.toLowerCase(), scope.contentHash, 'Metadata is outside the approved release');
   }
   const graph = await buildBulletinDirectoryGraph(files, signal);
-  assert.ok(graph.bytes <= policy[kind].maxBytes && graph.blocks.length <= policy[kind].maxTransactions, 'Public asset graph exceeds approved cap');
-  return { ...graph, scope: policy.scope, generation: publicAssetGeneration(kind) };
+  if (budget) assert.ok(graph.bytes <= budget.maxBytes && graph.blocks.length <= budget.maxTransactions, 'Public asset graph exceeds approved cap');
+  return { ...graph, scope, generation: publicAssetGeneration(kind) };
 }
 export function publicAssetJob(kind: PublicAssetKind, root: string): string {
   const hex = createHash('sha256').update(`dotify-public-asset-v1:${kind}:${root}`).digest('hex').slice(0, 32);

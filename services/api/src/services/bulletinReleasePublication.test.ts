@@ -793,3 +793,96 @@ it('recovers a legacy oversized registered draft using its unchanged prepared gr
     await store.close();
   }
 });
+
+it('reserves an oversized public cover after v4 audio is ready, refuses quota shortfalls atomically and resumes the same complete release', async t => {
+  const c = await assetFixture(t, 'registered');
+  const storeOptions = c.options;
+  let store = await createStreamingPublicationStore(storeOptions, c.deps);
+  let queue = queueFor(c, store);
+  const master = Buffer.alloc(c.profile.budget.maxBytes + 1024, 51);
+  const scope = scopeFor(master, c);
+  const ledgerFile = join(c.profile.directory, 'release-admission.json');
+  const originalStatus = c.transport.status.bind(c.transport);
+  await queue.start(false);
+  try {
+    const audio = await queue.enqueue({ owner: c.owner.address, scope, master });
+    await queue.runNext();
+    const ready = queue.get(audio.id, c.owner.address, scope.chainId)!;
+    assert.equal(ready.state, 'ready');
+    const audioFile = join(c.profile.directory, `stream-${audio.id}.json`);
+    const audioBefore = await readFile(audioFile);
+    const ledgerBefore = await readFile(ledgerFile);
+    const before = JSON.parse(ledgerBefore.toString());
+    assert.equal(before.schema, 'dotify.bulletin.release-admission.v4');
+    const written = c.writes;
+    // Deterministic generated artwork whose original alone exceeds the base
+    // cover allowance. The responsive variants are produced by the real code.
+    const pixels = Buffer.alloc(512 * 512 * 3);
+    let state = 0x12345678;
+    for (let i = 0; i < pixels.length; i++) {
+      state ^= state << 13;
+      state ^= state >>> 17;
+      state ^= state << 5;
+      pixels[i] = state & 255;
+    }
+    const png = await sharp(pixels, { raw: { width: 512, height: 512, channels: 3 } })
+      .png()
+      .toBuffer();
+    const cover = await createResponsiveCover(png, 'png');
+    assert.ok(cover.files.reduce((sum, file) => sum + file.bytes.length, 0) > c.profile.releasePolicy!.cover.maxBytes);
+    const artist = { ...c.owner, contentHash: scope.contentHash, keyVersion: scope.keyVersion };
+    const audioInventory = JSON.parse(audioBefore.toString());
+    const audioRenewal = audioInventory.blocks.reduce((sum: number, block: { bytes: number }) => sum + block.bytes, 0);
+    c.transport.status = async signal => {
+      const status = await originalStatus(signal);
+      return {
+        ...status,
+        authorization: {
+          ...status.authorization,
+          remainingRenewBytes:
+            c.profile.priorRenewalReserve.bytes + audioRenewal + c.profile.releasePolicy!.cover.maxBytes + c.profile.releasePolicy!.metadata.maxBytes
+        }
+      };
+    };
+    await assert.rejects(store.pinAsset!(cover.files, 'cover', artist, signal()), { code: 'STREAMING_PUBLICATION_CAPACITY' });
+    assert.deepEqual(await readFile(ledgerFile), ledgerBefore, 'shortfall must not bind or enlarge the cover');
+    assert.deepEqual(await readFile(audioFile), audioBefore);
+    assert.equal(c.writes, written);
+    c.transport.status = originalStatus;
+    const coverRoot = await store.pinAsset!(cover.files, 'cover', artist, signal());
+    const after = JSON.parse(await readFile(ledgerFile, 'utf8'));
+    assert.equal(after.schema, 'dotify.bulletin.release-admission.v5');
+    assert.equal(after.profileSha256, before.profileSha256);
+    assert.equal(after.releases.length, 1);
+    assert.deepEqual(after.releases[0].audioReservation, before.releases[0].audioReservation);
+    assert.equal(after.releases[0].audio, before.releases[0].audio);
+    assert.equal(after.releases[0].coverReservation.root, coverRoot);
+    const coverInventory = JSON.parse(await readFile(join(c.profile.directory, `${after.releases[0].cover}.json`), 'utf8'));
+    assert.equal(coverInventory.ready, true);
+    assert.equal(coverInventory.blocks.length, after.releases[0].coverReservation.transactions);
+    assert.equal(
+      coverInventory.blocks.reduce((sum: number, block: { bytes: number }) => sum + block.bytes, 0),
+      after.releases[0].coverReservation.bytes
+    );
+    assert.ok(coverInventory.budget.maxBytes > c.profile.releasePolicy!.cover.maxBytes);
+    const afterCover = c.writes;
+    assert.equal(await store.pinAsset!(cover.files, 'cover', artist, signal()), coverRoot);
+    assert.equal(c.writes, afterCover, 'same cover must reuse confirmed writes');
+    await assert.rejects(store.pinAsset!(c.cover.files, 'cover', artist, signal()), PublicationAdmissionError);
+    assert.equal(c.writes, afterCover);
+    const metadata = filesFor(metadataFor(c, scope.contentHash, ready.result!.ref, `${coverRoot}/cover/640.webp`));
+    await store.pinAsset!(metadata, 'metadata', c.owner, signal());
+    assert.deepEqual(await readFile(audioFile), audioBefore, 'cover and metadata must preserve the finalized audio inventory');
+    await queue.stop();
+    await store.close();
+    store = await createStreamingPublicationStore(storeOptions, c.deps);
+    queue = queueFor(c, store);
+    await queue.start(false);
+    assert.equal(queue.get(audio.id, c.owner.address, scope.chainId)?.state, 'ready');
+    assert.equal(JSON.parse(await readFile(ledgerFile, 'utf8')).schema, 'dotify.bulletin.release-admission.v5');
+  } finally {
+    c.transport.status = originalStatus;
+    await queue.stop();
+    await store.close();
+  }
+});

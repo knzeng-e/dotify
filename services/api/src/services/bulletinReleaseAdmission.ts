@@ -67,7 +67,7 @@ const entrySchema = z
     metadata: jobId.optional()
   })
   .strict();
-const audioReservationSchema = z
+const preparedReservationSchema = z
   .object({
     root: z.string().regex(/^b[a-z2-7]{20,110}$/),
     bytes: integer.min(1).max(BULLETIN_GRAPH_MAX),
@@ -113,7 +113,25 @@ export const releaseAdmissionLedgerSchema = z.discriminatedUnion('schema', [
           entrySchema
             .extend({
               audioLayout: z.literal(COMPACT_BULLETIN_LAYOUT).optional(),
-              audioReservation: audioReservationSchema.optional()
+              audioReservation: preparedReservationSchema.optional()
+            })
+            .strict()
+        )
+        .max(64),
+      extensions: z.array(z.union([admissionExtensionSchema, compactAdmissionExtensionSchema])).max(63)
+    })
+    .strict(),
+  legacyLedgerSchema
+    .extend({
+      schema: z.literal('dotify.bulletin.release-admission.v5'),
+      releases: z
+        .array(
+          entrySchema
+            .extend({
+              audioLayout: z.literal(COMPACT_BULLETIN_LAYOUT).optional(),
+              audioReservation: preparedReservationSchema.optional(),
+              coverReservation: preparedReservationSchema.optional(),
+              metadataReservation: preparedReservationSchema.optional()
             })
             .strict()
         )
@@ -138,18 +156,30 @@ export function releaseAudioLayout(state: ReleaseAdmissionLedger, scope: Streami
 }
 // Two bounded replacement attempts for an enlarged graph. Its identity and
 // exact block set remain immutable across all attempts.
-const PREPARED_AUDIO_RETRY_OPERATIONS = 2;
+const PREPARED_RETRY_OPERATIONS = 2;
 type ReleaseEntry = ReleaseAdmissionLedger['releases'][number];
-const audioReservation = (entry?: ReleaseEntry) => (entry && 'audioReservation' in entry ? entry.audioReservation : undefined);
-export function releaseAudioBudget(state: ReleaseAdmissionLedger, scope: StreamingScope, base: z.infer<typeof budgetSchema>) {
-  const reservation = audioReservation(state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope)));
+const reservationField = { audio: 'audioReservation', cover: 'coverReservation', metadata: 'metadataReservation' } as const;
+function partReservation(entry: ReleaseEntry | undefined, part: ReleasePart): z.infer<typeof preparedReservationSchema> | undefined {
+  if (!entry) return undefined;
+  if (part === 'audio') return 'audioReservation' in entry ? entry.audioReservation : undefined;
+  if (part === 'cover') return 'coverReservation' in entry ? entry.coverReservation : undefined;
+  return 'metadataReservation' in entry ? entry.metadataReservation : undefined;
+}
+export function releasePartBudget(state: ReleaseAdmissionLedger, scope: StreamingScope, part: ReleasePart, base: z.infer<typeof budgetSchema>) {
+  const reservation = partReservation(
+    state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope)),
+    part
+  );
   return reservation
     ? {
         ...base,
-        maxBytes: Math.max(base.maxBytes, reservation.bytes + PREPARED_AUDIO_RETRY_OPERATIONS * BULLETIN_BLOCK_MAX),
-        maxTransactions: Math.max(base.maxTransactions, reservation.transactions + PREPARED_AUDIO_RETRY_OPERATIONS)
+        maxBytes: Math.max(base.maxBytes, reservation.bytes + PREPARED_RETRY_OPERATIONS * BULLETIN_BLOCK_MAX),
+        maxTransactions: Math.max(base.maxTransactions, reservation.transactions + PREPARED_RETRY_OPERATIONS)
       }
     : base;
+}
+export function releaseAudioBudget(state: ReleaseAdmissionLedger, scope: StreamingScope, base: z.infer<typeof budgetSchema>) {
+  return releasePartBudget(state, scope, 'audio', base);
 }
 // A normalized JSON digest binds the reviewed checkpoint without trusting file whitespace.
 export const admissionDigest = (state: ReleaseAdmissionLedger) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
@@ -197,7 +227,7 @@ export function createReleaseAdmission(input: {
   policy: ReleasePolicy;
   audio: z.infer<typeof budgetSchema>;
   assertCanReserve?: (state: ReleaseAdmissionLedger) => Promise<void>;
-  assertCanResizeAudio?: (state: ReleaseAdmissionLedger) => Promise<void>;
+  assertCanResizePart?: (state: ReleaseAdmissionLedger) => Promise<void>;
 }) {
   const policy = releasePolicySchema.parse(input.policy);
   const perRelease = {
@@ -285,10 +315,11 @@ export function createReleaseAdmission(input: {
           'audioLayout' in entry ? entry.audioLayout : STANDARD_BULLETIN_LAYOUT,
           'Release extension changed a prior layout'
         );
-        if (audioReservation(entry))
-          assert.deepEqual(audioReservation(retained), audioReservation(entry), 'Release extension changed a prior audio reservation');
-        for (const part of ['audio', 'cover', 'metadata'] as const)
+        for (const part of ['audio', 'cover', 'metadata'] as const) {
+          if (partReservation(entry, part))
+            assert.deepEqual(partReservation(retained, part), partReservation(entry, part), 'Release extension changed a prior part reservation');
           if (entry[part]) assert.equal(retained[part], entry[part], 'Release extension changed a prior claim');
+        }
       }
     }
     assert.ok(state.releases.filter(e => !extensionIds.includes(releaseIdentity(e.scope))).length <= allowedCount, 'Release admission exceeds aggregate cap');
@@ -310,13 +341,13 @@ export function createReleaseAdmission(input: {
         'Release claim layout differs from admission'
       );
       if (entry.audio) assert.equal(entry.audio, releaseJob(entry.scope, 'audio'), 'Audio admission identity changed');
-      const reservation = audioReservation(entry);
-      if (reservation) {
-        assert.ok(policy.registeredArtists && entry.owner && entry.audio, 'Prepared audio reservation requires an admitted registered artist');
-        assert.ok(
-          reservation.bytes > input.audio.maxBytes || reservation.transactions > input.audio.maxTransactions,
-          'Audio reservation must extend the base budget'
-        );
+      for (const part of ['audio', 'cover', 'metadata'] as const) {
+        const reservation = partReservation(entry, part);
+        if (!reservation) continue;
+        assert.ok(policy.registeredArtists && entry.owner && entry[part], 'Prepared reservation requires an admitted registered artist');
+        assert.equal(entry[part], releaseJob(entry.scope, part, part === 'audio' ? '' : reservation.root), 'Prepared reservation job changed');
+        const base = part === 'audio' ? input.audio : policy[part];
+        assert.ok(reservation.bytes > base.maxBytes || reservation.transactions > base.maxTransactions, 'Prepared reservation must extend the base budget');
       }
     }
     expectedExtensions ??= observedExtensions;
@@ -336,6 +367,35 @@ export function createReleaseAdmission(input: {
     const entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
     requireClaimOwner(entry, owner);
     if (!entry) assertNewReleaseCapacity(state, scope, owner);
+  };
+  // The graph is measured by custody after validating the exact files. The
+  // proposed ledger remains in memory until its full quota is verified.
+  const prepareReservation = async (
+    state: ReleaseAdmissionLedger,
+    entry: ReleaseEntry,
+    part: ReleasePart,
+    graph: z.infer<typeof preparedReservationSchema>
+  ) => {
+    const measured = preparedReservationSchema.parse(graph);
+    const base = part === 'audio' ? input.audio : policy[part];
+    const previous = partReservation(entry, part);
+    if (previous) {
+      assert.deepEqual(previous, measured, 'Prepared asset differs from its reserved graph');
+      return { state, budget: releasePartBudget(state, entry.scope, part, base) };
+    }
+    if (measured.bytes <= base.maxBytes && measured.transactions <= base.maxTransactions) return { state, budget: base };
+    if (!policy.registeredArtists || !input.assertCanResizePart) throw new PublicationAdmissionError();
+    const proposed = releaseAdmissionLedgerSchema.parse({
+      ...state,
+      schema:
+        part === 'audio' && state.schema !== 'dotify.bulletin.release-admission.v5'
+          ? 'dotify.bulletin.release-admission.v4'
+          : 'dotify.bulletin.release-admission.v5',
+      extensions: admissionExtensions(state),
+      releases: state.releases.map(e => (e === entry ? { ...e, [reservationField[part]]: measured } : e))
+    });
+    await input.assertCanResizePart(proposed);
+    return { state: proposed, budget: releasePartBudget(proposed, entry.scope, part, base) };
   };
   return {
     check,
@@ -358,19 +418,19 @@ export function createReleaseAdmission(input: {
           'Publication layout differs from immutable admission'
         );
         assert.equal(job.job, releaseJob(job.scope, part, part === 'audio' ? '' : job.root), 'Release inventory job changed');
-        const reservation = part === 'audio' ? audioReservation(entry) : undefined;
+        const reservation = partReservation(entry, part);
         if (reservation) {
-          assert.equal(job.root, reservation.root, 'Audio reservation root changed');
-          assert.equal(job.blocks.length, reservation.transactions, 'Audio reservation block count changed');
+          assert.equal(job.root, reservation.root, 'Prepared reservation root changed');
+          assert.equal(job.blocks.length, reservation.transactions, 'Prepared reservation block count changed');
           assert.equal(
             job.blocks.reduce((sum, block) => sum + block.bytes, 0),
             reservation.bytes,
-            'Audio reservation bytes changed'
+            'Prepared reservation bytes changed'
           );
         }
         assert.deepEqual(
           job.budget,
-          part === 'audio' ? releaseAudioBudget(state, job.scope, input.audio) : policy[part],
+          releasePartBudget(state, job.scope, part, part === 'audio' ? input.audio : policy[part]),
           'Release inventory allowance changed'
         );
         assert.ok(
@@ -384,29 +444,44 @@ export function createReleaseAdmission(input: {
     },
     // The authenticated prepared graph is the authority for a larger audio
     // reservation. No extra release slot or alternate graph is admitted.
-    async reservePreparedAudio(scope: StreamingScope, name: string, graph: z.infer<typeof audioReservationSchema>) {
+    async reservePreparedAudio(scope: StreamingScope, name: string, graph: z.infer<typeof preparedReservationSchema>) {
       const task = tail.then(async () => {
         assertArtistScope(scope);
         const state = await read();
         const entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
         assert.ok(entry?.audio === name && name === releaseJob(scope, 'audio'), 'Prepared audio lacks its durable claim');
-        const measured = audioReservationSchema.parse(graph);
-        const previous = audioReservation(entry);
-        if (previous) {
-          assert.deepEqual(previous, measured, 'Prepared audio differs from its reserved graph');
-          return releaseAudioBudget(state, scope, input.audio);
+        const prepared = await prepareReservation(state, entry, 'audio', graph);
+        if (prepared.state !== state) await save(input.directory, FILE, prepared.state);
+        return prepared.budget;
+      });
+      tail = task.catch(() => undefined);
+      return task;
+    },
+    async reservePreparedAsset(scope: StreamingScope, part: Exclude<ReleasePart, 'audio'>, owner: string, graph: z.infer<typeof preparedReservationSchema>) {
+      const task = tail.then(async () => {
+        assertArtistScope(scope, owner);
+        if (!policy.registeredArtists) throw new PublicationAdmissionError();
+        const state = await read();
+        let entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
+        requireClaimOwner(entry, owner);
+        if (!entry) {
+          assertNewReleaseCapacity(state, scope, owner);
+          await input.assertCanReserve?.(state);
+          const layout = releaseAudioLayout(state, scope);
+          entry = {
+            scope: releaseScopeSchema.parse(scope),
+            owner: owner.toLowerCase(),
+            ...(layout === COMPACT_BULLETIN_LAYOUT ? { audioLayout: layout } : {})
+          };
+          state.releases.push(entry);
         }
-        if (measured.bytes <= input.audio.maxBytes && measured.transactions <= input.audio.maxTransactions) return input.audio;
-        if (!policy.registeredArtists || !input.assertCanResizeAudio) throw new PublicationAdmissionError();
-        const proposed = releaseAdmissionLedgerSchema.parse({
-          ...state,
-          schema: 'dotify.bulletin.release-admission.v4',
-          extensions: admissionExtensions(state),
-          releases: state.releases.map(e => (e === entry ? { ...e, audioReservation: measured } : e))
-        });
-        await input.assertCanResizeAudio(proposed);
-        await save(input.directory, FILE, proposed);
-        return releaseAudioBudget(proposed, scope, input.audio);
+        const name = releaseJob(scope, part, graph.root);
+        if (entry[part] && entry[part] !== name) throw new PublicationAdmissionError();
+        const newPart = !entry[part];
+        entry[part] = name;
+        const prepared = await prepareReservation(state, entry, part, graph);
+        if (newPart || prepared.state !== state) await save(input.directory, FILE, prepared.state);
+        return { name, budget: prepared.budget };
       });
       tail = task.catch(() => undefined);
       return task;

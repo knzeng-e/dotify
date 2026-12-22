@@ -456,7 +456,7 @@ it('preserves a prepared audio reservation when granting a later exact registere
     profileSha256: publicationBinding(c.profile).profileSha256,
     policy: c.profile.releasePolicy!,
     audio: c.profile.budget,
-    assertCanResizeAudio: async () => {}
+    assertCanResizePart: async () => {}
   };
   const admission = createReleaseAdmission(options);
   const first = scope('11');
@@ -484,4 +484,46 @@ it('preserves a prepared audio reservation when granting a later exact registere
   assert.deepEqual(await load(join(c.profile.directory, admissionArchive(admissionDigest(before)))), before);
   await restarted.claim(scope('22'), 'audio', '', c.owner.address);
   assert.deepEqual(await restarted.reservePreparedAudio(first, name, graph), initialBudget);
+});
+
+it('retains enlarged public part reservations across a later exact extension', async t => {
+  const c = await assetFixture(t, 'registered');
+  const options = {
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget,
+    assertCanResizePart: async () => {}
+  };
+  const admission = createReleaseAdmission(options);
+  const first = scope('11');
+  const name = await admission.claim(first, 'audio', '', c.owner.address);
+  const audio = { root: `b${'a'.repeat(58)}`, bytes: c.profile.budget.maxBytes + 1, transactions: c.profile.budget.maxTransactions + 1 };
+  const audioBudget = await admission.reservePreparedAudio(first, name, audio);
+  const metadata = { root: `b${'c'.repeat(58)}`, bytes: options.policy.metadata.maxBytes + 1, transactions: options.policy.metadata.maxTransactions + 1 };
+  const prepared = await admission.reservePreparedAsset(first, 'metadata', c.owner.address, metadata);
+  const before = await admission.validate();
+  assert.equal(before.schema, 'dotify.bulletin.release-admission.v5');
+  await assert.rejects(admission.reservePreparedAsset(first, 'metadata', `0x${'99'.repeat(20)}`, metadata), PublicationAdmissionError);
+  await assert.rejects(admission.reservePreparedAsset(first, 'metadata', c.owner.address, { ...metadata, bytes: metadata.bytes + 1 }), /reserved graph/);
+  assert.deepEqual(await admission.validate(), before);
+  await extendBulletinAdmission(
+    {
+      schema: 'dotify.bulletin.release-extension.v1',
+      profileFile: c.profileFile,
+      queue: c.queue,
+      expectedProfileSha256: options.profileSha256,
+      expectedAdmissionSha256: admissionDigest(before),
+      owner: c.owner.address,
+      scope: scope('22')
+    },
+    true
+  );
+  const restarted = createReleaseAdmission(options);
+  const after = await restarted.validate();
+  assert.equal(after.schema, 'dotify.bulletin.release-admission.v5');
+  assert.deepEqual(after.releases, before.releases);
+  assert.deepEqual(await load(join(c.profile.directory, admissionArchive(admissionDigest(before)))), before);
+  assert.deepEqual(await restarted.reservePreparedAudio(first, name, audio), audioBudget);
+  assert.deepEqual(await restarted.reservePreparedAsset(first, 'metadata', c.owner.address, metadata), prepared);
 });

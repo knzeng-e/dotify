@@ -677,6 +677,14 @@ The [8 December publisher activation](studio-autonomous-delivery.md#registered-a
 binds those paths to v6 on custody and both public API edges. Future server
 updates use the v6 profile and its queue with the matching active key secret.
 
+The [0.1.107 public-asset reservation candidate](../backlog/implementation/evidence/studio-public-asset-capacity-2026-12-22.md)
+continues the same release after the 0.1.106 audio recovery. It may upgrade the
+admission ledger to v5 after verifying the measured cover or metadata graph.
+Retain v5-compatible custody and recovery tools once that reservation is
+persisted. Recheck finalized quota and ready audio dependencies before the
+matched rollout. Existing environment variables, secrets, mounts, origins and
+scale settings support this candidate.
+
 The [0.1.92 coordinated delivery candidate](studio-autonomous-delivery.md)
 binds the fresh namespace, runtime and publisher paths for this rollout.
 
@@ -720,7 +728,6 @@ service namespace, key profile or publication setting.
 Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
 
 Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.
-
 
 ## Direct CASH rehearsal build
 

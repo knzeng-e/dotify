@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { BulletinMediaInventory } from './bulletinMediaState.js';
 import type { BulletinStatus } from './bulletinMedia.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
-import { releaseAudioBudget, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import { releasePartBudget, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { requireBulletinAuthorization, requireBulletinQuota } from './publicationAdmission.js';
 
 /** Reserve the unfinished parts of existing claims for subsequent admissions
@@ -23,7 +23,7 @@ export function releaseQuotaReserve(
   const byId = new Map(jobs.map(job => [job.job, job]));
   for (const claim of state.releases) {
     for (const part of parts) {
-      const budget = part === 'audio' ? releaseAudioBudget(state, claim.scope, profile.budget) : profile.releasePolicy[part];
+      const budget = releasePartBudget(state, claim.scope, part, part === 'audio' ? profile.budget : profile.releasePolicy[part]);
       const id = claim[part];
       if (options.excludeJob && id === options.excludeJob) continue;
       const job = id ? byId.get(id) : undefined;

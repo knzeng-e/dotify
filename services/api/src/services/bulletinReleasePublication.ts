@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { CID } from 'multiformats/cid';
 import { formatStreamingReference } from './streamingReference.js';
 import { bulletinInventoryLayout } from './bulletinMediaState.js';
-import { buildPublicAssetGraph, preservePublicMetadata, type PublicAssetOwner, type PublicAssetKind, type PublicAssetPolicy } from './bulletinPublicAssets.js';
+import {
+  buildPublicAssetGraph,
+  measurePublicAssetGraph,
+  preservePublicMetadata,
+  type PublicAssetOwner,
+  type PublicAssetKind,
+  type PublicAssetPolicy
+} from './bulletinPublicAssets.js';
 import { createReleaseAdmission, releaseIdentity, releaseJob, releasePipeline, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { publicationBinding, type BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import { dotifyManifestSchema } from './releaseManifest.js';
@@ -17,7 +24,7 @@ export function createReleasePublication(
   profile: BulletinPublisherProfile,
   inventories: () => Promise<BulletinMediaInventory[]>,
   assertCanReserve?: (state: ReleaseAdmissionLedger) => Promise<void>,
-  assertCanResizeAudio?: (state: ReleaseAdmissionLedger) => Promise<void>
+  assertCanResizePart?: (state: ReleaseAdmissionLedger) => Promise<void>
 ) {
   assert.ok(profile.releasePolicy);
   const policy = profile.releasePolicy;
@@ -27,7 +34,7 @@ export function createReleasePublication(
     policy,
     audio: profile.budget,
     assertCanReserve,
-    assertCanResizeAudio
+    assertCanResizePart
   });
   const validate = async () => {
     const jobs = await inventories();
@@ -105,12 +112,25 @@ export function createReleasePublication(
         cover: policy.cover,
         metadata: policy.metadata
       };
-      // Validate before preserving metadata or charging its durable slot.
-      await buildPublicAssetGraph(files, kind, assetPolicy, signal);
-      if (metadata) files = await preservePublicMetadata(profile.directory, files, releaseIdentity(scope));
-      const graph = await buildPublicAssetGraph(files, kind, assetPolicy, signal);
+      // Validate each public file and its scope before preserving metadata or
+      // charging the actual graph to this release. Fixed pilots keep their cap.
+      const buildGraph = (input: PinataFile[]) =>
+        policy.registeredArtists ? measurePublicAssetGraph(input, kind, scope, signal) : buildPublicAssetGraph(input, kind, assetPolicy, signal);
+      let graph = await buildGraph(files);
+      if (metadata) {
+        files = await preservePublicMetadata(profile.directory, files, releaseIdentity(scope));
+        graph = await buildGraph(files);
+      }
       signal.throwIfAborted();
       assert.ok(!activeJob || activeJob === releaseJob(scope, kind, graph.root), 'Previous publication requires reconciliation');
+      if (policy.registeredArtists) {
+        const prepared = await admission.reservePreparedAsset(scope, kind, owner.address, {
+          root: graph.root,
+          bytes: graph.bytes,
+          transactions: graph.blocks.length
+        });
+        return { files, ...prepared, graph, dependencies };
+      }
       const name = await admission.claim(scope, kind, graph.root, owner.address);
       return { files, name, graph, dependencies, budget: policy[kind] };
     }
