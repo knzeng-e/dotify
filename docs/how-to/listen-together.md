@@ -53,6 +53,27 @@ Exact coordinates are not published in discovery. Distance labels describe
 approximate bands; the radar is not a geographic map. Link-only rooms can
 contribute to private artist activity totals without exposing their identity.
 
+## Follow a song in Lagon
+
+In the **Le fil** client candidate, you can stay quiet or join the conversation.
+Music shows Worldwide invitations without asking for location. Open **Rooms**
+to look nearby. With no live invitation, **Join by link** is beside **Open a room**.
+
+1. In Chat, open a message’s actions and choose **Reply**. Start typing.
+2. Tap the artist credit above the conversation. Choose **Save** beside the
+   release to keep it in favorites. The bookmark is private to this browser
+   profile. **In session** means it will disappear when you reload.
+3. **View listening options** shows the artist’s terms for listening on your own.
+   A bookmark grants no listening rights. Choose **Stay in room** to keep
+   listening together.
+4. Choose **Back to listening**. Find **New messages**, finish the draft
+   and send once. When you browse Music, **Resume room view** also takes
+   you back. **React in room** shares a reaction with the people there.
+
+Your unsent text stays in memory in the same Room under the same identity.
+Leaving, switching identities or reloading clears it. If delivery is uncertain,
+look for your message in Chat before trying again.
+
 ## While listening
 
 Chat, react, or request a track for the host to consider. Guests can mute or
