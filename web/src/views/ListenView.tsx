@@ -1,14 +1,15 @@
 import { SceneDirectory } from '../features/artist-month/MyArtists';
 import { pilotEnabled } from '../features/artist-month/mode';
 import { lagonEnabled } from '../app/lagon';
-import { LagonDiscovery } from '../components/LagonDiscovery';
+import { LagonDiscovery, type CurrentRoom } from '../components/LagonDiscovery';
 import { Radio } from 'lucide-react';
-import type { MutableRefObject } from 'react';
+import { useRef, type MutableRefObject } from 'react';
 
 import { LiveRooms } from '../components/LiveRooms';
 import { CatalogBrowser, type CatalogJourney } from '../components/CatalogBrowser';
 import { RecentListening } from '../components/RecentListening';
 import { recentListeningTracks } from '../features/catalog/discoveryShelves';
+import type { NearbyState } from '../features/rooms/nearbySession';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import type { CatalogTrack } from '../shared/types';
 
@@ -19,7 +20,10 @@ type ListenViewProps = {
   catalogStatus: string;
   openRooms: LiveRoom[];
   joining: boolean;
-  currentRoomId?: string;
+  currentRoom?: CurrentRoom;
+  onJoinByLink: () => void;
+  worldwide: NearbyState['phase'];
+  locationDenied: boolean;
   journey: MutableRefObject<CatalogJourney>;
   selectedTrackId: string;
   catalogAccessByTrackId: Record<string, boolean>;
@@ -42,7 +46,10 @@ export function ListenView({
   catalogStatus,
   openRooms,
   joining,
-  currentRoomId,
+  currentRoom,
+  onJoinByLink,
+  worldwide,
+  locationDenied,
   journey,
   selectedTrackId,
   catalogAccessByTrackId,
@@ -57,12 +64,55 @@ export function ListenView({
   onBrowseRooms,
   onStartRoom
 }: ListenViewProps) {
-  const liveSection = <LiveRooms rooms={openRooms} joining={joining} onJoinRoom={onJoinRoom} onBrowseRooms={onBrowseRooms} />;
+  // Mobile browsers can synthesize a click at the old coordinates even
+  // after a withdrawn invitation's keyed button has left the document.
+  // Remember the actual control across the hero, strip and shelf below it.
+  const pressed = useRef<Element | null>();
+  // The strip is a stable alternative to rotating slides. A single invitation
+  // needs just one target. Unavailable listings still explain their status.
+  const single = lagonEnabled && openRooms.filter(room => !room.unavailable).length === 1;
+  const cards = single ? openRooms.filter(room => room.unavailable) : openRooms;
+  const liveSection = (!single || cards.length > 0) && (
+    <LiveRooms
+      rooms={cards}
+      joining={joining}
+      onJoinRoom={onJoinRoom}
+      onBrowseRooms={onBrowseRooms}
+      statusesOnly={single}
+      worldwide={worldwide}
+      locationDenied={locationDenied}
+    />
+  );
 
   return (
-    <section className='listen-home listen-home-focused' data-live={openRooms.length > 0} aria-labelledby='now-title'>
+    <section
+      className='listen-home listen-home-focused'
+      data-live={openRooms.length > 0}
+      aria-labelledby='now-title'
+      onPointerDownCapture={event => {
+        pressed.current = event.target instanceof Element ? event.target.closest('button, a') : null;
+      }}
+      onClickCapture={event => {
+        const original = pressed.current;
+        pressed.current = undefined;
+        // Keyboard and assistive activations have no preceding pointer press.
+        if (!event.detail || original === undefined || !(event.target instanceof Element)) return;
+        if (original !== event.target.closest('button, a')) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
       {lagonEnabled ? (
-        <LagonDiscovery rooms={openRooms} joining={joining} currentRoomId={currentRoomId} onJoinRoom={onJoinRoom} onStartRoom={() => onStartRoom()} />
+        <LagonDiscovery
+          rooms={openRooms}
+          joining={joining}
+          current={currentRoom}
+          onJoinRoom={onJoinRoom}
+          onJoinByLink={onJoinByLink}
+          onBrowseRooms={single ? onBrowseRooms : undefined}
+          onStartRoom={() => onStartRoom()}
+        />
       ) : (
         <header className='now-intro'>
           <div>

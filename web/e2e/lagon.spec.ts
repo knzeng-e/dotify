@@ -60,6 +60,73 @@ for (const width of [320, 390, 768, 1440]) {
   });
 }
 
+test('opening a link-only room from the playing work is reversible and keeps its position', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    Reflect.set(window, 'locationReads', 0);
+    Object.defineProperty(navigator, 'geolocation', {
+      value: {
+        watchPosition: () => {
+          Reflect.set(window, 'locationReads', Reflect.get(window, 'locationReads') + 1);
+          return 1;
+        },
+        clearWatch: () => {}
+      }
+    });
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => Reflect.set(window, 'copiedLink', text) } });
+  });
+  await page.goto(fixture + '&e2eCapture=web-audio');
+  const open = page.locator('.lagon-hero').getByRole('button', { name: 'Open a room', exact: true });
+  await page.getByRole('button', { name: /^Play Second room track by/ }).click();
+  const audio = page.locator('audio.native-player-source').first();
+  await expect.poll(() => audio.evaluate(a => (a as HTMLAudioElement).currentTime)).toBeGreaterThan(0.4);
+  await audio.evaluate(el => {
+    const a = el as HTMLAudioElement;
+    const src = a.currentSrc;
+    const position = a.currentTime;
+    const events: string[] = [];
+    for (const type of ['pause', 'emptied', 'seeking', 'abort', 'ended']) a.addEventListener(type, () => events.push(type));
+    Reflect.set(window, 'continuity', () => ({
+      same: a === document.querySelector('audio.native-player-source'),
+      source: a.currentSrc === src,
+      advancing: !a.paused && a.currentTime > position,
+      events
+    }));
+  });
+  const check = () => page.evaluate(() => Reflect.get(window, 'continuity')());
+  const unchanged = { same: true, source: true, advancing: true, events: [] };
+  await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+  await open.click();
+  const setup = page.getByRole('dialog', { name: 'Open a room' });
+  await expect(setup.locator('.create-room-preview strong')).toHaveText('Second room track');
+  await expect(setup.getByRole('radio', { name: 'Link only', exact: true })).toBeChecked();
+  await setup.getByRole('radio', { name: 'Nearby', exact: true }).check();
+  await setup.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(setup).toHaveCount(0);
+  await expect(page.getByTestId('room-code')).toHaveCount(0);
+  await expect(page.locator('.player-dock-title')).toHaveText('Second room track');
+  await expect.poll(check).toEqual(unchanged);
+  await page.getByRole('button', { name: 'Join by link', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(check).toEqual(unchanged);
+  await open.click();
+  await expect(setup.getByRole('radio', { name: 'Link only', exact: true })).toBeChecked();
+  await setup.getByLabel('Your name or nickname').fill('Maya');
+  await setup.getByRole('button', { name: 'Open the room' }).click();
+  await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{6}/);
+  await expect(page.locator('.track-copy h2')).toHaveText('Second room track');
+  await expect.poll(check).toEqual(unchanged);
+  await page.getByRole('button', { name: 'Share room', exact: true }).click();
+  const share = page.getByRole('dialog', { name: 'Listen together' });
+  await share.getByRole('button', { name: 'Copy link', exact: true }).click();
+  const link = await share.locator('.room-share-link').textContent();
+  expect(link).toContain('#/rooms/' + (await page.getByTestId('room-code').textContent()));
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedLink'))).toBe(link);
+  expect(await page.evaluate(() => Reflect.get(window, 'locationReads'))).toBe(0);
+  expect(await page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(0);
+});
+
 test('classic development comparison applies to one URL only', async ({ page }) => {
   await page.goto(fixture + '&ui=classic', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('track-card').first()).toBeVisible();

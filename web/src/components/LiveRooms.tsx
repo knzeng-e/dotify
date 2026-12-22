@@ -1,22 +1,37 @@
 import { AudioLines, ChevronRight, Headphones } from 'lucide-react';
 import { lagonEnabled } from '../app/lagon';
+import { roomExperienceFlags } from '../features/rooms/roomExperienceFlags';
+import type { NearbyState } from '../features/rooms/nearbySession';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import { Avatar } from './Presence';
 import { CoverImage } from './CoverImage';
 
 type LiveRoomsProps = {
   rooms: LiveRoom[];
+  statusesOnly: boolean;
+  worldwide: NearbyState['phase'];
+  locationDenied: boolean;
   joining: boolean;
   onBrowseRooms: () => void;
   onJoinRoom: (id: string) => void;
 };
 
-export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom }: LiveRoomsProps) {
+function emptyStatus(phase: NearbyState['phase'], locationDenied: boolean) {
+  if (!lagonEnabled) return 'Find people to listen with';
+  if (!roomExperienceFlags.nearby) return 'Listen with an invitation';
+  if (phase === 'disconnected') return 'Reconnecting to rooms…';
+  if (phase === 'stale') return 'Worldwide rooms are unavailable right now';
+  if (phase === 'checking' || phase === 'off') return 'Checking worldwide rooms…';
+  if (locationDenied) return 'Nearby is off. Worldwide rooms and links are still available.';
+  return 'No open rooms right now';
+}
+
+export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom, statusesOnly, worldwide, locationDenied }: LiveRoomsProps) {
   return (
     <section className='live-section' aria-labelledby='live-section-title'>
       <div className='section-heading presence-section-heading'>
-        <h2 id='live-section-title'>{rooms.length ? 'Live rooms' : 'Rooms'}</h2>
-        {!!rooms.length && (
+        <h2 id='live-section-title'>{statusesOnly ? 'Room status' : rooms.length ? 'Live rooms' : 'Rooms'}</h2>
+        {!!rooms.length && !statusesOnly && (
           <button type='button' className='text-action' onClick={onBrowseRooms}>
             All rooms <ChevronRight size={16} aria-hidden='true' />
           </button>
@@ -61,9 +76,15 @@ export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom }: LiveRoo
       ) : (
         <div className='live-empty'>
           <span className='live-empty-mark' aria-hidden='true' />
-          <div>
-            <strong>Find people to listen with</strong>
-            <span>Explore open rooms or join someone with an invite link.</span>
+          <div role='status'>
+            <strong>{emptyStatus(worldwide, locationDenied)}</strong>
+            <span>
+              {!roomExperienceFlags.nearby
+                ? 'Open a room or join someone with a link.'
+                : lagonEnabled
+                  ? 'Open Rooms to explore your area.'
+                  : 'Explore open rooms or join someone with an invite link.'}
+            </span>
           </div>
           <button className='secondary-action live-empty-action' type='button' onClick={onBrowseRooms}>
             Explore rooms <ChevronRight size={16} aria-hidden='true' />

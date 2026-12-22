@@ -82,7 +82,13 @@ export function PlayerDock({
     <div className='player-dock' data-source={roomId ? mode : 'solo'}>
       <div className='player-dock-inner'>
         <div className='player-dock-track'>
-          <button className='player-dock-art' type='button' onClick={onOpenPlayer} aria-label={`Open ${title} in the player`}>
+          <button
+            className='player-dock-art'
+            type='button'
+            onClick={onOpenPlayer}
+            aria-label={roomId && lagonEnabled ? 'Return to your room' : `Open ${title} in the player`}
+            title={roomId && lagonEnabled ? 'Return to your room' : undefined}
+          >
             <CoverImage src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
           </button>
           <button

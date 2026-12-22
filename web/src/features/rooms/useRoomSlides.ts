@@ -10,7 +10,7 @@ export function useRoomSlides(rooms: LiveRoom[]) {
   const [hovering, hover] = useState(false);
   const [hidden, hide] = useState(document.hidden);
   const [reduced, reduce] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const touch = useRef<{ x: number; y: number } | null>(null);
+  const touch = useRef<{ x: number; y: number; roomId: string } | null>(null);
   const index = Math.max(
     0,
     available.findIndex(room => room.roomId === selected)
@@ -60,16 +60,22 @@ export function useRoomSlides(rooms: LiveRoom[]) {
       onTouchCancel: () => {
         touch.current = null;
       },
+      // A finger can hold a target for longer than a whole rotation. Touch
+      // focus is often assigned only at release, too late to stop the timer.
+      // Pin even a lone invitation. Another can appear after focus.
+      onPointerDownCapture: (e: PointerEvent) => {
+        if (featured && e.target instanceof Element && !e.target.closest('[data-rotation]')) pause(true);
+      },
       onFocusCapture: (e: React.FocusEvent) => {
-        if (e.target.matches(':focus-visible') && !e.target.closest('[data-rotation]')) pause(true);
+        if (featured && (e.target.matches(':focus-visible') || !e.target.closest('[data-rotation]'))) pause(true);
       },
       onTouchStart: (e: TouchEvent) => {
-        touch.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+        touch.current = multiple && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, roomId: featured.roomId } : null;
       },
       onTouchEnd: (e: TouchEvent) => {
         const start = touch.current;
         touch.current = null;
-        if (!start || !e.changedTouches.length) return;
+        if (!start || start.roomId !== featured?.roomId || !e.changedTouches.length) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
         if (Math.abs(dx) > 48 && Math.abs(dx) > 2 * Math.abs(dy)) move(dx > 0 ? -1 : 1);

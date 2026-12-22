@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('Product starts automatically, respects denial and requires a purposeful retry', async ({ page, context }, testInfo) => {
+test('Product defers location until Rooms, respects denial and requires a purposeful retry', async ({ page, context }, testInfo) => {
   await context.grantPermissions(['geolocation']);
   await context.setGeolocation({ latitude: 0.392, longitude: 9.454, accuracy: 100 });
   await page.addInitScript(() => Object.assign(window, { __HOST_WEBVIEW_MARK__: true }));
@@ -15,8 +15,14 @@ test('Product starts automatically, respects denial and requires a purposeful re
     if (body?.includes('nearby:') && !body.includes('worldwide')) nearbyPackets.push(body);
   });
   await page.goto('/e2e/fixtures/product-host.html?e2eRoom=listener&location=denied');
-  await expect.poll(() => page.evaluate(() => window.identityFixture.locationRequests)).toBe(1);
+  await expect(page.locator('.live-empty')).toContainText('No open rooms right now');
+  expect(await page.evaluate(() => window.identityFixture.locationRequests)).toBe(0);
+  await page.getByRole('button', { name: 'Join by link', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.identityFixture.locationRequests)).toBe(0);
   await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.identityFixture.locationRequests)).toBe(1);
   const radar = page.getByRole('region', { name: 'Room galaxy' });
   await expect(radar).toContainText('Location access was not granted');
   expect(nearbyPackets).toEqual([]);

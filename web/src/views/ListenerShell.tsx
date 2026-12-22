@@ -14,7 +14,7 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // stack, so App.tsx renders it with no props. The artist portal is the other
 // shell (see ArtistPortalView); App switches between the two.
 
-import { Link as LinkIcon, Plus, Radio, Search } from 'lucide-react';
+import { Link as LinkIcon, Plus, Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
@@ -46,7 +46,7 @@ import { isProductionReadinessPanelEnabled } from '../features/observability/pro
 import { requiresExplicitProductRoomEntry, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { roomInvitationCode } from '../features/rooms/roomInvitation';
-import { getInitialRoomCode } from '../features/rooms/roomState';
+import { getInitialRoomCode, roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
 import { deriveSupportSummary } from '../features/wallet/supportSummary';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
@@ -85,7 +85,11 @@ export function ListenerShell() {
   } = useWalletContext();
   const [pendingJoin, setPendingJoin] = useState<{ to: string; alias: string; identity: typeof activeIdentityAddress } | null>(null);
   const search = useDiscoverySearch(lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms'));
-  const passive = Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
+  // Worldwide needs no location. Only the Room radar may start or renew
+  // a Nearby scan. An explicit host visibility choice has its own session.
+  const passive = lagonEnabled
+    ? activeView !== 'rooms' || !!publicArtistName
+    : Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
   const discovery = useRoomDiscovery(session.socketRef.current, lagonEnabled || !passive, passive);
   const liveRooms = liveRoomSummaries(discovery.rooms.filter(room => room.roomId !== session.roomId));
   const [switchRoom, setSwitchRoom] = useState<(RoomSwitch & { identity: typeof activeIdentityAddress }) | null>(null);
@@ -352,19 +356,12 @@ export function ListenerShell() {
               <Search size={18} aria-hidden='true' />
               <span>Search</span>
             </button>
-            {activeView === 'listen' &&
-              (featured || roomId) &&
-              (roomId ? (
-                <button type='button' aria-label='My room' onClick={() => navigateToView('player')}>
-                  <Radio size={18} aria-hidden='true' />
-                  <span>My room</span>
-                </button>
-              ) : (
-                <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
-                  <Plus size={18} aria-hidden='true' />
-                  <span>Open a room</span>
-                </button>
-              ))}
+            {activeView === 'listen' && featured && !roomId && (
+              <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
+                <Plus size={18} aria-hidden='true' />
+                <span>Open a room</span>
+              </button>
+            )}
           </div>
         )}
       </TopBar>
@@ -464,7 +461,20 @@ export function ListenerShell() {
               {activeView === 'listen' && (
                 <ListenView
                   onOptions={showOptions}
-                  currentRoomId={session.roomId || undefined}
+                  currentRoom={
+                    roomId
+                      ? {
+                          id: roomId,
+                          track: catalog.trackInfo,
+                          host: isRoomGuest ? roomHostDisplayName(session.hostName) : null,
+                          hosting: !isRoomGuest,
+                          people: session.socketStatus === 'online' ? roomPresenceCount(session.listenerCount, true) : null
+                        }
+                      : undefined
+                  }
+                  onJoinByLink={showJoinRoom}
+                  worldwide={discovery.worldwide.state.phase}
+                  locationDenied={discovery.locationDenied}
                   joining={session.sessionAction === 'joining'}
                   recentTrackIds={playback.recentTrackIds}
                   onClearRecent={playback.clearRecentPlays}
@@ -584,7 +594,7 @@ export function ListenerShell() {
             </>
           )}
 
-          {session.sessionLink && (
+          {!lagonEnabled && session.sessionLink && (
             <button hidden={roomFocused} className='floating-link' type='button' aria-label='Return to your room' onClick={() => navigateToView('player')}>
               <LinkIcon size={15} />
               {session.roomId}
