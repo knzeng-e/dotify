@@ -9,6 +9,7 @@ Any artist who controls a registered Dotify space can publish without asking an 
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.
+- For a registered artist whose prepared graph exceeds its initial audio allowance, check and reserve the complete measured graph in the existing claim before any write. Preserve the graph and offer an explicit same-draft retry with the required quota shortfall. See the [22 December recovery candidate](implementation/evidence/studio-prepared-audio-capacity-2026-12-22.md).
 - Keep artist approval on the artist's runtime. Start with a bounded shared writer on Products Devnet. Detect separately a writer shortfall, a declined or unavailable Host permission, and a temporary status failure.
 - Preserve the draft, verify finalized grant/readback and reconcile previous writes before retry. Offer a network-specific grant action only where the actual writer can use it. A refill for a shared service belongs to the service, and an operator-handled refill remains a pilot limitation.
 - Document the production authorizer, signer and sponsorship constraints before promising a self-service purchase. Keep an artist-owned writer as a candidate pending the exact Host write/read and retention checks. Pricing, a paid badge and recurring charges are outside this work.

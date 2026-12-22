@@ -22,6 +22,7 @@ export type AudioPreparationPhase = 'queued' | 'encoding' | 'encrypting' | 'publ
 type Job = {
   progress?: AudioPreparationProgress;
   reason?: string;
+  retryableAdmission?: boolean;
   attempts?: number;
   failure?: { stage?: string; storageStatus?: number; capacity?: unknown };
   id: string;
@@ -105,7 +106,7 @@ export async function waitForAudioPreparation(input: {
     }
     if (job.state === 'failed') {
       const needsAdmission = job.reason === 'PUBLICATION_NOT_ADMITTED';
-      const canRetry = !needsAdmission && (job.attempts === undefined || job.attempts < 3);
+      const canRetry = (!needsAdmission || job.retryableAdmission === true) && (job.attempts === undefined || job.attempts < 3);
       if (input.retryFailed && canRetry) {
         input.retryFailed = false;
         try {
@@ -124,15 +125,17 @@ export async function waitForAudioPreparation(input: {
       const capacity = parsePublicationCapacity(job.failure?.capacity);
       if (capacity) throw capacity;
       throw new AudioPreparationError(
-        needsAdmission
-          ? 'New release publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.'
-          : !canRetry
-            ? 'This preparation has reached its retry limit. Your draft is safe. Please contact the Dotify operator to recover it.'
-            : job.failure?.stage === 'storage' && job.failure.storageStatus === 403
-              ? 'The storage service is refusing new uploads. Your prepared music is saved. Please try again after the service is restored.'
-              : job.failure?.stage === 'storage'
-                ? 'The storage service could not save your prepared audio. Your upload is saved. Try publishing again to resume.'
-                : 'Audio preparation could not finish. Your upload is saved. Try publishing again to resume.',
+        needsAdmission && canRetry
+          ? 'Your prepared audio needs a fresh capacity check. Try publishing again to resume the same draft.'
+          : needsAdmission
+            ? 'New release publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.'
+            : !canRetry
+              ? 'This preparation has reached its retry limit. Your draft is safe. Please contact the Dotify operator to recover it.'
+              : job.failure?.stage === 'storage' && job.failure.storageStatus === 403
+                ? 'The storage service is refusing new uploads. Your prepared music is saved. Please try again after the service is restored.'
+                : job.failure?.stage === 'storage'
+                  ? 'The storage service could not save your prepared audio. Your upload is saved. Try publishing again to resume.'
+                  : 'Audio preparation could not finish. Your upload is saved. Try publishing again to resume.',
         !needsAdmission && input.discard ? () => input.discard!(id!) : undefined,
         canRetry
       );

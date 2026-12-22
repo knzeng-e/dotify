@@ -37,6 +37,7 @@ function queueFor(
     transcode,
     assertCanPrepare: store.assertCanPrepare,
     admitPreparation: store.admitPreparation,
+    retryPreparedAdmission: store.retryPreparedAdmission,
     pin: store.pin,
     audioReference: store.audioReference,
     canDiscard: store.canDiscard
@@ -683,4 +684,112 @@ it('publishes an exactly admitted compact identity, preserves its reference/deta
     /claim layout differs/
   );
   assert.equal(loaded, false, 'Layout drift must refuse before loading a signer');
+});
+
+it('recovers a legacy oversized registered draft using its unchanged prepared graph and a finalized larger reservation', async t => {
+  const c = await assetFixture(t, 'registered');
+  const second = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
+  const options = {
+    ...c.options,
+    assetAuthority: async ({ address, runtimeAddress, chainId }: typeof c.owner) =>
+      chainId === c.owner.chainId && [c.owner, second].some(artist => artist.address === address && artist.runtimeAddress === runtimeAddress)
+  };
+  const firstMaster = Buffer.alloc(c.profile.budget.maxBytes + 1024, 51);
+  const firstScope = scopeFor(firstMaster, c);
+  const secondMaster = Buffer.alloc(64, 52);
+  const secondScope = { ...scopeFor(secondMaster, c), runtimeAddress: second.runtimeAddress };
+  const ledgerFile = join(c.profile.directory, 'release-admission.json');
+  const originalStatus = c.transport.status.bind(c.transport);
+  const baseBytes = c.profile.budget.maxBytes + c.profile.releasePolicy!.cover.maxBytes + c.profile.releasePolicy!.metadata.maxBytes;
+  c.transport.status = async signal => {
+    const status = await originalStatus(signal);
+    return {
+      ...status,
+      authorization: {
+        ...status.authorization,
+        remainingTransactions: 202,
+        remainingBytes: baseBytes * 2,
+        remainingRenewBytes: baseBytes * 2 + c.profile.priorRenewalReserve.bytes
+      }
+    };
+  };
+  let encodedCount = 0;
+  const transcode = async () => {
+    encodedCount++;
+    return encoded;
+  };
+  let store = await createStreamingPublicationStore(options, c.deps);
+  // Reproduce the old deployed behavior: audio was prepared, but the writer
+  // refused its graph before any inventory or transaction was created.
+  let queue = queueFor(
+    c,
+    {
+      ...store,
+      pin: async () => {
+        throw new PublicationAdmissionError();
+      }
+    },
+    transcode
+  );
+  await queue.start(false);
+  try {
+    const first = await queue.enqueue({ owner: c.owner.address, scope: firstScope, master: firstMaster });
+    const other = await queue.enqueue({ owner: second.address, scope: secondScope, master: secondMaster });
+    await queue.runNext();
+    assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.reason, 'PUBLICATION_NOT_ADMITTED');
+    assert.equal(c.writes, 0);
+    assert.equal(encodedCount, 1);
+    const before = await readFile(ledgerFile, 'utf8');
+    const manifestFile = join(c.queue, 'jobs', first.id, 'output', 'manifest.json');
+    const prepared = await readFile(manifestFile);
+    await queue.stop();
+    await store.close();
+    store = await createStreamingPublicationStore(options, c.deps);
+    queue = queueFor(c, store, transcode);
+    await queue.start(false);
+    assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.retryableAdmission, true);
+    await queue.retry(first.id, c.owner.address, firstScope.chainId);
+    await queue.runNext();
+    const short = queue.get(first.id, c.owner.address, firstScope.chainId)!;
+    assert.equal(short.state, 'failed');
+    assert.equal(short.attempts, 1, 'quota refill does not exhaust preparation attempts');
+    assert.equal(short.failure?.capacity?.kind, 'bulletin-quota');
+    assert.equal(await readFile(ledgerFile, 'utf8'), before, 'failed resize must not change the durable claim');
+    assert.equal(c.writes, 0);
+    assert.deepEqual(await readFile(manifestFile), prepared);
+    assert.equal(encodedCount, 1);
+    // The other owner keeps its base reservation and can finish during the
+    // first owner's shortfall.
+    await queue.runNext();
+    assert.equal(queue.get(other.id, second.address, secondScope.chainId)?.state, 'ready');
+    c.transport.status = originalStatus;
+    await queue.retry(first.id, c.owner.address, firstScope.chainId);
+    await queue.runNext();
+    assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.state, 'ready');
+    assert.equal(encodedCount, 2, 'the first prepared audio was reused, the second encoded once');
+    const ledger = JSON.parse(await readFile(ledgerFile, 'utf8'));
+    assert.equal(ledger.schema, 'dotify.bulletin.release-admission.v4');
+    assert.equal(ledger.profileSha256, publicationBinding(c.profile).profileSha256);
+    assert.equal(ledger.releases.length, 2);
+    assert.equal(ledger.releases[0].audio, `stream-${first.id}`);
+    const reservation = ledger.releases[0].audioReservation;
+    const inventory = JSON.parse(await readFile(join(c.profile.directory, `stream-${first.id}.json`), 'utf8'));
+    assert.equal(reservation.root, inventory.root);
+    assert.equal(reservation.transactions, inventory.blocks.length);
+    assert.equal(
+      reservation.bytes,
+      inventory.blocks.reduce((sum: number, block: { bytes: number }) => sum + block.bytes, 0)
+    );
+    assert.ok(inventory.budget.maxBytes > c.profile.budget.maxBytes);
+    assert.equal(ledger.releases[1].audioReservation, undefined);
+    await queue.stop();
+    await store.close();
+    store = await createStreamingPublicationStore(options, c.deps);
+    queue = queueFor(c, store, transcode);
+    await queue.start(false);
+    assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.state, 'ready');
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
 });

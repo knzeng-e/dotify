@@ -31,7 +31,7 @@ import type { StreamingScope } from './streamingFormat.js';
 import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
 import { releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
-import { releaseQuotaReserve, requireNewReleaseQuota } from './bulletinReleaseCapacity.js';
+import { releaseQuotaReserve, requireNewReleaseQuota, requirePreparedReleaseQuota } from './bulletinReleaseCapacity.js';
 import { buildBulletinMediaGraph } from './bulletinGraph.js';
 import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
@@ -41,6 +41,7 @@ export type PublicationStore = {
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   publicationTimeoutMs?: number;
+  retryPreparedAdmission?: boolean;
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin(files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void): Promise<string>;
   pinAsset?: (files: PinataFile[], kind: PublicAssetKind, owner: PublicAssetOwner, signal: AbortSignal) => Promise<string>;
@@ -152,7 +153,7 @@ export async function createStreamingPublicationStore(
       throw error;
     }
   };
-  const checkNewReleaseQuota = async (state: ReleaseAdmissionLedger) => {
+  const checkReleaseQuota = async (state: ReleaseAdmissionLedger, resize = false) => {
     // Called while the admission tail holds the new reservation.
     // The full outstanding release budget includes all renewal obligations, so
     // ask for the raw finalized quota rather than subtracting the floor twice.
@@ -164,7 +165,8 @@ export async function createStreamingPublicationStore(
     try {
       assert.ok(session.transport.genesis === profile.genesis && session.transport.account === profile.account, 'Publication transport identity changed');
       const status = await session.transport.status(AbortSignal.timeout(30_000));
-      requireNewReleaseQuota(profile, state, jobs, status, activeSessionJob ?? activeJob);
+      const requireQuota = resize ? requirePreparedReleaseQuota : requireNewReleaseQuota;
+      requireQuota(profile, state, jobs, status, activeSessionJob ?? activeJob);
     } finally {
       session.close();
     }
@@ -173,7 +175,8 @@ export async function createStreamingPublicationStore(
     ? createReleasePublication(
         profile,
         async () => (await idleInventories())?.jobs ?? [],
-        profile.releasePolicy.registeredArtists ? checkNewReleaseQuota : undefined
+        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state) : undefined,
+        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state, true) : undefined
       )
     : undefined;
   const unlock = await acquireBulletinPublisherLock(profile);
@@ -284,7 +287,17 @@ export async function createStreamingPublicationStore(
               ? buildBulletinCompactMediaGraph
               : buildBulletinMediaGraph
           )(files, signal);
-          if (graph.bytes > budget.maxBytes || graph.blocks.length > budget.maxTransactions) throw new PublicationAdmissionError();
+          const existing = jobs.find(job => job.job === name);
+          if (existing) {
+            assert.equal(existing.root, graph.root, 'Prepared graph differs from its existing inventory');
+            assert.equal(existing.blocks.length, graph.blocks.length, 'Prepared block count changed');
+            assert.equal(
+              existing.blocks.reduce((sum, block) => sum + block.bytes, 0),
+              graph.bytes,
+              'Prepared graph bytes changed'
+            );
+          }
+          budget = await releases.reservePreparedAudio(graph.scope, name, { root: graph.root, bytes: graph.bytes, transactions: graph.blocks.length });
         }
         assert.ok(!owner.activeJob || owner.activeJob === name, 'Previous publication requires reconciliation');
         activeSessionJob = name;
@@ -447,6 +460,7 @@ export async function createStreamingPublicationStore(
         }
       : {}),
     ...(releases ? { publicationTimeoutMs: BULLETIN_PUBLICATION_MS } : {}),
+    ...(profile.releasePolicy?.registeredArtists ? { retryPreparedAdmission: true } : {}),
     ...(releases
       ? {
           async audioReference(scope: StreamingScope, root: string) {
