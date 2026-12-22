@@ -1,5 +1,13 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.106 prepared audio recovery
+
+The [0.1.106 recovery rollout](../backlog/implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
+records Web publication and the matched server activation, with the original
+failed draft intact. Product publication awaits the local DotNS owner signer.
+The verified Product 0.1.105 artifact is retained for rollback. Actual artist
+retry, wallet approval and device playback remain open.
+
 ## Product 0.1.105 Studio capacity delivery
 
 **0.1.105 was published on 22 December 2026** from merged dev `be2bcc43`

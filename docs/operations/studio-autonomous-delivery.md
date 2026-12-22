@@ -1,5 +1,15 @@
 # Prepare the autonomous Studio delivery
 
+## Prepared audio recovery activation on 22 December 2026
+
+Web and the three API/custody machines now deliver 0.1.106 from merged source
+`9b171132ecc2c4c64b8a6de93eadd66b106492df`. The approved musical allowance is
+3,150 operations and 690,000,000 bytes. The existing v6 claim, failed prepared
+draft and nonce history match before and after the image change. See the
+[recovery rollout record](../backlog/implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
+for the verified quota, snapshot, projected exact reservation and Web bytes.
+Product publication and real same-draft retry remain pending at this checkpoint.
+
 ## Studio capacity coordinated rollout on 22 December 2026
 
 Web, Product, custody and both API replicas now serve reviewed source
