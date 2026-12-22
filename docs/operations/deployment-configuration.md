@@ -658,6 +658,9 @@ reviewed code rollout rather than a new key domain or a profile rewrite.
 The [0.1.105 coordinated candidate](studio-autonomous-delivery.md#product-01105-coordinated-capacity-candidate)
 uses the existing v6 binding and requires a matched API/custody/Web/Product
 rollout with separately reviewed storage capacity and preservation of history.
+The [22 December coordinated rollout evidence](../backlog/implementation/evidence/studio-0.1.105-server-rollout-2026-12-22.md)
+confirms the custody/API update, preserved v6 state and exact Web/Product
+publication. Actual artist/device acceptance remains open.
 
 The [0.1.106 prepared-audio capacity candidate](../backlog/implementation/evidence/studio-prepared-audio-capacity-2026-12-22.md)
 requires compatible custody/edge images and matched Web/Product clients. Keep

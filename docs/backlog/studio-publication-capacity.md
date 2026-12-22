@@ -40,4 +40,15 @@ profile, two real artists, actual grant recovery, artist approvals, catalogue
 readback and device playback remain open. No live storage operation follows
 from these tests.
 
+## Coordinated delivery — 2026-12-22
+
+The [0.1.105 rollout](implementation/evidence/studio-0.1.105-server-rollout-2026-12-22.md)
+verifies matching Web, Product, custody and edge APIs with the retained v6
+profile, historical claim and finalized musical quota. The owner-level
+admission and recovery feedback are now deployed. The existing claim remains
+charged. Reconcile its draft, qualify two real verified owners, exercise the
+exact extension and same-draft retry, and record actual wallet approvals,
+independent catalogue identities and audible solo/Room playback before closure.
+The earlier evidence records the dated candidate state.
+
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.
