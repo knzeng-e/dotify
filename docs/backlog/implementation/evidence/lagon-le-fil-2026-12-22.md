@@ -2,11 +2,13 @@
 
 Local comparison on 22 December 2026 for [Lagon #532](../../lagon.md) and
 [artwork and presence #541](https://github.com/knzeng-e/dotify/issues/541).
-The reference was tested `dev` after #558, `7bf89363af174c3b2ae88e365461f055bfd25b40`.
-The client under review was `7a17f53f030cc3724ba6932c34f3da7c2a72581e` on
-`feat/lagon-le-fil`. The same React app and existing Socket.IO fixture ran
-locally with Node 22.23.5. No release was deployed. Wallet and chain
-interactions used controlled fixtures.
+The reference was the tested `dev` revision after #558,
+`7bf89363af174c3b2ae88e365461f055bfd25b40`.
+The [final checks](#final-regression-run) cover the local branch `feat/lagon-le-fil`.
+The recordings and comparisons used `7a17f53f030cc3724ba6932c34f3da7c2a72581e`.
+The same React app and existing Socket.IO fixture ran locally with
+Node 22.23.5. Wallet and chain interactions used controlled fixtures.
+No release was deployed.
 
 ## What changed in the rendered journey
 
@@ -131,13 +133,54 @@ The default headless shell had failed to connect local ICE peers.
 The local Playwright override changed the browser channel and rebased
 test and server paths. It retained the test expectations and launch flags.
 
-On the same application code, lint reported two existing hook warnings in
-`App.tsx`. The Web build passed with a large-chunk warning. All 1,442
-unit tests and 131 Product guard tests passed. The audio suite passed
-105 checks. Its WebKit-only managed AAC check was skipped on Chromium
-and passed in WebKit. The read-only Product journey harness reported
-31 passing checks, one blocked Classic signing check and one unrun
-Host-to-browser Room check. No live evidence was supplied.
+### Final regression run
+
+The final checks used `ec2876ed6db3b2061e6471151e390ed417341503`.
+Only two client details changed since the recorded journey at `7a17f53f`.
+
+- Closing **Join by link** with Escape had dropped focus on the page body.
+  The dialog now remembers the opener before focusing the code or nickname.
+  Touch still waits for a tap on a field. Both compiled clients passed an
+  isolated Chromium check at 390 and 1440 CSS pixels with remote requests
+  blocked.
+- At 200% text the native contribution selector made the Studio page
+  408 px wide on the reference and 392 px after the first spacing pass.
+  Wrapping the option kept the page within both 320 and 390 px in WebKit.
+  A separate 768 px run hit the 45 s limit while several browsers were
+  busy. Its single-worker repeat took 7.3 s under the original limit.
+
+Checks ran from `web/`. The named Playwright configs used
+`npm run test:e2e -- --config <file>`. The main Chromium, Nearby and Artist
+Month suites used the local full-browser override described above.
+
+| Checks | Observed result |
+| --- | --- |
+| `npm run build`, `npm run build:product-devnet:frozen` | Both passed with the tested revision embedded. Vite flagged chunks over 500 kB and Rollup ignored an annotation in `@scure/base` |
+| `npm run lint` | No errors, two existing hook warnings in `App.tsx` |
+| `npm run test:unit -- --maxWorkers=2` | 1,442 passed across 184 files |
+| `npm run test:product-deploy-environment` | 131 passed |
+| `npm run smoke:product-journey` | 31 passed, Classic signing blocked, Host to Web pairing untested |
+| `playwright.config.ts`, Chromium, two workers | 374 passed |
+| `playwright.webkit.config.ts`, one worker | 131 passed |
+| `playwright.listening-webkit.config.ts` | 20 passed |
+| `playwright.mobile-host.config.ts`, Chromium and WebKit iPhone preset | 22 passed |
+| `playwright.product-identity.config.ts` and `playwright.session-logout.config.ts`, simulated Host | 18 and 10 passed |
+| `playwright.nearby.config.ts`, `playwright.nearby-product.config.ts`, `playwright.nearby-off.config.ts` | 13, 3 and 1 passed |
+| `playwright.artist-month.config.ts` | 7 passed in rehearsal |
+| `npm run test:audio-continuity -- --workers=1` | 105 passed. The native managed AAC check ran on WebKit and was skipped on Chromium |
+| `npm run test:signal` | 132 passed in isolation |
+
+In Playwright WebKit with the iPhone preset, a forced foreground
+`play()` immediately after native Pause left the element paused but moved
+its position from 0.13 s to 0 in one early run. The reference reproduced
+this drift once in five attempts (0.38 s to 0.12 s). The final candidate
+passed five isolated repetitions and the mobile host suite. This is an
+intermittent risk on return from an interruption. No playback workaround
+was added. Recheck both silence and position on a real device.
+
+The signaling test for a host that stops heartbeating timed out once under
+concurrent load and passed on both isolated runs. The signaling code and
+timeout stayed unchanged.
 
 ## Device acceptance still open
 
@@ -149,6 +192,8 @@ revision. In particular, check the following.
    listening where supported. Record external-browser handoff separately
    if WebRTC is unavailable. Listen on actual outputs through a profile
    visit, a track change, screen lock, headphone interruptions and reconnect.
+   Pause from a native control and return to the foreground. Check that the
+   output stays silent and the position holds until an explicit Play.
 2. Use the native keyboard, text enlargement, landscape, safe areas and
    VoiceOver. Test long names, replies, cursor placement, unread navigation
    and the return to the correct Room. Confirm inactive controls remain clear.
