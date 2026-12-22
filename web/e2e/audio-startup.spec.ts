@@ -159,7 +159,9 @@ test('a late play rejection cannot fail the replacement startup', async ({ page 
 });
 
 test('a native error from a retired media element cannot fail its replacement', async ({ page }) => {
-  await page.goto('/?e2eRoom=public&e2eCatalog=sequence&e2eAutoplay=on');
+  // Use the 60-second fixture so natural completion cannot navigate away
+  // while the test selects the replacement from the music catalogue.
+  await page.goto('/?e2eRoom=public&e2eCatalog=sequence&e2eSync=on&e2eAutoplay=on');
   await page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ }).click();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', false);
   await page.evaluate(() => {
@@ -168,7 +170,10 @@ test('a native error from a retired media element cannot fail its replacement', 
   });
 
   await page.getByRole('button', { name: 'Music', exact: true }).click();
-  await page.getByRole('button', { name: /^Play Second room track by Dotify Room Host,/ }).click();
+  const replacement = page.getByRole('button', { name: /^Play Second room track by Dotify Room Host,/ });
+  await replacement.evaluate(element => element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }));
+  await replacement.click();
+  await expect(page.getByRole('heading', { name: 'Second room track', exact: true })).toBeVisible();
 
   await expect
     .poll(() =>
