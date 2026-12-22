@@ -1,5 +1,11 @@
 # Dotify documentation
 
+Start with the [December 2026 presentation](presentation/README.md) for the
+English and French slides, speaker notes and two-device demo. The
+[listening and publication plan](backlog/implementation/listening-and-publication-readiness.md)
+tracks what remains before a pilot. The [Web preview](backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
+shows the interface under review.
+
 [Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
 
 The [native account qualification 0.1.90 delivery](operations/host-account-0.1.90-delivery-2026-11-22.md) is
@@ -222,6 +228,6 @@ workflow status. [Product memory](context/dotify-product-memory.md),
 Older design notes and dated evidence retain their historical scope; use the
 current plan and code before treating an old proposal as current behavior.
 
-[Public project page](index.html) · [Presentation](presentation/dotify-showcase-2026.pdf) · [Product specification](../spec.md)
+[Public project page](index.html) · [English and French presentations](presentation/README.md) · [Product specification](../spec.md)
 
 - [Check one Product artist before onboarding](how-to/check-artist-onboarding-prerequisites.md) — read-only mapping, exact CDM and pending-runtime state; no publication authority.

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="brand/dotify-banner-dark.svg" alt="Dotify: Let the music connect the dots." width="720">
+  <a href="docs/presentation/README.md"><img src="web/src/assets/lagon/le-fil.webp" alt="Dotify presentation. Le fil shows three listeners sharing a song by the sea, on a train and at home." width="960"></a>
 </p>
 
 # Dotify
@@ -13,13 +13,20 @@ access policies, rights and value flows.
 
 [Try the Web app](https://muzinga.netlify.app) ·
 [Explore the project](https://knzeng-e.github.io/dotify/) ·
+[Presentation in English and French](docs/presentation/README.md) ·
 [Read the docs](docs/README.md) ·
 [Develop locally](docs/how-to/develop-locally.md)
 
-Dotify is in **testnet construction and validation** on Polkadot. Web and Product
-DevNet are delivery targets; a deployed build is not an accepted public pilot.
-Current device, reliability and payment checks live in the
-[pilot release plan](docs/operations/pilot-release-plan.md).
+Dotify runs on **Polkadot test networks**. In December 2026, the artist
+confirmed solo and room playback of *Adang Fobe* on Product 0.1.94.
+After the Web and Product 0.1.107 rollout, an artist published a full-length
+track and the [catalog check](docs/backlog/implementation/listening-coherence.md)
+found it active. The [next checks](docs/backlog/implementation/listening-and-publication-readiness.md)
+cover independent artists, reliable playback, storage renewal and payments
+before a [public pilot](docs/operations/pilot-release-plan.md).
+
+<details>
+<summary>Earlier streaming releases</summary>
 
 Internal testing uses one authenticated streaming format. The [streaming-only
 reset](docs/adr/0033-streaming-only-internal-reset.md) was deployed in Product
@@ -28,6 +35,8 @@ activated shared API state; [Product 0.1.65](docs/backlog/implementation/evidenc
 adds early-segment mobile AAC streaming and an accessible build/reader view
 while preserving that state and catalog. Physical-device
 and public-pilot acceptance remain separate gates.
+
+</details>
 
 ## Listen together
 
@@ -44,9 +53,10 @@ location. Nearby uses approximate areas, not a public map of people's positions.
 
 ## A look inside
 
-These captures show the current Web interface with local demonstration data.
-Room names, people and counts are illustrative, not live activity or evidence
-of native Product support. [Capture source and reproduction](docs/images/release-preview/README.md).
+The [December Web preview](docs/backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
+shows the Lagon interface under review. These screenshots use local demo
+releases, listeners and rooms. The counts reflect those browser sessions.
+[Capture source and reproduction](docs/images/release-preview/README.md).
 
 **Discover music**
 
@@ -72,6 +82,8 @@ and see the current music and listeners before joining.
 </p>
 
 ![Artist studio with release management controls](docs/images/release-preview/artist-desktop.jpg)
+
+![Mina reviews listening terms for Riverlight in Rights and support](docs/images/release-preview/rights-desktop.jpg)
 
 </details>
 
@@ -160,7 +172,7 @@ Deployment addresses and rollout identities belong in
 second list here. The Product publication process is
 [documented separately](docs/operations/product-devnet-deployment.md).
 
-[GPL-3.0 license](LICENSE) · [Project presentation](docs/presentation/dotify-showcase-2026.pdf)
+[GPL-3.0 license](LICENSE) · [English slides (PDF)](docs/presentation/dotify-showcase-2026.pdf) · [Présentation en français (PDF)](docs/presentation/dotify-showcase-2026-fr.pdf) · [PowerPoint and speaker notes](docs/presentation/README.md)
 
 [W36](docs/backlog/implementation/evidence/W36.md) is activated in the test
 deployment: two public APIs share PostgreSQL trust/catalog state and one private
