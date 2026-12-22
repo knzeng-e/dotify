@@ -288,7 +288,7 @@ export type TransactionFeedback = {
   /** Stable identity for background operation tracking, not a settlement proof. */
   operationId?: string;
   /** Defaults to payment for existing payment flows. */
-  operationKind?: 'payment' | 'publication';
+  operationKind?: 'payment' | 'publication' | 'release-update';
   /** Registry approval is confirmed; catalogue visibility remains read-only work. */
   publicationVisibility?: 'checking' | 'delayed';
   /** checkPreparation is limited to a saved publication before any submitted proof. */

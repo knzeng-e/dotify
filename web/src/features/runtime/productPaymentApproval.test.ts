@@ -132,6 +132,7 @@ describe('Product payment approval lifetime', () => {
       reader: { hasPaid: async () => false, canAccess: async () => false } as never,
       writer,
       currentAccount: () => true,
+      verifyTerms: async () => true,
       onProgress: vi.fn(),
       verificationOptions: { attempts: 1, delayMs: 0 }
     };

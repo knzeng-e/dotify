@@ -40,7 +40,7 @@ type Attempt = { version: 1; amountPlanck: string; symbol: string; txHash?: Hash
 export type SupportProgress = 'checking' | 'approval' | 'confirming' | 'processing' | 'finalized' | 'verifying';
 export type SupportResult = {
   status: 'verified' | 'existing-access' | 'unverified' | 'uncertain' | 'canceled' | 'failed';
-  failureKind?: 'funding-required' | 'approval-expired';
+  failureKind?: 'funding-required' | 'approval-expired' | 'terms-unconfirmed';
   txHash?: Hash;
   message?: string;
   errorDetail?: string;
@@ -58,6 +58,7 @@ type SupportInput = {
   reader: RuntimeReadPort;
   writer: RuntimeWritePort;
   currentAccount: () => boolean;
+  verifyTerms: () => Promise<boolean>;
   onProgress: (stage: SupportProgress, txHash?: Hash, accountState?: PaymentAccountState) => void;
   readOnly?: boolean;
   verificationOptions?: { attempts?: number; delayMs?: number };
@@ -158,6 +159,10 @@ export function createSupportPaymentFlow(
       }
       if (!input.currentAccount()) throw new Error('Your connected account changed. Reopen this track with the account you want to use.');
       if (!attempt && !input.readOnly) {
+        // Earlier purchases and saved attempts keep their own recovery path.
+        // Never reserve a new payment against a stale catalog quote.
+        if (!(await input.verifyTerms())) return { status: 'failed', failureKind: 'terms-unconfirmed' };
+        if (!input.currentAccount()) throw new Error('Your connected account changed.');
         accountState = await input.writer.inspectPayment?.(input.intent);
         if (!input.currentAccount()) throw new Error('Your connected account changed. Reopen this track with the account you want to use.');
         const knownTotal = input.intent.amountPlanck + (accountState?.estimatedFee ?? 0n);

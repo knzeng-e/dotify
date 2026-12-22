@@ -1,5 +1,6 @@
 import { Heart } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { useUiFeedback } from '../../app/providers/UiFeedbackProvider';
 import type { CatalogTrack } from '../../shared/types';
 
 const storageKey = 'dotify.favorites.v1';
@@ -23,6 +24,7 @@ const Favorites = createContext<{
 export const useFavorites = () => useContext(Favorites);
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
+  const { pushNotice } = useUiFeedback();
   const [ids, setIds] = useState(readFavorites);
   const [temporary, setTemporary] = useState(false);
   useEffect(() => {
@@ -41,6 +43,9 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       else localStorage.removeItem(storageKey);
       setTemporary(false);
     } catch {
+      if (!temporary) {
+        pushNotice({ tone: 'info', title: 'Temporary favorites', message: 'This browser could not save your changes. They last until you reload this page.' });
+      }
       setTemporary(true);
     }
   }
@@ -60,8 +65,8 @@ export function FavoriteButton({ track, compact = false }: { track: CatalogTrack
       title={saved ? 'Remove from favorites' : 'Save on this device'}
       onClick={() => favorites.toggle(track.id)}
     >
-      <Heart size={18} fill={saved ? 'currentColor' : 'none'} />
-      {!compact && (saved ? 'Saved' : 'Favorite')}
+      <Heart size={18} fill={saved ? 'currentColor' : 'none'} aria-hidden='true' />
+      {!compact && <span>{saved ? 'Saved' : 'Favorite'}</span>}
     </button>
   );
 }

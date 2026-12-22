@@ -1,5 +1,7 @@
+import type { RuntimeWritePort } from '../features/runtime/runtimePorts';
+import { decodeAccessMode, decodePersonhood, encodeAccessMode, encodeRequiredPersonhood } from '../features/runtime/accessEncoding';
 import type { Chain } from 'viem';
-import { createWalletClient, http } from 'viem';
+import { createWalletClient, formatEther, parseEther, http } from 'viem';
 import type { ConnectedWallet } from '../hooks/useWallet';
 import type { AccessMode, CatalogTrack, PersonhoodLevel } from '../shared/types';
 
@@ -251,4 +253,49 @@ export function getArtistPublishE2eTracks() {
 export function isArtistPublishE2eTrack(track: Pick<CatalogTrack, 'id'>) {
   if (!isArtistPublishE2e) return false;
   return track.id.toLowerCase().startsWith(`${E2E_ARTIST_RUNTIME.toLowerCase()}:`);
+}
+
+// Separate the runtime answer from the initial catalog snapshot to exercise
+// Studio's production record readback, including exact base units.
+export function artistPolicyFixture(track: CatalogTrack) {
+  function current() {
+    const item = getArtistPublishE2eTracks().find(item => item.id === track.id);
+    if (!import.meta.env.DEV || !item || !isArtistPublishE2eTrack(item)) throw new Error('Missing Studio fixture.');
+    return item;
+  }
+  const writer: Pick<RuntimeWritePort, 'setAccessMode' | 'setReleaseActive' | 'waitForTransaction' | 'contributionConfirmationMode'> = {
+    contributionConfirmationMode: 'evm-receipt',
+    async setAccessMode(runtime, update) {
+      if (`${runtime}:${update.contentHash}` !== track.id) throw new Error('Unexpected release');
+      publishArtistPublishE2eTrack(
+        {
+          ...current(),
+          accessMode: decodeAccessMode(update.accessMode),
+          priceDot: formatEther(update.pricePlanck),
+          personhoodLevel: decodePersonhood(update.requiredPersonhood)
+        },
+        false
+      );
+      return E2E_ARTIST_RELEASE_TX_HASH;
+    },
+    async setReleaseActive(runtime, hash, active) {
+      if (`${runtime}:${hash}` !== track.id) throw new Error('Unexpected release');
+      publishArtistPublishE2eTrack({ ...current(), active }, false);
+      return E2E_ARTIST_RELEASE_TX_HASH;
+    },
+    async waitForTransaction() {}
+  };
+  return {
+    writer,
+    async readTrack() {
+      const item = current();
+      return {
+        artist: item.artistAddress!,
+        active: item.active !== false,
+        accessMode: encodeAccessMode(item.accessMode),
+        pricePlanck: parseEther(item.priceDot),
+        requiredPersonhood: encodeRequiredPersonhood(item.accessMode, item.personhoodLevel)
+      };
+    }
+  };
 }

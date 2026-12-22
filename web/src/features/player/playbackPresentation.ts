@@ -32,6 +32,20 @@ export function roomReleaseDetails(roomTrack: TrackInfo | null, tracks: CatalogT
   };
 }
 
+/** Only a catalog release can be saved. During a Room switch the guest's
+ * solo selection is unrelated, and the host's selection can lead the stream. */
+export function listeningRelease(mode: Mode, roomId: string, trackInfo: TrackInfo | null, selectedTrack: CatalogTrack | undefined, tracks: CatalogTrack[]) {
+  const roomDetailsTrack = roomId ? roomReleaseDetails(trackInfo, tracks) : null;
+  if (!roomId) return { roomDetailsTrack, favoriteTrack: mode === 'host' && selectedTrack?.active !== false ? selectedTrack : undefined };
+
+  const release = roomDetailsTrack && 'id' in roomDetailsTrack && roomDetailsTrack.active !== false ? roomDetailsTrack : undefined;
+  // A partial catalog can make a hash look unique. A runtime-backed work
+  // needs its runtime in the snapshot before we persist that identity.
+  if (release && !trackInfo?.runtimeAddress && runtimeAddressFromTrackId(release)) return { roomDetailsTrack, favoriteTrack: undefined };
+  const matchesPlayer = mode === 'listener' || !selectedTrack || release?.id === selectedTrack.id;
+  return { roomDetailsTrack, favoriteTrack: matchesPlayer ? release : undefined };
+}
+
 /** Room metadata is a complete snapshot, never a patch over a solo selection. */
 export function playbackTrack(mode: Mode, trackInfo: TrackInfo | null, selectedTrack: CatalogTrack | undefined) {
   // Leaving a room restores the local transport before its last remote

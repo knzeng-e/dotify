@@ -1,7 +1,7 @@
 import { formatEther } from 'viem';
 import type { AccessGate, CatalogTrack, TransactionFeedback, TransactionFeedbackFact } from '../../shared/types';
 import { shortenAddress } from '../../shared/utils/format';
-import { nativeRuntimeAmountLabel, type DotifyNativeRuntimeAsset } from '../payments/paymentModel';
+import { classicTrackPaymentAmountPlanck, nativeRuntimeAmountLabel, type DotifyNativeRuntimeAsset } from '../payments/paymentModel';
 
 type RuntimeAssetShape = Pick<DotifyNativeRuntimeAsset, 'symbol'>;
 type ClassicSupportStatus = 'pending' | 'confirmed' | 'included-unverified' | 'failed' | 'canceled';
@@ -114,6 +114,16 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
       title: 'Release unavailable',
       message: `"${track.title}" is currently unavailable. A previous access payment does not guarantee that a release remains online forever.`,
       hint: 'No payment will be sent. If the artist brings it back, Dotify can check your access again.',
+      actionType: 'none'
+    };
+  }
+
+  if (track.accessMode === 'free' || (track.accessMode === 'classic' && classicTrackPaymentAmountPlanck(track) <= 0n)) {
+    return {
+      track,
+      title: 'Checking listening access',
+      message: `The current listening conditions for “${track.title}” could not be confirmed.`,
+      hint: 'Try opening the track again. No payment is needed for this check.',
       actionType: 'none'
     };
   }

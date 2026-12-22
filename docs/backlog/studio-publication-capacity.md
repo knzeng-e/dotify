@@ -68,6 +68,7 @@ confirms that 0.1.106 recovered the complete encrypted audio. It identifies the
 fixed cover allowance as the next blocker and records the 0.1.107 candidate for
 measured public-asset admission. The [0.1.107 coordinated rollout](implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
 confirms matching custody, API, Web and Product builds, ready audio retention
-and capacity for the measured cover. Complete artist publication, wallet
-approval, catalogue verification, device playback and the second artist remain
-acceptance gates.
+and capacity for the measured cover. The artist subsequently confirmed publication.
+The [catalog read and access follow-up](implementation/listening-coherence.md)
+record the active release. Audible solo and Room playback, concurrent
+independent artists and grant recovery remain open.

@@ -786,3 +786,37 @@ test('confirmed approval stays calm after a long catalog delay and checks never 
   expect(after?.uploadRequests).toEqual(before?.uploadRequests);
   expect(after?.registerTrackTransactions).toBe(1);
 });
+
+test('Studio confirms Free to 4.21 and updates Music without a reload', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page);
+  await page.getByTestId('publish-release-button').click();
+  await expect(page.getByRole('dialog')).toContainText('Release published');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
+  const mode = page.getByRole('combobox', { name: 'Access mode', exact: true });
+  const price = page.getByRole('spinbutton', { name: /^Price / });
+  const save = page.getByRole('button', { name: 'Save access', exact: true });
+  await mode.selectOption('free');
+  await save.click();
+  await expect(page.getByRole('dialog')).toContainText('Access updated');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(mode).toHaveValue('free');
+  await mode.selectOption('classic');
+  await price.fill('4.21');
+  await mode.selectOption('free');
+  await expect(save).toBeDisabled();
+  await mode.selectOption('classic');
+  await save.click();
+  await expect(page.getByRole('dialog')).toContainText('Access updated');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(mode).toHaveValue('classic');
+  await expect(price).toHaveValue('4.21');
+  await expect(save).toBeDisabled();
+  await expect(page.locator('.release-tab-access')).toContainText(`4.21 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
+  await page.getByRole('link', { name: 'Listener app', exact: true }).click();
+  await expect(page.getByTestId('track-card').filter({ hasText: 'E2E Published Signal' }).getByTestId('track-card-open')).toHaveAccessibleName(
+    new RegExp(`4[.]21 ${E2E_NATIVE_PAYMENT_SYMBOL}`)
+  );
+});

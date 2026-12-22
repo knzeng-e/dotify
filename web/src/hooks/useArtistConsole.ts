@@ -46,6 +46,8 @@ import { resolveConfiguredArtistPublicationSafety } from '../shared/config/deplo
 import { normalizeReleaseMetadata } from '../features/catalog/releaseMetadata';
 import { describeArtistRegistrationError, formatWeiAsDot, shorten, dotToPlanck } from '../shared/utils/format';
 import {
+  artistPolicyFixture,
+  isArtistPublishE2eTrack,
   createArtistPublishE2eTrack,
   E2E_ARTIST_COLLISION_RUNTIME,
   E2E_ARTIST_PROFILE_TX_HASH,
@@ -73,6 +75,7 @@ import type {
 } from '../shared/types';
 import type { ConnectedWallet } from './useWallet';
 import { runSerializedRefresh, type RefreshGate } from './useVisibleRefresh';
+import { createReleaseUpdates, type RefreshRelease, type ReleaseUpdateState } from '../features/artist-studio/releaseUpdate';
 import { usePublicationConfirmation } from '../features/artist-studio/usePublicationConfirmation';
 
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
@@ -239,7 +242,7 @@ export type UseArtistConsoleDeps = {
   onReleasePublished?: (account: `0x${string}`) => void;
   onReviewPreparedRelease?: (release: PreparedRelease) => void;
   setTransactionFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
-  refreshCatalogFromRegistry: (hash?: `0x${string}`, options?: { fresh?: boolean }) => Promise<CatalogTrack[]>;
+  refreshCatalogFromRegistry: RefreshRelease;
   setAudioCID: (cid: string) => void;
   setCoverCID: (cid: string) => void;
   audioUploadRef: PreparedUploadRef<ProtectedAudioUpload>;
@@ -294,7 +297,25 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   const [isClaimingRoyalties, setIsClaimingRoyalties] = useState(false);
   const [expandedRoyaltyPaymentId, setExpandedRoyaltyPaymentId] = useState<string | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
-  const [releaseActionId, setReleaseActionId] = useState<string | null>(null);
+  const [releaseState, setReleaseState] = useState<ReleaseUpdateState>({ releaseActionId: null, retries: new Map() });
+  const latestRefresh = useRef(refreshCatalogFromRegistry);
+  useLayoutEffect(() => {
+    latestRefresh.current = refreshCatalogFromRegistry;
+  });
+  const releaseUpdates = useMemo(
+    () => createReleaseUpdates((hash, options) => latestRefresh.current(hash, options), setTransactionFeedback, setReleaseState),
+    [setTransactionFeedback]
+  );
+  const releaseScope = JSON.stringify([
+    activeEvmAddress.toLowerCase(),
+    connectedWallet?.evmAddress.toLowerCase(),
+    connectedWallet?.method,
+    connectedWallet?.chainId,
+    currentChainId,
+    directoryAddress,
+    ethRpcUrl
+  ]);
+  useLayoutEffect(() => () => releaseUpdates.reset(), [releaseUpdates, releaseScope]);
   const publication = usePublicationConfirmation({
     tracks: artistTracks,
     refresh: refreshCatalogFromRegistry,
@@ -1407,6 +1428,10 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     }
   }
 
+  function policyWriter(track: CatalogTrack) {
+    return import.meta.env.DEV && isArtistPublishE2eTrack(track) ? artistPolicyFixture(track).writer : getRuntimeWriter();
+  }
+
   async function updateReleaseAccessMode(track: CatalogTrack, nextAccessMode: AccessMode, nextPriceDot: string, nextPersonhoodLevel: PersonhoodLevel) {
     if (blockUnverifiedOffer(nextAccessMode)) return;
     if (!connectedWallet) {
@@ -1426,45 +1451,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    const runtimeAddress = runtimeAddressFromTrackId(track);
-    if (!runtimeAddress) {
-      setTransactionFeedback({
-        tone: 'error',
-        title: 'Artist space missing',
-        message: 'This release is not linked to an artist space.'
-      });
-      return;
-    }
-
-    setReleaseActionId(`${track.id}:access`);
-    try {
-      const runtimeWriter = getRuntimeWriter();
-      setTransactionFeedback({
-        tone: 'pending',
-        title: 'Updating access',
-        message: `Changing "${track.title}" access policy.`
-      });
-      const txHash = await runtimeWriter.setAccessMode(runtimeAddress, {
-        contentHash: track.hash,
-        accessMode: encodeAccessMode(nextAccessMode),
-        pricePlanck: dotToPlanck(priceDotForAccessMode(nextAccessMode, nextPriceDot)),
-        requiredPersonhood: encodeRequiredPersonhood(nextAccessMode, nextPersonhoodLevel)
-      });
-      setTransactionFeedback({ tone: 'pending', title: 'Awaiting confirmation', message: 'Access update submitted.', txHash });
-      await runtimeWriter.waitForTransaction(txHash);
-      await refreshCatalogFromRegistry(track.hash);
-      setTransactionFeedback({
-        tone: 'success',
-        title: 'Access updated',
-        message: `"${track.title}" now uses the selected access policy.`,
-        txHash
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Access update failed';
-      setTransactionFeedback({ tone: 'error', title: 'Access update failed', message });
-    } finally {
-      setReleaseActionId(null);
-    }
+    return releaseUpdates.submit(track, { kind: 'access', mode: nextAccessMode, priceDot: nextPriceDot, level: nextPersonhoodLevel }, () =>
+      policyWriter(track)
+    );
   }
 
   async function setReleaseActive(track: CatalogTrack, active: boolean) {
@@ -1476,41 +1465,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       });
       return;
     }
-
-    const runtimeAddress = runtimeAddressFromTrackId(track);
-    if (!runtimeAddress) {
-      setTransactionFeedback({
-        tone: 'error',
-        title: 'Artist space missing',
-        message: 'This release is not linked to an artist space.'
-      });
-      return;
-    }
-
-    setReleaseActionId(`${track.id}:active`);
-    try {
-      const runtimeWriter = getRuntimeWriter();
-      setTransactionFeedback({
-        tone: 'pending',
-        title: active ? 'Reactivating release' : 'Deactivating release',
-        message: `${active ? 'Reactivating' : 'Deactivating'} "${track.title}".`
-      });
-      const txHash = await runtimeWriter.setReleaseActive(runtimeAddress, track.hash, active);
-      setTransactionFeedback({ tone: 'pending', title: 'Awaiting confirmation', message: 'Release status update submitted.', txHash });
-      await runtimeWriter.waitForTransaction(txHash);
-      await refreshCatalogFromRegistry(track.hash);
-      setTransactionFeedback({
-        tone: 'success',
-        title: active ? 'Release reactivated' : 'Release deactivated',
-        message: active ? `"${track.title}" is back in the public catalog.` : `"${track.title}" is hidden from playback and access grants.`,
-        txHash
-      });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Release status update failed';
-      setTransactionFeedback({ tone: 'error', title: 'Release update failed', message });
-    } finally {
-      setReleaseActionId(null);
-    }
+    return releaseUpdates.submit(track, { kind: 'active', active }, () => policyWriter(track));
   }
 
   async function claimRoyalties() {
@@ -1682,7 +1637,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     setExpandedRoyaltyPaymentId,
     isRegistering: isRegistering || publication.pending,
     publicationVisibility: publication.pending ? { checking: publication.checking, check: publication.checkVisibility } : null,
-    releaseActionId,
+    releaseActionId: releaseState.releaseActionId,
+    checkReleaseUpdate: (trackId: string) => releaseState.retries.get(trackId.toLowerCase()) ?? null,
     artistRegistrationAvailable,
     artistRegistrationConfigured,
     artistPublicationQuarantined,

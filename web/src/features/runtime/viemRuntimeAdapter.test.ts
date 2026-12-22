@@ -101,6 +101,7 @@ describe('createViemRuntimeReader', () => {
       publicClient: { readContract } as never
     });
 
+    await expect(reader.readTrack(runtime, hash)).resolves.toEqual(record);
     await expect(reader.listRuntimeTracks(runtime)).resolves.toEqual([
       {
         hash,

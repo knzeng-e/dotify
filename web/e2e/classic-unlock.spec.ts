@@ -444,3 +444,17 @@ test('reconnecting needs an explicit access recheck and never repeats payment', 
   expect((await readClassicUnlockState(page))?.paymentAttempts).toBe(1);
   expect((await readClassicUnlockState(page))?.fullKeyRequests).toBe(2);
 });
+
+test('a different current price closes the previous quote without approval or a key', async ({ page }) => {
+  await page.goto('/?e2eClassic=changed-price');
+  await page.getByTestId('track-card-open').click();
+  await openClassicSupport(page);
+  await expect(page.getByTestId('access-warning')).toContainText(`0.5 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
+  await page.getByTestId('classic-unlock-button').click();
+  await expect(page.getByRole('dialog')).toContainText('No payment was sent');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByTestId('player-access-price')).toHaveText(`4.21 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
+  const state = await readClassicUnlockState(page);
+  expect(state?.paymentAttempts ?? 0).toBe(0);
+  expect(state?.fullKeyRequests ?? 0).toBe(0);
+});

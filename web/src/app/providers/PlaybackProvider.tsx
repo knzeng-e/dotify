@@ -7,11 +7,10 @@ import { playbackTrack } from '../../features/player/playbackPresentation';
 // coordinate catalog + session + navigation, so they live here below all three.
 // Fail closed: the accessor throws outside the provider.
 //
-// The transport (currentTime/duration) is exposed together with the actions for
-// now. Splitting it into a separate fast-ticking context is a deferred
-// optimization: worth doing only if profiling shows the ~4x/sec transport updates
-// are re-rendering the tree wastefully.
+// Progress displays subscribe to the full transport. Discovery uses only
+// LibraryPlaybackProvider so the audio clock stays off the catalog grid.
 
+import { LibraryPlaybackProvider } from './LibraryPlayback';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { usePlayback } from '../../hooks/usePlayback';
 import { PersistentAudio } from '../../components/PersistentAudio';
@@ -23,7 +22,7 @@ import { useCatalogContext } from './CatalogProvider';
 import { useSessionContext } from './SessionProvider';
 import type { CatalogTrack } from '../../shared/types';
 
-type PlaybackValue = {
+export type PlaybackValue = {
   playback: ReturnType<typeof usePlayback>;
   openTrack: (track: CatalogTrack) => void;
   prepareLocalStream: () => void;
@@ -251,7 +250,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         onPrepareLocalStream={handlePrepareLocalStream}
         onEmitPlayerState={session.emitPlayerState}
       />
-      {children}
+      <LibraryPlaybackProvider value={value}>{children}</LibraryPlaybackProvider>
       {pendingExit && pendingExit.roomId === session.roomId && (
         <RoomCloseDialog
           isHost={session.mode === 'host'}

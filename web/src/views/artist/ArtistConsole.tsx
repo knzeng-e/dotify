@@ -11,7 +11,8 @@ import {
   previousReleaseStep
 } from '../../features/artist-studio/releaseForm';
 import { isTrackManagedByArtist } from '../../features/catalog/trackModel';
-import { useReleaseForm, useWalletContext, useCatalogContext, useSessionContext, useArtistStudio, usePlaybackContext } from '../../app/providers';
+import { useLibraryPlayback } from '../../app/providers/LibraryPlayback';
+import { useReleaseForm, useWalletContext, useCatalogContext, useSessionContext, useArtistStudio } from '../../app/providers';
 import { OverviewTab } from './OverviewTab';
 import { NewReleaseTab } from './NewReleaseTab';
 import { ReleasesTab } from './ReleasesTab';
@@ -98,7 +99,7 @@ export function ArtistConsole() {
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { artistConsole, totalRoyaltyWei } = useArtistStudio();
-  const { openTrack, requestRoomExit } = usePlaybackContext();
+  const { openTrack, requestRoomExit } = useLibraryPlayback();
 
   const factoryAddress = deployments.factory;
   const directoryAddress = deployments.directory;
@@ -489,6 +490,7 @@ export function ArtistConsole() {
             onUpdateReleaseAccessMode={onUpdateReleaseAccessMode}
             onSetReleaseActive={onSetReleaseActive}
             releaseActionId={artistConsole.releaseActionId}
+            checkReleaseUpdate={artistConsole.checkReleaseUpdate}
             arrivedReleaseId={arrivedReleaseId}
             nativePaymentSymbol={nativePaymentSymbol}
             earnings={releaseEarnings}

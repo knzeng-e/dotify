@@ -38,6 +38,7 @@ function fixture() {
     reader: reader as unknown as RuntimeReadPort,
     writer: writer as unknown as RuntimeWritePort,
     currentAccount: vi.fn(() => true),
+    verifyTerms: vi.fn(async () => true),
     onProgress: vi.fn(),
     verificationOptions: { attempts: 1, delayMs: 0 }
   };
@@ -45,6 +46,17 @@ function fixture() {
 }
 
 describe('support payment recovery', () => {
+  it('requires current release terms before reserving or requesting payment', async () => {
+    const f = fixture();
+    f.input.verifyTerms.mockResolvedValue(false);
+    await expect(f.flow.run(f.input)).resolves.toMatchObject({ status: 'failed', failureKind: 'terms-unconfirmed' });
+    expect(f.writer.payForAccess).not.toHaveBeenCalled();
+    expect(f.items.size).toBe(0);
+    f.reader.canAccess.mockResolvedValue(true);
+    await expect(f.flow.run(f.input)).resolves.toMatchObject({ status: 'existing-access' });
+    expect(f.input.verifyTerms).toHaveBeenCalledTimes(1);
+  });
+
   it('submits once across overlapping taps, waits, and verifies before success', async () => {
     const f = fixture();
     const first = f.flow.run(f.input);

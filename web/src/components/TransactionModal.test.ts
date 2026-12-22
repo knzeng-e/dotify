@@ -76,3 +76,20 @@ it('links shortened technical addresses without losing their code styling', () =
   const html = renderToStaticMarkup(createElement(TransactionModal));
   expect(html).toContain(`href="${href}" target="_blank" rel="noreferrer"><code>0x111111...111111</code>`);
 });
+
+it('offers a read-only release check after inclusion without payment or publication copy', () => {
+  status.feedback = {
+    operationId: 'release-update:test',
+    operationKind: 'release-update',
+    tone: 'pending',
+    title: 'Waiting for the catalog',
+    message: 'Checking the new settings.',
+    recoveryAction: { label: 'Check catalog', run: vi.fn() }
+  };
+  expect(renderToStaticMarkup(createElement(TransactionModal))).not.toContain('Check catalog</button>');
+  status.feedback = { ...status.feedback, txHash: firstHash };
+  const html = renderToStaticMarkup(createElement(TransactionModal));
+  expect(html).toContain('Check catalog</button>');
+  expect(html).not.toContain('cancel the payment');
+  expect(html).not.toContain('publication checks');
+});

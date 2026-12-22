@@ -77,12 +77,15 @@ export function assertBoundedCount(count: bigint, max: number, label: string): n
   return Number(count);
 }
 
+export class RuntimeTransactionReverted extends Error {}
+
 export interface RuntimeReadPort {
   getNativeTokenDecimals(runtimeAddress: Address): Promise<number>;
   ensureContract(address: Address): Promise<boolean>;
   resolveArtistRuntime(directoryAddress: Address, artistAddress: Address): Promise<Address | null>;
   getArtistCount(directoryAddress: Address): Promise<bigint>;
   listArtistRuntimes(directoryAddress: Address, artistCount: bigint): Promise<RuntimeDirectoryEntry[]>;
+  readTrack(runtimeAddress: Address, contentHash: Hash): Promise<OnchainTrackRecord>;
   listRuntimeTracks(runtimeAddress: Address): Promise<RuntimeTrackSnapshot[]>;
   canAccess(runtimeAddress: Address, contentHash: Hash, listenerAddress: Address): Promise<boolean>;
   hasPaid(runtimeAddress: Address, contentHash: Hash, listenerAddress: Address): Promise<boolean>;

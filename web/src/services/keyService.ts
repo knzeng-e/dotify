@@ -122,6 +122,13 @@ export type ContentKeyReleaseIdentity = {
 
 const preparedKeys = createPreparedKeys();
 let preparedKeyGeneration = 0;
+let batchRevision = 0;
+
+// Invalidate speculative work without interrupting an unrelated live request.
+export function invalidatePreparedTrack(track: PreparedTrack) {
+  batchRevision++;
+  preparedKeys.invalidate(track);
+}
 let preparedSession: { signer: DotifySessionIdentity; chainId: number; token: string; scope: string } | null = null;
 /** Called synchronously on disconnect and during wallet scope cleanup. */
 export function clearPreparedContentKeys(): void {
@@ -654,6 +661,7 @@ export async function prepareContentKeys(input: {
   if (!token) return;
   const scope = `${sessionCache.keyFor(sessionScope(signer, input.chainId))}:${token}`;
   const epoch = preparedKeys.bind(scope);
+  const revision = batchRevision;
   preparedSession = { signer, chainId: input.chainId, token, scope };
   const tracks = [...new Map(input.tracks.map(track => [preparedTrackKey(track, input.purpose), track])).values()]
     .filter(track => !preparedKeys.read(scope, track, input.purpose, 10_000))
@@ -674,7 +682,8 @@ export async function prepareContentKeys(input: {
     return;
   }
   const body = (await response.json()) as { expiresAt: string; tracks: Array<ContentKeyResponse & { contentHash: string; releaseId: string }> };
-  if (input.signal?.aborted || !preparedKeys.current(scope, epoch) || existingDotifySession(signer, input.chainId) !== token) return;
+  if (input.signal?.aborted || revision !== batchRevision || !preparedKeys.current(scope, epoch) || existingDotifySession(signer, input.chainId) !== token)
+    return;
   const until = Math.min(started + 30_000, Date.parse(body.expiresAt));
   if (!Number.isFinite(until) || !Array.isArray(body.tracks)) return;
   for (const track of tracks) {

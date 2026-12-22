@@ -36,6 +36,8 @@ export const E2E_CLASSIC_TRACK: CatalogTrack = {
         ? 'ipfs://QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu/cover/640.webp'
         : 'data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20640%20640%22%3E%3Crect%20width%3D%22640%22%20height%3D%22640%22%20fill%3D%22%23071326%22/%3E%3Ccircle%20cx%3D%22480%22%20cy%3D%22140%22%20r%3D%22220%22%20fill%3D%22%2300E5A0%22%20opacity%3D%22.58%22/%3E%3Ccircle%20cx%3D%22160%22%20cy%3D%22510%22%20r%3D%22200%22%20fill%3D%22%23B8F012%22%20opacity%3D%22.54%22/%3E%3C/svg%3E',
   priceDot: '0.5',
+  pricePlanck: 500_000_000_000_000_000n,
+  active: true,
   localUrl: bulletinSourceScenario ? undefined : E2E_CLASSIC_AUDIO_URL,
   duration: 42,
   hash: E2E_CLASSIC_HASH,
@@ -135,6 +137,19 @@ export function createClassicUnlockE2eWallet(address: `0x${string}` = E2E_CLASSI
 
 // Only selected by the build-time E2E flag and the exact fixture track. These
 // ports exercise the production support coordinator, rather than faking its UI.
+export const classicPolicyFixture = {
+  async readTrack(runtime: Address, hash: Hash) {
+    if (!isClassicUnlockE2e || runtime !== E2E_CLASSIC_RUNTIME || hash !== E2E_CLASSIC_HASH) throw new Error('Missing Classic fixture.');
+    return {
+      artist: E2E_CLASSIC_TRACK.artistAddress!,
+      active: true,
+      requiredPersonhood: 0,
+      accessMode: 1,
+      pricePlanck: classicUnlockE2eScenario() === 'changed-price' ? 4_210_000_000_000_000_000n : E2E_CLASSIC_TRACK.pricePlanck!
+    };
+  }
+};
+
 export function classicSupportE2ePorts(reader: RuntimeReadPort, writer: RuntimeWritePort) {
   return {
     reader: {

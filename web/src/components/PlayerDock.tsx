@@ -6,19 +6,20 @@
 import { FavoriteButton } from '../features/catalog/Favorites';
 import { PlayerQueueDialog } from './PlayerQueueDialog';
 import { lagonEnabled } from '../app/lagon';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ListMusic, LockKeyhole, Maximize2, Pause, Play, Radio, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { CoverImage } from './CoverImage';
 import { AvatarStack } from './Presence';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { type PlaybackControls } from '../hooks/usePlayback';
-import { playbackTrack, roomPlaybackPresentation } from '../features/player/playbackPresentation';
+import { listeningRelease, playbackTrack, roomPlaybackPresentation } from '../features/player/playbackPresentation';
 import { roomHostDisplayName, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
 import type { CatalogTrack, ListenerRecord, Mode, SocketStatus, TrackInfo } from '../shared/types';
 
 type PlayerDockProps = {
   track: CatalogTrack | undefined;
+  catalogTracks: CatalogTrack[];
   trackInfo: TrackInfo | null;
   playback: PlaybackControls;
   mode: Mode;
@@ -42,6 +43,7 @@ function formatClock(seconds: number) {
 
 export function PlayerDock({
   track,
+  catalogTracks,
   trackInfo,
   playback,
   mode,
@@ -58,6 +60,7 @@ export function PlayerDock({
 }: PlayerDockProps) {
   const [queue, setQueue] = useState(false);
   const currentTrack = playbackTrack(mode, trackInfo, track);
+  const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
   if (!title) return null;
@@ -112,7 +115,7 @@ export function PlayerDock({
               artist && <span className='player-dock-artist'>{artist}</span>
             )}
           </button>
-          {lagonEnabled && !roomId && track && <FavoriteButton track={track} compact />}
+          {lagonEnabled && favoriteTrack && <FavoriteButton track={favoriteTrack} compact />}
         </div>
 
         <div className='player-dock-center'>

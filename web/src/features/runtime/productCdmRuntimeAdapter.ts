@@ -206,7 +206,17 @@ export function createProductCdmRuntimeReader(deps: ProductCdmRuntimeAdapterDeps
   const pageSize = deps.directoryPageSize ?? 50n;
   if (pageSize < 1n || pageSize > 100n) throw new RangeError('Directory page size must be between 1 and 100.');
 
+  async function readTrack(runtimeAddress: Address, hash: Hash) {
+    const result = await queryContract<OnchainTrackRecord | { track: OnchainTrackRecord }>(
+      deps.contracts.getRuntimeContract(runtimeAddress),
+      'musicRegGetTrack',
+      [hash]
+    );
+    return 'track' in result ? result.track : result;
+  }
+
   return {
+    readTrack,
     async getNativeTokenDecimals(runtimeAddress) {
       return Number(await queryContract(deps.contracts.getRuntimeContract(runtimeAddress), 'musicRegNativeDecimals'));
     },
@@ -257,8 +267,7 @@ export function createProductCdmRuntimeReader(deps: ProductCdmRuntimeAdapterDeps
       }
       return Promise.all(
         hashes.map(async (hash): Promise<RuntimeTrackSnapshot> => {
-          const trackResult = await queryContract<OnchainTrackRecord | { track: OnchainTrackRecord }>(runtime, 'musicRegGetTrack', [hash]);
-          const record = 'track' in trackResult ? trackResult.track : trackResult;
+          const record = await readTrack(runtimeAddress, hash);
           const splitCount = await queryContract<bigint | number | string>(runtime, 'musicRoySplitCount', [hash]).catch(() => 0n);
           const splitTotal = assertBoundedCount(toBigInt(splitCount), MAX_ROYALTY_SPLITS, `Track ${hash} royalty splits`);
           const royaltySplits = (

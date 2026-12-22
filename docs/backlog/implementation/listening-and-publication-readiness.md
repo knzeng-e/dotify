@@ -1,5 +1,14 @@
 # Publication, listening reliability and CASH — execution order
 
+## Full-length release and listening review — 2026-12-22
+
+After [0.1.107](evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+the artist confirmed full-length publication. The [listening review](listening-coherence.md)
+records the catalog check, a stale access display and the client candidate.
+The remaining [autonomy checks](../studio-publication-capacity.md#acceptance)
+include independent artists, grant recovery and retained playback. The
+publication speed, conservation and pilot gates below remain in force.
+
 ## Merchant Host qualification result — 2026-12-21
 
 [Product 0.1.104 is delivered](evidence/product-0.1.104-rollout-2026-12-21.md).

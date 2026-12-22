@@ -162,6 +162,11 @@ test('artist can use a private invitation and choose whether to announce their v
     await page.goBack();
     await expect(page).toHaveURL(/\/artists/);
     await expect(page.getByRole('region', { name: 'Your music, live' })).toBeVisible();
+    await panel.getByLabel('Have a room invitation?').fill(room.roomId === 'ABC234' ? 'DEF567' : 'ABC234');
+    await panel.getByRole('button', { name: 'Join', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Stay in Studio' })).toBeVisible();
+    await page.getByRole('button', { name: 'Return to my room' }).click();
+    await expect(page.getByTestId('room-code')).toHaveText(room.roomId);
   } finally {
     host.disconnect();
   }

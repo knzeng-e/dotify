@@ -328,10 +328,14 @@ export function CatalogBrowser({
             <Search size={20} />
             <span>No tracks match “{query}”. Try another title or artist.</span>
           </div>
-        ) : onlySaved ? (
-          <div className='catalogue-empty'>Use the heart in a track’s options to save it here.</div>
         ) : catalogStatus === 'Loading registry catalog' ? (
           <DotBirth size='panel' label='Finding the music…' />
+        ) : onlySaved ? (
+          <div className='catalogue-empty'>
+            {favorites?.ids.size
+              ? 'Your saved tracks are currently unavailable in this catalog.'
+              : 'Tap the heart while listening or in a track’s options to save it here.'}
+          </div>
         ) : (
           <div className='catalogue-empty'>
             <Library size={20} />

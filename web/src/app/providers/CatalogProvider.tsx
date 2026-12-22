@@ -1,3 +1,4 @@
+import { catalogAccessAfterRefresh } from '../../features/catalog/releasePolicy';
 import { usePilot } from '../../features/artist-month/pilot';
 // Catalog provider - wraps the useCatalog hook and publishes it to the tree. The
 // hook keeps its dependency-injection signature untouched; the wiring App.tsx used
@@ -6,7 +7,7 @@ import { usePilot } from '../../features/artist-month/pilot';
 // catalog, keep per-track access in sync with the wallet) move in with it. Fail
 // closed: the accessor throws outside the provider.
 
-import { createContext, useContext, useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useCatalog } from '../../hooks/useCatalog';
 import { deployments } from '../../shared/config/deployments';
 import { useWalletContext } from './WalletProvider';
@@ -51,9 +52,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directoryAddress, ethRpcUrl, pilot]);
 
+  const scope = JSON.stringify([ethRpcUrl, listenerEvmAddress, connectedWallet?.method, connectedWallet?.chainId]);
+  const previous = useRef<{ scope: string; tracks: CatalogValue['catalogTracks'] } | null>(null);
   // Recompute per-track access + paid access whenever the catalog or the active
   // listener changes. Fails closed to empty maps when the catalog is empty.
   useEffect(() => {
+    const sameListener = previous.current?.scope === scope;
+    const before = sameListener ? previous.current!.tracks : [];
+    previous.current = { scope, tracks: catalog.catalogTracks };
     let cancelled = false;
     async function refreshCatalogAccess() {
       if (catalog.catalogTracks.length === 0) {
@@ -64,8 +70,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       // Catalog API mode keeps browsing to one backend request. Security-
       // sensitive policy reads happen on track intent inside selectTrack.
       if (catalog.usesCatalogApi) {
-        catalog.setCatalogAccessByTrackId(Object.fromEntries(catalog.catalogTracks.map(track => [track.id, track.accessMode === 'free'])));
-        catalog.setCatalogPaidAccessByTrackId(Object.fromEntries(catalog.catalogTracks.map(track => [track.id, false])));
+        catalog.setCatalogAccessByTrackId(access => catalogAccessAfterRefresh(catalog.catalogTracks, before, access));
+        if (!sameListener) catalog.setCatalogPaidAccessByTrackId({});
         return;
       }
       const [accessEntries, paidEntries] = await Promise.all([
@@ -82,7 +88,7 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [catalog.catalogTracks, ethRpcUrl, listenerEvmAddress]);
+  }, [catalog.catalogTracks, scope]);
 
   return <CatalogContext.Provider value={catalog}>{children}</CatalogContext.Provider>;
 }
