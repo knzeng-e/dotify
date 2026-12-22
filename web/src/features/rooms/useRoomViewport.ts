@@ -12,7 +12,6 @@ export function useRoomViewport(active: boolean) {
     let restingInset = 0;
     let layoutWidth = 0;
     let initialized = false;
-    let composingSession = false;
     let wasKeyboardOpen = false;
     let frame = 0;
     let pressingControl = false;
@@ -50,21 +49,23 @@ export function useRoomViewport(active: boolean) {
       }
       layoutWidth = window.innerWidth;
       baselineHeight = Math.max(baselineHeight, window.innerHeight);
-      if (editing) composingSession = true;
       // Existing browser chrome is not keyboard occlusion. Measure changes
       // from the resting viewport, including during the closing animation.
       const restingHeight = baselineHeight - restingInset;
-      const keyboardOpen = composingSession && (keyboardOccludesRoom(restingHeight, height, scale) || (wasKeyboardOpen && restingHeight - height * scale > 40));
+      const keyboardOpen = (editing && keyboardOccludesRoom(restingHeight, height, scale)) || (wasKeyboardOpen && restingHeight - height * scale > 40);
       // Focus precedes the keyboard animation. Compact only with measured
       // occlusion, avoiding a full-height flash and hardware-keyboard jumps.
       const composing = keyboardOpen;
       wasKeyboardOpen = keyboardOpen;
       if (!editing && !keyboardOpen) {
-        composingSession = false;
         restingInset = Math.max(0, baselineHeight - height * scale);
       }
-      shell.style.setProperty('--room-viewport-height', `${height}px`);
-      shell.style.setProperty('--room-viewport-top', `${top}px`);
+      // A pinch magnifies a portion of the resting Room. Keep its layout
+      // steady so the browser can pan to the conversation and composer.
+      const magnified = !composing && scale > 1;
+      const roomHeight = magnified ? Math.min(window.innerHeight, height * scale) : height;
+      shell.style.setProperty('--room-viewport-height', `${roomHeight}px`);
+      shell.style.setProperty('--room-viewport-top', `${magnified ? 0 : top}px`);
       shell.style.setProperty('--room-viewport-width', `${composing ? width : window.innerWidth}px`);
       shell.style.setProperty('--room-viewport-left', `${composing ? left : 0}px`);
       shell.dataset.keyboardOpen = String(keyboardOpen);

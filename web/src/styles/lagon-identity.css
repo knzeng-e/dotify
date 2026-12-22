@@ -64,6 +64,15 @@ html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet
 }
 @media (max-width: 768px) {
   html[data-dotify-preview='lagon'] .brand { width: 6.9375rem; }
+  html[data-dotify-preview='lagon'] .app-shell {
+    --content-pad: min(1rem, 16px);
+    --header-height: min(4.25rem, 76px);
+    --mobile-nav-height: min(3.5rem, 76px);
+    .brand, .bottom-nav-item, button.wallet-pill { min-height: 44px; }
+    .topbar-inner { gap: min(.75rem, 12px); }
+    button.wallet-pill { padding-inline: min(.75rem, 12px); }
+    .bottom-nav-item svg { width: min(1.25rem, 24px); height: min(1.25rem, 24px); }
+  }
   html[data-dotify-preview='lagon'] .artist-portal-topbar .brand {
     width: 2.5rem;
     background-image: url('../assets/lagon/logo.svg');

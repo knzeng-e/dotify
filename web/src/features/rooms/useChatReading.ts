@@ -20,6 +20,7 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
   const anchor = useRef<ChatAnchor | null>(null);
   const read = useRef<ChatReadState | null>(null);
   const returning = useRef(false);
+  const measured = useRef<{ height: number; content: number } | null>(null);
   const [view, setView] = useState<ChatReadState | null>(null);
 
   useLayoutEffect(() => {
@@ -75,17 +76,26 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
     const list = listRef.current;
     if (!list || !active) return;
     const observer = new ResizeObserver(() => {
+      measured.current = { height: list.clientHeight, content: list.firstElementChild?.clientHeight ?? 0 };
       if (anchor.current) restore(list, anchor.current);
       else list.scrollTop = list.scrollHeight;
     });
     observer.observe(list);
     if (list.firstElementChild) observer.observe(list.firstElementChild);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      measured.current = null;
+    };
   }, [active]);
 
   function onScroll() {
     const list = listRef.current;
     if (!active || !list?.clientHeight) return;
+    // Closing message actions can clamp scrollTop before ResizeObserver
+    // sees the reply bar. Let that reflow preserve the existing reading
+    // intent. Only a scroll within settled geometry changes the anchor.
+    const previous = measured.current;
+    if (previous && (previous.height !== list.clientHeight || previous.content !== list.firstElementChild?.clientHeight)) return;
     const distance = list.scrollHeight - list.scrollTop - list.clientHeight;
     if (distance > 2) anchor.current = capture(list);
     else if (anchor.current) follow();

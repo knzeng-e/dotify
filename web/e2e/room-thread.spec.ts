@@ -115,17 +115,29 @@ for (const change of [false, true]) {
       await expect(access).toContainText(change ? '0.5 PAS' : 'Listening terms not confirmed');
       if (!change) await expect(access).not.toContainText('0.5');
       await button(guest, 'Close release details').click();
+      // Enough history for closing the message actions to shrink a
+      // scrolled log just before showing the reply and keyboard.
+      await send(host, 'The train is leaving.');
+      await send(guest, 'I have a window seat.');
       await send(host, 'Listen to that guitar.');
       await send(guest, 'I hear it.');
       await send(host, 'Under the voices?');
       await expect(host.getByRole('log')).toContainText('Noé joined');
       const row = guest.locator('.room-chat-row').filter({ hasText: 'Under the voices?' });
-      await row.locator('.room-chat-action-trigger').tap();
+      await expect(row).toBeInViewport();
+      const endDistance = () => guest.getByRole('log').evaluate(list => list.scrollHeight - list.scrollTop - list.clientHeight);
+      await expect.poll(endDistance).toBeLessThanOrEqual(1);
+      const quoted = change ? 'Listen to that guitar.' : 'Under the voices?';
+      const target = guest.locator('.room-chat-row').filter({ hasText: quoted }).locator('.room-chat-action-trigger');
+      await expect(target).toBeInViewport({ ratio: 1 });
+      await target.tap();
       await button(guest, 'Reply to Maya').tap();
       await expect(draft(guest)).toBeFocused();
       await draft(guest).fill('On the way\nto the sea');
       await keyboard(guest, 430);
       await expect(host.locator('.room-chat-typing')).toContainText('Noé');
+      await expect.poll(endDistance).toBeLessThanOrEqual(1);
+      await expect(row).toBeInViewport();
       for (const control of [button(guest, 'Pause for me'), draft(guest), button(guest, 'Send message'), row]) {
         const bounds = (await control.boundingBox())!;
         expect(bounds.y).toBeGreaterThanOrEqual(0);
@@ -179,6 +191,7 @@ for (const change of [false, true]) {
       await expect(guest.locator('.track-copy h2')).toHaveText(savedTitle);
       await expect(draft(guest)).toHaveValue('On the way\nto the sea');
       await expect(guest.locator('.room-chat-reply-draft')).toContainText('Maya');
+      await expect(guest.locator('.room-chat-reply-draft')).toContainText(quoted);
       await expect(guest.locator('.room-chat-unread-divider')).toBeInViewport();
       await expect(guest.getByText('Stay for the next verse.', { exact: true })).toBeInViewport();
       if (!change) await expect.poll(probe).toEqual({ same: true, advanced: true, playing: true, signal: true, events: [] });
@@ -188,7 +201,7 @@ for (const change of [false, true]) {
       await button(guest, 'Send message').tap();
       await expect(draft(guest)).toHaveValue('');
       await expect(host.locator('.room-chat-row').filter({ hasText: 'On the way' })).toHaveCount(1);
-      await expect(host.locator('.room-chat-quote')).toContainText('Under the voices?');
+      await expect(host.locator('.room-chat-quote')).toContainText(quoted);
       await keyboard(guest);
       await button(guest, 'React heart').tap();
       await expect(host.locator('.room-reaction-activity')).toContainText('Noé');
