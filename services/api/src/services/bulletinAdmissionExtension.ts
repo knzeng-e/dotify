@@ -135,7 +135,7 @@ export async function extendBulletinAdmission(input: unknown, apply = false) {
     const after = releaseAdmissionLedgerSchema.parse({
       ...before,
       schema:
-        before.schema === 'dotify.bulletin.release-admission.v4'
+        before.schema === 'dotify.bulletin.release-admission.v4' || before.schema === 'dotify.bulletin.release-admission.v5'
           ? before.schema
           : request.schema === 'dotify.bulletin.release-extension.v2' || before.schema === 'dotify.bulletin.release-admission.v3'
             ? 'dotify.bulletin.release-admission.v3'

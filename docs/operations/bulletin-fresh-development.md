@@ -70,27 +70,28 @@ rechecks actual graph, quota, retention and nonce evidence before submitting.
 A quota read failure or shortfall leaves no new claim. Reservations are local
 to the sole configured publisher; an external writer must be excluded.
 
-For registered artists, the audio budget is the initial reservation while
-preparation is in progress. If a valid, authenticated prepared graph exceeds
-it, the sole custody writer can reserve the larger measured byte and operation
-counts, bounded by the existing graph maximum. Under the admission tail it
+For registered artists, each configured part budget is an initial reservation.
+If a validated prepared audio, cover or metadata graph exceeds its budget,
+the sole custody writer can reserve the larger measured byte and operation
+counts, within the existing file and graph bounds. Under the admission tail it
 checks finalized authorization and the proposed full reservation, including
 all other admitted parts and the prior renewal floor, before persisting the
-exact graph root, byte count and operation count on the existing claim. The
+exact graph root, byte count and operation count on the release claim. The
 base budget remains a floor in each dimension. An enlarged graph reserves two
 additional attempted stores, each bounded by the maximum block size, to allow
-a limited retry of its same immutable blocks. The durable ledger becomes
-v4 only when this larger reservation is committed. A shortfall leaves the
-claim and prepared draft intact, with a specific refill request. The stored
-root and counts must match on every retry and in any resulting inventory.
-The artist and global base-slot counts remain the same. Listed-artist and
-single-pilot profiles retain their fixed per-part bounds.
+a limited retry of its same immutable blocks. The ledger upgrades to v4 for
+an enlarged audio reservation, and to v5 for its first enlarged cover or
+metadata reservation. A shortfall preserves existing claims and prepared audio
+and leaves a new public part unclaimed. The stored root and counts must match
+on every retry and in any resulting inventory. The artist and global base-slot
+counts remain the same. Listed-artist and single-pilot profiles retain their
+fixed per-part bounds.
 
-Keep compatible custody and recovery code once a v4 ledger exists. An older
-image refuses the new schema, so preserve the ledger and disable publication
-if a rollback would require an incompatible writer. Do not rewrite the v6
-profile or restore an older admission ledger. The existing extension procedure
-continues to add exact release slots without discarding prepared audio budgets.
+Keep compatible custody and recovery code once a v4 or v5 ledger exists.
+An older image refuses an unsupported schema. Preserve the ledger and suspend
+publication if a rollback requires an incompatible writer. Keep the v6 profile
+and the current admission ledger. The existing extension procedure continues
+to add exact release slots while retaining every prepared part reservation.
 
 The first durable claim charges the whole release, including unfinished or
 abandoned drafts. The same owner can resume that claim after reaching the

@@ -216,7 +216,7 @@ it('binds a registered audio reservation to one measured graph and preserves the
     profileSha256: publicationBinding(c.profile).profileSha256,
     policy: c.profile.releasePolicy!,
     audio: c.profile.budget,
-    assertCanResizeAudio: async () => {
+    assertCanResizePart: async () => {
       reserveChecks++;
     }
   };

@@ -9,7 +9,7 @@ Any artist who controls a registered Dotify space can publish without asking an 
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.
-- For a registered artist whose prepared graph exceeds its initial audio allowance, check and reserve the complete measured graph in the existing claim before any write. Preserve the graph and offer an explicit same-draft retry with the required quota shortfall. See the [22 December recovery candidate](implementation/evidence/studio-prepared-audio-capacity-2026-12-22.md).
+- For a registered artist whose prepared audio, cover or metadata graph exceeds its initial part allowance, check and reserve the complete measured graph in the existing claim before any write. Preserve the graph and offer an explicit same-draft retry with the required quota shortfall. See the [audio recovery](implementation/evidence/studio-prepared-audio-capacity-2026-12-22.md) and [public-asset reservation candidate](implementation/evidence/studio-public-asset-capacity-2026-12-22.md).
 - Keep artist approval on the artist's runtime. Start with a bounded shared writer on Products Devnet. Detect separately a writer shortfall, a declined or unavailable Host permission, and a temporary status failure.
 - Preserve the draft, verify finalized grant/readback and reconcile previous writes before retry. Offer a network-specific grant action only where the actual writer can use it. A refill for a shared service belongs to the service, and an operator-handled refill remains a pilot limitation.
 - Document the production authorizer, signer and sponsorship constraints before promising a self-service purchase. Keep an artist-owned writer as a candidate pending the exact Host write/read and retention checks. Pricing, a paid badge and recurring charges are outside this work.
@@ -52,3 +52,11 @@ independent catalogue identities and audible solo/Room playback before closure.
 The earlier evidence records the dated candidate state.
 
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.
+
+## Public-asset recovery candidate — 2026-12-22
+
+The [22 December public-asset diagnosis](implementation/evidence/studio-public-asset-capacity-2026-12-22.md)
+confirms that 0.1.106 recovered the complete encrypted audio. It identifies the
+fixed cover allowance as the next blocker and records the 0.1.107 candidate for
+measured public-asset admission. Matched delivery and complete artist publication
+remain acceptance gates.
