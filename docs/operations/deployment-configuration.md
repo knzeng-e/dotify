@@ -659,6 +659,14 @@ The [0.1.105 coordinated candidate](studio-autonomous-delivery.md#product-01105-
 uses the existing v6 binding and requires a matched API/custody/Web/Product
 rollout with separately reviewed storage capacity and preservation of history.
 
+The [0.1.106 prepared-audio capacity candidate](../backlog/implementation/evidence/studio-prepared-audio-capacity-2026-12-22.md)
+requires compatible custody/edge images and matched Web/Product clients. Keep
+the registered-artist profile, claim, queue, nonce and older renewal reserve.
+The admission ledger may upgrade to v4 after a finalized quota check. Once it
+does, retain compatible writer/recovery code or suspend publication during
+rollback. No new environment variable, secret, mount, origin or scale setting
+is required.
+
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
 The [8 December publisher activation](studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026)
 binds those paths to v6 on custody and both public API edges. Future server

@@ -16,7 +16,8 @@ import { PublicationAdmissionError } from './publicationAdmission.js';
 export function createReleasePublication(
   profile: BulletinPublisherProfile,
   inventories: () => Promise<BulletinMediaInventory[]>,
-  assertCanReserve?: (state: ReleaseAdmissionLedger) => Promise<void>
+  assertCanReserve?: (state: ReleaseAdmissionLedger) => Promise<void>,
+  assertCanResizeAudio?: (state: ReleaseAdmissionLedger) => Promise<void>
 ) {
   assert.ok(profile.releasePolicy);
   const policy = profile.releasePolicy;
@@ -25,7 +26,8 @@ export function createReleasePublication(
     profileSha256: publicationBinding(profile).profileSha256,
     policy,
     audio: profile.budget,
-    assertCanReserve
+    assertCanReserve,
+    assertCanResizeAudio
   });
   const validate = async () => {
     const jobs = await inventories();
@@ -46,6 +48,7 @@ export function createReleasePublication(
     check,
     admissionState: admission.validate,
     audioLayout: admission.audioLayout,
+    reservePreparedAudio: admission.reservePreparedAudio,
     async pipeline(scope: StreamingScope) {
       admission.assertArtistScope(scope);
       const state = await admission.validate();

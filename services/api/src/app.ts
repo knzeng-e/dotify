@@ -284,6 +284,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         pin: publication.pin,
         audioReference: publication.audioReference,
         publicationTimeoutMs: publication.publicationTimeoutMs,
+        retryPreparedAdmission: publication.retryPreparedAdmission,
         canDiscard: publication.canDiscard,
         onFailure: failure => app.log.warn({ code: 'STREAMING_PREPARATION_FAILED', ...failure }, 'Audio preparation needs attention')
       });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { BulletinMediaInventory } from './bulletinMediaState.js';
 import type { BulletinStatus } from './bulletinMedia.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
-import type { ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import { releaseAudioBudget, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { requireBulletinAuthorization, requireBulletinQuota } from './publicationAdmission.js';
 
 /** Reserve the unfinished parts of existing claims for subsequent admissions
@@ -16,7 +16,6 @@ export function releaseQuotaReserve(
   options: { excludeJob?: string; activeJob?: string } = {}
 ) {
   assert.ok(profile.releasePolicy?.registeredArtists, 'Registered artist policy required');
-  const budgets = { audio: profile.budget, cover: profile.releasePolicy.cover, metadata: profile.releasePolicy.metadata };
   const parts = ['audio', 'cover', 'metadata'] as const;
   let transactions = profile.priorRenewalReserve.transactions;
   let storageBytes = 0n;
@@ -24,7 +23,7 @@ export function releaseQuotaReserve(
   const byId = new Map(jobs.map(job => [job.job, job]));
   for (const claim of state.releases) {
     for (const part of parts) {
-      const budget = budgets[part];
+      const budget = part === 'audio' ? releaseAudioBudget(state, claim.scope, profile.budget) : profile.releasePolicy[part];
       const id = claim[part];
       if (options.excludeJob && id === options.excludeJob) continue;
       const job = id ? byId.get(id) : undefined;
@@ -55,6 +54,27 @@ export function requireNewReleaseQuota(
   assert.ok(profile.releasePolicy?.registeredArtists, 'Registered artist policy required');
   const budgets = [profile.budget, profile.releasePolicy.cover, profile.releasePolicy.metadata];
   const reserve = releaseQuotaReserve(profile, state, jobs, { activeJob });
+  requireReleaseQuota(profile, reserve, budgets, status);
+}
+
+/** A larger prepared graph already occupies a slot; account for its proposed
+ * reservation without charging another base release. */
+export function requirePreparedReleaseQuota(
+  profile: BulletinPublisherProfile,
+  state: ReleaseAdmissionLedger,
+  jobs: readonly BulletinMediaInventory[],
+  status: BulletinStatus,
+  activeJob?: string
+) {
+  requireReleaseQuota(profile, releaseQuotaReserve(profile, state, jobs, { activeJob }), [], status);
+}
+
+function requireReleaseQuota(
+  profile: BulletinPublisherProfile,
+  reserve: ReturnType<typeof releaseQuotaReserve>,
+  budgets: BulletinPublisherProfile['budget'][],
+  status: BulletinStatus
+) {
   const transactions = reserve.transactions + budgets.reduce((sum, budget) => sum + budget.maxTransactions * 2, 0);
   const storageBytes = BigInt(reserve.storageBytes) + budgets.reduce((sum, budget) => sum + BigInt(budget.maxBytes), 0n);
   const renewalBytes = BigInt(reserve.bytes) + budgets.reduce((sum, budget) => sum + BigInt(budget.maxBytes), 0n);
@@ -70,6 +90,16 @@ export function requireNewReleaseQuota(
   const remainingStorage = BigInt(authorization.remainingBytes);
   const remainingRenewal = BigInt(authorization.remainingRenewBytes);
   assert.ok(remainingStorage >= 0n && remainingRenewal >= 0n, 'Invalid Bulletin byte quota');
-  requireBulletinAuthorization(profile, authorization.expiresAt, head + Math.max(...budgets.map(b => b.minimumLifetimeBlocks)) + 1);
+  requireBulletinAuthorization(
+    profile,
+    authorization.expiresAt,
+    head +
+      Math.max(
+        profile.budget.minimumLifetimeBlocks,
+        profile.releasePolicy!.cover.minimumLifetimeBlocks,
+        profile.releasePolicy!.metadata.minimumLifetimeBlocks
+      ) +
+      1
+  );
   requireBulletinQuota(profile, transactions - authorization.remainingTransactions, storageBytes - remainingStorage, renewalBytes - remainingRenewal);
 }

@@ -207,3 +207,31 @@ it('keeps already-admitted legacy registered claims while bounding future claims
   await assert.rejects(admission.check(scope('33'), c.owner.address), { capacity: { kind: 'release-slots', scope: 'artist' } });
   assert.deepEqual(await readFile(c.profileFile), profileBytes);
 });
+
+it('binds a registered audio reservation to one measured graph and preserves the bound across restart', async t => {
+  const c = await assetFixture(t, 'registered');
+  let reserveChecks = 0;
+  const options = {
+    directory: c.profile.directory,
+    profileSha256: publicationBinding(c.profile).profileSha256,
+    policy: c.profile.releasePolicy!,
+    audio: c.profile.budget,
+    assertCanResizeAudio: async () => {
+      reserveChecks++;
+    }
+  };
+  const admission = createReleaseAdmission(options);
+  const release = scope('11');
+  const name = await admission.claim(release, 'audio', '', c.owner.address);
+  const graph = { root: `b${'a'.repeat(58)}`, bytes: c.profile.budget.maxBytes + 1, transactions: c.profile.budget.maxTransactions + 1 };
+  const budget = await admission.reservePreparedAudio(release, name, graph);
+  assert.deepEqual(budget, { ...c.profile.budget, maxBytes: graph.bytes + 2 * 512 * 1024, maxTransactions: graph.transactions + 2 });
+  assert.equal(reserveChecks, 1);
+  const restarted = createReleaseAdmission(options);
+  assert.deepEqual(await restarted.reservePreparedAudio(release, name, graph), budget);
+  assert.equal(reserveChecks, 1, 'same prepared graph reuses its reservation');
+  await assert.rejects(restarted.reservePreparedAudio(release, name, { ...graph, root: `b${'c'.repeat(58)}` }), /reserved graph/);
+  await assert.rejects(restarted.reservePreparedAudio(release, name, { ...graph, bytes: graph.bytes + 1 }), /reserved graph/);
+  await assert.rejects(restarted.reservePreparedAudio(scope('22'), releaseJob(scope('22'), 'audio'), graph), /durable claim/);
+  assert.equal((await restarted.validate()).releases.length, 1);
+});

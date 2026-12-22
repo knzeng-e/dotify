@@ -180,13 +180,13 @@ async function prepare(options: Options, profile: BulletinPublisherProfile, deps
       scope: graph.scope,
       generation: graph.generation,
       blocks: graph.blocks.map(block => ({ cid: block.cid, bytes: block.bytes.length })),
-      budget: profile.budget,
+      budget: binding.budget,
       pipeline: binding.pipeline
     };
     for (const field of Object.keys(expectedInventory) as (keyof typeof expectedInventory)[])
       assert.deepEqual(inventory[field], expectedInventory[field], 'Saved publication binding changed');
     assert.ok(
-      inventory.attemptedStores <= profile.budget.maxTransactions && inventory.attemptedBytes <= profile.budget.maxBytes,
+      inventory.attemptedStores <= binding.budget.maxTransactions && inventory.attemptedBytes <= binding.budget.maxBytes,
       'Existing allowance exhausted'
     );
     const plan: PreparedRecoveryPlan = {
@@ -209,8 +209,8 @@ async function prepare(options: Options, profile: BulletinPublisherProfile, deps
       attemptedBytes: inventory.attemptedBytes,
       receipts: Object.keys(inventory.receipts).length,
       pending: Object.keys(inventory.pending).length,
-      maxTransactions: profile.budget.maxTransactions,
-      maxBytes: profile.budget.maxBytes,
+      maxTransactions: binding.budget.maxTransactions,
+      maxBytes: binding.budget.maxBytes,
       snapshotSha256: sha256(JSON.stringify({ queue: options.queue, profile: publicationBinding(profile), snapshots }))
     };
     const planSha256 = sha256(JSON.stringify(plan));

@@ -18,6 +18,21 @@ it('does not retry or discard a persisted publication admission refusal', async 
   expect(discard).not.toHaveBeenCalled();
 });
 
+it('retries the same legacy failed job when the registered publisher advertises prepared admission recovery', async () => {
+  const request = vi.fn().mockResolvedValue(ready);
+  const discard = vi.fn();
+  const job = { id, state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true };
+  await expect(waitForAudioPreparation({ job, storageKey: 'legacy-large-audio', request, discard })).rejects.toMatchObject({
+    canRetry: true,
+    discard: undefined,
+    message: expect.stringContaining('fresh capacity check')
+  });
+  expect(request).not.toHaveBeenCalled();
+  await expect(waitForAudioPreparation({ job, storageKey: 'legacy-large-audio', request, discard, retryFailed: true })).resolves.toEqual(ready.result);
+  expect(request).toHaveBeenCalledExactlyOnceWith(id, true);
+  expect(discard).not.toHaveBeenCalled();
+});
+
 it('explains an older saved job whose retry now needs publication admission', async () => {
   const request = vi.fn().mockRejectedValue(Object.assign(new Error('Publication needs operator admission.'), { code: 'STREAMING_PUBLICATION_NOT_ADMITTED' }));
   await expect(

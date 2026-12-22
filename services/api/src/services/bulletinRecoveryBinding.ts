@@ -8,6 +8,7 @@ import { assertStandardBulletinLayout, STANDARD_BULLETIN_LAYOUT } from './bullet
 import {
   createReleaseAdmission,
   releaseIdentity,
+  releaseAudioBudget,
   releaseJob,
   releasePipeline,
   admissionDigest,
@@ -50,7 +51,7 @@ export async function readPreparedPublicationBinding(profile: BulletinPublisherP
   if (!profile.releasePolicy) {
     assert.ok(profile.pilotScope, 'Recovery requires an immutable pilot or release admission');
     assert.deepEqual(job.scope, profile.pilotScope, 'Recovery scope differs from the pilot');
-    return { name, inventory, layout: STANDARD_BULLETIN_LAYOUT, pipeline: profile.pipeline, admissionSha256: undefined };
+    return { name, inventory, budget: profile.budget, layout: STANDARD_BULLETIN_LAYOUT, pipeline: profile.pipeline, admissionSha256: undefined };
   }
   const admission = createReleaseAdmission({
     directory: profile.directory,
@@ -81,6 +82,7 @@ export async function readPreparedPublicationBinding(profile: BulletinPublisherP
   return {
     name,
     inventory,
+    budget: releaseAudioBudget(state, job.scope, profile.budget),
     layout: await admission.audioLayout(job.scope),
     pipeline: releasePipeline(profile.pipeline, state, job.scope),
     admissionSha256: admissionDigest(state)

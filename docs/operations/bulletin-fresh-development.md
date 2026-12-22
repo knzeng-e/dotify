@@ -52,8 +52,8 @@ version in the real vault and historical key inventory.
   complete release per verified owner, across all their runtimes. Choose the
   limit alongside the global budget and the expected artist cohort.
 
-Both modes share the reviewed release count and aggregate byte and operation
-caps. The registered-artist mode makes that capacity available to any artist
+Both modes share the reviewed release count and configured base byte and
+operation allowances. The registered-artist mode makes that capacity available to any artist
 with a verified runtime on the configured deployment. Use a fresh publisher
 profile with capacity for multiple releases to exercise the full flow. The
 initializer leaves runtime creation to the ordinary wallet flow.
@@ -69,6 +69,28 @@ writer reserves the other admitted parts during each storage session and
 rechecks actual graph, quota, retention and nonce evidence before submitting.
 A quota read failure or shortfall leaves no new claim. Reservations are local
 to the sole configured publisher; an external writer must be excluded.
+
+For registered artists, the audio budget is the initial reservation while
+preparation is in progress. If a valid, authenticated prepared graph exceeds
+it, the sole custody writer can reserve the larger measured byte and operation
+counts, bounded by the existing graph maximum. Under the admission tail it
+checks finalized authorization and the proposed full reservation, including
+all other admitted parts and the prior renewal floor, before persisting the
+exact graph root, byte count and operation count on the existing claim. The
+base budget remains a floor in each dimension. An enlarged graph reserves two
+additional attempted stores, each bounded by the maximum block size, to allow
+a limited retry of its same immutable blocks. The durable ledger becomes
+v4 only when this larger reservation is committed. A shortfall leaves the
+claim and prepared draft intact, with a specific refill request. The stored
+root and counts must match on every retry and in any resulting inventory.
+The artist and global base-slot counts remain the same. Listed-artist and
+single-pilot profiles retain their fixed per-part bounds.
+
+Keep compatible custody and recovery code once a v4 ledger exists. An older
+image refuses the new schema, so preserve the ledger and disable publication
+if a rollback would require an incompatible writer. Do not rewrite the v6
+profile or restore an older admission ledger. The existing extension procedure
+continues to add exact release slots without discarding prepared audio budgets.
 
 The first durable claim charges the whole release, including unfinished or
 abandoned drafts. The same owner can resume that claim after reaching the
@@ -101,7 +123,9 @@ because the local queue is empty. Use representative graphs and a bounded
 allowance for audio, cover and metadata, with room for retries and reservations
 for renewal. Review the number of ordinary release slots and per-part and
 aggregate caps against the finalized account authorization. A slot may be used
-for any compatible source from an eligible artist space within those caps. The
+for any compatible source from an eligible artist space. Registered audio can
+expand its base reservation under the finalized quota check described above;
+the listed and single-pilot modes retain their fixed per-part bounds. The
 initial profile does not require a first track, cover or audio fingerprint.
 
 ## Initialize once

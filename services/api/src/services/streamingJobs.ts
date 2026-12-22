@@ -39,6 +39,7 @@ type StreamingFailure = {
 export type StreamingJobView = Pick<StreamingJob, 'id' | 'state' | 'attempts' | 'updatedAt' | 'reason'> & {
   progress?: BulletinPublicationProgress;
   failure?: StreamingFailure;
+  retryableAdmission?: true;
   result?: { ref: string; runtimeAddress: string; contentHash: string; keyVersion: string };
 };
 export class StreamingJobError extends Error {
@@ -94,6 +95,7 @@ export type StreamingJobDeps = {
   authority: (owner: string, runtime: string, chainId: number) => Promise<boolean>;
   transcode: (master: Buffer, signal?: AbortSignal) => Promise<EncodedStreamingAudio>;
   publicationTimeoutMs?: number;
+  retryPreparedAdmission?: boolean;
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin: (files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void) => Promise<string>;
   /** Reject deletion while a storage transaction or retained ciphertext needs reconciliation. */
@@ -216,6 +218,7 @@ export class StreamingJobs {
       updatedAt: job.updatedAt,
       ...(job.state === 'publishing' && this.progress.has(job.id) ? { progress: { ...this.progress.get(job.id)! } } : {}),
       ...(job.reason ? { reason: job.reason } : {}),
+      ...(job.reason === 'PUBLICATION_NOT_ADMITTED' && this.deps.retryPreparedAdmission ? { retryableAdmission: true as const } : {}),
       ...(job.state === 'failed' && this.failures.has(job.id) ? { failure: this.failures.get(job.id) } : {}),
       ...(job.state === 'ready' && job.ref
         ? { result: { ref: job.ref, runtimeAddress: job.scope.runtimeAddress, contentHash: job.scope.contentHash, keyVersion: job.scope.keyVersion } }

@@ -28,6 +28,16 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
+The registered-artist 0.1.106 candidate also reserves the measured encrypted
+audio graph when it exceeds the base allowance. If sufficient finalized quota
+is unavailable, the saved graph remains available and Studio reports the
+Bulletin shortfall. After a refill, resume the same release; the queue reuses
+its prepared ciphertext and checks current artist authority again. A legacy
+registered-artist job with a persisted publication-admission refusal can offer
+this explicit retry under the matched client and custody version. Never discard
+that draft to obtain a new reservation. The [profile reference](bulletin-fresh-development.md#select-artist-admission)
+explains the durable graph binding and compatibility requirements.
+
 The Studio progress candidate shows confirmed audio storage while the backend
 prepares the audio. When saved audio is ready for the selected artist space,
 **Saving your cover** identifies the cover step on the hosted path. **Saving
@@ -381,7 +391,7 @@ node dist/scripts/extendBulletinAdmission.js --apply /private/request.json --qui
 Inspect has no persistent side effects. Apply takes the existing publisher lease,
 refuses writer locks/active or non-ready jobs/pending submissions/orphans and
 checks the permanent nonce marker without editing it. It archives the prior
-admission ledger before one atomic v2 replacement. Keep the archive, all old
+admission ledger before an atomic replacement, preserving an existing v4 audio reservation. Keep the archive, all old
 claims and nonce history permanently. A partial archive alone grants nothing;
 a committed request replay is refused, never another capacity increment. Do not
 remove locks or alter the request just to bypass refusal.
