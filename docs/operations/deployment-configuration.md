@@ -669,8 +669,8 @@ The admission ledger may upgrade to v4 after a finalized quota check. Once it
 does, retain compatible writer/recovery code or suspend publication during
 rollback. No new environment variable, secret, mount, origin or scale setting
 is required. The [22 December recovery rollout evidence](../backlog/implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
-records the actual server/Web activation, quota addition and preserved draft.
-Product publication and live artist retry remain pending at this checkpoint.
+records the actual coordinated server/Web/Product activation, quota addition
+and preserved draft. Live artist retry remains pending at this checkpoint.
 
 The active Studio publisher paths are tracked in `services/api/fly.custody.toml`.
 The [8 December publisher activation](studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026)

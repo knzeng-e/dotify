@@ -2,11 +2,12 @@
 
 ## Product 0.1.106 prepared audio recovery
 
-The [0.1.106 recovery rollout](../backlog/implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
-records Web publication and the matched server activation, with the original
-failed draft intact. Product publication awaits the local DotNS owner signer.
-The verified Product 0.1.105 artifact is retained for rollback. Actual artist
-retry, wallet approval and device playback remain open.
+**0.1.106 was published on 22 December 2026** from merged dev `9b171132`.
+The [verified recovery rollout](../backlog/implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
+records Web and Product publication and matched server activation, with the
+original failed draft intact before retry. The verified Product 0.1.105 artifact
+is retained for rollback. Actual artist retry, wallet approval and device
+playback remain open.
 
 ## Product 0.1.105 Studio capacity delivery
 

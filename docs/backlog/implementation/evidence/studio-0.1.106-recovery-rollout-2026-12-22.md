@@ -2,7 +2,7 @@
 
 The owner approved coordinated delivery of merged #554 from dev
 `9b171132ecc2c4c64b8a6de93eadd66b106492df` and the bounded musical quota
-addition. The 0.1.106 custody and two API replicas and hosted Web client now
+addition. The 0.1.106 custody, two API replicas, hosted Web and Product clients now
 serve the exact source. The failed registered-artist draft remains intact.
 [The preceding diagnosis](studio-prepared-audio-capacity-2026-12-22.md) explains
 why the initial allowance was inadequate. [#523](../../studio-publication-capacity.md)
@@ -13,8 +13,8 @@ remains open for actual artist/device acceptance.
 The merged tree `04c3d6bec1935960da4b562e03f0ad61e8f77589` matches the green
 PR head `0ffc5de337f5b3575d4b7e7dde32cc8c12cc0ab4`. All required PR checks
 passed. The [merged unsigned Product validation](https://github.com/knzeng-e/dotify/actions/runs/50968627060)
-passed, and the merged dev quality gates and resource envelope were still
-running at the server activation checkpoint. Local merged API typecheck/build,
+passed. The merged quality gates and resource envelope were still running at
+the server activation checkpoint. Local merged API typecheck/build,
 normal Web production and frozen Product builds, production environment smoke,
 six DevNet endpoints and live Host Remote Config alignment passed. The owner
 approved the bounded Product pool envelope of 22 operations and 12,000,000 bytes.
@@ -83,7 +83,7 @@ source marker, and the SPA fallback matches the index. The earlier
 [0.1.105 deployment](https://app.netlify.com/projects/muzinga/deploys/6b29c890468b3842af918b7f)
 remains available for rollback.
 
-## Product and real acceptance
+## Product publication
 
 The prior 0.1.105 CAR was fetched and verified against its retained SHA-256
 `cfeb3fc72472fdd46abab50c116b2ff3b91561801133292064c81123d195fd35`.
@@ -93,8 +93,50 @@ root and icon. The separately authorized public Product pool had 33 remaining
 operations and 17,186,465 store bytes at preflight. Both names still point to
 the previous reviewed Product artifact at the signer preflight.
 
-Product publication awaits the local DotNS owner signer. The owner should resume
-exactly the existing draft in matched 0.1.106, approve the release in their artist
-wallet, and verify catalogue visibility and audible solo/Room playback on a
-named device. A second verified owner still needs a real publication. No artist
-wallet registration was performed during the server/client rollout.
+The owner supplied the DotNS signer through a masked local prompt and one-use
+private FIFO. The signer matched both finalized owner records and the exact
+prior storage CID. The Product pool was rechecked at block 2,180,588 before
+signing. The signer process exited and the prompt script and FIFO were removed.
+The already-finalized icon was reused. The two storage phases and DotNS writes
+finalized successfully.
+
+| Write | Transaction hash |
+| --- | --- |
+| Bulletin phase A | `0x6b909bce3d87760e0e949b228e1c434a161bc7c6fe1c008e8eccadec95eda130` |
+| Bulletin phase B and root | `0x5ef3a6e35e988713d4185b9091a1d3192062ed0da80ffa0947a8e935db6ab5f7` |
+| Root name contenthash | `0x224f067390f6cf22bc5379a9428ce460b4e3e2a2544bdd4edc99d5d2fa9a633f` |
+| App name atomic contenthash/executable record | `0xb8f45ee8c752733903865e9162776516803c8f7718c44b0053ffd26ebcd92860` |
+
+At finalized Bulletin block 2,180,610
+(`0xa402a0c58f16ec665ec3f6cadc735d9e71d6a9a4175eb87f3eb140cfef3ef401`),
+the Product pool nonce advanced from 5614 to 5624. Its remaining quota decreased
+from 33 to 23 operations and from 17,186,465 to 15,210,459 store bytes. The
+observed delta of **10 operations / 1,976,006 bytes** matches the incremental
+estimate. Renewal bytes and expiration remain unchanged. The musical writer
+remains at nonce 2470 with 3,150 operations and 690,000,000 bytes available.
+
+The independent Product readback at finalized Asset Hub block 17,342,384
+(`0xf42ce835d3db950ef0dfdb7f6880447ae7b6aa66ec16168393bf6c36afa14574`)
+found both names resolving to the same storage CID and executable version
+`[0,1,106]`. All 21 outer blocks and 112 CAR blocks were verified and all 79
+local files matched the public artifact, with the exact source SHA and tracked
+icon bytes. The readback completed at 04:25:56 UTC.
+
+| Artifact | Verified identity |
+| --- | --- |
+| Storage CID | `bafybeie3rpgpgreme5g2qodtnjznv7dnyqnqszzbtjumjws2tzeib7ibse` |
+| Site directory CID | `bafybeidx32dwu562na6b2cqj2rlzisxrgw7mtzzk2zy6ju4zkbhninddyu` |
+| Icon CID | `bafk2bzaceb5a24aw46nbagjxrbygn5vw5r4m5hncqwoyf3lcxz2pehhwljc4k` |
+| CAR size | 11,114,356 bytes |
+| CAR SHA-256 | `f012ccf325660940a8cf66b991d759467b50020b8ef9c463112eb3035e17a34a` |
+| Rollback artifact | [Product 0.1.105](studio-0.1.105-server-rollout-2026-12-22.md) |
+
+## Artist and device acceptance
+
+The owner should confirm the displayed 0.1.106 version and Host runtime,
+resume exactly the existing draft with its original owner, approve the release
+in their artist wallet, and verify catalogue visibility and audible solo/Room
+playback on a named device. A second verified owner still needs a real
+publication. No artist wallet registration was performed during this
+coordinated rollout. The above quota and preserved-state snapshots describe
+the activation, before the artist's actual retry.
