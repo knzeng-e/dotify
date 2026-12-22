@@ -197,6 +197,17 @@ for (const [width, height] of sizes) {
       await expect.poll(() => guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await capture(guest, info, 'room-200-text');
       await enlarged.evaluate(element => element.remove());
+      if (height === 568) {
+        // Short phones reserve the lower edge for chat. Browse must expose
+        // the regular navigation again without ending the guest session.
+        await expect(guest.locator('.bottom-nav')).toBeHidden();
+        const browse = guest.getByRole('button', { name: 'Keep listening and browse', exact: true });
+        await expect(browse).toBeInViewport({ ratio: 1 });
+        await browse.tap();
+        await expect(guest.locator('.bottom-nav')).toBeVisible();
+        await expect(guest.locator('.player-dock')).toHaveAttribute('data-source', 'listener');
+        await expect(guest.getByRole('button', { name: 'Resume room view' })).toBeVisible();
+      }
       await nav(guest, 'Music');
       await expect(guest.locator('.player-dock-title')).toHaveText('E2E Public Room Track');
       await capture(guest, info, 'live-dock');
