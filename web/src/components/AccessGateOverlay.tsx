@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Dialog } from './Dialog';
 import type { AccessGate } from '../shared/types';
-import { buildClassicAccessReceipt } from '../features/access/accessPromise';
+import { buildClassicAccessReceipt, classicAccessMessage } from '../features/access/accessPromise';
 import type { DotifyNativeRuntimeAsset } from '../features/payments/paymentModel';
 
 export function AccessGateOverlay({
@@ -23,11 +23,13 @@ export function AccessGateOverlay({
   onSignIn?: () => void;
 }) {
   const [checking, setChecking] = useState(false);
-  const unconfirmed = gate.track.accessMode === 'classic' && !termsKnown;
-  const classicReceipt =
-    !unconfirmed && gate.track.accessMode === 'classic' && (gate.actionType === 'payment' || gate.actionType === 'signin')
-      ? buildClassicAccessReceipt(gate.track, nativePaymentAsset)
-      : null;
+  const classicAction = gate.track.accessMode === 'classic' && (gate.actionType === 'payment' || gate.actionType === 'signin') ? gate.actionType : null;
+  const unconfirmed = gate.track.active !== false && gate.track.accessMode === 'classic' && !termsKnown;
+  const classicReceipt = classicAction && !unconfirmed ? buildClassicAccessReceipt(gate.track, nativePaymentAsset) : null;
+
+  // The unit can resolve while this dialog is open. Keep the original
+  // action and use the receipt amount for every mention of the price.
+  const message = classicReceipt && classicAction ? classicAccessMessage(gate.track.title, classicReceipt.supportAmount, classicAction) : gate.message;
 
   return (
     <Dialog
@@ -47,7 +49,7 @@ export function AccessGateOverlay({
       </div>
       <div className='access-gate-copy'>
         <p className='access-gate-message' id='access-gate-message'>
-          {unconfirmed ? 'The price and currency for this release are not confirmed.' : gate.message}
+          {unconfirmed ? 'The price and currency for this release are not confirmed.' : message}
         </p>
         <p className='access-gate-hint'>{unconfirmed ? 'You can check again without sending a payment.' : gate.hint}</p>
       </div>

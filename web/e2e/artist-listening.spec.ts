@@ -123,6 +123,26 @@ test('an unknown payment unit can be rechecked in place without a wallet or a so
   await checks.verify();
 });
 
+test('a locked Room rechecks the unit for the entire receipt without initiating a payment', async ({ page }) => {
+  const checks = await monitor(page, false);
+  await page.goto(fixture.replace('e2eRoom=public', 'e2eRoom=protected-unauthorized'));
+  await page.getByRole('button', { name: 'Open a room', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Select ' + locked }).click();
+  await page.getByLabel('Your name or nickname').fill('Maya');
+  await page.getByRole('button', { name: 'Open the room' }).click();
+  const gate = page.getByTestId('access-warning');
+  await expect(gate).toContainText('Check listening terms');
+  await expect(gate).not.toContainText(/3\.72|UNIT/);
+  await expect(gate.getByTestId('classic-unlock-button')).toHaveCount(0);
+  checks.restore();
+  await gate.getByRole('button', { name: 'Check current terms' }).click();
+  await expect(gate.locator('.access-gate-price')).toContainText('3.72 PAS');
+  await expect(gate.locator('.access-gate-message')).toContainText('3.72 PAS');
+  await expect(gate).not.toContainText(/UNIT/);
+  await gate.getByRole('button', { name: 'Not now' }).click();
+  await checks.verify();
+});
+
 test('a playable latest release has a real play action on its profile and cover', async ({ page }) => {
   await monitor(page);
   await listen(page, fixture.replace('e2eRoom=public', 'e2eRoom=protected-authorized'));
