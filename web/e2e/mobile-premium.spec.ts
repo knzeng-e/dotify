@@ -1,3 +1,4 @@
+import { mockPaseo } from './helpers/listeningRequests';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 const fixture = '/?e2eRoom=public&e2eSync=on&e2eCatalog=wide&e2eAutoplay=on';
@@ -199,7 +200,9 @@ for (const [width, height] of sizes) {
       await nav(guest, 'Music');
       await expect(guest.locator('.player-dock-title')).toHaveText('E2E Public Room Track');
       await capture(guest, info, 'live-dock');
+      await mockPaseo(guest);
       await guest.goto('/');
+      await expect(guest.getByTestId('track-card')).toContainText('0.5 PAS');
       await guest.getByTestId('track-card-open').click();
       await guest.getByRole('button', { name: 'Unlock listening', exact: true }).click();
       await expect(guest.getByTestId('access-warning')).toBeVisible();

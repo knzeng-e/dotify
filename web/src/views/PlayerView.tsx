@@ -55,17 +55,19 @@ import { protectedPlaybackFailureCopy } from '../features/catalog/protectedPlayb
 import { AudioFailureDiagnostics } from '../components/AudioFailureDiagnostics';
 import { resolvePlaybackContributionTrack, resolveRoomContributionTrack } from '../features/donations/roomContributionTrack';
 import { useCatalogContext, useSessionContext, usePlaybackContext, useUiFeedback, useNavigation, useReleaseForm } from '../app/providers';
+import type { CatalogTerms } from '../features/catalog/listeningTerms';
+import { sameReleasePolicy } from '../features/catalog/releasePolicy';
 import type { CatalogTrack } from '../shared/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-// The player page reads its track/session/playback state from context. The only
-// props are the two room-modal triggers, whose open state lives in ListenerShell.
+// The player and discovery show the same terms. Neither can grant access.
 type PlayerViewProps = {
+  terms: CatalogTerms;
   onShowCreateModal: () => void;
   onShowJoinModal: () => void;
 };
 
-export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
+export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { requestRoomExit, playback, openTrack } = usePlaybackContext();
@@ -150,19 +152,22 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
   const effectiveAccessMode = trackDetails.accessMode;
   const effectivePriceDot = trackDetails.priceDot;
   const nativePaymentAsset = catalog.nativeRuntimePaymentAsset;
-  const effectivePaymentAmount = nativeRuntimeAmountLabel(effectivePriceDot, nativePaymentAsset);
+  const priceKnown = selectedTrack && terms[selectedTrack.id]?.status === 'known';
+  const effectivePaymentAmount = priceKnown ? nativeRuntimeAmountLabel(effectivePriceDot, nativePaymentAsset) : 'Listening terms not confirmed';
   const releaseDescription = trackDetails.description;
   const [isQrProjectorOpen, setIsQrProjectorOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const detailsTrack = detailsId ? catalog.catalogTracks.find(track => track.id === detailsId) : undefined;
+  if (detailsId !== null && !detailsTrack) setDetailsId(null);
   const [roomDetailsOpen, setRoomDetailsOpen] = useState(false);
-  const roomDetailsId = roomDetailsTrack && 'id' in roomDetailsTrack ? roomDetailsTrack.id : undefined;
+  const roomDetailsId = favoriteTrack?.id;
   const [queueOpen, setQueueOpen] = useState(false);
   const accessGateOpen = Boolean(catalog.accessGate);
   useEffect(() => {
     if (!accessGateOpen) return;
     setQueueOpen(false);
-    setDetailsTrack(null);
+    setDetailsId(null);
     setRoomDetailsOpen(false);
     setShareOpen(false);
     setIsQrProjectorOpen(false);
@@ -361,7 +366,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
     <div className='solo-story-preview'>
       <p className='solo-release-note'>{pilotEnabled ? 'Demo audio · No real funds are used.' : releaseDescription}</p>
       {selectedTrack && (
-        <button type='button' className='text-action' onClick={() => setDetailsTrack(selectedTrack)}>
+        <button type='button' className='text-action' onClick={() => setDetailsId(selectedTrack.id)}>
           Behind this track <Info size={16} />
         </button>
       )}
@@ -751,6 +756,8 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           {accessGate && !isRoomGuest && (
             <AccessGateOverlay
               gate={accessGate}
+              termsKnown={Boolean(priceKnown && selectedTrack && sameReleasePolicy(selectedTrack, accessGate.track))}
+              onCheck={() => catalog.inspectTerms(accessGate.track)}
               nativePaymentAsset={nativePaymentAsset}
               onDismiss={() => onSetAccessGate(null)}
               onPay={
@@ -788,7 +795,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           duration={transportDuration}
           listener={isRoomGuest}
           onOpenQueue={!roomId ? () => setQueueOpen(true) : undefined}
-          onOpenDetails={!roomId && selectedTrack ? () => setDetailsTrack(selectedTrack) : undefined}
+          onOpenDetails={!roomId && selectedTrack ? () => setDetailsId(selectedTrack.id) : undefined}
         />
         {roomId && !lagonEnabled && <RoomReactions key={roomId} selfId={ownSocketId} />}
         {roomId && !showUnlockAction && (
@@ -1064,7 +1071,9 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
                     ? 'Inactive release'
                     : effectiveAccessMode === 'classic'
                       ? needsTrackAccess
-                        ? `${effectivePaymentAmount} to unlock`
+                        ? priceKnown
+                          ? `${effectivePaymentAmount} to unlock`
+                          : effectivePaymentAmount
                         : 'Access verified'
                       : 'Open in this room'
               }
@@ -1081,14 +1090,16 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
       {!accessGateOpen && detailsTrack && !roomId && (
         <ReleaseDetailsDialog
           track={detailsTrack}
+          termsKnown={terms[detailsTrack.id]?.status === 'known'}
           nativePaymentSymbol={nativePaymentAsset.symbol}
-          onClose={() => setDetailsTrack(null)}
+          onClose={() => setDetailsId(null)}
           onOpenArtist={() => onOpenArtist(detailsTrack.artist, detailsTrack.id)}
         />
       )}
       {!accessGateOpen && roomDetailsOpen && roomDetailsTrack && roomId && (
         <ReleaseDetailsDialog
           track={roomDetailsTrack}
+          termsKnown={Boolean(roomDetailsId && terms[roomDetailsId]?.status === 'known')}
           roomContext
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setRoomDetailsOpen(false)}

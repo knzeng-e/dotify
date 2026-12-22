@@ -36,7 +36,7 @@ export function ArtistDonationButton(props: ContributionButtonProps) {
   const wallet = useWalletContext();
   const session = useSessionContext();
   const scope = `${wallet.ethRpcUrl}:${props.track.id}:${props.kind}:${session.roomId}`;
-  if (pilotEnabled) return null;
+  if (pilotEnabled) return props.renderTrigger?.(null) ?? null;
   return <ContributionDraft key={scope} {...props} />;
 }
 

@@ -1,3 +1,4 @@
+import { mockPaseo } from './helpers/listeningRequests';
 import { expect, test, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionHistory, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
 
@@ -12,14 +13,11 @@ async function readArtworkEvidence(page: Page): Promise<ArtworkEvidence[]> {
 
 async function unlockFixture(page: Page, scenario: string) {
   await installMediaSessionProbe(page);
-  await page.route('https://eth-rpc-testnet.polkadot.io/**', async route => {
-    const rpc = route.request().postDataJSON();
-    if (rpc?.method === 'eth_chainId') return route.fulfill({ json: { jsonrpc: '2.0', id: rpc.id, result: '0x190f1b41' } });
-    return route.continue();
-  });
+  await mockPaseo(page);
   // Some tests deliberately hold a cover response. App interaction must not
   // wait for that image's load event, particularly in WebKit.
   await page.goto(`/?e2eClassic=${scenario}`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('track-card')).toContainText('0.5 PAS');
   await page.getByTestId('track-card-open').click();
   await page.getByRole('button', { name: 'Unlock listening', exact: true }).click();
   await page.getByTestId('classic-unlock-button').click();

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Dialog } from './Dialog';
 import type { AccessGate } from '../shared/types';
@@ -6,19 +7,25 @@ import type { DotifyNativeRuntimeAsset } from '../features/payments/paymentModel
 
 export function AccessGateOverlay({
   gate,
+  termsKnown,
+  onCheck,
   nativePaymentAsset,
   onDismiss,
   onPay,
   onSignIn
 }: {
   gate: AccessGate;
+  termsKnown: boolean;
+  onCheck: () => Promise<unknown>;
   nativePaymentAsset: Pick<DotifyNativeRuntimeAsset, 'symbol'>;
   onDismiss: () => void;
   onPay?: () => void;
   onSignIn?: () => void;
 }) {
+  const [checking, setChecking] = useState(false);
+  const unconfirmed = gate.track.accessMode === 'classic' && !termsKnown;
   const classicReceipt =
-    gate.track.accessMode === 'classic' && (gate.actionType === 'payment' || gate.actionType === 'signin')
+    !unconfirmed && gate.track.accessMode === 'classic' && (gate.actionType === 'payment' || gate.actionType === 'signin')
       ? buildClassicAccessReceipt(gate.track, nativePaymentAsset)
       : null;
 
@@ -36,13 +43,13 @@ export function AccessGateOverlay({
         <span>
           <KeyRound size={17} aria-hidden='true' />
         </span>
-        <strong id='access-gate-title'>{gate.title}</strong>
+        <strong id='access-gate-title'>{unconfirmed ? 'Check listening terms' : gate.title}</strong>
       </div>
       <div className='access-gate-copy'>
         <p className='access-gate-message' id='access-gate-message'>
-          {gate.message}
+          {unconfirmed ? 'The price and currency for this release are not confirmed.' : gate.message}
         </p>
-        <p className='access-gate-hint'>{gate.hint}</p>
+        <p className='access-gate-hint'>{unconfirmed ? 'You can check again without sending a payment.' : gate.hint}</p>
       </div>
       {classicReceipt && (
         <section className='access-gate-receipt' aria-label={`Access payment for ${gate.track.title}`}>
@@ -104,7 +111,24 @@ export function AccessGateOverlay({
             Pay {classicReceipt.supportAmount} to unlock
           </button>
         )}
-        {gate.actionType === 'signin' && onSignIn && (
+        {unconfirmed && (
+          <button
+            className='primary-action access-gate-primary'
+            type='button'
+            disabled={checking}
+            onClick={async () => {
+              setChecking(true);
+              try {
+                await onCheck();
+              } finally {
+                setChecking(false);
+              }
+            }}
+          >
+            {checking ? 'Checking the artist’s terms…' : 'Check current terms'}
+          </button>
+        )}
+        {!unconfirmed && gate.actionType === 'signin' && onSignIn && (
           <button className='primary-action access-gate-primary' type='button' onClick={onSignIn}>
             Choose account
           </button>

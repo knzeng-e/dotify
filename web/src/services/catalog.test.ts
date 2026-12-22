@@ -3,6 +3,23 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchCatalog, isAuthoritativeCatalogResponse, readBundledCatalog, readCachedCatalog, type CatalogApiResponse } from './catalog';
 import { PRODUCT_DEVNET_BOOTSTRAP_CATALOG, PRODUCT_DEVNET_BOOTSTRAP_PRODUCT_ID } from './productDevnetCatalogBootstrap';
 
+function memoryStorage(values = new Map<string, string>()): Storage {
+  return {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    key: index => [...values.keys()][index] ?? null,
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => {
+      values.set(key, value);
+    },
+    removeItem: key => {
+      values.delete(key);
+    }
+  };
+}
+
 function response(): CatalogApiResponse {
   return {
     items: [],
@@ -47,6 +64,26 @@ describe('fetchCatalog', () => {
     expect(fetch.mock.calls.every(call => call[1].cache === 'no-store')).toBe(true);
     expect(fetch.mock.calls[0][1].headers.has('If-None-Match')).toBe(false);
   });
+  it.each(['rpc-outage', 'indexer-outage', 'unexpected', null, 'fresh'])('uses current catalog health on 304 (%s)', async state => {
+    const data = response();
+    data.meta.state = 'fresh';
+    data.items = [{ id: 'same' } as CatalogApiResponse['items'][number]];
+    data.pagination.total = 1;
+    const storage = memoryStorage();
+    const request = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify(data), { headers: { etag: 'W/"same"' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: state ? { 'x-catalog-state': state } : {} }));
+    vi.stubGlobal('fetch', request);
+    const options = { apiUrl: 'https://api.example', storage };
+    await fetchCatalog(options);
+    const again = await fetchCatalog(options);
+    expect(request.mock.calls[1][1].headers.get('If-None-Match')).toBe('W/"same"');
+    expect(again.items).toEqual(data.items);
+    expect(again.meta.state).toBe(state === null || state === 'unexpected' ? 'stale-cache' : state);
+    expect(isAuthoritativeCatalogResponse(again)).toBe(state === 'fresh');
+  });
+
   it('loads the browser catalog with one cacheable request', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify(response()), {
@@ -156,20 +193,7 @@ describe('readBundledCatalog', () => {
 describe('catalog reset cache isolation', () => {
   it('ignores the former directory cache and writes the new directory into the cache identity', async () => {
     const values = new Map<string, string>();
-    const storage: Storage = {
-      get length() {
-        return values.size;
-      },
-      clear: () => values.clear(),
-      key: (index: number) => [...values.keys()][index] ?? null,
-      getItem: (key: string) => values.get(key) ?? null,
-      setItem: (key: string, value: string) => {
-        values.set(key, value);
-      },
-      removeItem: (key: string) => {
-        values.delete(key);
-      }
-    };
+    const storage = memoryStorage(values);
     const apiUrl = 'https://api.reset.example';
     values.set(`dotify:catalog:v1:${apiUrl}:all:100`, JSON.stringify({ version: 1, apiUrl, storedAt: Date.now(), response: response() }));
     expect(readCachedCatalog({ apiUrl, storage })).toBeNull();

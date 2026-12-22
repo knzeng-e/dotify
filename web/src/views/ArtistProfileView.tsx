@@ -1,12 +1,15 @@
+import { FavoriteButton } from '../features/catalog/Favorites';
+import type { CatalogTerms } from '../features/catalog/listeningTerms';
+import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
 import { ArtistMonth } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { ArrowLeft, ArrowRight, Info, Play, Radio } from 'lucide-react';
-import { useMemo, useState, type CSSProperties } from 'react';
+import { memo, useMemo, useState, type CSSProperties } from 'react';
 import { CoverImage } from '../components/CoverImage';
 import { TrackArtworkButton } from '../components/TrackArtworkButton';
-import { catalogAccessAriaLabel, normalizeDisplayText } from '../shared/utils/format';
+import { normalizeDisplayText } from '../shared/utils/format';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
 import { DiscoveryAvatars } from '../components/Presence';
 import { roomHostDisplayName } from '../features/rooms/roomState';
@@ -17,14 +20,14 @@ type ArtistProfileViewProps = {
   artistTrackId?: string;
   catalogTracks: CatalogTrack[];
   openRooms: LiveRoom[];
-  catalogAccessByTrackId: Record<string, boolean>;
+  terms: CatalogTerms;
+  roomHost: string | null;
   nativePaymentSymbol: string;
   onBack: () => void;
   backLabel?: string;
   onOpenTrack: (track: CatalogTrack) => void;
   onPlayTrack: (track: CatalogTrack) => void;
   onTrackIntent: (track: CatalogTrack) => void;
-  roomGuest: boolean;
   socketStatus: SocketStatus;
   onOpenArtistRoom: (track: CatalogTrack) => void;
   inRoom?: boolean;
@@ -48,48 +51,125 @@ function profileVars(artistName: string): CSSProperties {
   } as CSSProperties;
 }
 
+type ArtistReleasesProps = Pick<ArtistProfileViewProps, 'terms' | 'onPlayTrack' | 'onOpenTrack' | 'onTrackIntent'> & {
+  displayArtistName: string;
+  artistTracks: CatalogTrack[];
+  onDetails: (id: string) => void;
+};
+
+// Playback time and the live audience may change many times per song.
+// Neither changes a row of releases or its listening terms.
+const ArtistReleases = memo(function ArtistReleases({
+  displayArtistName,
+  artistTracks,
+  terms,
+  onPlayTrack,
+  onOpenTrack,
+  onTrackIntent,
+  onDetails
+}: ArtistReleasesProps) {
+  return (
+    <section className='artist-profile-section artist-releases' aria-labelledby='artist-releases-title'>
+      <h2 id='artist-releases-title'>Releases</h2>
+      <div className='artist-release-grid'>
+        {artistTracks.length > 0 ? (
+          artistTracks.map(track => {
+            const title = normalizeDisplayText(track.title);
+            const action = terms[track.id];
+            return (
+              <article className='artist-release-card' key={track.id}>
+                <TrackArtworkButton
+                  track={track}
+                  canPlay={action.canPlay}
+                  accessCue={action.description}
+                  onIntent={action.canPlay ? () => onTrackIntent(track) : undefined}
+                  onActivate={() => (action.canPlay ? onPlayTrack(track) : onOpenTrack(track))}
+                />
+                <div className='artist-release-copy'>
+                  <button
+                    type='button'
+                    className='artist-release-title'
+                    onClick={() => onOpenTrack(track)}
+                    aria-label={`Open ${title} by ${displayArtistName}, ${action.description}`}
+                  >
+                    {title}
+                    <small>{action.short}</small>
+                  </button>
+                  <div className='artist-release-actions'>
+                    <FavoriteButton track={track} />
+                    <button
+                      className='text-action'
+                      type='button'
+                      onClick={() => onDetails(track.id)}
+                      aria-label={'About this release, ' + title}
+                      title='About this release'
+                    >
+                      <Info size={16} aria-hidden='true' /> <span>About</span>
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })
+        ) : (
+          <p className='empty-state'>No releases yet.</p>
+        )}
+      </div>
+    </section>
+  );
+});
+
 export function ArtistProfileView({
   artistName,
   artistTrackId,
   catalogTracks,
   openRooms,
-  catalogAccessByTrackId,
+  terms,
+  roomHost,
   nativePaymentSymbol,
   onBack,
   backLabel = 'Back to discovery',
   onOpenTrack,
   onPlayTrack,
   onTrackIntent,
-  roomGuest,
   socketStatus,
   onOpenArtistRoom,
   inRoom,
   onJoinRoom
 }: ArtistProfileViewProps) {
-  const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
   const displayArtistName = normalizeDisplayText(artistName);
-  const namesakes = useMemo(() => catalogTracks.filter(track => track.artist === artistName), [catalogTracks, artistName]);
-  const ambiguous = new Set(namesakes.map(t => t.artistAddress?.toLowerCase())).size > 1;
-  const source = namesakes.find(track => track.id === artistTrackId);
-  const artistTracks = source
-    ? namesakes.filter(t => t.artistAddress?.toLowerCase() === source.artistAddress?.toLowerCase())
-    : ambiguous || artistTrackId
-      ? []
-      : namesakes;
-  const liveRooms = ambiguous ? [] : openRooms.filter(room => room.artist === artistName);
+  const { artistTracks, source, ambiguous, titles, chronological } = useMemo(() => {
+    const namesakes = catalogTracks.filter(track => track.artist === artistName);
+    const ambiguous = new Set(namesakes.map(t => t.artistAddress?.toLowerCase())).size > 1;
+    const source = namesakes.find(track => track.id === artistTrackId);
+    const artistTracks = source
+      ? namesakes.filter(t => t.artistAddress?.toLowerCase() === source.artistAddress?.toLowerCase())
+      : ambiguous || artistTrackId
+        ? []
+        : namesakes;
+    const chronological = hasReleaseChronology(artistTracks);
+    if (chronological) artistTracks.sort((a, b) => b.registeredAtBlock! - a.registeredAtBlock!);
+    const titles = new Set(artistTracks.map(track => normalizeDisplayText(track.title)));
+    return { artistTracks, source, ambiguous, titles, chronological };
+  }, [catalogTracks, artistName, artistTrackId]);
+  // Beacons carry display text, never a verified artist identity. Only link
+  // rooms playing an identifiable work. Do not imply the creator is there.
+  const liveRooms = ambiguous ? [] : openRooms.filter(room => room.artist === artistName && titles.has(normalizeDisplayText(room.title)));
   const leadTrack = artistTracks[0];
-  // Honesty rule: only show stats backed by real data. Track count comes from
-  // the on-chain registry; there is no follower system yet, so none is shown.
-  const activeListeners = liveRooms.some(room => room.count === null) ? 0 : liveRooms.reduce((total, room) => total + (room.count ?? 0), 0);
-  const canPlay = (track: CatalogTrack) => !roomGuest && track.active !== false && (track.accessMode === 'free' || catalogAccessByTrackId[track.id] === true);
-  const activateTrack = (track: CatalogTrack) => (canPlay(track) ? onPlayTrack(track) : onOpenTrack(track));
+  const lead = leadTrack && terms[leadTrack.id];
+  const detailsTrack = detailsId ? artistTracks.find(track => track.id === detailsId) : undefined;
+  if (detailsId !== null && !detailsTrack) setDetailsId(null);
 
   return (
     <section className='artist-profile-view' style={profileVars(artistName)}>
-      <button className='back-action artist-profile-back' type='button' onClick={onBack}>
-        <ArrowLeft size={18} aria-hidden='true' />
-        {backLabel}
-      </button>
+      <div className='artist-return'>
+        <button className='back-action artist-profile-back' type='button' onClick={onBack}>
+          <ArrowLeft size={18} aria-hidden='true' />
+          {backLabel}
+        </button>
+        {roomHost && <span>In {roomHost}’s room</span>}
+      </div>
 
       <header className='artist-profile-hero'>
         <div className='artist-profile-art' aria-hidden='true'>
@@ -100,88 +180,66 @@ export function ArtistProfileView({
           )}
         </div>
         <div className='artist-profile-copy'>
-          <p className='eyebrow'>Artist</p>
+          <span className='eyebrow'>
+            {artistTracks.length} release{artistTracks.length === 1 ? '' : 's'}
+          </span>
           <h1>{displayArtistName}</h1>
-          <div className='artist-profile-meta'>
-            <span>
-              {artistTracks.length} release{artistTracks.length === 1 ? '' : 's'}
-            </span>
-            {activeListeners > 0 && <span>{activeListeners} connected in visible rooms</span>}
-          </div>
           {leadTrack && (
-            <div className='artist-profile-actions'>
-              <button
-                className='primary-action'
-                type='button'
-                onPointerEnter={() => onTrackIntent(leadTrack)}
-                onPointerDown={() => onTrackIntent(leadTrack)}
-                onFocus={() => onTrackIntent(leadTrack)}
-                onClick={() => activateTrack(leadTrack)}
-              >
-                {canPlay(leadTrack) ? <Play size={18} fill='currentColor' /> : <ArrowRight size={18} />}
-                Listen to latest release
-              </button>
-              <button className='secondary-action' type='button' onClick={() => onOpenArtistRoom(leadTrack)}>
-                <Radio size={18} /> {inRoom ? 'My room' : 'Open a room'}
-              </button>
-              <ArtistDonationButton track={leadTrack} />
+            <div id='artist-featured-release' className='artist-profile-meta'>
+              <strong>{normalizeDisplayText(leadTrack.title)}</strong>
+              <span>{lead.short}</span>
             </div>
           )}
         </div>
+        {leadTrack && (
+          <div className='artist-profile-actions'>
+            <button
+              className='primary-action'
+              type='button'
+              aria-describedby='artist-featured-release'
+              aria-haspopup={lead.canPlay || pilotEnabled ? undefined : 'dialog'}
+              onPointerEnter={lead.canPlay ? () => onTrackIntent(leadTrack) : undefined}
+              onPointerDown={lead.canPlay ? () => onTrackIntent(leadTrack) : undefined}
+              onFocus={lead.canPlay ? () => onTrackIntent(leadTrack) : undefined}
+              onClick={() => (lead.canPlay ? onPlayTrack(leadTrack) : onOpenTrack(leadTrack))}
+            >
+              {lead.canPlay ? <Play size={18} aria-hidden='true' fill='currentColor' /> : <ArrowRight aria-hidden='true' size={18} />}
+              {lead.canPlay ? (chronological ? 'Play latest release' : 'Play release') : 'View listening options'}
+            </button>
+            {!inRoom && (
+              <button className='secondary-action' type='button' onClick={() => onOpenArtistRoom(leadTrack)}>
+                <Radio size={18} aria-hidden='true' /> Open a room
+              </button>
+            )}
+            {source && leadTrack.artistAddress && <ArtistDonationButton track={leadTrack} />}
+          </div>
+        )}
       </header>
 
       {ambiguous && !leadTrack && <p>Several artists use this name. Open the artist from a specific release.</p>}
       {pilotEnabled && leadTrack?.artistAddress && <ArtistMonth artist={leadTrack.artistAddress} />}
       <div className='artist-music-layout' data-live={liveRooms.length > 0}>
-        <section className='artist-profile-section artist-releases' aria-labelledby='artist-releases-title'>
-          <h2 id='artist-releases-title'>Releases</h2>
-          <div className='artist-release-grid'>
-            {artistTracks.length > 0 ? (
-              artistTracks.map(track => {
-                const title = normalizeDisplayText(track.title);
-                const hasAccess = track.active !== false && (track.accessMode === 'free' || catalogAccessByTrackId[track.id] === true);
-                const accessDescription = catalogAccessAriaLabel(track, hasAccess, nativePaymentSymbol);
-                return (
-                  <article className='artist-release-card' key={track.id}>
-                    <TrackArtworkButton
-                      track={track}
-                      canPlay={canPlay(track)}
-                      accessCue={accessDescription}
-                      onIntent={() => onTrackIntent(track)}
-                      onActivate={() => activateTrack(track)}
-                    />
-                    <div className='artist-release-copy'>
-                      <button
-                        type='button'
-                        className='artist-release-title'
-                        onClick={() => onOpenTrack(track)}
-                        aria-label={`Open ${title} by ${displayArtistName}, ${accessDescription}`}
-                      >
-                        {title}
-                      </button>
-                      <button className='text-action' type='button' onClick={() => setDetailsTrack(track)}>
-                        <Info size={16} aria-hidden='true' /> <span>About this release</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })
-            ) : (
-              <p className='empty-state'>No releases yet.</p>
-            )}
-          </div>
-        </section>
+        <ArtistReleases
+          displayArtistName={displayArtistName}
+          artistTracks={artistTracks}
+          terms={terms}
+          onOpenTrack={onOpenTrack}
+          onPlayTrack={onPlayTrack}
+          onTrackIntent={onTrackIntent}
+          onDetails={setDetailsId}
+        />
 
         {liveRooms.length > 0 && (
           <section className='artist-profile-section artist-live-section' aria-labelledby='artist-live-title'>
-            <h2 id='artist-live-title'>Rooms visible to you</h2>
+            <h2 id='artist-live-title'>Rooms playing this music</h2>
             <div className='artist-live-list'>
               {liveRooms.map(room => {
                 const hostDisplayName = roomHostDisplayName(room.host);
                 return (
                   <button className='artist-live-room' type='button' key={room.roomId} onClick={() => onJoinRoom(room.roomId)} disabled={!!room.unavailable}>
                     <span>
-                      <strong>{room.name}</strong>
+                      <strong>{room.title}</strong>
+                      {room.name !== room.title && <small>{room.name}</small>}
                       <small>
                         <span className='live-dot' data-online={socketStatus === 'online'} aria-hidden='true' />{' '}
                         {hostDisplayName ? `${hostDisplayName} hosts` : 'Live listening room'}
@@ -191,7 +249,7 @@ export function ArtistProfileView({
                         <small>{room.presenceLabel}</small>
                       </span>
                     </span>
-                    <span className='artist-live-pill'>{room.unavailable ?? 'Join'}</span>
+                    <span className='artist-live-pill'>{room.unavailable ?? (inRoom ? 'Switch' : 'Join')}</span>
                   </button>
                 );
               })}
@@ -199,7 +257,14 @@ export function ArtistProfileView({
           </section>
         )}
       </div>
-      {detailsTrack && <ReleaseDetailsDialog track={detailsTrack} nativePaymentSymbol={nativePaymentSymbol} onClose={() => setDetailsTrack(null)} />}
+      {detailsTrack && (
+        <ReleaseDetailsDialog
+          track={detailsTrack}
+          termsKnown={terms[detailsTrack.id].status === 'known'}
+          nativePaymentSymbol={nativePaymentSymbol}
+          onClose={() => setDetailsId(null)}
+        />
+      )}
     </section>
   );
 }

@@ -1,24 +1,33 @@
 import { X } from 'lucide-react';
 import { CoverImage } from './CoverImage';
 import { ListeningSheet } from './ListeningSheet';
-import { catalogAccessLabel } from '../shared/utils/format';
+import { FavoriteButton } from '../features/catalog/Favorites';
+import type { ListeningTerms } from '../features/catalog/listeningTerms';
+import { ListeningNowPlaying } from './ListeningNowPlaying';
 import type { CatalogTrack } from '../shared/types';
 
 export function RoomReleaseDialog({
   track,
   hostName,
-  nativePaymentSymbol,
+  terms,
   onClose,
   onLeaveAndOpen
 }: {
   track: CatalogTrack;
-  hostName: string;
-  nativePaymentSymbol: string;
+  hostName: string | null;
+  terms: ListeningTerms;
   onClose: () => void;
   onLeaveAndOpen: () => void;
 }) {
   return (
-    <ListeningSheet labelledBy='room-release-title' describedBy='room-release-context' onClose={onClose} handleLabel='Collapse release details'>
+    <ListeningSheet
+      listeningAnchor={<ListeningNowPlaying />}
+      className='room-release-sheet'
+      labelledBy='room-release-title'
+      describedBy='room-release-context'
+      onClose={onClose}
+      handleLabel='Collapse release details'
+    >
       {close => (
         <>
           <div className='modal-header'>
@@ -32,12 +41,14 @@ export function RoomReleaseDialog({
             <div>
               <h2 id='room-release-title'>{track.title}</h2>
               <p>{track.artist}</p>
-              <p className='room-release-terms'>{catalogAccessLabel(track, nativePaymentSymbol)}</p>
+              <p className='room-release-terms'>{terms.status === 'known' ? terms.short : terms.description}</p>
             </div>
           </div>
+          <FavoriteButton track={track} />
           {track.description && <p className='room-release-description'>{track.description}</p>}
           <p id='room-release-context' className='room-release-description'>
-            You’re listening with {hostName || 'the host'}. Leave the room to open this release on your own.
+            {hostName ? 'You’re in ' + hostName + '’s room.' : 'You’re in the room.'} Leave the room to open this release on your own. Saving keeps a bookmark
+            only.
           </p>
           <div className='modal-actions'>
             <button className='secondary-action' type='button' onClick={close}>

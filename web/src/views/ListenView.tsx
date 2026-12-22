@@ -1,3 +1,4 @@
+import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { SceneDirectory } from '../features/artist-month/MyArtists';
 import { pilotEnabled } from '../features/artist-month/mode';
 import { lagonEnabled } from '../app/lagon';
@@ -26,7 +27,7 @@ type ListenViewProps = {
   locationDenied: boolean;
   journey: MutableRefObject<CatalogJourney>;
   selectedTrackId: string;
-  catalogAccessByTrackId: Record<string, boolean>;
+  terms: CatalogTerms;
   nativePaymentSymbol: string;
   onOptions: (track: CatalogTrack) => void;
   onOpenTrack: (track: CatalogTrack) => void;
@@ -52,7 +53,7 @@ export function ListenView({
   locationDenied,
   journey,
   selectedTrackId,
-  catalogAccessByTrackId,
+  terms,
   nativePaymentSymbol,
   onOptions,
   onOpenTrack,
@@ -136,7 +137,7 @@ export function ListenView({
           catalogTracks={catalogTracks}
           catalogStatus={catalogStatus}
           selectedTrackId={selectedTrackId}
-          catalogAccessByTrackId={catalogAccessByTrackId}
+          terms={terms}
           nativePaymentSymbol={nativePaymentSymbol}
           onOpenTrack={onOpenTrack}
           onPlayTrack={onPlayTrack}
@@ -150,8 +151,7 @@ export function ListenView({
       {pilotEnabled && <SceneDirectory open={onOpenArtist} />}
       <RecentListening
         tracks={recentListeningTracks(catalogTracks, recentTrackIds)}
-        access={catalogAccessByTrackId}
-        roomGuest={roomGuest}
+        terms={terms}
         onPlay={onPlayTrack}
         onOpen={onOpenTrack}
         onClear={onClearRecent}

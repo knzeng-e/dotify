@@ -1,3 +1,5 @@
+import { listeningTerms } from '../features/catalog/listeningTerms';
+import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET } from '../features/payments/paymentModel';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { TrackOptionsDialog } from '../components/TrackOptionsDialog';
 import { DiscoverySearch, useDiscoverySearch } from '../components/DiscoverySearch';
@@ -15,7 +17,7 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // shell (see ArtistPortalView); App switches between the two.
 
 import { Link as LinkIcon, Plus, Search } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
 import { AuraBackground } from '../components/AuraBackground';
@@ -108,8 +110,10 @@ export function ListenerShell() {
   const options = optionsId ? catalog.catalogTracks.find(track => track.id === optionsId) : undefined;
   // A removed release must not reopen an old sheet if it reappears later.
   if (optionsId !== null && !options) setOptionsId(null);
-  const showOptions = (track: CatalogTrack) => setOptionsId(track.id);
-  const [inspectedRoomTrack, setInspectedRoomTrack] = useState<CatalogTrack | null>(null);
+  const showOptions = useCallback((track: CatalogTrack) => setOptionsId(track.id), []);
+  const [inspectedRoomId, setInspectedRoomId] = useState<string | null>(null);
+  const inspectedRoomTrack = inspectedRoomId ? catalog.catalogTracks.find(track => track.id === inspectedRoomId) : undefined;
+  if (inspectedRoomId !== null && !inspectedRoomTrack) setInspectedRoomId(null);
   const pendingSoloTrackRef = useRef<CatalogTrack | null>(null);
 
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
@@ -135,6 +139,18 @@ export function ListenerShell() {
     (import.meta.env.VITE_E2E_READINESS_PANEL === 'true' && new URLSearchParams(window.location.search).get('e2eReadiness') === 'true');
   const connectedWallet = walletState.status === 'connected' ? walletState.wallet : null;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
+  const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
+  const { catalogTracks, catalogAccessByTrackId, freshTerms } = catalog;
+  const terms = useMemo(
+    () =>
+      Object.fromEntries(
+        catalogTracks.map(track => [
+          track.id,
+          listeningTerms(track, catalogAccessByTrackId, verifiedSymbol, freshTerms === true || freshTerms.has(track.id), isRoomGuest)
+        ])
+      ),
+    [catalogTracks, catalogAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
+  );
 
   useEffect(() => {
     session.setSoloListeningTrack(soloTrackHash);
@@ -183,14 +199,29 @@ export function ListenerShell() {
     [setPublicArtistName, openTrack]
   );
 
-  function handleInspectTrack(track: CatalogTrack) {
-    if (isRoomGuest) setInspectedRoomTrack(track);
-    else if (lagonEnabled && roomId) showOptions(track);
-    else openTrack(track);
-  }
+  const inspectRelease = useCallback(
+    (track: CatalogTrack) => {
+      if (isRoomGuest) setInspectedRoomId(track.id);
+      else showOptions(track);
+    },
+    [isRoomGuest, showOptions]
+  );
+
+  // Selecting a first release may use the existing idle player. Discovery
+  // must never retire an active or paused source just to explain a lock.
+  const listening = Boolean(catalog.audioSource || catalog.trackSelectionPending || catalog.audioSourcePending);
+  const handleInspectTrack = useCallback(
+    (track: CatalogTrack) => {
+      const action = terms[track.id];
+      if (!action) return;
+      if (isRoomGuest || (lagonEnabled && (roomId || action.status !== 'known' || (listening && !action.canPlay)))) inspectRelease(track);
+      else openTrack(track);
+    },
+    [isRoomGuest, roomId, terms, listening, inspectRelease, openTrack]
+  );
 
   useEffect(() => {
-    if (!isRoomGuest) setInspectedRoomTrack(null);
+    if (!isRoomGuest) setInspectedRoomId(null);
   }, [isRoomGuest]);
 
   // Wait for room cleanup to restore local transport before consuming an
@@ -202,10 +233,6 @@ export function ListenerShell() {
     pendingSoloTrackRef.current = null;
     handlePlayTrack(pendingTrack);
   }, [roomId, session.mode, handlePlayTrack]);
-
-  function handleOpenArtistProfile(name: string, trackId?: string) {
-    openArtistProfile(name, trackId);
-  }
 
   // Opens the room after the user has confirmed their display name in the modal.
   // Access model v2: rooms always carry the full track; a host who cannot play
@@ -369,9 +396,10 @@ export function ListenerShell() {
         <DiscoverySearch
           rooms={liveRooms}
           tracks={catalog.catalogTracks}
+          terms={terms}
           onJoin={handleJoinRoomRequest}
           onTrack={showOptions}
-          onArtist={handleOpenArtistProfile}
+          onArtist={openArtistProfile}
           onClose={() => search.setOpen(false)}
         />
       )}
@@ -384,12 +412,14 @@ export function ListenerShell() {
           rooms={liveRooms}
           guest={isRoomGuest}
           inRoom={!!roomId}
-          access={options.active !== false && (options.accessMode === 'free' || catalog.catalogAccessByTrackId[options.id] === true)}
+          terms={terms[options.id]}
+          listening={listening}
+          onRefresh={() => catalog.inspectTerms(options)}
           symbol={nativePaymentSymbol}
           onClose={() => setOptionsId(null)}
           onListen={() => {
             setOptionsId(null);
-            if (isRoomGuest) setInspectedRoomTrack(options);
+            if (isRoomGuest) setInspectedRoomId(options.id);
             else handlePlayTrack(options);
           }}
           onRoom={() => {
@@ -405,11 +435,11 @@ export function ListenerShell() {
       {inspectedRoomTrack && isRoomGuest && (
         <RoomReleaseDialog
           track={inspectedRoomTrack}
-          hostName={session.hostName}
-          nativePaymentSymbol={nativePaymentSymbol}
-          onClose={() => setInspectedRoomTrack(null)}
+          hostName={roomHostDisplayName(session.hostName)}
+          terms={terms[inspectedRoomTrack.id]}
+          onClose={() => setInspectedRoomId(null)}
           onLeaveAndOpen={() => {
-            setInspectedRoomTrack(null);
+            setInspectedRoomId(null);
             requestRoomExit({
               onConfirm: () => {
                 pendingSoloTrackRef.current = inspectedRoomTrack;
@@ -444,14 +474,14 @@ export function ListenerShell() {
               artistTrackId={artistTrackId}
               catalogTracks={catalog.catalogTracks}
               openRooms={liveRooms}
-              catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+              terms={terms}
               nativePaymentSymbol={nativePaymentSymbol}
               onBack={closeArtistProfile}
               backLabel={artistReturnLabel}
-              onOpenTrack={handleInspectTrack}
+              roomHost={isRoomGuest ? roomHostDisplayName(session.hostName) : null}
+              onOpenTrack={pilotEnabled ? handleInspectTrack : inspectRelease}
               onPlayTrack={handlePlayTrack}
               onTrackIntent={catalog.prefetchTrackAudio}
-              roomGuest={isRoomGuest}
               inRoom={!!roomId}
               onOpenArtistRoom={handleOpenArtistRoom}
               onJoinRoom={handleJoinRoomFromProfile}
@@ -483,20 +513,20 @@ export function ListenerShell() {
                   openRooms={liveRooms}
                   journey={catalogJourney}
                   selectedTrackId={catalog.trackInfo ? catalog.selectedTrackId : ''}
-                  catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+                  terms={terms}
                   nativePaymentSymbol={nativePaymentSymbol}
                   onOpenTrack={handleInspectTrack}
                   onPlayTrack={handlePlayTrack}
                   onTrackIntent={catalog.prefetchTrackAudio}
                   roomGuest={isRoomGuest}
-                  onOpenArtist={handleOpenArtistProfile}
+                  onOpenArtist={openArtistProfile}
                   onJoinRoom={handleJoinRoomRequest}
                   onBrowseRooms={() => handleNavSelect('rooms')}
                   onStartRoom={showCreateRoom}
                 />
               )}
 
-              {activeView === 'player' && <PlayerView onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
+              {activeView === 'player' && <PlayerView terms={terms} onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
 
               {activeView === 'rooms' && (
                 <RoomsView

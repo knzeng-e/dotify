@@ -52,13 +52,15 @@ it('checks conflicting replicas even after a matching page and handles a round t
   const reader = { readTrack: vi.fn(async () => paid) };
   const expected = (await readReleasePolicy(reader, free))!;
   const known = new Map([[free.id, expected]]);
-  expect(await reconcilePolicies([expected], known, reader)).toEqual([expected]);
+  expect(await reconcilePolicies([expected], known, reader)).toEqual({ tracks: [expected], unconfirmed: new Set() });
   reader.readTrack.mockRejectedValueOnce(new Error('Host busy'));
-  expect(await reconcilePolicies([free], known, reader)).toEqual([expected]);
+  expect(await reconcilePolicies([free], known, reader)).toEqual({ tracks: [expected], unconfirmed: new Set([free.id]) });
   reader.readTrack.mockResolvedValueOnce({ ...paid, accessMode: 2, pricePlanck: 0n });
-  const [changed] = await reconcilePolicies([free], known, reader);
+  const {
+    tracks: [changed]
+  } = await reconcilePolicies([free], known, reader);
   expect(changed).toEqual(free);
-  expect(await reconcilePolicies([expected], new Map([[free.id, changed]]), reader)).toEqual([expected]);
+  expect(await reconcilePolicies([expected], new Map([[free.id, changed]]), reader)).toEqual({ tracks: [expected], unconfirmed: new Set() });
 });
 
 it('keeps another playing purchase while dropping obsolete access and switching accounts', () => {

@@ -1,3 +1,4 @@
+import { mockPaseo } from './helpers/listeningRequests';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { io } from 'socket.io-client';
 
@@ -233,7 +234,9 @@ test.describe('form keyboard', () => {
 
   test('tip amount remains readable and review preserves the amount after keyboard closing', async ({ page }) => {
     await installViewport(page);
+    await mockPaseo(page);
     await page.goto('/');
+    await expect(page.getByTestId('track-card').first()).toContainText('0.5 PAS');
     await page.getByTestId('track-card-open').first().click();
     const tip = page.getByRole('button', { name: 'Tip this track', exact: true });
     await tip.click();

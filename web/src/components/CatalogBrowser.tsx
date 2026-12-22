@@ -1,16 +1,16 @@
 import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
-import { pilotAccessLabel, pilotEnabled } from '../features/artist-month/pilot';
+import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { lagonEnabled } from '../app/lagon';
 import { useFavorites } from '../features/catalog/Favorites';
 import { MusicSearchField } from '../shared/ui/MusicSearchField';
 import { searchCatalog } from '../features/catalog/searchCatalog';
 import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, GalleryHorizontal, Info, LayoutGrid, Library, Search } from 'lucide-react';
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
 import { TrackArtworkButton } from './TrackArtworkButton';
 import { DotBirth } from './DotBirth';
 import { ReleaseDetailsDialog } from './ReleaseDetailsDialog';
 import { auraStyleForTrack } from '../shared/utils/aura';
-import { catalogAccessAriaLabel, catalogAccessShortLabel, normalizeDisplayText } from '../shared/utils/format';
+import { normalizeDisplayText } from '../shared/utils/format';
 import type { CatalogTrack } from '../shared/types';
 
 // In-memory navigation state only. No listening/search history is persisted.
@@ -32,7 +32,7 @@ type CatalogBrowserProps = {
   catalogTracks: CatalogTrack[];
   catalogStatus: string;
   selectedTrackId: string;
-  catalogAccessByTrackId: Record<string, boolean>;
+  terms: CatalogTerms;
   nativePaymentSymbol: string;
   onOpenTrack: (track: CatalogTrack) => void;
   onPlayTrack: (track: CatalogTrack) => void;
@@ -41,13 +41,13 @@ type CatalogBrowserProps = {
   onOpenArtist: (artist: string, trackId?: string) => void;
 };
 
-export function CatalogBrowser({
+export const CatalogBrowser = memo(function CatalogBrowser({
   journey,
   onOptions,
   catalogTracks,
   catalogStatus,
   selectedTrackId,
-  catalogAccessByTrackId,
+  terms,
   nativePaymentSymbol,
   onOpenTrack,
   onPlayTrack,
@@ -63,7 +63,9 @@ export function CatalogBrowser({
     journey.current.target = null;
     setOnlySaved(value);
   };
-  const [detailsTrack, setDetailsTrack] = useState<CatalogTrack | null>(null);
+  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const detailsTrack = detailsId ? catalogTracks.find(track => track.id === detailsId) : undefined;
+  if (detailsId !== null && !detailsTrack) setDetailsId(null);
   const [showAll, setShowAll] = useState(journey.current.showAll);
   const previousLayout = useRef<string | null>(null);
   const setQuery = (value: string) => {
@@ -233,14 +235,9 @@ export function CatalogBrowser({
       >
         {tracks.length > 0 ? (
           tracks.map(track => {
-            const hasCatalogAccess = catalogAccessByTrackId[track.id] === true;
-            const accessGranted = track.active !== false && (track.accessMode === 'free' || hasCatalogAccess);
+            const action = terms[track.id];
             const title = normalizeDisplayText(track.title);
             const artist = normalizeDisplayText(track.artist);
-            const pilotLabel = pilotEnabled ? pilotAccessLabel(track, accessGranted) : undefined;
-            const accessDescription = pilotLabel
-              ? (accessGranted ? 'Access already available: ' : 'Access required: ') + pilotLabel
-              : catalogAccessAriaLabel(track, accessGranted, nativePaymentSymbol);
 
             return (
               <article
@@ -252,13 +249,13 @@ export function CatalogBrowser({
               >
                 <TrackArtworkButton
                   track={track}
-                  canPlay={accessGranted && !roomGuest}
-                  accessCue={accessDescription}
+                  canPlay={action.canPlay}
+                  accessCue={action.description}
                   target={`cover:${track.id}`}
-                  onIntent={() => onTrackIntent(track)}
+                  onIntent={roomGuest ? undefined : () => onTrackIntent(track)}
                   onActivate={() => {
                     rememberTarget(`cover:${track.id}`);
-                    if (accessGranted && !roomGuest) onPlayTrack(track);
+                    if (action.canPlay) onPlayTrack(track);
                     else onOpenTrack(track);
                   }}
                 />
@@ -268,7 +265,7 @@ export function CatalogBrowser({
                     type='button'
                     data-testid='track-card-open'
                     data-catalog-target={`track:${track.id}`}
-                    aria-label={`Open ${title} by ${artist}, ${accessDescription}`}
+                    aria-label={`Open ${title} by ${artist}, ${action.description}`}
                     onClick={() => {
                       rememberTarget(`track:${track.id}`);
                       void onOpenTrack(track);
@@ -303,17 +300,17 @@ export function CatalogBrowser({
                   >
                     {artist}
                   </button>
-                  {(!lagonEnabled || track.accessMode !== 'free' || !accessGranted) && (
+                  {(!lagonEnabled || track.accessMode !== 'free' || action.status !== 'known') && (
                     <div className='catalogue-card-footer'>
-                      <span className='catalogue-card-access' data-access={accessGranted ? 'open' : 'locked'} aria-hidden='true'>
-                        {pilotLabel ?? catalogAccessShortLabel(track, hasCatalogAccess, nativePaymentSymbol)}
+                      <span className='catalogue-card-access' data-access={action.canPlay ? 'open' : 'locked'} aria-hidden='true'>
+                        {action.short}
                       </span>
                       <button
                         className='catalogue-details-trigger'
                         type='button'
                         aria-label={`About ${title}`}
                         title='About this release'
-                        onClick={() => setDetailsTrack(track)}
+                        onClick={() => setDetailsId(track.id)}
                       >
                         <Info size={18} />
                       </button>
@@ -334,7 +331,7 @@ export function CatalogBrowser({
           <div className='catalogue-empty'>
             {favorites?.ids.size
               ? 'Your saved tracks are currently unavailable in this catalog.'
-              : 'Tap the heart while listening or in a track’s options to save it here.'}
+              : 'Choose Save while listening or in a track’s options to keep it here.'}
           </div>
         ) : (
           <div className='catalogue-empty'>
@@ -343,7 +340,14 @@ export function CatalogBrowser({
           </div>
         )}
       </div>
-      {detailsTrack && <ReleaseDetailsDialog track={detailsTrack} nativePaymentSymbol={nativePaymentSymbol} onClose={() => setDetailsTrack(null)} />}
+      {detailsTrack && (
+        <ReleaseDetailsDialog
+          track={detailsTrack}
+          termsKnown={terms[detailsTrack.id].status === 'known'}
+          nativePaymentSymbol={nativePaymentSymbol}
+          onClose={() => setDetailsId(null)}
+        />
+      )}
     </div>
   );
-}
+});

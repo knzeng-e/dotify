@@ -1,20 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { mockPaseo } from './helpers/listeningRequests';
 
-// These fixture cards use Paseo prices. Keep the chain identity deterministic,
-// so live-RPC latency cannot leave the initial UNIT fallback under a PAS check.
-test.beforeEach(async ({ page }) => {
-  await page.route('https://eth-rpc-testnet.polkadot.io/**', async route => {
-    const headers = {
-      'access-control-allow-origin': '*',
-      'access-control-allow-methods': 'POST, OPTIONS',
-      'access-control-allow-headers': 'content-type'
-    };
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-    const input = route.request().postDataJSON();
-    if (input?.method !== 'eth_chainId') return route.continue();
-    await route.fulfill({ json: { jsonrpc: '2.0', id: input.id, result: `0x${(420420417).toString(16)}` }, headers });
-  });
-});
+test.beforeEach(async ({ page }) => mockPaseo(page));
 
 for (const width of [390, 1440]) {
   test.describe(`clear interface ${width}px`, () => {
@@ -47,10 +34,14 @@ for (const width of [390, 1440]) {
       await expect(audio).toHaveJSProperty('paused', false);
       expect(await page.evaluate(() => Reflect.get(window, '__artworkAudio') === document.querySelector('audio'))).toBe(true);
       await page.getByRole('button', { name: width <= 768 ? 'Back to Music' : 'Music', exact: true }).click();
-      // A locked release becomes the selected player state without interrupting
-      // discovery. Its access terms remain available through an explicit CTA.
+      // Inspecting a locked release keeps the active player intact until
+      // the listener explicitly replaces it.
       const locked = page.getByRole('button', { name: /^View listening options for E2E Protected Room Track by Dotify Room Host,/ });
       await locked.click();
+      await expect(page.getByRole('dialog')).toContainText('0.5 PAS');
+      await expect(audio).toHaveJSProperty('paused', false);
+      await expect(page.getByTestId('access-warning')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Open in player' }).click();
       await expect(page.getByTestId('access-warning')).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Unlock listening', exact: true })).toBeVisible();
     });
@@ -111,7 +102,10 @@ for (const width of [390, 1440]) {
       const release = await page.locator('.artist-release-card').first().boundingBox();
       await expect(page.locator('.player-dock')).toHaveCount(0);
       expect(release!.y).toBeLessThan(page.viewportSize()!.height);
-      await expect(page.getByRole('button', { name: 'Listen to latest release', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'View listening options', exact: true })).toHaveAccessibleDescription(
+        /Deterministic Classic Unlock.*0\.5 PAS/
+      );
+      await expect(page.locator('.artist-release-card').first()).toContainText('0.5 PAS');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`artist-${width}.png`), fullPage: false });
       await page.getByRole('button', { name: 'You', exact: true }).click();
@@ -200,6 +194,7 @@ test('clear interface restores individual playback after leaving a room', async 
   const guestContext = await browser.newContext();
   try {
     const guest = await guestContext.newPage();
+    await mockPaseo(guest);
     await guest.goto(`/?e2eRoom=public&e2eAutoplay=on#/rooms/${code}`);
     await expect(guest.locator('#join-room-title')).toContainText('Join this listening room');
     await guest.getByLabel('Your name or nickname').fill('Returning listener');
@@ -275,6 +270,7 @@ test('clear interface lets guests inspect releases without changing their listen
   const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
   try {
     const guest = await guestContext.newPage();
+    await mockPaseo(guest);
     await guest.goto(`/?e2eRoom=public#/rooms/${code}`);
     await expect(guest.locator('#join-room-title')).toContainText('Join this listening room');
     await guest.getByLabel('Your name or nickname').fill('Curious listener');

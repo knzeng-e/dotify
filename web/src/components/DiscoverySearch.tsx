@@ -26,6 +26,7 @@ export function useDiscoverySearch(enabled: boolean) {
 }
 
 export function DiscoverySearch({
+  terms,
   rooms,
   tracks,
   onJoin,
@@ -33,6 +34,7 @@ export function DiscoverySearch({
   onArtist,
   onClose
 }: {
+  terms: import('../features/catalog/listeningTerms').CatalogTerms;
   rooms: LiveRoom[];
   tracks: CatalogTrack[];
   onJoin: (id: string) => void;
@@ -115,6 +117,8 @@ export function DiscoverySearch({
                   className='library-result'
                   key={track.id}
                   type='button'
+                  aria-label={`Options for ${track.title} by ${track.artist}, ${terms[track.id].description}`}
+                  aria-haspopup='dialog'
                   onClick={() => {
                     onClose();
                     onTrack(track);
@@ -123,7 +127,9 @@ export function DiscoverySearch({
                   <Music2 size={18} />
                   <span>
                     {track.title}
-                    <small>{track.artist}</small>
+                    <small>
+                      {track.artist} · {terms[track.id].short}
+                    </small>
                   </span>
                 </button>
               ))}

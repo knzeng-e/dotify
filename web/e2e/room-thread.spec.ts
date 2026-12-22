@@ -1,3 +1,4 @@
+import { mockPaseo, monitorListeningRequests } from './helpers/listeningRequests';
 import { expect, test, type Page } from '@playwright/test';
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
@@ -42,10 +43,10 @@ for (const change of [false, true]) {
     const host = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: change ? 'reduce' : 'no-preference' });
     const guest = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
     try {
-      const requests: string[] = [];
-      guest.on('request', r => {
-        if (/\/api\/(?:keys?|payments?|session|nonces?)\b/.test(r.url())) requests.push(r.url());
-      });
+      const requests = monitorListeningRequests(guest);
+      await mockPaseo(host);
+      if (change) await mockPaseo(guest);
+      else await guest.route('https://eth-rpc-testnet.polkadot.io/**', route => route.abort());
       await guest.addInitScript(() => {
         localStorage.setItem('dotify:display-name:guest', 'Noé');
         const prompts: string[] = [];
@@ -108,6 +109,12 @@ for (const change of [false, true]) {
       });
       const probe = () => guest.evaluate(() => Reflect.get(window, 'roomProbe')());
       await expect.poll(probe).toMatchObject({ signal: true });
+      await guest.locator('.room-release-details-trigger').tap();
+      await guest.getByText('Listening & support', { exact: true }).click();
+      const access = guest.locator('.release-access-summary');
+      await expect(access).toContainText(change ? '0.5 PAS' : 'Listening terms not confirmed');
+      if (!change) await expect(access).not.toContainText('0.5');
+      await button(guest, 'Close release details').click();
       await send(host, 'Listen to that guitar.');
       await send(guest, 'I hear it.');
       await send(host, 'Under the voices?');
@@ -132,7 +139,19 @@ for (const change of [false, true]) {
       expect(await guest.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('On the way');
       await expect.poll(probe).toEqual({ same: true, advanced: true, playing: true, signal: true, events: [] });
       await send(host, 'Stay for the next verse.');
-      if (change) await button(host, 'Next track').click();
+      const original = guest.locator('.artist-release-card').filter({ hasText: live });
+      const bookmark = original.locator('.favorite-action');
+      await expect(bookmark).toHaveAccessibleName('Save ' + live + ' on this device');
+      await setKeyboardHeight(guest);
+      if (!change) {
+        await button(guest, 'View listening options').tap();
+        const details = guest.getByRole('dialog', { name: live });
+        await expect(details).toContainText('Maya');
+        await expect(details).toContainText('Listening terms not confirmed');
+        await expect(details.getByRole('button', { name: 'Pause for me' })).toBeVisible();
+        await details.getByRole('button', { name: 'Stay in room' }).tap();
+        await expect.poll(probe).toEqual({ same: true, advanced: true, playing: true, signal: true, events: [] });
+      } else await button(host, 'Next track').click();
       const savedTitle = change ? solo : live;
       const save = guest.locator('.player-dock .favorite-action');
       await expect(save).toHaveAccessibleName('Save ' + savedTitle + ' on this device');
@@ -142,8 +161,17 @@ for (const change of [false, true]) {
       expect(await guest.evaluate(() => JSON.parse(localStorage.getItem('dotify.favorites.v1') ?? '[]'))).toEqual([
         change ? 'e2e-room-public' : expect.stringContaining(':0xb0b0')
       ]);
+      await expect(bookmark).toHaveAttribute('aria-pressed', String(!change));
+      if (change) {
+        await bookmark.tap();
+        await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+        await expect(save).toHaveAttribute('aria-pressed', 'true');
+        expect(await guest.evaluate(() => JSON.parse(localStorage.getItem('dotify.favorites.v1') ?? '[]'))).toEqual([
+          'e2e-room-public',
+          expect.stringContaining(':0xb0b0')
+        ]);
+      }
       await expect(host.locator('.room-reaction-activity')).not.toContainText('Noé');
-      await setKeyboardHeight(guest);
       await expect(guest.locator('.app-shell')).not.toHaveAttribute('data-composing');
       await guest.locator('.artist-profile-back').click();
       await expect(guest.locator('.player-stage')).toHaveCount(1);

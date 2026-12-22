@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { CatalogTrack } from '../../shared/types';
+import { listeningTerms } from './listeningTerms';
+
+const record = {
+  id: 'runtime:hash',
+  source: 'artist',
+  active: true,
+  accessMode: 'classic',
+  priceDot: '1.40',
+  pricePlanck: 1400000000000000000n
+} as CatalogTrack;
+const terms = (track: Partial<CatalogTrack>, granted: boolean, current = true, guest = false) =>
+  listeningTerms({ ...record, ...track }, { [record.id]: granted }, 'PAS', current, guest);
+
+describe('listening terms across Music and the artist profile', () => {
+  it('keeps a guest on inspection even if the same account could play solo', () => {
+    expect(terms({}, true, true, true)).toMatchObject({ canPlay: false, description: 'Solo listening, 1.40 PAS' });
+    expect(terms({ accessMode: 'free' }, true, true, true)).toMatchObject({ canPlay: false, short: 'Free' });
+    expect(terms({}, true)).toMatchObject({ canPlay: true, short: 'Unlocked' });
+    expect(terms({}, false)).toMatchObject({ canPlay: false, short: '1.40 PAS' });
+  });
+
+  it('does not convert a failed Free check into a playback promise, price or purchase', () => {
+    expect(terms({ accessMode: 'free' }, false)).toEqual({
+      canPlay: false,
+      status: 'retry',
+      short: 'Check terms',
+      description: 'Listening terms not confirmed'
+    });
+    expect(terms({ accessMode: 'free' }, true)).toMatchObject({ canPlay: true, short: 'Free' });
+    expect(terms({ accessMode: 'human-free' }, false)).toMatchObject({ canPlay: false, short: 'Free for verified humans' });
+    expect(terms({ accessMode: 'subscription' }, false)).toMatchObject({ canPlay: false, short: 'Artist subscription' });
+  });
+
+  it('does not quote stale data, missing units, inconsistent amounts or an unresolved policy', () => {
+    for (const result of [
+      terms({}, true, false),
+      terms({ accessMode: 'free' }, true, false),
+      terms({ priceDot: '0', pricePlanck: 0n }, true),
+      terms({ priceDot: '1.41' }, false),
+      terms({ priceDot: '0.0000000000000000001' }, false),
+      terms({ priceDot: 'unknown' }, false),
+      terms({ accessMode: undefined }, true),
+      terms({ id: 'unqualified' }, true),
+      listeningTerms(record, {}, 'PAS', true, false),
+      listeningTerms(record, { [record.id]: true }, '', true, false)
+    ]) {
+      expect(result).toEqual({ canPlay: false, status: 'unconfirmed', short: 'Check terms', description: 'Listening terms not confirmed' });
+    }
+    expect(terms({ active: false }, true)).toMatchObject({ canPlay: false, status: 'unavailable' });
+  });
+});

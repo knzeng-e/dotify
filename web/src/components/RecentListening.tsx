@@ -1,19 +1,17 @@
 import { ArrowRight, Play, Trash2 } from 'lucide-react';
 import { CoverImage } from './CoverImage';
-import { trackHasAccess } from '../features/access/accessPolicy';
+import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import type { CatalogTrack } from '../shared/types';
 
 export function RecentListening({
   tracks,
-  access,
-  roomGuest,
+  terms,
   onPlay,
   onOpen,
   onClear
 }: {
   tracks: CatalogTrack[];
-  access: Record<string, boolean>;
-  roomGuest: boolean;
+  terms: CatalogTerms;
   onPlay: (track: CatalogTrack) => void;
   onOpen: (track: CatalogTrack) => void;
   onClear: () => void;
@@ -33,15 +31,15 @@ export function RecentListening({
             key={track.id}
             className='recent-listening-track'
             type='button'
-            aria-label={`${!roomGuest && trackHasAccess(track, access) ? 'Replay' : 'Open listening options for'} ${track.title} by ${track.artist}`}
+            aria-label={`${terms[track.id].canPlay ? 'Replay' : 'View listening options for'} ${track.title} by ${track.artist}`}
             onClick={() => {
-              if (!roomGuest && trackHasAccess(track, access)) onPlay(track);
+              if (terms[track.id].canPlay) onPlay(track);
               else onOpen(track);
             }}
           >
             <span className='recent-listening-art'>
               <CoverImage src={track.imageRef} alt='' fallbackLabel={track.title} />
-              {!roomGuest && trackHasAccess(track, access) ? <Play size={24} fill='currentColor' /> : <ArrowRight size={24} />}
+              {terms[track.id].canPlay ? <Play size={24} fill='currentColor' /> : <ArrowRight size={24} />}
             </span>
             <strong>{track.title}</strong>
             <span>{track.artist}</span>

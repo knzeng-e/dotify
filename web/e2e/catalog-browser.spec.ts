@@ -1,9 +1,11 @@
+import { mockPaseo } from './helpers/listeningRequests';
 import { expect, test } from '@playwright/test';
 
 for (const width of [390, 1440]) {
   test(`catalog row, search and all-tracks view work at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockPaseo(page);
     await page.goto('/?e2eRoom=public&e2eCatalog=wide');
     const catalog = page.getByRole('region', { name: 'Music catalog' });
     await expect(page.getByTestId('track-card')).toHaveCount(13);
@@ -44,6 +46,7 @@ for (const width of [390, 1440]) {
       .evaluate(element => element.scrollIntoView({ block: 'center', inline: 'start', behavior: 'instant' }));
     await page.screenshot({ path: testInfo.outputPath(`catalog-${width}.png`) });
     await search.fill('Protected Room');
+    await expect(page.getByTestId('track-card')).toContainText('0.5 PAS');
     await page.getByTestId('track-card-open').click();
     await expect(page.getByTestId('locked-player-state')).toBeVisible();
   });

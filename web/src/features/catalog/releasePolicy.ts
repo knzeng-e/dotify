@@ -68,14 +68,20 @@ export async function readReleasePolicy(reader: PolicyReader, track: CatalogTrac
 /** Keep the last direct answer for the session. Two API edges may reach the
  * same block at different times. Never mutate the map from a superseded request. */
 export async function reconcilePolicies(tracks: CatalogTrack[], confirmed: ReadonlyMap<string, CatalogTrack>, reader: PolicyReader) {
-  if (!confirmed.size) return tracks;
-  return Promise.all(
+  const unconfirmed = new Set<string>();
+  if (!confirmed.size) return { tracks, unconfirmed };
+  const reconciled = await Promise.all(
     tracks.map(async track => {
       const known = confirmed.get(track.id);
       if (!known || sameReleasePolicy(track, known)) return track;
-      return withReleasePolicy(track, (await readReleasePolicy(reader, track)) ?? known);
+      const verified = await readReleasePolicy(reader, track);
+      // Retain the last direct answer for playback continuity without
+      // presenting it as a new quote while the replicas disagree.
+      if (!verified) unconfirmed.add(track.id);
+      return withReleasePolicy(track, verified ?? known);
     })
   );
+  return { tracks: reconciled, unconfirmed };
 }
 
 /** Retain presentation state only within one listener session. A changed

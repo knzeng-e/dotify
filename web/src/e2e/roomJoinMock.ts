@@ -151,6 +151,13 @@ export function getRoomJoinE2eTracks(): CatalogTrack[] {
     ...(params?.get('e2eStreamingIntent') === 'on' ? { audioRef: 'dotify:enc:v3:key-v2:ipfs://QmBptPVvSfjAZdLedjaQUqTfpaJ39rX8uUZkfVZwf4yec8' } : {})
   };
   const publicTrack = responsiveImageRef ? { ...E2E_ROOM_PUBLIC_TRACK, imageRef: responsiveImageRef } : E2E_ROOM_PUBLIC_TRACK;
+  if (params?.get('e2eCatalog') === 'artist') {
+    // Solo inspection does not otherwise initialize the Room counters.
+    getRoomJoinE2eState();
+    const free: CatalogTrack = { ...publicTrack, title: 'Le quai des départs', accessMode: 'free' };
+    const latest: CatalogTrack = { ...protectedTrack, title: 'Échos du large ☥', priceDot: '3.72', registeredAtBlock: 2 };
+    return [latest, free];
+  }
   const tracks = [protectedTrack, publicTrack];
   if (params?.get('e2eCatalog') === 'wide') {
     for (let index = 1; index <= 10; index++) {
