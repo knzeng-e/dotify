@@ -8,6 +8,9 @@ matched custody and edge API image and the writer's finalized quota. The
 current reviewed catalogue fixture has the same public artist/release records
 as the 21 December live read. The [verified 0.1.104 delivery](../backlog/implementation/evidence/product-0.1.104-rollout-2026-12-21.md)
 is the client rollback reference. Device and artist acceptance remain open.
+At the [22 December server checkpoint](../backlog/implementation/evidence/studio-0.1.105-server-rollout-2026-12-22.md),
+custody and both edge APIs run the reviewed 0.1.105 image and the musical
+writer has the approved quota. Client publication awaits local authentication.
 
 ## Product 0.1.104 merchant qualification candidate
 
