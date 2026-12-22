@@ -69,6 +69,7 @@ export function useRoomViewport(active: boolean) {
       shell.style.setProperty('--room-viewport-left', `${composing ? left : 0}px`);
       shell.dataset.keyboardOpen = String(keyboardOpen);
       shell.dataset.composing = String(composing);
+      shell.toggleAttribute('data-short-composer', composing && height < 375);
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -91,8 +92,10 @@ export function useRoomViewport(active: boolean) {
     };
     update();
     window.addEventListener('pointerdown', pointerStarted, true);
-    window.addEventListener('pointerup', pointerFinished);
-    window.addEventListener('pointercancel', pointerFinished);
+    // Reply controls consume pointerup to avoid a swipe. Release the layout
+    // lock in capture too, before the editor opens the software keyboard.
+    window.addEventListener('pointerup', pointerFinished, true);
+    window.addEventListener('pointercancel', pointerFinished, true);
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
@@ -101,8 +104,8 @@ export function useRoomViewport(active: boolean) {
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('pointerdown', pointerStarted, true);
-      window.removeEventListener('pointerup', pointerFinished);
-      window.removeEventListener('pointercancel', pointerFinished);
+      window.removeEventListener('pointerup', pointerFinished, true);
+      window.removeEventListener('pointercancel', pointerFinished, true);
       timers.forEach(clearTimeout);
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
@@ -112,6 +115,7 @@ export function useRoomViewport(active: boolean) {
       for (const name of ['height', 'top', 'width', 'left']) shell.style.removeProperty(`--room-viewport-${name}`);
       delete shell.dataset.keyboardOpen;
       delete shell.dataset.composing;
+      shell.removeAttribute('data-short-composer');
     };
   }, [active]);
   return ref;

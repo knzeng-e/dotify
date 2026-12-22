@@ -43,7 +43,7 @@ html[data-dotify-preview='lagon'] :is(.solo-room-invite, .create-room-modal, .jo
 html[data-dotify-preview='lagon'] .solo-room-invite button.primary-action.compact-action:enabled {
   border-radius: 19px;
 }
-html[data-dotify-preview='lagon'] .player-view-grid .track-attribution button.contribution-action:enabled:not([data-confirmed]) {
+html[data-dotify-preview='lagon'] .player-view-grid:not(.player-room-mode) .track-attribution button.contribution-action:enabled:not([data-confirmed]) {
   color: #edf4fc;
   border: 1px solid transparent;
   border-radius: 16px;

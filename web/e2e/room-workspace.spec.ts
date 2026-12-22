@@ -741,6 +741,17 @@ test('live chat lets readers pause history and catch up after visiting another t
     await guest.getByRole('button', { name: /\d+ new messages?/ }).click();
     await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveCount(0);
     expect(await log.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
+
+    // A full screen arrived while Chat was hidden. Return to its beginning.
+    await guest.getByRole('tab', { name: /People/ }).click();
+    await host.getByRole('textbox', { name: 'Message the room' }).fill('A voice in the distance. '.repeat(9));
+    await host.getByRole('button', { name: 'Send message' }).click();
+    await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveText('1');
+    await guest.locator('#room-tab-chat').click();
+    await expect(guest.locator('.room-chat-unread-divider')).toBeInViewport();
+    await guest.getByRole('button', { name: '1 new message' }).click();
+    await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveCount(0);
+    expect(await log.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
   } finally {
     await guestContext.close();
     await hostContext.close();

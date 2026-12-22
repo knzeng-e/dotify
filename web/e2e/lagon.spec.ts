@@ -21,7 +21,7 @@ for (const width of [320, 390, 768, 1440]) {
     const original = await audio.elementHandle();
     const start = await audio.evaluate(element => element.currentTime);
     const favorite = page.locator('.player-track-heading .favorite-action');
-    await expect(favorite).toHaveAccessibleName('Favorite E2E Public Room Track on this device');
+    await expect(favorite).toHaveAccessibleName('Save E2E Public Room Track on this device');
     await favorite.click();
     await expect(favorite).toHaveAttribute('aria-pressed', 'true');
     const invite = page.locator('.solo-room-invite button');
@@ -96,7 +96,7 @@ test('Lagon track options keep favorites local and search across artists and tra
   await menu.click();
   const dialog = page.getByRole('dialog', { name: 'E2E Public Room Track' });
   await expect(dialog.getByRole('button', { name: 'Listen solo' })).toBeVisible();
-  await dialog.getByRole('button', { name: /Favorite .* on this device/ }).click();
+  await dialog.getByRole('button', { name: /Save .* on this device/ }).click();
   await page.screenshot({ path: info.outputPath('options.png') });
   await dialog.getByRole('button', { name: 'Send a gift' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -109,7 +109,7 @@ test('Lagon track options keep favorites local and search across artists and tra
   await page.getByRole('button', { name: 'My favorites' }).click();
   await expect(page.getByTestId('track-card')).toHaveCount(1);
   await menu.click();
-  await expect(dialog.getByRole('button', { name: /Favorite .* on this device/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: /Save .* on this device/ })).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: /About this release/ }).click();
   await expect(page.getByRole('dialog', { name: 'About this release' })).toBeVisible();
   await page.keyboard.press('Escape');

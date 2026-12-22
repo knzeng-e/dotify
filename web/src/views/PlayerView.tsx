@@ -419,17 +419,51 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             <ArrowLeft className='room-back-wide' size={20} />
             <span className='room-back-label'>Browse</span>
           </button>
-          <div className='room-social-context'>
-            <span className='room-live-chip' data-online={session.socketStatus === 'online'}>
-              <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />
-              {session.socketStatus === 'online' ? (mode === 'host' ? 'Hosting' : 'Together') : 'Reconnecting'}
-            </span>
-            <button className='room-header-meta' type='button' onClick={onShowPeople} title='See who is here'>
-              {session.socketStatus === 'online' && <AvatarStack {...presence} max={3} size={22} />}
-              {session.socketStatus === 'online' ? `${presenceCount} here · ` : ''}
-              {mode === 'host' ? 'you host' : visibleHostName ? `with ${visibleHostName}` : 'listening together'}
+          {lagonEnabled ? (
+            <button
+              className='room-social-context room-header-meta'
+              type='button'
+              onClick={onShowPeople}
+              aria-controls='room-panel-people'
+              title='See who is here'
+            >
+              {session.socketStatus === 'online' && <AvatarStack {...presence} max={2} size={26} />}
+              <span className='room-presence-copy'>
+                <span className='room-live-chip' data-online={session.socketStatus === 'online'}>
+                  <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true'>
+                    <span className='arrival-light' />
+                  </span>
+                  <span className='room-presence-label'>
+                    {session.socketStatus !== 'online' ? (
+                      'Reconnecting'
+                    ) : mode === 'host' ? (
+                      'Hosting'
+                    ) : visibleHostName ? (
+                      <>
+                        <span className='sr-only'>Together · </span>With {visibleHostName}
+                      </>
+                    ) : (
+                      'Together'
+                    )}
+                  </span>
+                </span>
+                {session.socketStatus === 'online' && <span>{presenceCount} here</span>}
+              </span>
+              <span className='sr-only'>Show people</span>
             </button>
-          </div>
+          ) : (
+            <div className='room-social-context'>
+              <span className='room-live-chip' data-online={session.socketStatus === 'online'}>
+                <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />
+                {session.socketStatus === 'online' ? (mode === 'host' ? 'Hosting' : 'Together') : 'Reconnecting'}
+              </span>
+              <button className='room-header-meta' type='button' onClick={onShowPeople} title='See who is here'>
+                {session.socketStatus === 'online' && <AvatarStack {...presence} max={3} size={22} />}
+                {session.socketStatus === 'online' ? `${presenceCount} here · ` : ''}
+                {mode === 'host' ? 'you host' : visibleHostName ? `with ${visibleHostName}` : 'listening together'}
+              </button>
+            </div>
+          )}
           {/* Room playback mode metadata hook (always 'full' since access model
               v2 retired the preview; kept for wire compatibility); the visible cue lives
               in the rooms list and session status. */}
@@ -469,10 +503,19 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
             type='button'
             onClick={onExitRoom}
             aria-label={mode === 'host' ? 'Close room' : 'Leave'}
+            aria-description={mode === 'host' ? 'Close this room for everyone' : 'Leave this room on your own'}
             title={mode === 'host' ? 'Close this room for everyone' : 'Leave this room'}
           >
             <LogOut size={20} />
-            <span className='room-exit-label'>{mode === 'host' ? 'Close room' : 'Leave'}</span>
+            <span className='room-exit-label'>
+              {mode === 'host' ? (
+                <>
+                  Close<span className='room-exit-scope'> room</span>
+                </>
+              ) : (
+                'Leave'
+              )}
+            </span>
           </button>
           <button
             className='icon-action room-share-trigger'
@@ -563,6 +606,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
               {/* The room recovery banner already announces the interruption and offers Resume. */}
               {!(lagonEnabled && roomId && showHostOutputInterruption && !error && !playbackFailure) && (
                 <div
+                  data-room-playing={(lagonEnabled && roomId && isOnAir) || undefined}
                   className='remote-state'
                   role='status'
                   aria-label='Playback status'
@@ -746,7 +790,7 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
           onOpenQueue={!roomId ? () => setQueueOpen(true) : undefined}
           onOpenDetails={!roomId && selectedTrack ? () => setDetailsTrack(selectedTrack) : undefined}
         />
-        {roomId && <RoomReactions key={roomId} selfId={ownSocketId} />}
+        {roomId && !lagonEnabled && <RoomReactions key={roomId} selfId={ownSocketId} />}
         {roomId && !showUnlockAction && (
           <div className='access-badges' data-needs-access={needsTrackAccess}>
             <span className='access-chip' data-tone={needsTrackAccess ? 'locked' : 'ready'} data-testid={needsTrackAccess ? 'locked-player-state' : undefined}>
@@ -992,7 +1036,13 @@ export function PlayerView({ onShowCreateModal, onShowJoinModal }: PlayerViewPro
         {roomId && (
           <div className='room-social-column'>
             <div id='room-panel-chat' className='room-conversation-pane' role='tabpanel' aria-labelledby='room-tab-chat' hidden={roomPanel !== 'chat'}>
-              <RoomChat key={roomId} active={!queueOpen && roomPanel === 'chat'} onUnreadChange={setChatUnread} onMentionChange={setChatMentions} />
+              <RoomChat
+                key={roomId}
+                reactions={lagonEnabled && <RoomReactions selfId={ownSocketId} />}
+                active={!queueOpen && roomPanel === 'chat'}
+                onUnreadChange={setChatUnread}
+                onMentionChange={setChatMentions}
+              />
             </div>
           </div>
         )}

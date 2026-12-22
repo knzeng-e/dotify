@@ -6,6 +6,7 @@ import { isManagedAudioUrl } from '../features/catalog/streamingMediaSource';
 import { lagonEnabled } from '../app/lagon';
 import { liveRoomSummaries } from '../features/rooms/roomDiscoveryPresentation';
 import { useRoomDiscovery } from '../features/rooms/useRoomDiscovery';
+import { useRoomArrival } from '../features/rooms/useRoomArrival';
 import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // Listener shell - the full listener-facing render tree (top bar, nav rail,
 // page views, player dock, room modals) plus the listener-only UI state and
@@ -334,6 +335,7 @@ export function ListenerShell() {
   const navItems = NAV_ITEMS.map(item => ({ ...item, onSelect: () => handleNavSelect(item.view) }));
   const roomFocused = activeView === 'player' && Boolean(session.roomId) && !publicArtistName;
   const roomShellRef = useRoomViewport(roomFocused);
+  useRoomArrival(roomShellRef, lagonEnabled && roomFocused, session);
 
   return (
     <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
