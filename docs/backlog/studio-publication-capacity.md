@@ -51,4 +51,12 @@ exact extension and same-draft retry, and record actual wallet approvals,
 independent catalogue identities and audible solo/Room playback before closure.
 The earlier evidence records the dated candidate state.
 
+## Prepared audio recovery activation — 2026-12-22
+
+The [0.1.106 recovery rollout](implementation/evidence/studio-0.1.106-recovery-rollout-2026-12-22.md)
+verifies the matched Web, Product and custody/edge update, preserved failed
+audio job and the required shared grant. A read-only check on the new server
+confirms capacity for the prepared graph and a second base allowance. Actual
+same-draft retry, wallet approval and physical listening remain open.
+
 Related work includes [live latency](bulletin-publication-admission.md), [catalogue retention](implementation/W33-media-edge-cache.md), [Host qualification](polkadot-product-readiness-and-killer-dapp-roadmap.md) and [fresh-generation acceptance](fresh-testnet-streaming-cutover.md). See the [Polkadot storage review](../research/polkadot-storage-and-artist-publication-2026-12-06.md) for grant sources and the two independent expiry clocks.
