@@ -1,13 +1,13 @@
 # Prepare the autonomous Studio delivery
 
-## Studio capacity server activation on 22 December 2026
+## Studio capacity coordinated rollout on 22 December 2026
 
-Custody and both API replicas now run the reviewed 0.1.105 source
+Web, Product, custody and both API replicas now serve reviewed source
 `be2bcc43919b2f67b0e5cf5fd2b1b40811f8c9f7` with the existing v6 publisher
-and its historical reservation. See the [server activation evidence](../backlog/implementation/evidence/studio-0.1.105-server-rollout-2026-12-22.md)
+and its historical reservation. See the [coordinated rollout evidence](../backlog/implementation/evidence/studio-0.1.105-server-rollout-2026-12-22.md)
 for the confirmed 3,050-operation / 670,000,000-byte musical authorization,
-snapshot, immutable image and readiness checks. Web and Product publication
-and the two-artist device exercise remain pending at this checkpoint.
+snapshot, immutable image, readiness and exact Web/Product readback.
+The two-artist device exercise remains pending at this checkpoint.
 
 ## Product 0.1.105 coordinated capacity candidate
 
