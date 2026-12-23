@@ -95,6 +95,12 @@ async function openRoom(page: Page, title: string, nickname: string, name: strin
   if (visibility === 'Everyone') await page.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z2-9]{6}/);
+  // Each documentation track is only 20 seconds long. Keep the hosts on
+  // their chosen songs while the other seven browser contexts start up.
+  const repeat = page.getByRole('button', { name: 'Repeat this track', exact: true });
+  await repeat.click();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('loop', true);
   return (await page.getByTestId('room-code').innerText()).trim();
 }
 
