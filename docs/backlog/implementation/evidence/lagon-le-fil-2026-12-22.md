@@ -182,6 +182,32 @@ The signaling test for a host that stops heartbeating timed out once under
 concurrent load and passed on both isolated runs. The signaling code and
 timeout stayed unchanged.
 
+## Reading during a resize · 23 December 2026
+
+The [Chromium trace at `3ffd7306`](https://github.com/knzeng-e/dotify/actions/runs/51199655494/job/158140100929)
+showed the guest scroll to 45 px, then jump to 350 px before opening the
+artist profile. On return the new message was already marked as read. The chat
+treated any scroll during a size change as an automatic layout adjustment.
+
+At `fb8c227424545b2ddacea7bc69b736d634a6b803`, `useChatReading` uses wheel,
+touch or keyboard input during that frame to preserve the reader’s position.
+A resize alone keeps a listener at the newest message if they were already
+following. The gesture leaves no persistent state.
+
+In `room-thread.spec.ts`, Playwright scrolls the guest’s chat with a wheel and
+shortens the log by 12 px in the same scroll event at 320 × 568. The same
+test against `3ffd7306` jumped to 362 px. The fix preserved 45 px before
+and after the artist visit, with one new message waiting. In a separate
+local check, Chromium and WebKit each stayed at the bottom across nine
+viewport changes. Both retained the reading position with wheel input
+and simulated keyboard and touch events.
+
+Local checks used Node 22.13.1. Chromium passed all 41 cases in
+`room-thread`, `room-workspace` and `room-life`. The WebKit
+workspace selection passed all 11 cases. Both Web and Product DevNet
+builds embedded the tested revision. All 1,442 unit tests passed. Lint
+reported the same two warnings in `App.tsx`.
+
 ## Device acceptance still open
 
 Use the [two-listener procedure](../../lagon.md#review-the-listening-journey)
