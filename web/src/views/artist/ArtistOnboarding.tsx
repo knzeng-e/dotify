@@ -2,6 +2,7 @@ import { ChevronDown, Disc3, ExternalLink, FileSignature, Music2, RefreshCw, Use
 import { useState } from 'react';
 import { SupportAgreements } from './SupportAgreements';
 import { StudioSleeve } from './StudioSleeve';
+import { PublishingPause } from './PublishingPause';
 import { useContributionHistory } from '../../features/donations/useContributionHistory';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
 import { shortenAddress } from '../../shared/utils/format';
@@ -39,12 +40,6 @@ export function ArtistOnboarding() {
 
   return (
     <div className='artist-onboarding'>
-      {artistPublicationQuarantined && (
-        <div className='artist-publication-quarantine' role='status'>
-          <strong>Artist publishing is temporarily paused.</strong>
-          <span>{artistPublicationQuarantineReason}</span>
-        </div>
-      )}
       <section className='studio-welcome' aria-labelledby='artist-claim-title'>
         <div className='studio-intro'>
           <div className='artist-claim-kicker'>
@@ -60,6 +55,7 @@ export function ArtistOnboarding() {
         </div>
         <div className='studio-enrol' id='claim-profile'>
           <h2>Create your artist profile</h2>
+          {artistPublicationQuarantined && <PublishingPause reason={artistPublicationQuarantineReason} />}
           {connectedWallet ? (
             <div className='studio-signing-account'>
               <Wallet size={18} aria-hidden='true' />

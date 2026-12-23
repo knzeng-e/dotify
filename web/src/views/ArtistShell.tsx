@@ -13,6 +13,9 @@ import { useReleaseForm, useWalletContext, useArtistStudio } from '../app/provid
 import { ArtistPortalView } from './ArtistPortalView';
 import { ArtistConsole } from './artist/ArtistConsole';
 import { ArtistOnboarding } from './artist/ArtistOnboarding';
+import '../styles/artist-dashboard.css';
+import '../styles/studio-profile.css';
+import '../styles/studio-workspace.css';
 
 export function ArtistShell() {
   const { setArtistName } = useReleaseForm();

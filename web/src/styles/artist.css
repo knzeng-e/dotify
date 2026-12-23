@@ -565,18 +565,6 @@ button.you-panel:hover {
 
 /* Artist onboarding ------------------------------------------------------ */
 
-.artist-publication-quarantine {
-  display: grid;
-  gap: 0.2rem;
-  border-color: color-mix(in srgb, var(--warning) 42%, transparent);
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.artist-publication-quarantine span {
-  font-size: var(--text-sm);
-}
-
 .consent-row,
 .toggle-row {
   display: flex;

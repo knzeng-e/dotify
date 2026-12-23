@@ -56,13 +56,19 @@ async function seed(context: BrowserContext, registered = true) {
   // Local mock delivery for synthetic, content-addressed artwork; no pinning.
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    // Give Studio its Paseo currency label locally. No other RPC method is supported.
+    // Resolve currency, royalties and contributions locally. The demo has
+    // three free releases, a fixed block and no receipts of either kind.
     if (url.origin === 'https://eth-rpc-testnet.polkadot.io') {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const input = route.request().postDataJSON();
-      if (input?.method !== 'eth_chainId') return route.abort();
-      return route.fulfill({ headers, json: { jsonrpc: '2.0', id: input.id, result: '0x' + (420420417).toString(16) } });
+      let result: unknown;
+      if (input?.method === 'eth_chainId') result = '0x' + (420420417).toString(16);
+      else if (input?.method === 'eth_getLogs') result = [];
+      else if (input?.method === 'eth_getBlockByNumber' && input.params?.[0] === 'finalized') {
+        result = { number: '0x64', hash: '0x' + 'de'.repeat(32), timestamp: '0x6abc0000', transactions: [] };
+      } else return route.abort();
+      return route.fulfill({ headers, json: { jsonrpc: '2.0', id: input.id, result } });
     }
     const cover = covers.find(item => url.pathname === `/ipfs/${item.cid}` || url.hostname.startsWith(`${item.cid}.`));
     if (cover) return route.fulfill({ contentType: 'image/svg+xml', body: cover.body, headers: { 'access-control-allow-origin': '*' } });
@@ -196,12 +202,18 @@ test('capture current documentation surfaces with disclosed local demo data', as
     const listen = await visitor.newPage();
     await listen.goto('/?e2eArtist=happy');
     await expect(listen.locator('.room-sequence > span')).toHaveCount(2);
+    // Discovery order can vary. Follow the same song from Music into the room
+    // and Studio using the visitor's own navigation.
+    const song = listen.locator('.lagon-now strong');
+    if ((await song.textContent()) !== 'Riverlight') await listen.getByRole('button', { name: 'Next room', exact: true }).click();
+    await expect(song).toHaveText('Riverlight');
     await expect(listen.getByRole('button', { name: 'Preview room audio' })).toBeVisible();
     await capture(listen, 'live-mobile');
     await host.setViewportSize({ width: 1440, height: 1000 });
     await host.goto('/artists?e2eArtist=happy');
     await host.getByRole('tab', { name: 'Releases', exact: true }).click();
     await expect(host.getByText('Riverlight', { exact: true }).first()).toBeVisible();
+    await expect(host.locator('.release-earnings-totals dd')).toHaveText(['0 PAS', '0 PAS', '0']);
     await capture(host, 'artist-desktop');
     await host.getByRole('button', { name: 'Manage rights', exact: true }).click();
     await expect(host.getByRole('combobox', { name: 'Who can listen', exact: true })).toHaveValue('free');

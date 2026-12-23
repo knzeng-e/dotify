@@ -14,6 +14,7 @@ import { isTrackManagedByArtist } from '../../features/catalog/trackModel';
 import { useLibraryPlayback } from '../../app/providers/LibraryPlayback';
 import { useReleaseForm, useWalletContext, useCatalogContext, useSessionContext, useArtistStudio } from '../../app/providers';
 import { OverviewTab } from './OverviewTab';
+import { PublishingPause } from './PublishingPause';
 import { NewReleaseTab } from './NewReleaseTab';
 import { ReleasesTab } from './ReleasesTab';
 import { ArtistEarnings } from './ArtistEarnings';
@@ -362,12 +363,7 @@ export function ArtistConsole() {
         )}
       </header>
 
-      {artistPublicationQuarantined && (
-        <div className='artist-publication-quarantine' role='status'>
-          <strong>New artist profiles and releases are paused.</strong>
-          <span>{artistConsole.artistPublicationQuarantineReason}</span>
-        </div>
-      )}
+      {artistPublicationQuarantined && <PublishingPause reason={artistConsole.artistPublicationQuarantineReason} />}
 
       <div className='console-tabs-shell'>
         <div className='console-tabs' role='tablist' aria-label='Artist workspace'>

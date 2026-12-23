@@ -103,6 +103,32 @@
 .studio-enrol {
   gap: 1.25rem;
 }
+.artist-publication-quarantine {
+  border-color: color-mix(in srgb, var(--warning) 35%, transparent);
+  background: color-mix(in srgb, var(--warning) 6%, transparent);
+  overflow-wrap: anywhere;
+  padding-bottom: .3rem;
+}
+.artist-publication-quarantine strong {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--warning);
+  line-height: 1.45;
+}
+.artist-publication-quarantine svg { flex: none; }
+.artist-publication-quarantine p {
+  margin: .375rem 0 0;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+.artist-publication-quarantine summary {
+  min-height: 44px;
+  padding-block: .625rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.artist-publication-quarantine details p { margin: 0 0 .75rem; }
 .studio-enrol h2 {
   font-size: clamp(1.5rem, 2.9cqi, 2rem);
   line-height: 1.2;
