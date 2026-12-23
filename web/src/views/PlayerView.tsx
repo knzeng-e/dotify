@@ -126,7 +126,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             : 'This track has no verified contribution route.';
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
-  const swipe = useTrackSwipe(playback, roomId, selectedTrack);
+  const swipe = useTrackSwipe(playback, roomId, currentTrack);
   useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
   const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
   const streamArtist = currentTrack?.artist || (mode === 'listener' ? '' : artistName);

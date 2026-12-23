@@ -198,6 +198,7 @@ test.describe('track gestures', () => {
     await expect.poll(started).toEqual(expect.arrayContaining(['sleeve-throw', 'sleeve-land']));
     await expect(cover.locator('img')).toHaveCount(1);
     expect(await cover.locator('img').evaluate(image => image === Reflect.get(window, '__nextSleeve'))).toBe(true);
+    expect((await started()).filter(name => name === 'sleeve-throw')).toHaveLength(1);
     await drag(36);
     await page.mouse.up();
     await expect.poll(started).toContain('sleeve-return');
@@ -211,6 +212,88 @@ test.describe('track gestures', () => {
     await page.mouse.up();
     await expect(heading).toHaveText('E2E Public Room Track');
     await expect(cover).not.toHaveAttribute('data-swipe-phase');
+  });
+
+  test('buttons and a natural ending throw one sleeve per song in the right direction', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await play(page);
+    const cover = page.locator('.player-stage .cover');
+    const heading = page.locator('.player-track-heading h2');
+    const previous = page.getByRole('button', { name: 'Previous track', exact: true });
+    const next = page.getByRole('button', { name: 'Next track', exact: true });
+    await cover.evaluate(element => {
+      const turns: string[] = [];
+      let card = element.querySelector('img[data-current-cover]');
+      element.addEventListener('animationstart', event => {
+        if ((event as AnimationEvent).animationName !== 'sleeve-throw') return;
+        turns.push(event.target === card ? element.dataset.swipeDirection! : 'replaced before exit');
+        card = element.querySelector('img[data-current-cover]');
+      });
+      Reflect.set(window, '__coverTurns', turns);
+    });
+    const turns = () => page.evaluate(() => Reflect.get(window, '__coverTurns') as string[]);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await next.click();
+    await expect(heading).toHaveText('Second room track');
+    await expect.poll(turns).toEqual(['next']);
+    await expect(cover.locator('img')).toHaveCount(1);
+    await expect(source(page)).toHaveJSProperty('paused', true);
+    // Previous after three seconds restarts the same track. Keep its cover.
+    await source(page).evaluate(audio => {
+      audio.currentTime = 17;
+    });
+    await previous.click();
+    await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeLessThan(1);
+    await expect(heading).toHaveText('Second room track');
+    await expect(cover).not.toHaveAttribute('data-swipe-phase');
+    await previous.press('Enter');
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await expect.poll(turns).toEqual(['next', 'previous']);
+    await expect(cover.locator('img')).toHaveCount(1);
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await source(page).evaluate(audio => {
+      audio.currentTime = audio.duration - 0.4;
+    });
+    await expect(heading).toHaveText('Second room track');
+    await expect.poll(turns).toEqual(['next', 'previous', 'next']);
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await expect(cover.locator('img')).toHaveCount(1);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await previous.click();
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await expect(cover).not.toHaveAttribute('data-swipe-phase');
+    expect(await turns()).toEqual(['next', 'previous', 'next']);
+  });
+
+  test('the mini-player shows a new sleeve for buttons and system commands without leaving Music', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await installSystemProbe(page);
+    await play(page);
+    await browseMusic(page, 1440);
+    const dock = page.locator('.player-dock-track');
+    const title = dock.locator('.player-dock-title');
+    await dock.evaluate(element => {
+      const turns: string[] = [];
+      element.querySelector('.player-dock-art')!.addEventListener('animationstart', event => {
+        if ((event as AnimationEvent).animationName === 'dock-arrive') turns.push(element.dataset.swipeDirection!);
+      });
+      Reflect.set(window, '__dockTurns', turns);
+    });
+    const turns = () => page.evaluate(() => Reflect.get(window, '__dockTurns') as string[]);
+    await page.locator('.player-dock-play').click();
+    await page.locator('.player-dock').getByRole('button', { name: 'Next track', exact: true }).click();
+    await expect(title).toHaveText('Second room track');
+    await expect.poll(turns).toEqual(['next']);
+    await expect(dock).not.toHaveAttribute('data-swipe-phase');
+    await page.evaluate(() => {
+      (Reflect.get(window, '__systemHandlers') as Map<string, MediaSessionActionHandler>).get('previoustrack')!({ action: 'previoustrack' });
+    });
+    await expect(title).toHaveText('E2E Public Room Track');
+    await expect.poll(turns).toEqual(['next', 'previous']);
+    await expect(page.locator('.player-stage')).toHaveCount(0);
+    await expect(source(page)).toHaveJSProperty('paused', true);
   });
 
   test('trackpad momentum skips once, vertical scroll and zoom remain available', async ({ page }) => {

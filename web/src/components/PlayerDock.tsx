@@ -64,7 +64,7 @@ export function PlayerDock({
   const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
-  const swipe = useTrackSwipe(playback, roomId, title ? track : undefined);
+  const swipe = useTrackSwipe(playback, roomId, currentTrack);
   if (!title) return null;
 
   const { transport, status } = playback;

@@ -117,6 +117,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
   const clearRecentPlays = useCallback(() => setRecentTrackIds([]), []);
   const [remotePausedByUser, setRemotePausedByUser] = useState(false);
   const [soloLineup, setSoloLineup] = useState<RoomLineupItem[]>([]);
+  const [lastStep, setLastStep] = useState<{ from: string; to: string; direction: 'previous' | 'next' }>();
   const lineup = roomId ? roomLineup : soloLineup;
 
   const roomClock = useRoomClock(playerState, mode === 'listener' && remoteReady);
@@ -548,7 +549,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
   );
 
   const openPlaybackTrack = useCallback(
-    (track: CatalogTrack, options: { consumeLineup?: boolean } = {}) => {
+    (track: CatalogTrack, options: { consumeLineup?: boolean; direction?: 'previous' | 'next' } = {}) => {
       if (options.consumeLineup) consumeLineupTrack(track.id);
       neighborsRef.current = planTrackNeighbors(
         catalogTracks.map(item => item.id),
@@ -556,6 +557,9 @@ export function usePlayback(deps: UsePlaybackDeps) {
         shuffleEnabled
       );
       playbackContinuity.transition();
+      // Two songs can have the same neighbour in both directions. Carry the
+      // intent, but let the visible selection decide when to move the art.
+      setLastStep({ from: selectedTrackIdRef.current, to: track.id, direction: options.direction ?? 'next' });
       onOpenTrackRef.current(track);
     },
     [catalogTracks, consumeLineupTrack, shuffleEnabled]
@@ -610,7 +614,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
           return;
         }
         if (decision.history) commitPlaybackHistory(decision.history);
-        if (decision.track) openPlaybackTrack(decision.track);
+        if (decision.track) openPlaybackTrack(decision.track, { direction: 'previous' });
         return;
       }
 
@@ -840,6 +844,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
     clearRecentPlays,
     lineup,
     nextTrackId: queuedTracks[0]?.id ?? neighbors.nextId,
+    lastStep,
     // capability flags
     canUseTransport,
     canSeek,

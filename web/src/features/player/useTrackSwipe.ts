@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import type { PlaybackControls } from '../../hooks/usePlayback';
-import type { CatalogTrack } from '../../shared/types';
+import type { CatalogTrack, TrackInfo } from '../../shared/types';
 
 const threshold = 48;
 type Direction = 'previous' | 'next';
-type Sleeve = Pick<CatalogTrack, 'id' | 'title' | 'imageRef'>;
+type Sleeve = { id: string; title: string; imageRef?: string };
 export type TrackSwipeScene = {
   phase: 'pull' | 'throw' | 'return';
   direction: Direction;
   roomId: string;
   from: Sleeve;
   to: Sleeve;
+  fromRest?: boolean;
 };
 
 type Gesture = { id: number; x: number; y: number; width: number; direction?: Direction; animate: boolean };
@@ -41,14 +42,36 @@ function pose(element: HTMLElement, dx: number, dy: number, width: number) {
 
 /** A gesture borrows the ordinary transport. The release, never an animation
  * callback, selects the next song. A cancelled drag cannot start playback. */
-export function useTrackSwipe({ canSkip, skip, peekSkip }: PlaybackControls, roomId: string, current: Sleeve | undefined) {
+export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackControls, roomId: string, track: CatalogTrack | TrackInfo | null | undefined) {
+  const current = useMemo(() => track && ('id' in track ? track : { id: track.hash, title: track.title, imageRef: track.imageRef }), [track]);
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const blockClick = useRef(false);
   const wheel = useRef({ time: -Infinity, distance: 0, consumed: false });
   const [motion, setMotion] = useState<TrackSwipeScene | null>(null);
   const enabled = canSkip && !!current;
-  const scene = enabled && motion?.roomId === roomId && (motion.phase === 'throw' ? motion.to : motion.from).id === current.id ? motion : null;
+  const [shown, setShown] = useState(() => ({ roomId, card: current && sleeve(current), lastStep }));
+  const from = shown.card;
+  // Reconcile before committing the new image. A transport command, natural
+  // advance or guest snapshot keeps the existing keyed cover for the throw.
+  // A real swipe has already supplied its starting pose and must run once.
+  if (shown.roomId !== roomId || from?.id !== current?.id) {
+    setShown({ roomId, card: current && sleeve(current), lastStep });
+    if (shown.roomId !== roomId || !from?.id || !current?.id || document.hidden || !motionAllowed()) {
+      setMotion(null);
+    } else if (motion?.phase !== 'throw' || motion.from.id !== from.id || motion.to.id !== current.id) {
+      const step = canSkip && lastStep !== shown.lastStep && lastStep?.from === from.id && lastStep.to === current.id ? lastStep : null;
+      setMotion({ phase: 'throw', direction: step?.direction ?? 'next', roomId, from, to: sleeve(current), fromRest: true });
+    }
+  } else if (from?.title !== current?.title || from?.imageRef !== current?.imageRef) {
+    setShown({ ...shown, card: current && sleeve(current) });
+  }
+  const scene =
+    motion?.roomId === roomId && (motion.phase === 'throw' ? motion.to.id === current?.id : enabled && motion.from.id === current?.id) ? motion : null;
+
+  useLayoutEffect(() => {
+    if (scene?.fromRest && ref.current) pose(ref.current, 0, 0, 1);
+  }, [scene]);
 
   const draw = useCallback(
     (direction: Direction, phase: 'pull' | 'throw') => {
