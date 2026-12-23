@@ -50,7 +50,6 @@ import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterC
 import { roomInvitationCode } from '../features/rooms/roomInvitation';
 import { getInitialRoomCode, roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
-import { deriveSupportSummary } from '../features/wallet/supportSummary';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
 import { normalizeRoomCode } from '../shared/utils/format';
 import type { CatalogTrack, View } from '../shared/types';
@@ -109,7 +108,6 @@ export function ListenerShell() {
 
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));
-  const { paidTracks, supportedArtists } = deriveSupportSummary(catalog.catalogTracks, catalog.catalogPaidAccessByTrackId);
   const roomId = session.roomId;
   const setSessionDisplayName = session.setDisplayName;
   const initialRoomCode = getInitialRoomCode();
@@ -131,16 +129,23 @@ export function ListenerShell() {
   const connectedWallet = walletState.status === 'connected' ? walletState.wallet : null;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
   const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
-  const { catalogTracks, catalogAccessByTrackId, freshTerms } = catalog;
+  const { catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, freshTerms } = catalog;
   const terms = useMemo(
     () =>
       Object.fromEntries(
         catalogTracks.map(track => [
           track.id,
-          listeningTerms(track, catalogAccessByTrackId, verifiedSymbol, freshTerms === true || freshTerms.has(track.id), isRoomGuest)
+          listeningTerms(
+            track,
+            catalogAccessByTrackId,
+            verifiedSymbol,
+            freshTerms === true || freshTerms.has(track.id),
+            isRoomGuest,
+            catalogPaidAccessByTrackId[track.id]
+          )
         ])
       ),
-    [catalogTracks, catalogAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
+    [catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
   );
 
   useEffect(() => {
@@ -547,13 +552,7 @@ export function ListenerShell() {
                   artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
                   artistRuntimeAddress={artistConsole.artistRuntimeAddress}
                   artistReleaseCount={artistTracks.length}
-                  supportedArtists={supportedArtists}
-                  paidTracks={paidTracks.map(track => ({
-                    accessVerified: catalogAccessByTrackId[track.id] === true,
-                    id: track.id,
-                    title: track.title,
-                    artist: track.artist
-                  }))}
+                  onInspectTrack={inspectRelease}
                   productionReadiness={
                     showProductionReadinessPanel
                       ? {

@@ -45,7 +45,7 @@ import { PanelTitle } from '../shared/ui/PanelTitle';
 import { EndpointRow } from '../shared/ui/EndpointRow';
 import { CoverImage } from '../components/CoverImage';
 import { Avatar, AvatarStack } from '../components/Presence';
-import { AccessGateOverlay } from '../components/AccessGateOverlay';
+import { AccessGateOverlay, RecordedAccessCheck } from '../components/AccessGateOverlay';
 import { RoomChat } from '../components/RoomChat';
 import { RoomReactions } from '../components/RoomReactions';
 import { RoomQrCode } from '../components/RoomQrCode';
@@ -64,7 +64,7 @@ import { useCatalogContext, useSessionContext, usePlaybackContext, useUiFeedback
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { sameReleasePolicy } from '../features/catalog/releasePolicy';
 import type { CatalogTrack } from '../shared/types';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 // The player and discovery show the same terms. Neither can grant access.
 type PlayerViewProps = {
@@ -223,6 +223,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const needsTrackAccess = Boolean(!isRoomGuest && selectedTrack && isManagedTrack && !selectedTrackHasAccess);
   const showUnlockAction = Boolean(needsTrackAccess && selectedTrack && !selectedTrackInactive);
   const checkingFreeAccess = !pilotEnabled && needsTrackAccess && effectiveAccessMode === 'free';
+  const recordedPayment = selectedTrack && terms[selectedTrack.id]?.paymentRecorded;
   const accessStatusLabel = isRoomGuest
     ? remoteReady
       ? 'Listening with the host'
@@ -261,6 +262,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     selectedTrack &&
     (pilotEnabled ? (
       <TrackOffer track={selectedTrack} key={selectedTrack.id} />
+    ) : recordedPayment ? (
+      <RecordedAccessCheck key={selectedTrack.id} pending={catalog.trackSelectionPending} onRetry={() => openTrack(selectedTrack)} />
     ) : (
       <div className='listening-choice'>
         <div>
@@ -346,11 +349,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     previousAccessRef.current = trackId ? { trackId, needed: needsTrackAccess } : null;
   }, [selectedTrack?.id, needsTrackAccess]);
 
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      document.querySelector('.player-view-grid')?.scrollIntoView({ block: 'start' });
-    });
-    return () => window.cancelAnimationFrame(frame);
+  const playerGrid = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // Settle the new view before its first paint. A smooth scroll here can
+    // move a transport or tip button between pointerdown and pointerup.
+    playerGrid.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, []);
 
   const qrProjectorDialog =
@@ -387,6 +390,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
   return (
     <section
+      ref={playerGrid}
       className={'content-grid player-view-grid' + (roomId ? ' player-room-mode' : '')}
       data-access-required={showUnlockAction || undefined}
       data-room-preparing={(!roomId && sessionAction === 'creating') || undefined}

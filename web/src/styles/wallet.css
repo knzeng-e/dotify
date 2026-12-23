@@ -115,12 +115,30 @@
   .wallet-pill-open { padding-inline: .75rem; border-radius: inherit; }
   .nav-pills:has(.lagon-shortcuts) .wallet-pill .wallet-pill-open span { max-width: 6.25rem; }
 }
-#account-dashboard-title { scroll-margin-top: calc(var(--header-height) + 1.5rem); }
+#account-dashboard-title { scroll-margin-top: 1.5rem; }
 .you-view .you-panel { min-height: auto; overflow-wrap: anywhere; }
 .you-view .account-dashboard-head { align-items: center; flex-wrap: wrap; }
-.you-view .account-detail-row { flex-wrap: wrap; }
+.you-view :is(.account-detail-section, .account-detail-list) { min-width: 0; }
+.you-view .account-detail-row {
+  flex-wrap: nowrap;
+  width: 100%;
+  min-width: 0;
+  padding-block: .875rem;
+  text-align: start;
+  color: var(--ink);
+  background: transparent;
+  white-space: normal;
+}
+.you-view .account-detail-row > span { flex: 1; min-width: 0; gap: .125rem; }
+.you-view .account-detail-row > svg { color: var(--action); flex: none; }
+.you-view .account-detail-row:is(:hover, :focus-visible) strong { color: var(--action); }
+.you-view .collection-cover { flex: none; width: 2.75rem; height: 2.75rem; border-radius: .625rem; object-fit: cover; }
+.collection-accounts { color: var(--ink-soft); font-size: var(--text-sm); }
+.collection-accounts :is(summary, a) { min-height: 44px; padding-block: .625rem; }
+.collection-accounts a { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.collection-accounts a code { font-size: var(--text-xs); }
 .you-view .account-detail-row small { font-size: var(--text-sm); }
-.you-view .account-summary { margin-left: 0; }
+.you-view .support-record-label[data-verified] { color: var(--action); }
 .you-view .you-hero-heading { gap: .625rem; }
 .you-view .you-hero h2 { font-size: clamp(1.625rem,4vw,2.75rem); }
 .you-view .you-hero em {

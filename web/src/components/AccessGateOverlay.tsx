@@ -5,6 +5,33 @@ import type { AccessGate } from '../shared/types';
 import { buildClassicAccessReceipt, classicAccessMessage } from '../features/access/accessPromise';
 import type { DotifyNativeRuntimeAsset } from '../features/payments/paymentModel';
 
+// A confirmed payment can coexist with a failed access check. Offer only
+// the ordinary player check here. Success replaces this prompt with playback.
+export function RecordedAccessCheck({ pending, onRetry }: { pending: boolean; onRetry: () => void }) {
+  const [checked, setChecked] = useState(false);
+  return (
+    <div className='listening-choice'>
+      <div>
+        <span className='choice-caption' data-testid='locked-player-state' role='status'>
+          {pending ? 'Checking access…' : checked ? 'Access still unverified. No new payment sent.' : 'Access needed to play'}
+        </span>
+        <strong data-testid='player-access-price'>Payment recorded</strong>
+      </div>
+      <button
+        type='button'
+        className='choice-action'
+        disabled={pending}
+        onClick={() => {
+          setChecked(true);
+          onRetry();
+        }}
+      >
+        Check access again
+      </button>
+    </div>
+  );
+}
+
 export function AccessGateOverlay({
   gate,
   termsKnown,

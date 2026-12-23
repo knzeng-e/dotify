@@ -6,6 +6,7 @@ import type { CatalogTrack } from '../../shared/types';
 
 export type ListeningTerms = {
   canPlay: boolean;
+  paymentRecorded?: true;
   status: 'known' | 'unconfirmed' | 'unavailable' | 'retry';
   short: string;
   description: string;
@@ -30,14 +31,26 @@ function hasExactPrice(track: CatalogTrack, symbol: string) {
 
 /** Presentation only. The player still checks the current policy, account and
  * key grant on selection. Being in the audience is never a solo grant. */
-export function listeningTerms(track: CatalogTrack, access: Record<string, boolean>, symbol: string, current: boolean, guest: boolean): ListeningTerms {
+export function listeningTerms(
+  track: CatalogTrack,
+  access: Record<string, boolean>,
+  symbol: string,
+  current: boolean,
+  guest: boolean,
+  paid = false
+): ListeningTerms {
   if (track.active === false) return { canPlay: false, status: 'unavailable', short: 'Unavailable', description: 'Inactive release' };
   const managed = isPolicyManagedTrack(track);
   if (!['classic', 'free', 'human-free', 'subscription'].includes(track.accessMode)) return unconfirmed;
   if (!managed && (track.accessMode === 'classic' || track.accessMode === 'subscription')) return unconfirmed;
-  if (!pilotEnabled && managed && (!current || access[track.id] === undefined)) return unconfirmed;
-  if (!pilotEnabled && track.accessMode === 'classic' && !hasExactPrice(track, symbol)) return unconfirmed;
   const granted = trackHasAccess(track, access);
+  const recorded = !pilotEnabled && track.accessMode === 'classic' && paid && !granted;
+  if (!pilotEnabled && ((managed && (!current || access[track.id] === undefined)) || (track.accessMode === 'classic' && !hasExactPrice(track, symbol)))) {
+    return recorded ? { ...unconfirmed, paymentRecorded: true } : unconfirmed;
+  }
+  if (recorded) {
+    return { canPlay: false, status: 'known', paymentRecorded: true, short: 'Payment recorded', description: 'Payment recorded · Access not verified' };
+  }
   if (track.accessMode === 'free' && !granted) return { ...unconfirmed, status: 'retry' };
   const pilotLabel = pilotEnabled ? pilotAccessLabel(track, granted) : undefined;
   const short = pilotLabel ?? catalogAccessShortLabel(track, granted, symbol);

@@ -108,24 +108,15 @@ button.you-panel:hover {
 .account-summary {
   display: flex;
   align-items: center;
-  gap: 1rem;
-  margin-left: auto;
-}
-
-.account-summary > span {
-  display: grid;
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.account-summary > span + span {
-  border-left: 1px solid var(--line);
-  padding-left: 1rem;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
 }
 
 .account-summary strong {
   color: var(--ink);
-  font-size: var(--text-base);
+  margin-inline-end: 0.25rem;
 }
 
 .account-detail-grid {

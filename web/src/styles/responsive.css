@@ -256,6 +256,13 @@
     height: 3rem;
   }
 
+  /* A song without a source has no Play action. Keep access reachable in
+     that same touch target without shrinking the title or its bookmark. */
+  .player-dock[data-access-required] .player-dock-center { display: none; }
+  .player-dock[data-access-required] .player-dock-right { display: flex; }
+  .player-dock[data-access-required] .player-dock-cta { width: 48px; height: 48px; padding: 0; }
+  .player-dock[data-access-required] .player-dock-cta span { display: none; }
+
   .floating-link {
     right: 0.75rem;
     bottom: calc(var(--mobile-nav-height) + var(--dock-height) + 0.75rem + env(safe-area-inset-bottom));
@@ -548,13 +555,6 @@
   .you-layout,
   .account-detail-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .account-summary {
-    width: 100%;
-    margin-left: 0;
-    border-top: 1px solid var(--line);
-    padding-top: 0.75rem;
   }
 
   .readiness-meta,

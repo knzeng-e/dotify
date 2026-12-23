@@ -36,6 +36,11 @@ function getInitialView(): View {
   return initialView(Boolean(getInitialRoomCode()));
 }
 
+function artistBackLabel(view: View) {
+  if (view === 'you') return 'Back to collection';
+  return view === 'player' ? 'Back to listening' : 'Back to discovery';
+}
+
 type NavigationValue = {
   activeView: View;
   setActiveView: Dispatch<SetStateAction<View>>;
@@ -62,23 +67,27 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const [publicArtistName, setPublicArtistName] = useNavigationState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [artistTrackId, setArtistTrackId] = useState<string>();
-  const artistNameRef = useRef(publicArtistName);
+  // Only position the route that actually committed. Music restores its own
+  // place in the catalog, and the player aligns its stage below the header.
   useLayoutEffect(() => {
-    artistNameRef.current = publicArtistName;
-  }, [publicArtistName]);
+    if (isArtistPortal || publicArtistName || activeView === 'you' || activeView === 'rooms') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  }, [activeView, isArtistPortal, publicArtistName]);
   const [artistReturnLabel, setArtistReturnLabel] = useState('Back to discovery');
-  const artistOrigin = useRef<{ top: number; name: string; label: string } | null>(null);
+  const artistOrigin = useRef<{ top: number; name: string; view: View; trackId?: string } | null>(null);
   const restoreArtistOrigin = useCallback(() => {
     const origin = artistOrigin.current;
     artistOrigin.current = null;
     setPublicArtistName(null);
-    if (origin?.label === 'Back to listening')
+    if (origin && (origin.view === 'player' || origin.view === 'you'))
       requestAnimationFrame(() => {
         // A newer navigation wins over this presentation-only scroll restoration.
-        if (document.querySelector('.artist-profile-view')) return;
+        const main = document.querySelector('#main-content.content-' + origin.view);
+        if (!main || main.querySelector('.artist-profile-view')) return;
         window.scrollTo({ top: origin.top, behavior: 'instant' });
-        const trigger = Array.from(document.querySelectorAll<HTMLButtonElement>('#main-content button')).find(
-          button => button.textContent?.trim() === origin.name
+        const trigger = Array.from(main.querySelectorAll('button')).find(button =>
+          origin.view === 'you' && origin.trackId ? button.dataset.artistTrack === origin.trackId : button.textContent?.trim() === origin.name
         );
         trigger?.focus({ preventScroll: true });
       });
@@ -89,18 +98,15 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       // A contextual sheet hands its transient entry to the artist visit.
       // Do this at intent time: sheet cleanup must not pop a deferred animation.
       const replacingSheet = window.history.state?.[SHEET_HISTORY_KEY] !== undefined;
-      const origin = { top, name, label: activeView === 'player' ? 'Back to listening' : 'Back to discovery' };
-      const nextState = { ...historyStateObject(window.history.state), dotifyView: activeView, dotifyArtist: name, dotifyArtistOrigin: { ...origin, trackId } };
+      const origin = { top, name, view: activeView, trackId };
+      const nextState = { ...historyStateObject(window.history.state), dotifyView: activeView, dotifyArtist: name, dotifyArtistOrigin: origin };
       if (replacingSheet) window.history.replaceState(nextState, '', window.location.href);
       else window.history.pushState(nextState, '', window.location.href);
       animatePlayerNavigation('inspect', () => {
         artistOrigin.current = origin;
-        setArtistReturnLabel(origin.label);
+        setArtistReturnLabel(artistBackLabel(activeView));
         setArtistTrackId(trackId);
         setPublicArtistName(name);
-        requestAnimationFrame(() => {
-          if (artistNameRef.current === name) window.scrollTo({ top: 0, behavior: 'instant' });
-        });
       });
     },
     [activeView, setPublicArtistName]
@@ -148,7 +154,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     } else {
       window.history.pushState(nextState, '', '/artists');
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeView, isArtistPortal, setIsArtistPortal, setPublicArtistName]);
 
   // Seed the current history entry and keep view/portal state in sync with the
@@ -181,12 +186,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           artistOrigin.current = {
             name: artist,
             top: typeof origin?.top === 'number' && Number.isFinite(origin.top) ? origin.top : 0,
-            label: view === 'player' ? 'Back to listening' : 'Back to discovery'
+            view,
+            trackId: typeof origin?.trackId === 'string' ? origin.trackId : undefined
           };
-          setArtistReturnLabel(artistOrigin.current.label);
+          setArtistReturnLabel(artistBackLabel(view));
           setActiveView(view);
           setPublicArtistName(artist);
-          window.scrollTo({ top: 0, behavior: 'instant' });
         });
         return;
       }

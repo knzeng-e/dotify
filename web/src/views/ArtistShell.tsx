@@ -6,7 +6,7 @@
 
 import { StudioRehearsal } from '../features/artist-month/StudioRehearsal';
 import { pilotEnabled } from '../features/artist-month/pilot';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
 import { useReleaseForm, useWalletContext, useArtistStudio } from '../app/providers';
@@ -32,8 +32,8 @@ export function ArtistShell() {
   const showConsole = Boolean(connectedWallet && (artistConsole.artistRuntimeAddress || artistConsole.hasKnownRoyaltyRuntime));
 
   // Start the new workspace at its tabs, even after keyboard scrolling.
-  useEffect(() => {
-    if (showConsole) window.scrollTo({ top: 0 });
+  useLayoutEffect(() => {
+    if (showConsole) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [showConsole]);
 
   // A new signing account must give its own consent and review its own files.

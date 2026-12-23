@@ -26,7 +26,7 @@ type PlayerDockProps = {
   mode: Mode;
   roomId: string;
   hostName: string;
-  locked: boolean;
+  accessAction: 'Check access' | 'Unlock' | null;
   listenerCount: number;
   listeners: ListenerRecord[];
   socketStatus: SocketStatus;
@@ -50,7 +50,7 @@ export function PlayerDock({
   mode,
   roomId,
   hostName,
-  locked,
+  accessAction,
   listenerCount,
   listeners,
   socketStatus,
@@ -81,7 +81,11 @@ export function PlayerDock({
   const presence = roomPresencePreview(hostName, listeners, listenerCount);
 
   return (
-    <div className='player-dock' data-source={roomId ? mode : 'solo'}>
+    <div
+      className='player-dock'
+      data-source={roomId ? mode : 'solo'}
+      data-access-required={Boolean(accessAction && !playback.canUseTransport && !isBusy) || undefined}
+    >
       <div className='player-dock-inner'>
         <div className='player-dock-track' {...swipe}>
           <button
@@ -235,13 +239,11 @@ export function PlayerDock({
         </div>
 
         <div className='player-dock-right'>
-          {locked ? (
-            <>
-              <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
-                <LockKeyhole size={15} />
-                Unlock
-              </button>
-            </>
+          {accessAction ? (
+            <button className='player-dock-cta' type='button' onClick={onOpenPlayer} aria-label={accessAction} title={accessAction}>
+              <LockKeyhole size={17} aria-hidden='true' />
+              <span>{accessAction}</span>
+            </button>
           ) : mode === 'listener' ? (
             <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
               <Maximize2 size={15} />

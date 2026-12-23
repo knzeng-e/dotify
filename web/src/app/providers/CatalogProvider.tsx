@@ -7,7 +7,8 @@ import { usePilot } from '../../features/artist-month/pilot';
 // catalog, keep per-track access in sync with the wallet) move in with it. Fail
 // closed: the accessor throws outside the provider.
 
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { deriveSupportSummary, type SupportSummary } from '../../features/wallet/supportSummary';
 import { useCatalog } from '../../hooks/useCatalog';
 import { deployments } from '../../shared/config/deployments';
 import { useWalletContext } from './WalletProvider';
@@ -15,7 +16,7 @@ import { useUiFeedback } from './UiFeedbackProvider';
 import { useNavigation } from './NavigationProvider';
 import { useReleaseForm } from './ReleaseFormProvider';
 
-type CatalogValue = ReturnType<typeof useCatalog>;
+type CatalogValue = ReturnType<typeof useCatalog> & { collection: SupportSummary };
 
 const CatalogContext = createContext<CatalogValue | null>(null);
 
@@ -90,7 +91,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [catalog.catalogTracks, scope]);
 
-  return <CatalogContext.Provider value={catalog}>{children}</CatalogContext.Provider>;
+  const collection = useMemo(
+    () => deriveSupportSummary(catalog.catalogTracks, catalog.catalogPaidAccessByTrackId),
+    [catalog.catalogTracks, catalog.catalogPaidAccessByTrackId]
+  );
+  return <CatalogContext.Provider value={{ ...catalog, collection }}>{children}</CatalogContext.Provider>;
 }
 
 export function useCatalogContext(): CatalogValue {

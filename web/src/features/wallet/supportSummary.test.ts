@@ -24,17 +24,26 @@ describe('deriveSupportSummary', () => {
     expect(paidTracks.map(t => t.id)).toEqual(['t1']);
   });
 
-  it('groups artists by address and counts unlocked tracks', () => {
+  it('groups artists by address and counts paid tracks', () => {
     const { supportedArtists } = deriveSupportSummary(tracks, { t1: true, t2: true, t3: true });
     expect(supportedArtists).toEqual([
-      { artist: 'Nova', artistAddress: '0xAAA', trackCount: 2 },
-      { artist: 'Mika', artistAddress: '0xBBB', trackCount: 1 }
+      { artist: 'Nova', artistAddress: '0xAAA', trackId: 't2', trackCount: 2 },
+      { artist: 'Mika', artistAddress: '0xBBB', trackId: 't3', trackCount: 1 }
     ]);
   });
 
   it('falls back to the artist name as the key when there is no address', () => {
     const { supportedArtists } = deriveSupportSummary(tracks, { t4: true });
-    expect(supportedArtists).toEqual([{ artist: 'Free Spirit', artistAddress: undefined, trackCount: 1 }]);
+    expect(supportedArtists).toEqual([{ artist: 'Free Spirit', artistAddress: undefined, trackId: 't4', trackCount: 1 }]);
+  });
+
+  it('keeps namesakes and address-shaped names on their own release paths', () => {
+    const { supportedArtists } = deriveSupportSummary([track('a', 'Nova', '0xAaA'), track('b', 'Nova', '0xBBB'), track('c', '0xaaa')], {
+      a: true,
+      b: true,
+      c: true
+    });
+    expect(supportedArtists.map(artist => artist.trackId)).toEqual(['a', 'b', 'c']);
   });
 
   it('returns empty rollups when nothing is paid', () => {

@@ -1801,6 +1801,10 @@ export function useCatalog(deps: UseCatalogDeps) {
     standbyAudio.clear();
     if (identityChanged) {
       policyReads.current.clear();
+      // Receipts belong to the previous listener even if no audio is open.
+      // Retire both indications before painting the next account's collection.
+      setCatalogAccessByTrackId({});
+      setCatalogPaidAccessByTrackId({});
       // Prepared grants are cleared by WalletProvider. A URL/decoder already
       // opened by the old account must end too, before a late key can attach.
       const selection = activeTrackSelectionRef.current;
@@ -1811,8 +1815,6 @@ export function useCatalog(deps: UseCatalogDeps) {
         setAudioRecovery(null);
         setAudioStartupStatus(null);
         setAccessGate(null);
-        setCatalogAccessByTrackId({});
-        setCatalogPaidAccessByTrackId({});
         setPlaybackFailure({ trackId: selection.source, kind: listenerEvmAddress ? 'account-changed' : 'account-required' });
       } else if (listenerEvmAddress) {
         setPlaybackFailure(previous => (previous?.kind === 'account-required' ? { ...previous, kind: 'account-changed' } : previous));

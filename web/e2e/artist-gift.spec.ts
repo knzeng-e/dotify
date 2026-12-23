@@ -18,10 +18,8 @@ async function openGift(page: Page, query = '') {
   await expect(page.getByRole('heading', { name: 'Dotify Test Artist', exact: true })).toBeVisible();
   const gift = page.getByRole('main').getByRole('button', { name: 'Send a gift', exact: true });
   await expect(gift).toBeVisible();
-  await expect(async () => {
-    await gift.click();
-    await expect(page.getByRole('dialog', { name: 'Gift to Dotify Test Artist' })).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  await gift.click();
+  await expect(page.getByRole('dialog', { name: 'Gift to Dotify Test Artist' })).toBeVisible();
   await expect(amountField(page, 'gift')).toBeVisible();
 }
 async function review(page: Page, amount = '0.25', kind: 'gift' | 'tip' = 'gift') {
@@ -70,8 +68,7 @@ for (const width of [320, 390, 430, 1440]) {
     await expect(tip).not.toHaveAttribute('title');
     await expect(tip).toHaveAttribute('aria-haspopup', 'dialog');
     await page.evaluate(() => document.fonts.ready);
-    // The player's mount effect can scroll after the button becomes visible.
-    // Document coordinates isolate hover layout from that viewport movement.
+    // Hover may scroll a small viewport. It must not reflow the action.
     const documentBox = () =>
       tip.evaluate(element => {
         const rect = element.getBoundingClientRect();
@@ -506,10 +503,33 @@ test('wallet connection resumes the chosen contribution at review without sendin
 
 test('a disconnected listener resumes a track tip with the same amount after connecting', async ({ page }) => {
   await mockPaseo(page);
+  await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?e2eGift=connect');
   await expect(page.getByTestId('track-card').first()).toContainText('0.5 PAS');
-  await page.getByTestId('track-card-open').first().click();
+  const track = page.getByTestId('track-card-open').first();
+  await track.evaluate(element => {
+    element.scrollIntoView({ block: 'center', behavior: 'instant' });
+    // Catch the first committed frame, before Playwright waits for the
+    // button to stop moving. One click must work even from a deep scroll.
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.player-view-grid')) return;
+      observer.disconnect();
+      // The header inset depends on the viewport. Compare positions instead
+      // of assuming the player sits at the document origin.
+      const positions = [scrollY];
+      Reflect.set(window, '__playerScroll', positions);
+      for (const type of ['pointerdown', 'pointerup']) {
+        document.addEventListener(type, () => positions.push(scrollY), { once: true, capture: true });
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(30);
+  await track.click();
   await page.getByRole('button', { name: 'Tip this track', exact: true }).click();
+  const positions = await page.evaluate(() => Reflect.get(window, '__playerScroll') as number[]);
+  expect(positions).toHaveLength(3);
+  expect(Math.max(...positions) - Math.min(...positions)).toBeLessThanOrEqual(1);
   await review(page, '0.37', 'tip');
   await page.getByRole('button', { name: /Use browser wallet/ }).click();
   await expect(page.getByRole('button', { name: 'Confirm tip · 0.37 PAS', exact: true })).toBeVisible();
