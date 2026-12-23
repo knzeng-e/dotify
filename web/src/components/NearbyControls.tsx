@@ -1,30 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronRight, Globe, Link2, Radar, X } from 'lucide-react';
 import type { useNearby } from '../features/rooms/useNearby';
-import { DiscoveryChoice, NearbyRadius, type DiscoveryMode } from './NearbyVisibility';
+import type { useRoomPreviewHost } from '../features/rooms/useRoomPreviewHost';
+import { DiscoveryChoice, RoomPreviewChoice, NearbyRadius, type DiscoveryMode } from './NearbyVisibility';
 import { Dialog } from './Dialog';
-import { RoomProfileFields, type RoomProfile } from './RoomProfileFields';
-import type { RoomRealtimePort } from '../features/rooms/roomRealtimePort';
 import { ProductNearbyFallback } from './ProductNearbyFallback';
 
 /** Host publication is always an explicit choice, independently of scanning. */
-export function NearbyControls({ nearby, port }: { nearby: ReturnType<typeof useNearby>; host?: boolean; port?: RoomRealtimePort | null }) {
+export function NearbyControls({ nearby, previewHost }: { nearby: ReturnType<typeof useNearby>; previewHost?: ReturnType<typeof useRoomPreviewHost> }) {
   const id = useId();
-  const operation = useRef(0);
-  useEffect(
-    () => () => {
-      operation.current++;
-    },
-    []
-  );
-  const dismiss = () => {
-    operation.current++;
-    setSaving(false);
-    setOpen(false);
-  };
-  const [profile, setProfile] = useState<RoomProfile>();
-  const [profileError, setProfileError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const dismiss = () => setOpen(false);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<DiscoveryMode>('link');
   const [radius, setRadius] = useState(5);
@@ -37,34 +22,13 @@ export function NearbyControls({ nearby, port }: { nearby: ReturnType<typeof use
   const label = activeMode === 'everyone' ? 'Worldwide' : activeMode === 'nearby' ? `Nearby · ${selection.radius} km` : 'Link only';
   const Icon = activeMode === 'everyone' ? Globe : activeMode === 'nearby' ? Radar : Link2;
   const edit = () => {
-    const revision = ++operation.current;
     setMode(activeMode);
     setRadius(selection.radius);
     setOpen(true);
-    setProfile(undefined);
-    setProfileError('');
-    port?.request('room:profile:get', {}, { connectedOnly: true, timeoutMs: 6000 }, (error, reply) => {
-      if (revision !== operation.current) return;
-      if (!error && reply?.ok && reply.profile) setProfile(reply.profile);
-      else setProfileError('Room details could not be loaded. Reopen these settings to try again.');
-    });
   };
-  const apply = async () => {
-    if (saving) return;
-    const revision = operation.current;
-    if (port && profile) {
-      setSaving(true);
-      const ok = await new Promise<boolean>(resolve =>
-        port.request('room:profile', profile, { connectedOnly: true, timeoutMs: 6000 }, (error, reply) => resolve(!error && reply?.ok === true))
-      );
-      if (revision !== operation.current) return;
-      setSaving(false);
-      if (!ok) {
-        setProfileError('Room details could not be saved. Please try again.');
-        return;
-      }
-    }
+  const apply = () => {
     setOpen(false);
+    if (mode === 'link' || mode !== activeMode || (mode === 'nearby' && radius !== selection.radius)) previewHost?.setEnabled(false);
     if (mode === 'link') session.stop();
     else if (mode !== activeMode || (mode === 'nearby' && radius !== selection.radius) || unavailable) {
       // Cancel a pending grant before changing mode; late replies cannot publish.
@@ -102,12 +66,27 @@ export function NearbyControls({ nearby, port }: { nearby: ReturnType<typeof use
           Retry visibility
         </button>
       )}
+      {previewHost && activeMode !== 'link' && state.phase === 'active' && !state.revocationPending && (
+        <RoomPreviewChoice
+          checked={previewHost.enabled}
+          onChange={previewHost.setEnabled}
+          status={
+            previewHost.status === 'unavailable'
+              ? 'Previews are unavailable. You can still share your link.'
+              : previewHost.count
+                ? previewHost.count + ' previewing now'
+                : previewHost.status === 'sharing'
+                  ? 'Live preview available'
+                  : 'Starts when the music plays.'
+          }
+        />
+      )}
       {state.locationIssue === 'host-unavailable' && <ProductNearbyFallback />}
       {open && (
         <Dialog className='discovery-sheet' labelledBy={`${id}-title`} onClose={dismiss} historyDismiss>
           <header className='discovery-sheet-heading'>
             <div>
-              <span className='discovery-eyebrow'>YOUR INVITATION</span>
+              <span className='discovery-eyebrow'>ROOM VISIBILITY</span>
               <h2 id={`${id}-title`}>Who can find this room?</h2>
             </div>
             <button className='icon-button' type='button' onClick={dismiss} aria-label='Close visibility settings'>
@@ -126,14 +105,7 @@ export function NearbyControls({ nearby, port }: { nearby: ReturnType<typeof use
                   : 'Only people with your link or room code can find you.'}
           </p>
           {mode !== 'link' && <p className='nearby-hint'>The artist can also find your public room, wherever they are.</p>}
-          {profile && (
-            <details className='room-profile-optional'>
-              <summary>Room name and invitation</summary>
-              <RoomProfileFields value={profile} onChange={setProfile} />
-            </details>
-          )}
-          {profileError && <p role='alert'>{profileError}</p>}
-          <button type='button' disabled={saving} className='primary-action discovery-done' onClick={() => void apply()}>
+          <button type='button' className='primary-action discovery-done' onClick={apply}>
             Done
           </button>
         </Dialog>

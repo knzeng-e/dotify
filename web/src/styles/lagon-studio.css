@@ -6,7 +6,7 @@ html[data-dotify-preview='lagon'] .artist-portal-shell {
   --muted: #b7c3d4;
   background: var(--lagon-night);
 }
-html[data-dotify-preview='lagon'] :is(.you-hero, .artist-profile-hero, .artist-claim-hero) {
+html[data-dotify-preview='lagon'] :is(.you-hero, .artist-profile-hero) {
   padding: clamp(1rem, 3vw, 2rem);
   min-width: 0;
   background:
@@ -24,7 +24,7 @@ html[data-dotify-preview='lagon'] :is(.you-hero h2, .artist-profile-copy h1, .ar
   overflow-wrap: anywhere;
 }
 html[data-dotify-preview='lagon'] :is(.you-panel, .artist-setup-card, .artist-studio-card,
-  .artist-release-card, .dashboard-metrics > div, .artist-claim-proof) {
+  .artist-release-card, .dashboard-metrics > div) {
   background: linear-gradient(165deg, #182535, var(--lagon-panel) 65%);
   border-color: #bacfe526;
   border-radius: var(--radius-md);

@@ -124,3 +124,62 @@ test('a system Pause during source preparation prevents deferred autoplay', asyn
   await page.locator('.transport-play').click();
   await expect(source(page)).toHaveJSProperty('paused', false);
 });
+
+test.describe('track gestures', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('cover and mini-player change one track, preserve taps and ignore other gestures', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'CDP dispatches real touch sequences.');
+    await play(page);
+    const cover = page.locator('.player-stage .cover');
+    const heading = page.locator('.player-track-heading h2');
+    await expect(cover).toHaveAttribute('data-track-swipe', 'true');
+    const touch = await page.context().newCDPSession(page);
+    async function drag(target: typeof cover, dx: number, dy = 0, cancel = false) {
+      await target.tap({ trial: true });
+      const rect = (await target.boundingBox())!;
+      const start = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
+      for (const step of [0.25, 0.5, 0.75, 1]) {
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + step * dx, y: start.y + step * dy }] });
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+    }
+    await drag(cover, -30);
+    await drag(cover, -90, 0, true);
+    await drag(cover, 15, -75);
+    await expect(cover).not.toHaveAttribute('data-drag-track');
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await drag(cover, -98);
+    await expect(heading).toHaveText('Second room track');
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await source(page).evaluate(audio => {
+      audio.currentTime = 17;
+    });
+    await drag(cover, 100);
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await browseMusic(page, 390);
+    const dock = page.locator('.player-dock-meta');
+    await expect(dock).toBeVisible();
+    await expect(dock.locator('..')).toHaveAttribute('data-track-swipe', 'true');
+    await drag(dock, -80);
+    await expect(dock.locator('.player-dock-title')).toHaveText('Second room track');
+    await expect(cover).toHaveCount(0);
+    await dock.tap();
+    await expect(heading).toHaveText('Second room track');
+  });
+
+  test('trackpad momentum skips once, vertical scroll and zoom remain available', async ({ page }) => {
+    await play(page);
+    const cover = page.locator('.player-stage .cover');
+    await expect(cover).toBeVisible();
+    const consumed = await cover.evaluate(el => {
+      const wheel = (deltaX: number, deltaY: number, ctrlKey = false) =>
+        !el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaX, deltaY, ctrlKey }));
+      return [wheel(3, 100), wheel(100, 0, true), wheel(41, 0), wheel(45, 0), wheel(91, 0), wheel(105, 0)];
+    });
+    expect(consumed).toEqual([false, false, true, true, true, true]);
+    await expect(page.locator('.player-track-heading h2')).toHaveText('Second room track');
+    await expect(source(page)).toHaveJSProperty('paused', false);
+  });
+});

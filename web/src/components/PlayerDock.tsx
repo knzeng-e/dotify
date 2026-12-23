@@ -3,6 +3,7 @@
 // draggable seek bar, and mute all act in place and never navigate. Only the
 // artwork/title and the explicit "Player" affordance open the full player view.
 
+import { useTrackSwipe } from '../features/player/useTrackSwipe';
 import { FavoriteButton } from '../features/catalog/Favorites';
 import { PlayerQueueDialog } from './PlayerQueueDialog';
 import { lagonEnabled } from '../app/lagon';
@@ -63,6 +64,7 @@ export function PlayerDock({
   const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
+  const swipe = useTrackSwipe(playback, title && track ? roomId + '/' + track.id : '');
   if (!title) return null;
 
   const { transport, status } = playback;
@@ -81,7 +83,7 @@ export function PlayerDock({
   return (
     <div className='player-dock' data-source={roomId ? mode : 'solo'}>
       <div className='player-dock-inner'>
-        <div className='player-dock-track'>
+        <div className='player-dock-track' {...swipe}>
           <button
             className='player-dock-art'
             type='button'
@@ -89,7 +91,7 @@ export function PlayerDock({
             aria-label={roomId && lagonEnabled ? 'Return to your room' : `Open ${title} in the player`}
             title={roomId && lagonEnabled ? 'Return to your room' : undefined}
           >
-            <CoverImage src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
+            <CoverImage draggable={false} src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
           </button>
           <button
             className='player-dock-meta'

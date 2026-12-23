@@ -182,8 +182,15 @@ test('earnings leads with all sources, distinguishes shares and keeps its summar
   await expect(summary.locator('[data-metric=claimable]')).toContainText('0.5 PAS');
   await expect(page.getByRole('tabpanel', { name: 'Listening payments', exact: true })).toBeVisible();
   await expect(page.locator('.contribution-history')).toHaveCount(0);
+  const reviewGifts = summary.getByRole('button', { name: 'Review gifts & tips' });
+  await reviewGifts.click();
+  await expect(page.getByRole('tab', { name: 'Gifts & tips', exact: true })).toBeFocused();
+  const pending = page.locator('.contribution-entry summary').filter({ hasText: 'Your share · 0.5 PAS to claim' });
+  await pending.click();
+  await expect(page.getByRole('button', { name: 'Claim your share · 0.5 PAS' })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, '__DOTIFY_E2E_DONATION__').sends)).toBe(0);
   const listening = page.getByRole('tab', { name: 'Listening payments', exact: true });
-  await listening.focus();
+  await listening.click();
   await listening.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Gifts & tips', exact: true })).toBeFocused();
   await expect(page.locator('.contribution-history')).toBeVisible();
@@ -195,6 +202,8 @@ test('earnings leads with all sources, distinguishes shares and keeps its summar
   await page.getByRole('button', { name: 'Refresh all earnings' }).click();
   await expect(summary.locator('[data-metric=received]')).toContainText('2.664 PAS');
   await expect(summary.locator('[data-metric=claimable]')).toContainText('0 PAS');
+  await expect(reviewGifts).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(summary.locator('[data-metric=generated]')).toContainText('7.2 PAS');
   await page.evaluate(() => {
     Reflect.get(window, '__DOTIFY_E2E_DONATION__').historyError = 'Receipt source unavailable';

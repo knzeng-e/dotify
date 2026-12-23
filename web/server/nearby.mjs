@@ -16,7 +16,7 @@ import { sameRoomTrack } from './room-track.mjs';
 import { announcedArtistPresent } from './room-profile.mjs';
 
 // No payloads go to logs, publicRoom, /status, analytics or durable stores.
-export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPublicTrack = async () => null, now = Date.now }) {
+export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPublicTrack = async () => null, onListingChange = () => {}, now = Date.now }) {
   const presence = new Map();
   const watches = new Map(); // socket -> at most two short-lived search areas
   const published = new Map(); // public state only, used to ignore private/no-op activity
@@ -36,6 +36,20 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
           nearbyAreasMatch({ schemaVersion: 2, cell: item.cell, radiusKm: item.radiusKm }, { schemaVersion: 2, cell: area.cell, radiusKm: area.radiusKm }))
     );
   }
+  function previewId(room, lease) {
+    const preview = lease?.preview;
+    if (
+      !preview ||
+      !room?.hostId ||
+      room.hostId !== preview.hostId ||
+      room.listeners.size >= maxListeners ||
+      !room.playerState?.playing ||
+      !sameRoomTrack(preview.track, room.track)
+    )
+      return null;
+    return preview.id;
+  }
+
   function changed(roomId) {
     const previous = published.get(roomId);
     const lease = presence.get(roomId);
@@ -55,6 +69,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
               room.track?.artist,
               room.listeners.size,
               room.profile,
+              previewId(room, lease),
               announcedArtistPresent(room)
             ])
           }
@@ -62,6 +77,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     if (current?.fingerprint === previous?.fingerprint) return;
     if (current) published.set(roomId, current);
     else published.delete(roomId);
+    onListingChange(roomId);
     if (closed || !watches.size) return;
     const areas = invalidated.get(roomId) ?? new Map();
     if (previous) areas.set(queryKey(previous.area), previous.area);
@@ -96,7 +112,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     watch.busy = true;
     const sequence = watch.sequence + 1;
     try {
-      const key = queryKey(watch.area);
+      // Snapshot shapes differ by negotiated version, even for the same area.
+      const key = watch.area.schemaVersion + ':' + queryKey(watch.area);
       if (!snapshots.has(key)) snapshots.set(key, search(watch.area));
       const snapshot = await snapshots.get(key);
       const remaining = Math.max(0, watch.expiresAt - now());
@@ -121,6 +138,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
       ) {
         watch.fingerprint = fingerprint;
         watch.sequence = sequence;
+        rememberPreviews(watch, reply);
         socket.emit('nearby:updated', { watchId: watch.area.watchId, reply });
       }
     } catch {
@@ -132,6 +150,11 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         pending.add(watch);
         schedule();
       }
+    }
+  }
+  function rememberPreviews(watch, reply) {
+    if (reply.schemaVersion === 6) {
+      watch.previews = new Map(reply.results.filter(item => item.previewId).map(item => [item.roomId, item.previewId]));
     }
   }
   function signature(reply, watch) {
@@ -209,7 +232,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     // Stable per-lease ordering, never distance ordering; no cells in replies.
     for (const [roomId, item] of [...presence].sort((a, b) => a[1].discoveryId.localeCompare(b[1].discoveryId))) {
       const room = rooms.get(roomId);
-      if (!room || (!room.hostId && payload.schemaVersion !== 5)) continue;
+      if (!room || (!room.hostId && payload.schemaVersion < 5)) continue;
       if (
         validWorldwideArea(area) ? !item.worldwide : item.worldwide || !nearbyAreasMatch({ schemaVersion: 2, cell: item.cell, radiusKm: item.radiusKm }, area)
       )
@@ -238,7 +261,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
           // Do not finish an asynchronous read after revocation/track change.
           if (
             !room ||
-            (!room.hostId && payload.schemaVersion !== 5) ||
+            (!room.hostId && payload.schemaVersion < 5) ||
             rooms.get(result.roomId) !== room ||
             (room.track !== track && !sameRoomTrack(room.track, track)) ||
             lease?.discoveryId !== result.discoveryId
@@ -252,7 +275,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
             listenerCount: room.listeners.size,
             isFull: room.listeners.size >= maxListeners,
             imageRef: publicCoverRef(release?.imageRef),
-            ...(payload.schemaVersion === 5
+            ...(payload.schemaVersion === 6 ? { previewId: previewId(room, lease) } : {}),
+            ...(payload.schemaVersion >= 5
               ? {
                   roomName: room.profile?.name ?? '',
                   introduction: room.profile?.introduction ?? '',
@@ -275,6 +299,26 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   return {
     prune,
     changed,
+    allowPreviewRequest(socket) {
+      return enabled && allowed(socket, 'preview-start', 6);
+    },
+    canPreview(socket, roomId, id) {
+      const lease = presence.get(roomId);
+      const room = rooms.get(roomId);
+      if (!id || !enabled || !lease || lease.expiresAt <= now() || previewId(room, lease) !== id) return false;
+      // A room code, guessed invitation or expired discovery snapshot is insufficient.
+      for (const watch of watches.get(socket)?.values() ?? []) {
+        if (watch.expiresAt > now() && watch.previews?.get(roomId) === id && matches(lease, watch.area)) return true;
+      }
+      return false;
+    },
+    revokePreview(roomId) {
+      const lease = presence.get(roomId);
+      if (lease?.preview) {
+        delete lease.preview;
+        changed(roomId);
+      }
+    },
     remove(roomId) {
       if (presence.delete(roomId)) changed(roomId);
     },
@@ -326,6 +370,22 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
           if (result?.then) result.then(ack, () => ack(fail('UNAVAILABLE')));
           else ack(result);
         });
+      handler('preview:publish', payload => {
+        const roomId = hostRoom(socket);
+        const lease = presence.get(roomId);
+        if (!roomId || !exactKeys(payload, ['roomId', 'trackHash']) || roomId !== payload.roomId) return fail('UNAVAILABLE');
+        if (payload.trackHash === null) {
+          if (lease) delete lease.preview;
+          changed(roomId);
+          return { ok: true, previewId: null };
+        }
+        const track = rooms.get(roomId)?.track;
+        if (!lease || lease.hold || lease.expiresAt <= now() || !track?.hash || payload.trackHash !== track.hash || !allowed(socket, 'preview-publish', 30))
+          return fail('UNAVAILABLE');
+        lease.preview = { id: randomUUID(), hostId: socket.id, track };
+        changed(roomId);
+        return { ok: true, previewId: lease.preview.id };
+      });
       handler('nearby:publish', payload => {
         if (!allowed(socket, 'publish', 12)) return fail('RATE_LIMITED');
         const roomId = hostRoom(socket);
@@ -337,6 +397,9 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
           !old || old.worldwide !== payload.worldwide || old.cell !== payload.cell || old.radiusKm !== payload.radiusKm || now() - old.rotatedAt >= 900_000;
         const record = {
           ...payload,
+          ...(old?.preview && old.expiresAt > now() && old.worldwide === payload.worldwide && old.radiusKm === payload.radiusKm
+            ? { preview: old.preview }
+            : {}),
           discoveryId: rotate ? randomUUID() : old.discoveryId,
           rotatedAt: rotate ? now() : old.rotatedAt,
           expiresAt: now() + NEARBY_TTL_MS
@@ -362,6 +425,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         const record = presence.get(hostRoom(socket));
         if (!record) return fail('HOST_REQUIRED');
         record.hold = true;
+        delete record.preview;
+        changed(hostRoom(socket));
         return { ok: true, expiresInMs: Math.max(0, record.expiresAt - now()) };
       });
       socket.on('nearby:unwatch', payload => {
@@ -379,7 +444,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         if (!allowed(socket, payload?.worldwide === true ? 'worldwide-search' : 'search', 6)) return fail('RATE_LIMITED');
         if (!validDiscoverySearch(payload)) return fail('INVALID_AREA');
         totals.searches++;
-        if (payload.schemaVersion !== 5) return search(payload);
+        if (payload.schemaVersion < 5) return search(payload);
         let entries = watches.get(socket);
         if (!entries) {
           if (watches.size >= 2000) return fail('BUSY');
@@ -395,10 +460,12 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         const previous = entries.get(payload.watchId);
         pending.delete(previous);
         const watch = { area: payload, expiresAt: now() + WATCH_MS, sequence: (previous?.sequence ?? 0) + 1, busy: true };
+        if (previous?.expiresAt > now() && payload.schemaVersion === 6 && queryKey(previous.area) === queryKey(payload)) watch.previews = previous.previews;
         entries.set(payload.watchId, watch);
         return search(payload, watch, watch.sequence)
           .then(reply => {
             watch.fingerprint = signature(reply, watch);
+            rememberPreviews(watch, reply);
             return reply;
           })
           .finally(() => {

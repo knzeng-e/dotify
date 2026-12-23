@@ -8,6 +8,7 @@ import type { ArtistActivity } from '../../features/artist-studio/dashboard';
 import { ArtistEarningsSummary } from './ArtistEarningsSummary';
 import { DashboardActivity } from './DashboardActivity';
 import { ReleaseEarningsList } from './ReleaseEarningsList';
+import { StudioSleeve } from './StudioSleeve';
 import { ArtistLiveRooms } from './ArtistLiveRooms';
 
 type OverviewTabProps = {
@@ -57,7 +58,7 @@ export function OverviewTab({
           <div>
             <span className='studio-next-label'>Your own releases</span>
             <h2 id='studio-profile-setup-title'>Create your artist space</h2>
-            <p>This account can receive collaborator support already. Create your own space when you are ready to publish music under this account.</p>
+            <p>You can already receive payments for collaborations. Create a profile to publish your own music.</p>
           </div>
           <div className='studio-profile-setup-form'>
             <label>
@@ -71,7 +72,7 @@ export function OverviewTab({
                 checked={registrationConsented}
                 onChange={event => setRegistrationConsented(event.target.checked)}
               />
-              <span>I understand and consent to shared listening on Dotify.</span>
+              <span>I understand and consent to shared listening on Dotify. People with access can play my music for others in live rooms.</span>
             </label>
             <button className='primary-action compact-action' type='button' onClick={onRegisterArtist} disabled={!canRegisterProfile}>
               {isRegisteringArtist ? <Disc3 size={16} className='spin' /> : <UserRoundPlus size={16} />}
@@ -83,75 +84,82 @@ export function OverviewTab({
       )}
       {isNewArtist && (
         <section className='studio-next-step' data-first-release='true'>
+          <StudioSleeve name={artistName} />
           <div>
             <span className='studio-next-label'>Your next step</span>
-            <h2>Publish your first release</h2>
-            <p>Add your music, choose its listening terms, and review the recipients before publishing.</p>
+            <h2>
+              Bring your first track to <em>life.</em>
+            </h2>
+            <p>Add audio and a cover, then choose who can listen and how earnings are shared.</p>
+            <button className='primary-action' type='button' onClick={() => onSetArtistTab('new')} disabled={!artistRegistrationAvailable}>
+              <Upload size={18} />
+              Start your first release
+            </button>
           </div>
-          <button className='primary-action' type='button' onClick={() => onSetArtistTab('new')} disabled={!artistRegistrationAvailable}>
-            <Upload size={18} />
-            Start your first release
-          </button>
         </section>
       )}
       {(!isNewArtist || hasEarningsActivity) && (
         <ArtistEarningsSummary earnings={earnings} history={history} runtime={artistRuntimeAddress} onDetails={() => onSetArtistTab('royalties')} />
       )}
 
-      <ArtistLiveRooms tracks={releases.map(row => row.track)} runtime={artistRuntimeAddress} />
-      <div className='studio-overview-columns'>
-        <section className='studio-works'>
-          <div className='studio-section-head'>
-            <div>
-              <h2>Music you own</h2>
+      {(!isNewArtist || hasEarningsActivity) && (
+        <div className='studio-overview-columns'>
+          <section className='studio-works'>
+            <div className='studio-section-head'>
+              <div>
+                <h2>Music you own</h2>
+              </div>
+              {releases.length > 0 && (
+                <button className='text-action' onClick={() => onSetArtistTab('releases')}>
+                  View all <ArrowRight size={16} />
+                </button>
+              )}
             </div>
-            {releases.length > 0 && (
-              <button className='text-action' onClick={() => onSetArtistTab('releases')}>
-                View all <ArrowRight size={16} />
-              </button>
+            {releases.length === 0 ? (
+              <p className='studio-empty'>Your published music will appear here.</p>
+            ) : (
+              <ReleaseEarningsList
+                rows={releases.slice(0, 5)}
+                known={earnings.updatedAt !== null && history.known}
+                symbol={earnings.symbol}
+                onOpen={onOpenRelease}
+              />
             )}
-          </div>
-          {releases.length === 0 ? (
-            <p className='studio-empty'>Your published music will appear here.</p>
-          ) : (
-            <ReleaseEarningsList
-              rows={releases.slice(0, 5)}
-              known={earnings.updatedAt !== null && history.known}
-              symbol={earnings.symbol}
-              onOpen={onOpenRelease}
-            />
-          )}
-          {releases.length > 0 && (
-            <div className='dashboard-catalog-foot'>
-              <span>
-                {releases.filter(row => row.track.active !== false).length} live · {releases.filter(row => row.track.active === false).length} paused
-              </span>
-              <button className='text-action' onClick={() => onSetArtistTab('rights')}>
-                Manage listening terms <ArrowRight size={15} />
-              </button>
-            </div>
-          )}
-        </section>
-        <DashboardActivity
-          activity={activity}
-          symbol={earnings.symbol}
-          known={earnings.updatedAt !== null && history.known}
-          onDetails={() => onSetArtistTab('royalties')}
-        />
-      </div>
+            {releases.length > 0 && (
+              <div className='dashboard-catalog-foot'>
+                <span>
+                  {releases.filter(row => row.track.active !== false).length} live · {releases.filter(row => row.track.active === false).length} paused
+                </span>
+                <button className='text-action' onClick={() => onSetArtistTab('rights')}>
+                  Manage listening terms <ArrowRight size={15} />
+                </button>
+              </div>
+            )}
+          </section>
+          <DashboardActivity
+            activity={activity}
+            symbol={earnings.symbol}
+            known={earnings.updatedAt !== null && history.known}
+            onDetails={() => onSetArtistTab('royalties')}
+          />
+        </div>
+      )}
+      {releases.length > 0 && <ArtistLiveRooms tracks={releases.map(row => row.track)} runtime={artistRuntimeAddress} />}
 
-      <details className='studio-technical studio-profile-settings'>
-        <summary>Access and support choices</summary>
-        <p>You approve release changes and choose where payments go. Each release keeps its registered recipients and listening terms.</p>
-        <label>
-          <span>Artist name</span>
-          <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} />
-        </label>
-        <p className='rights-status'>{artistRegistrationStatus}</p>
-        <button className='secondary-action' type='button' onClick={onRefreshArtistRuntime} disabled={isRefreshingArtistRuntime}>
-          {isRefreshingArtistRuntime ? <Disc3 size={16} className='spin' /> : <RefreshCw size={16} />}Refresh status
-        </button>
-      </details>
+      {!needsArtistProfile && (
+        <details className='studio-technical studio-profile-settings'>
+          <summary>Artist name and profile status</summary>
+          <p>This name is saved on this device for future releases. Published credits stay the same.</p>
+          <label>
+            <span>Artist name</span>
+            <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} />
+          </label>
+          <p className='rights-status'>{artistRegistrationStatus}</p>
+          <button className='secondary-action' type='button' onClick={onRefreshArtistRuntime} disabled={isRefreshingArtistRuntime}>
+            {isRefreshingArtistRuntime ? <Disc3 size={16} className='spin' /> : <RefreshCw size={16} />}Refresh status
+          </button>
+        </details>
+      )}
     </div>
   );
 }

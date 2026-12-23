@@ -59,10 +59,13 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     void session.prepareLocalStream(catalog.audioSource, catalog.trackInfo);
   }
 
-  function handleOpenTrack(track: CatalogTrack) {
+  function handleOpenTrack(track: CatalogTrack, source: 'transport' | 'catalog' = 'transport') {
     const showAccessGateOnDenied = session.mode === 'host' && Boolean(session.roomId);
     setPlayerDismissed(false);
-    void catalog.openTrack(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, showAccessGateOnDenied, {
+    // A skip or automatic advance keeps the current surface (including a draft in Studio).
+    // Both paths still run the very same access and source checks in selectTrack.
+    const choose = source === 'catalog' ? catalog.openTrack : catalog.selectTrack;
+    void choose(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, showAccessGateOnDenied, {
       forRoomCapture: Boolean(session.roomId)
     });
   }
@@ -227,7 +230,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
           return;
         }
         playback.requestAutoplay();
-        handleOpenTrack(track);
+        handleOpenTrack(track, 'catalog');
       },
       prepareLocalStream: handlePrepareLocalStream
     }),

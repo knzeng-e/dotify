@@ -576,11 +576,13 @@ export function usePlayback(deps: UsePlaybackDeps) {
   );
 
   const skip = useCallback(
-    (direction: 'previous' | 'next') => {
+    (direction: 'previous' | 'next', input: 'button' | 'swipe' = 'button') => {
       if (!canSkip) return;
       if (direction === 'previous') {
         const audio = getControllingAudio();
-        const decision = previousTrackDecision(playbackHistoryRef.current, selectedTrackId, trackSelectionPending ? 0 : (audio?.currentTime ?? 0));
+        // A swipe changes the track. The previous button still restarts a track already underway.
+        const restartTime = input === 'swipe' || trackSelectionPending ? 0 : (audio?.currentTime ?? 0);
+        const decision = previousTrackDecision(playbackHistoryRef.current, selectedTrackId, restartTime);
         if (decision.action === 'restart') {
           if (!audio) return;
           audio.currentTime = 0;

@@ -69,7 +69,7 @@ async function captureArtistStudio(browser: Browser, viewport: { width: number; 
     await page.getByTestId('create-artist-profile').click();
     await expect(page.getByRole('dialog')).toContainText('Artist registered');
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(page.getByText('Lord Ékomy Ndong ☥', { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Lord Ékomy Ndong ☥', level: 1, exact: true })).toBeVisible();
     await capture(page, testInfo, 'artist-studio');
   } finally {
     await context.close();

@@ -2,6 +2,7 @@ import { BadgeCheck, Disc3, FileAudio, Library, Plus, RefreshCw, Trash2, Upload 
 import { isBackendConfigured } from '../../services/pinata';
 import { CoverImage } from '../../components/CoverImage';
 import { TransactionFactValue } from '../../components/TransactionFactValue';
+import { ListeningAccessFields } from './ListeningAccessFields';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { accessModeLabelFromState, shorten } from '../../shared/utils/format';
 import {
@@ -9,6 +10,7 @@ import {
   buildReleaseTechnicalFacts,
   buildReleaseValueFlowRows,
   formatRoyaltyPercent,
+  listeningPriceDraft,
   RELEASE_STEPS,
   releaseRoyaltySplitPreflightError,
   royaltyBpsToPercent,
@@ -113,13 +115,12 @@ export function NewReleaseTab({
   const totalRoyaltyBps = royaltySplitTotal(royaltyBps, additionalRoyaltySplits);
   const remainingRoyaltyBps = royaltySplitRemaining(royaltyBps, additionalRoyaltySplits);
   const isFreeAccess = accessMode === 'free';
-  const isListenerPassAccess = accessMode === 'human-free';
-  const isDirectSupportAccess = accessMode === 'classic';
   const royaltyFieldsDisabled = artistStudioLocked;
   const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits);
   const detailsErrors = releaseDetailsErrors({ title, artistName, description });
   const hasDetailsErrors = Object.keys(detailsErrors).length > 0;
-  const releaseCanPublish = canReviewRelease && !hasDetailsErrors && !royaltySplitError;
+  const priceError = listeningPriceDraft(accessMode, priceDot, nativePaymentSymbol).error;
+  const releaseCanPublish = canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError;
   const releaseValueFlowRows = buildReleaseValueFlowRows({
     accessMode,
     artistRecipient: activeEvmAddress ?? '',
@@ -480,49 +481,17 @@ export function NewReleaseTab({
         {releaseStep === 'access' && (
           <div className='wizard-panel'>
             <div className='fields-grid'>
-              <label>
-                <span>Who can listen</span>
-                <select
-                  className='field'
-                  data-testid='release-access-select'
-                  value={accessMode}
-                  onChange={event => onSetAccessMode(event.target.value as AccessMode)}
-                  disabled={artistStudioLocked}
-                >
-                  <option value='free'>Everyone · free</option>
-                  <option value='human-free'>Verified humans · free</option>
-                  <option value='classic'>Paid listening access</option>
-                  <option value='subscription' disabled>
-                    Artist subscription · rehearsal only
-                  </option>
-                </select>
-                <small>Anyone who can play this release can host it live. Guests need their own access to replay it alone.</small>
-              </label>
-              <label>
-                <span>Human verification level</span>
-                <select
-                  className='field'
-                  value={personhoodLevel}
-                  onChange={event => onSetPersonhoodLevel(event.target.value as PersonhoodLevel)}
-                  disabled={artistStudioLocked || !isListenerPassAccess}
-                >
-                  <option value='DIM1'>Basic verification</option>
-                  <option value='DIM2'>Extended verification</option>
-                </select>
-              </label>
-              <label>
-                <span>Access price in {nativePaymentSymbol}</span>
-                <input
-                  className='field'
-                  type='number'
-                  data-testid='release-price-input'
-                  min={0}
-                  step='any'
-                  value={priceDot}
-                  onChange={event => onSetPriceDot(event.target.value)}
-                  disabled={artistStudioLocked || !isDirectSupportAccess}
-                />
-              </label>
+              <ListeningAccessFields
+                mode={accessMode}
+                price={priceDot}
+                priceError={priceError}
+                level={personhoodLevel}
+                symbol={nativePaymentSymbol}
+                disabled={artistStudioLocked}
+                onMode={onSetAccessMode}
+                onPrice={onSetPriceDot}
+                onLevel={onSetPersonhoodLevel}
+              />
               <label>
                 <span>Your minimum share (%)</span>
                 <input
@@ -641,6 +610,14 @@ export function NewReleaseTab({
                 </button>
               </div>
             )}
+            {priceError && (
+              <div className='error-box' role='alert'>
+                <p>{priceError}</p>
+                <button className='secondary-action compact-action' type='button' onClick={() => onSetReleaseStep('access')}>
+                  Edit price
+                </button>
+              </div>
+            )}
             <section className='release-review-summary' data-testid='release-preflight-panel' aria-label='Release review'>
               <div className='release-review-heading'>
                 <span>Final review</span>
@@ -739,7 +716,7 @@ export function NewReleaseTab({
                       : 'Publish release'}
             </button>
           ) : (
-            <button className='primary-action compact-action' type='button' onClick={onGoToNextStep}>
+            <button className='primary-action compact-action' type='button' onClick={onGoToNextStep} disabled={releaseStep === 'access' && Boolean(priceError)}>
               Continue
             </button>
           )}

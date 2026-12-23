@@ -62,7 +62,8 @@ export function LiveRooms({ rooms, joining, onBrowseRooms, onJoinRoom, statusesO
                   <Avatar name={room.host} size={22} />
                   <span>
                     {room.scopeLabel && room.scopeLabel + ' · '}
-                    {room.host} · {room.artist}
+                    {room.host}
+                    {room.artist && room.artist.trim() !== room.host.trim() && ` · ${room.artist}`}
                   </span>
                 </span>
               </span>

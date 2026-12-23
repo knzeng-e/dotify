@@ -23,7 +23,14 @@ export type RoomContributionReply =
   | { ok: false; error: string }
   | { ok: true; announcementProtocol?: 1; host: `0x${string}`; room: `0x${string}`; expiresAt: string; proof: `0x${string}` };
 
-export type RoomIncomingEvents = {
+export type PreviewSignal = { id: string } & ({ description: RTCSessionDescriptionInit } | { candidate: RTCIceCandidateInit });
+type PreviewEvents = {
+  'preview:signal': [signal: PreviewSignal];
+  'preview:end': [payload: { id: string }];
+};
+
+export type RoomIncomingEvents = PreviewEvents & {
+  'preview:request': [payload: { id: string; previewId: string }];
   'nearby:updated': [update: { watchId: string; reply: NearbySearchReply }];
   'room:activity': [activity: RoomActivity];
   'room:typing': [typing: RoomTyping[]];
@@ -57,7 +64,8 @@ export type RoomIncomingEvents = {
   'room:requests': [requests: RoomRequest[]];
 };
 
-export type RoomOutgoingEvents = {
+export type RoomOutgoingEvents = PreviewEvents & {
+  'preview:playing': [payload: { id: string }];
   'nearby:unwatch': [payload: { watchId: string }];
   'room:typing': [payload: { active: boolean }];
   'room:artist-clear': [];
@@ -83,6 +91,8 @@ export type RoomOutgoingEvents = {
 };
 
 export type RoomRequests = {
+  'preview:publish': { input: { roomId: string; trackHash: string | null }; output: { ok: true; previewId: string | null } | { ok: false } };
+  'preview:start': { input: { roomId: string; previewId: string }; output: { ok: true; id: string } | { ok: false; code: 'UNAVAILABLE' | 'BUSY' } };
   'artist:rooms': { input: { runtime: string; token: string }; output: import('../artist-studio/artistRoomActivity').ArtistRoomActivityReply };
   'nearby:publish': { input: NearbyArea | { schemaVersion: 2; worldwide: true }; output: NearbyReply };
   'nearby:hold': { input: Record<string, never>; output: NearbyReply };

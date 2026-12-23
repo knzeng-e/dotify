@@ -215,9 +215,6 @@
   opacity: 0.6;
   cursor: default;
 }
-.you-hero > p:last-child {
-  margin-top: 0.5rem;
-}
 .you-invitation {
   display: grid;
   justify-items: start;

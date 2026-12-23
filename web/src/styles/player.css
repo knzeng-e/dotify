@@ -603,7 +603,6 @@ input[type='range']::-moz-range-thumb {
 
 .list-row,
 .endpoint-row,
-.wallet-activity-row,
 .account-detail-row,
 .royalty-row {
   display: flex;

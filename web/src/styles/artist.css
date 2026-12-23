@@ -2,7 +2,6 @@
 
 .you-view,
 .artist-profile-view,
-.artist-onboarding,
 .artist-console {
   display: grid;
   gap: clamp(2rem, 5vw, 4rem);
@@ -23,13 +22,6 @@
   font-weight: 600;
   letter-spacing: var(--tracking-display);
   line-height: 0.92;
-}
-
-.you-hero > p:last-child {
-  max-width: 42rem;
-  margin-top: 1rem;
-  color: var(--ink-soft);
-  font-size: var(--text-lg);
 }
 
 .you-grid,
@@ -53,10 +45,13 @@
 }
 
 .you-panel-head {
-  align-items: flex-start;
+  align-items: center;
+  width: 100%;
 }
+.you-panel-head svg { flex-shrink: 0; }
+.you-panel-head .you-destination strong { color: var(--ink); }
 
-.you-panel-head > div {
+.you-panel-head .you-destination {
   display: grid;
 }
 
@@ -72,57 +67,6 @@
 .you-panel-icon.lime {
   background: var(--artist-soft);
   color: var(--artist);
-}
-
-.you-address {
-  display: block;
-  margin-top: 1rem;
-  color: var(--muted);
-  font-size: var(--text-xs);
-  overflow-wrap: anywhere;
-}
-
-.you-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: auto;
-  border-top: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-
-.you-stats > div,
-.you-stat-link {
-  display: grid;
-  gap: 0.15rem;
-  color: inherit;
-  padding: 0.8rem 0;
-  text-decoration: none;
-}
-
-.you-stats > * + * {
-  border-left: 1px solid var(--line);
-  padding-left: 1rem;
-}
-
-.you-stats strong {
-  font-size: var(--text-lg);
-}
-
-.you-stats span {
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
-.you-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.65rem;
-  margin-top: 1rem;
-}
-
-.you-muted {
-  margin-top: 1rem;
-  line-height: 1.6;
 }
 
 button.you-panel {
@@ -144,16 +88,6 @@ button.you-panel:hover {
 .you-card-arrow {
   margin-left: auto;
   color: var(--muted);
-}
-
-.you-studio-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-top: 1rem;
-  color: var(--signal);
-  font-size: var(--text-sm);
-  font-weight: 700;
 }
 
 .account-dashboard {
@@ -643,164 +577,12 @@ button.you-panel:hover {
   font-size: var(--text-sm);
 }
 
-.artist-claim-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(18rem, 0.7fr);
-  gap: clamp(2rem, 7vw, 7rem);
-  border-top: 1px solid var(--ink);
-  padding-top: 1.25rem;
-}
-
-.artist-claim-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.artist-claim-copy h1 {
-  max-width: 11ch;
-  margin-top: 0.8rem;
-  font-family: var(--font-editorial);
-  font-size: var(--text-display);
-  font-weight: 600;
-  letter-spacing: var(--tracking-display);
-  line-height: 0.9;
-}
-
-.artist-claim-copy > p {
-  max-width: 42rem;
-  margin-top: 1rem;
-  color: var(--ink-soft);
-  font-size: var(--text-lg);
-  line-height: 1.65;
-}
-
-.artist-claim-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  margin-top: 1.5rem;
-}
-
-.secondary-link {
-  display: inline-flex;
-  min-height: 2.875rem;
-  align-items: center;
-  color: var(--link);
-  font-weight: 650;
-  text-underline-offset: 0.2rem;
-}
-
-.artist-claim-proof {
-  display: grid;
-  align-content: start;
-  border-top: 1px solid var(--line-strong);
-  border-bottom: 1px solid var(--line-strong);
-}
-
-.artist-claim-proof > div {
-  display: grid;
-  gap: 0.25rem;
-  border-bottom: 1px solid var(--line);
-  padding: 1rem 0;
-}
-
-.artist-claim-proof > div:last-child {
-  border-bottom: 0;
-}
-
-.artist-claim-proof svg {
-  color: var(--artist);
-}
-
-.artist-claim-proof span {
-  color: var(--muted);
-  font-size: var(--text-sm);
-}
-
-.onboarding-container {
-  display: grid;
-  max-width: 54rem;
-  gap: 1.5rem;
-  justify-self: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  padding: clamp(1.5rem, 4vw, 3rem);
-}
-
-.onboarding-hero {
-  display: grid;
-  justify-items: center;
-  gap: 0.5rem;
-  text-align: center;
-}
-
-.onboarding-icon {
-  display: grid;
-  width: 3.5rem;
-  height: 3.5rem;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--artist-soft);
-  color: var(--artist);
-}
-
-.onboarding-hero h2 {
-  font-family: var(--font-editorial);
-  font-size: var(--text-display-sm);
-  font-weight: 600;
-}
-
-.onboarding-subtitle {
-  color: var(--muted);
-}
-
 .consent-row,
 .toggle-row {
   display: flex;
   align-items: flex-start;
   gap: 0.65rem;
   color: var(--ink-soft);
-  font-size: var(--text-sm);
-}
-
-.onboarding-steps {
-  display: grid;
-}
-
-.step {
-  display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr);
-  gap: 1rem;
-  border-bottom: 1px solid var(--line);
-  padding: 1.25rem 0;
-}
-
-.step-number {
-  display: grid;
-  width: 2.2rem;
-  height: 2.2rem;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--ink);
-  color: var(--canvas);
-  font-family: var(--font-code);
-  font-size: var(--text-xs);
-}
-
-.step-content {
-  display: grid;
-  gap: 0.7rem;
-}
-
-.step-content h3 {
-  font-size: var(--text-lg);
-}
-
-.step-content > p,
-.onboarding-note {
-  color: var(--muted);
   font-size: var(--text-sm);
 }
 
@@ -827,12 +609,6 @@ button.you-panel:hover {
 .artist-technical-disclosure[open] summary {
   margin-bottom: 0.75rem;
   color: var(--ink);
-}
-
-.account-info,
-.account-address {
-  display: grid;
-  gap: 0.25rem;
 }
 
 /* Studio shell ----------------------------------------------------------- */
@@ -1670,10 +1446,6 @@ button.you-panel:hover {
   max-width: 100%;
   font-size: var(--text-xs);
   overflow-wrap: anywhere;
-}
-
-.release-splits {
-  display: grid;
 }
 
 .release-split-note {

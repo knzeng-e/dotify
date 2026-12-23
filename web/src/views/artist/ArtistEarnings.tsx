@@ -1,20 +1,26 @@
 import { useId, useState } from 'react';
 import type { ContributionHistoryState } from '../../features/donations/useContributionHistory';
-import { ArtistEarningsSummary } from './ArtistEarningsSummary';
+import { ArtistEarningsSummary, type EarningsDetail } from './ArtistEarningsSummary';
 import { ContributionLedger } from './ContributionHistory';
 import { RoyaltiesTab, type RoyaltiesTabProps } from './RoyaltiesTab';
 
 export function ArtistEarnings(props: RoyaltiesTabProps & { history: ContributionHistoryState }) {
-  const [detail, setDetail] = useState<'listening' | 'contributions'>('listening');
+  const [detail, setDetail] = useState<EarningsDetail>('listening');
   const id = useId();
   const history = props.history;
   const tabs = [
     { key: 'listening', label: 'Listening payments' },
     { key: 'contributions', label: 'Gifts & tips' }
   ] as const;
+  function review(source: EarningsDetail) {
+    setDetail(source);
+    const tab = document.getElementById(`${id}-${source}`);
+    tab?.focus({ preventScroll: true });
+    tab?.scrollIntoView({ block: 'start' });
+  }
   return (
     <div className='artist-earnings-view'>
-      <ArtistEarningsSummary earnings={props.earnings} history={history} runtime={props.artistRuntimeAddress} />
+      <ArtistEarningsSummary earnings={props.earnings} history={history} runtime={props.artistRuntimeAddress} onReview={review} />
       <section className='earnings-detail'>
         <div className='earnings-detail-tabs' role='tablist' aria-label='Earnings details'>
           {tabs.map(tab => (

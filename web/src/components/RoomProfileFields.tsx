@@ -13,7 +13,7 @@ export function RoomProfileFields({
   const invitation = (
     <>
       <label htmlFor={`${id}-intro`}>
-        A short invitation <small>(optional)</small>
+        {compactInvitation ? 'A short invitation' : 'Description'} <small>(optional)</small>
       </label>
       <textarea
         id={`${id}-intro`}
@@ -47,7 +47,11 @@ export function RoomProfileFields({
       ) : (
         invitation
       )}
-      <p className='nearby-hint'>These stay with your room when the music changes.</p>
+      <p className='nearby-hint'>
+        {compactInvitation
+          ? 'These stay with your room when the music changes.'
+          : 'This is what people see on your invitation. Saving keeps the same audience and link.'}
+      </p>
     </div>
   );
 }

@@ -28,11 +28,15 @@ export function ArtistShell() {
 
   const showConsole = Boolean(connectedWallet && (artistConsole.artistRuntimeAddress || artistConsole.hasKnownRoyaltyRuntime));
 
-  // The console is shorter than the onboarding form: without this, a freshly
-  // registered artist lands mid-page with the studio tabs under the top bar.
+  // Start the new workspace at its tabs, even after keyboard scrolling.
   useEffect(() => {
     if (showConsole) window.scrollTo({ top: 0 });
   }, [showConsole]);
 
-  return <ArtistPortalView>{pilotEnabled ? <StudioRehearsal /> : showConsole ? <ArtistConsole /> : <ArtistOnboarding />}</ArtistPortalView>;
+  // A new signing account must give its own consent and review its own files.
+  return (
+    <ArtistPortalView>
+      {pilotEnabled ? <StudioRehearsal /> : showConsole ? <ArtistConsole /> : <ArtistOnboarding key={connectedWallet?.evmAddress} />}
+    </ArtistPortalView>
+  );
 }

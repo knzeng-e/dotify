@@ -53,8 +53,7 @@
 
 @media (max-width: 60rem) {
   .now-intro,
-  .rooms-intro,
-  .artist-claim-hero {
+  .rooms-intro {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
     gap: 2rem;
@@ -296,8 +295,7 @@
   }
 
   .now-intro h1,
-  .rooms-intro h1,
-  .artist-claim-copy h1 {
+  .rooms-intro h1 {
     font-size: var(--text-display);
   }
 
@@ -789,10 +787,6 @@
     width: 5.5rem;
   }
 
-  .wallet-activity {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   /* Mobile is a first-class listening surface, not the desktop score squeezed
      into one column. Keep the catalogue and transport within thumb reach,
      remove duplicated framing, and reserve stable space for both fixed bars. */
@@ -837,8 +831,7 @@
   }
 
   .now-intro h1,
-  .rooms-intro h1,
-  .artist-claim-copy h1 {
+  .rooms-intro h1 {
     max-width: 15ch;
     font-size: var(--text-display-sm);
     letter-spacing: 0;
@@ -1120,8 +1113,7 @@
   }
 
   .now-intro h1,
-  .rooms-intro h1,
-  .artist-claim-copy h1 {
+  .rooms-intro h1 {
     font-size: var(--text-display-sm);
   }
 

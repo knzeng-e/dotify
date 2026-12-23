@@ -1,5 +1,6 @@
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
-import { useEffect, useRef, useState } from 'react';
+import { directRoomIceServers } from '../features/rooms/roomIce';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRealtimePort, RoomRequests, RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
 import type { RoomTyping, RoomActivity } from '../shared/types';
 import {
@@ -14,8 +15,7 @@ import {
   recordRoomJoinE2eWebAudioMonitorGain,
   roomJoinE2eOfferDelayMs,
   roomJoinE2eOfferSnapshot,
-  shouldUseRoomJoinE2eSyntheticCapture,
-  roomJoinE2eIceServers
+  shouldUseRoomJoinE2eSyntheticCapture
 } from '../e2e/roomJoinMock';
 import { buildSessionLink, getInitialRoomCode, roomHostDisplayName } from '../features/rooms/roomState';
 import {
@@ -61,7 +61,6 @@ import type { FormEvent } from 'react';
 
 // E2E room-join runs loopback-only ICE (no public STUN) so two browser contexts
 // in the same headless Chromium connect deterministically without internet.
-const stunIceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 // Hosts must show liveness to the signaling server; rooms with silent hosts
 // are swept server-side to avoid zombie rooms.
@@ -366,7 +365,7 @@ export function useSession(deps: UseSessionDeps) {
 
   async function resolveRoomIceServers(): Promise<RTCIceServer[]> {
     if (isRoomJoinE2e) {
-      const iceServers = roomJoinE2eIceServers();
+      const iceServers = directRoomIceServers();
       turnRelayAvailableRef.current = false;
       publishRoomQuality('ice-servers-resolved', modeRef.current, {
         turnRelayAvailable: false,
@@ -377,7 +376,7 @@ export function useSession(deps: UseSessionDeps) {
 
     const roomCapability = await requestTurnCapability();
     const turnServers = await getTurnIceServers({ roomCapability });
-    const iceServers = [...stunIceServers, ...turnServers];
+    const iceServers = [...directRoomIceServers(), ...turnServers];
     turnRelayAvailableRef.current = hasTurnIceServer(iceServers);
     publishRoomQuality('ice-servers-resolved', modeRef.current, {
       turnRelayAvailable: turnRelayAvailableRef.current,
@@ -1000,6 +999,34 @@ export function useSession(deps: UseSessionDeps) {
       capturedAudioElementRef.current === audio
     );
   }
+
+  // A preview can only borrow the currently playing capture. Never prepare a
+  // source, create a placeholder or resolve a key for a discovery request.
+  const previewSource = useCallback(
+    (room: string, hash: string) => {
+      const audio = localAudioRef.current;
+      const stream = localStreamRef.current;
+      if (
+        !room ||
+        roomIdRef.current !== room ||
+        modeRef.current !== 'host' ||
+        trackInfoRef.current?.hash !== hash ||
+        !audio ||
+        audio.paused ||
+        audio.ended ||
+        audio.error ||
+        capturedAudioElementRef.current !== audio ||
+        !audioSourceRef.current ||
+        capturedSourceRef.current !== audioSourceRef.current ||
+        captureStartedPausedRef.current ||
+        !stream ||
+        stream === placeholderAudioStreamRef.current?.stream
+      )
+        return null;
+      return stream.getAudioTracks().find(track => track.enabled && track.readyState === 'live' && !track.muted) ?? null;
+    },
+    [localAudioRef]
+  );
 
   function closePlaceholderAudioStream() {
     const placeholder = placeholderAudioStreamRef.current;
@@ -2098,6 +2125,7 @@ export function useSession(deps: UseSessionDeps) {
     listenerPeerRef,
     hostPeersRef,
     localStreamRef,
+    previewSource,
     remoteAudioRef,
     lastPlayerStateEmitRef,
     // Functions

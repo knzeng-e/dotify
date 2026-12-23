@@ -380,3 +380,40 @@ html[data-player-motion='return']::view-transition-new(root) {
     animation: none;
   }
 }
+
+/* Keep scrolling and zoom native everywhere, including over the artwork. */
+[data-track-swipe] {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.track-swipe-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: none;
+  place-items: center;
+  pointer-events: none;
+}
+.track-swipe-hint > svg {
+  display: none;
+  width: 42px;
+  height: 42px;
+  padding: 11px;
+  color: white;
+  background: rgb(6 16 31 / .85);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .22);
+}
+[data-drag-track] .track-swipe-hint { display: grid; }
+[data-drag-track='next'] .track-swipe-hint > :last-child,
+[data-drag-track='previous'] .track-swipe-hint > :first-child { display: block; }
+@media (prefers-reduced-motion: no-preference) {
+  .cover[data-track-swipe],
+  [data-track-swipe] > :is(.player-dock-art, .player-dock-meta) {
+    translate: var(--track-offset, 0) 0;
+    transition: translate .22s cubic-bezier(.22, .8, .3, 1);
+  }
+  .cover[data-drag-track],
+  [data-drag-track] > :is(.player-dock-art, .player-dock-meta) { transition: none; }
+}

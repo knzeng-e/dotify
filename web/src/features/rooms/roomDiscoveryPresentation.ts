@@ -17,6 +17,7 @@ function liveRoomSummary(room: ListedRoom) {
   return {
     roomId: room.roomId,
     ...(room.scope === 'nearby' ? { scopeLabel: 'Nearby' } : room.scope === 'worldwide' ? { scopeLabel: 'Worldwide' } : {}),
+    ...(room.previewId && !room.isFull && room.connection === 'online' ? { previewId: room.previewId } : {}),
     name: room.roomName?.trim() || room.title,
     invitation: room.introduction?.trim(),
     host: room.hostName,

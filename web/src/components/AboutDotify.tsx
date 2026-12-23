@@ -83,6 +83,7 @@ export function AboutDotify() {
       <button
         type='button'
         className='secondary-action compact-action about-dotify-trigger'
+        aria-label='About Dotify'
         onClick={event => {
           // Safari does not focus tapped buttons. Give Dialog an explicit
           // opening target to restore on Escape, Back or close.
@@ -93,7 +94,9 @@ export function AboutDotify() {
         aria-haspopup='dialog'
       >
         <Info size={16} aria-hidden='true' />
-        About Dotify
+        <span>
+          About<span className='about-brand'> Dotify</span>
+        </span>
       </button>
       {open && (
         <Dialog historyDismiss size='compact' className='about-dotify' labelledBy='about-dotify-title' onClose={() => setOpen(false)}>

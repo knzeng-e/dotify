@@ -174,13 +174,13 @@ test('Classic payment record remains visible when runtime read-back denies playa
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'You' }).first().click();
 
-  const supportedTracks = page.getByLabel('Unlocked tracks');
-  await expect(page.getByRole('heading', { name: 'Unlocked tracks' })).toBeVisible();
-  await expect(page.getByLabel('Music summary')).toContainText(/1\s*unlocked tracks/);
-  await expect(page.getByLabel('Music summary')).toContainText(/1\s*artists in your collection/);
+  const supportedTracks = page.getByLabel('Tracks you paid for');
+  await expect(page.getByRole('heading', { name: 'Tracks you paid for' })).toBeVisible();
+  await expect(page.getByLabel('Music summary').locator('span')).toHaveText([/^1\s*paid track$/, /^1\s*artist$/]);
   await expect(supportedTracks.getByText('Deterministic Classic Unlock')).toBeVisible();
   await expect(supportedTracks.getByText('Dotify Test Artist', { exact: true })).toBeVisible();
-  await expect(supportedTracks.getByText('Unlocked', { exact: true })).toBeVisible();
+  await expect(supportedTracks.getByText('Access not verified', { exact: true })).toBeVisible();
+  await expect(supportedTracks.getByText('Unlocked', { exact: true })).toHaveCount(0);
   await expect(supportedTracks.locator('code')).toHaveCount(0);
 });
 

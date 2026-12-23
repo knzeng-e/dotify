@@ -1,6 +1,7 @@
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
+import { useTrackSwipe } from '../features/player/useTrackSwipe';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
 import { PlayerTransport } from '../components/PlayerTransport';
@@ -9,6 +10,7 @@ import { RoomViewSwitcher } from '../components/RoomViewSwitcher';
 import { RoomQueueDialog } from '../components/RoomQueueDialog';
 import { PlayerQueueDialog } from '../components/PlayerQueueDialog';
 import { RoomShareDialog } from '../components/RoomShareDialog';
+import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfileDialog';
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
@@ -17,8 +19,10 @@ import { RoomProgramme } from '../components/RoomProgramme';
 import { HostContributions } from '../components/HostContributions';
 import {
   ArrowLeft,
+  Pencil,
   AudioLines,
   ChevronDown,
+  ChevronRight,
   Coins,
   Check,
   ExternalLink,
@@ -33,6 +37,8 @@ import {
   RefreshCw,
   Share2,
   ShieldCheck,
+  SkipBack,
+  SkipForward,
   X
 } from 'lucide-react';
 import { PanelTitle } from '../shared/ui/PanelTitle';
@@ -122,8 +128,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             : 'This track has no verified contribution route.';
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
-  const coverRef = useRef<HTMLDivElement>(null);
-  useListeningCoverTransition(coverRef, roomId, currentTrack?.hash ?? '');
+  const swipe = useTrackSwipe(playback, selectedTrack ? roomId + '/' + selectedTrack.id : '');
+  useListeningCoverTransition(swipe.ref, roomId, currentTrack?.hash ?? '');
   const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
   const streamArtist = currentTrack?.artist || (mode === 'listener' ? '' : artistName);
   const selectedTrackHasAccess = selectedTrack ? trackHasAccess(selectedTrack, catalog.catalogAccessByTrackId) : false;
@@ -157,6 +163,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const releaseDescription = trackDetails.description;
   const [isQrProjectorOpen, setIsQrProjectorOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [editingRoom, editRoom] = useState<string | null>(null);
+  const hostedRoomId = mode === 'host' && roomId ? roomId : null;
+  const hostPort = hostedRoomId && session.socketStatus === 'online' ? session.socketRef.current : null;
+  const hostedProfile = useHostedRoomProfile(hostedRoomId, hostPort);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const detailsTrack = detailsId ? catalog.catalogTracks.find(track => track.id === detailsId) : undefined;
   if (detailsId !== null && !detailsTrack) setDetailsId(null);
@@ -171,12 +181,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     setRoomDetailsOpen(false);
     setShareOpen(false);
     setIsQrProjectorOpen(false);
+    editRoom(null);
   }, [accessGateOpen]);
   const [roomPanel, setRoomPanel] = useState<'chat' | 'people'>('chat');
   const [chatUnread, setChatUnread] = useState(0);
   const [chatMentions, setChatMentions] = useState(0);
   useEffect(() => {
     setRoomPanel('chat');
+    editRoom(null);
     setQueueOpen(false);
     setShareOpen(false);
     setRoomDetailsOpen(false);
@@ -442,7 +454,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     {session.socketStatus !== 'online' ? (
                       'Reconnecting'
                     ) : mode === 'host' ? (
-                      'Hosting'
+                      hostedProfile.profile?.name ? (
+                        <>
+                          <span className='sr-only'>Hosting · </span>
+                          <bdi title={hostedProfile.profile.name}>{hostedProfile.profile.name}</bdi>
+                        </>
+                      ) : (
+                        'Hosting'
+                      )
                     ) : visibleHostName ? (
                       <>
                         <span className='sr-only'>Together · </span>With {visibleHostName}
@@ -503,6 +522,21 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <span className='sr-only' data-testid='room-code'>
             {roomId}
           </span>
+          {hostedRoomId && (
+            <button
+              type='button'
+              className='room-edit-trigger'
+              aria-label='Edit room'
+              aria-haspopup='dialog'
+              title='Edit room name and description'
+              onClick={() => editRoom(hostedRoomId)}
+            >
+              <Pencil size={17} aria-hidden='true' />
+              <span>
+                Edit<span className='room-edit-scope'> room</span>
+              </span>
+            </button>
+          )}
           <button
             className='icon-action room-exit-trigger'
             type='button'
@@ -540,6 +574,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           </button>
           <PlayerAccountButton />
         </div>
+      )}
+      {hostedRoomId && editingRoom === hostedRoomId && (
+        <RoomProfileDialog key={`profile-${hostedRoomId}`} room={hostedProfile} port={hostPort} onClose={() => editRoom(null)} />
       )}
       {roomId &&
         (session.socketStatus !== 'online' ||
@@ -637,7 +674,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </div>
               )}
             </div>
-            <div className='cover' ref={coverRef} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
+            <div className='cover' {...swipe} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
               <CoverImage
                 key={roomId && lagonEnabled ? currentTrack?.hash : undefined}
                 onLoad={roomId && lagonEnabled ? event => paintRoomLight(roomLight.current, event.currentTarget) : undefined}
@@ -645,9 +682,16 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 alt=''
                 fallbackLabel={streamTitle || 'Dotify'}
                 loading='eager'
+                draggable={false}
                 fetchPriority='high'
                 sizes='(max-width: 760px) calc(100vw - 40px), 440px'
               />
+              {playback.canSkip && (
+                <span className='track-swipe-hint' aria-hidden='true'>
+                  <SkipBack size={19} />
+                  <SkipForward size={19} />
+                </span>
+              )}
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
               <span className='sound-bars' aria-hidden='true'>
                 <i />
@@ -866,6 +910,17 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           />
           {roomId && mode === 'host' && (
             <>
+              <div className='host-room-settings'>
+                <button type='button' className='discovery-host-trigger' aria-haspopup='dialog' onClick={() => editRoom(roomId)}>
+                  <Pencil size={19} aria-hidden='true' />
+                  <span>
+                    <small>Room name and description</small>
+                    <strong dir='auto'>{hostedProfile.profile?.name || 'Edit invitation'}</strong>
+                  </span>
+                  <ChevronRight size={19} aria-hidden='true' />
+                </button>
+                <NearbyControls key={roomId} nearby={session.nearbyHost} previewHost={session.previewHost} />
+              </div>
               <HostContributions key={roomId} />
               <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
             </>
@@ -883,7 +938,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           {roomId && mode === 'host' && (
             <>
               {sessionLink && hostIsAlone && <p className='room-track-search-hint'>Invite someone using the button above. They can join without an account.</p>}
-              <NearbyControls key={roomId} nearby={session.nearbyHost} port={session.socketRef.current} host />
 
               <div className='listener-list'>
                 <div className='list-row'>

@@ -22,6 +22,7 @@ import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
 import { createRoomContributions } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
 import { createArtistRoomActivity } from './artist-room-activity.mjs';
+import { createRoomPreviews } from './room-previews.mjs';
 import { createNearby } from './nearby.mjs';
 import { roomProfile } from './room-profile.mjs';
 import { sameRoomTrack } from './room-track.mjs';
@@ -151,9 +152,14 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     rooms,
     trustProxy: config.trustProxy,
     maxListeners: config.maxListenersPerRoom,
-    getPublicTrack: contributions.publicTrack
+    getPublicTrack: contributions.publicTrack,
+    onListingChange: roomId => previews.checkRoom(roomId)
   });
-  const nearbyExpiryTimer = setInterval(() => nearby.prune(), 1000);
+  const previews = createRoomPreviews({ rooms, nearby, getSocket: id => io.sockets.sockets.get(id), maxListeners: config.maxListenersPerRoom });
+  const nearbyExpiryTimer = setInterval(() => {
+    nearby.prune();
+    previews.prune();
+  }, 1000);
   nearbyExpiryTimer.unref?.();
   const artistRoomActivity = createArtistRoomActivity({
     rooms,
@@ -495,6 +501,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
     }
     nearby.register(socket);
+    previews.register(socket);
     // Transport pongs prove the background Host still has a live connection.
     // No position is requested; only an explicitly held coarse-area lease renews.
     socket.conn.on('packet', packet => {
@@ -827,6 +834,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         room.playerStateReceivedAt = 0;
         socket.to(socket.data.roomId).emit('player:state', null);
       }
+      if (!sameRoomTrack(room.track, nextTrack)) nearby.revokePreview(socket.data.roomId);
       room.track = nextTrack;
       nearby.changed(socket.data.roomId);
       socket.to(socket.data.roomId).emit('room:track', room.track);
@@ -916,7 +924,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       if (!room) return;
 
       touchHost(room);
+      const wasPlaying = Boolean(room.playerState?.playing);
       room.playerState = sanitizePlayerState(state);
+      if (wasPlaying !== Boolean(room.playerState?.playing)) nearby.changed(socket.data.roomId);
       room.playerStateReceivedAt = Date.now();
       socket.to(socket.data.roomId).emit('player:state', room.playerState);
     });
@@ -1301,6 +1311,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   }
 
   function leaveRoom(socket, disconnected = false) {
+    previews.detach(socket);
     clearSoloPresence(socket);
     const roomId = socket.data.roomId;
     const role = socket.data.role;
@@ -1412,6 +1423,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     },
     async close() {
       clearInterval(nearbyExpiryTimer);
+      previews.close();
       nearby.close();
       clearInterval(sweepTimer);
       clearTimeout(soloPresenceTimer);

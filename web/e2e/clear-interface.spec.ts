@@ -325,3 +325,46 @@ test('clear interface lets guests inspect releases without changing their listen
     await guestContext.close();
   }
 });
+
+for (const blocked of [false, true]) {
+  test(`wallet address stays private until requested and collection is reachable (clipboard blocked: ${blocked})`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(deny => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          async writeText(text: string) {
+            if (deny) throw new DOMException('Denied', 'NotAllowedError');
+            Reflect.set(window, '__copiedAddress', text);
+          }
+        }
+      });
+    }, blocked);
+    await page.goto('/artists?e2eArtist=happy');
+    await expect(page.locator('.wallet-pill-disconnect')).not.toBeVisible();
+    await page.locator('.wallet-pill-open').click();
+    const wallet = page.getByRole('dialog', { name: 'Your wallet' });
+    const address = wallet.locator('code').first();
+    await expect(address).not.toBeVisible();
+    await expect(wallet.getByText('Disconnect', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => Reflect.get(window, '__copiedAddress'))).toBeUndefined();
+    await wallet.getByRole('button', { name: 'Copy wallet address' }).click();
+    if (blocked) {
+      await expect(wallet.getByRole('status')).toHaveText('Select and copy the address below.');
+      await expect(address).toBeVisible();
+    } else {
+      await expect(wallet.getByRole('status')).toContainText('Copied');
+      await expect(address).not.toBeVisible();
+      await wallet.getByText('Address and network').click();
+      expect(await page.evaluate(() => Reflect.get(window, '__copiedAddress'))).toBe(await address.textContent());
+    }
+    await expect(address).toHaveText(/^0x[0-9a-f]{40}$/i);
+    expect(await wallet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(wallet).toHaveCount(0);
+    await page.locator('.wallet-pill-open').click();
+    await expect(address).not.toBeVisible();
+    await wallet.getByRole('button', { name: /Your collection/ }).click();
+    await expect(wallet).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Your collection', exact: true })).toBeFocused();
+  });
+}

@@ -18,6 +18,7 @@ export type NearbyState = {
   retryInSeconds?: number;
   hiddenRooms?: { roomId: string; title: string }[];
   revocationPending?: boolean;
+  held?: boolean;
   locationIssue?: 'host-unavailable';
 };
 type Source = { kind: 'device' } | { kind: 'manual'; cell: string } | { kind: 'worldwide' };
@@ -53,7 +54,7 @@ export class NearbySession {
   private desiredSource: Source | null = null;
   private permissionBlocked = false;
   private hostLocationFailed = false;
-  private searchVersion: 2 | 3 | 4 | 5 = 5;
+  private searchVersion: 2 | 3 | 4 | 5 | 6 = 6;
   private watchId: string | null = null;
   private watchSequence = 0;
   private backgrounded = false;
@@ -234,6 +235,9 @@ export class NearbySession {
       return;
     }
     this.backgrounded = true;
+    // The listing survives a short background interval, its preview does not.
+    // Re-enable preview publication only after the new visibility acknowledgement.
+    this.set({ ...this.state, held: true });
     ++this.revision;
     this.abort?.abort();
     clearTimeout(this.refresh);
@@ -254,13 +258,13 @@ export class NearbySession {
       update?.watchId !== this.watchId ||
       !safeNearbyReply(update.reply, false) ||
       !update.reply.ok ||
-      update.reply.schemaVersion !== 5
+      update.reply.schemaVersion < 5
     )
       return;
     this.acceptResults(update.reply, performance.now(), this.revision, this.leaseDeadline);
   };
   private acceptResults(reply: Extract<NearbySearchReply, { ok: true }>, requestedAt: number, rev: number, maxDeadline = Infinity) {
-    if (reply.schemaVersion === 5) {
+    if (reply.schemaVersion >= 5) {
       if (!reply.sequence || reply.sequence <= this.watchSequence) return false;
       this.watchSequence = reply.sequence;
     }
@@ -430,19 +434,20 @@ export class NearbySession {
         });
       if (!this.host) this.nextSearchAt = Date.now() + 10_000;
       const requestedAt = performance.now();
-      if (!this.host && this.searchVersion === 5) this.watchStarted = true;
-      let reply = this.host
-        ? await this.request('nearby:publish', area)
-        : await this.request('nearby:search', {
-            ...area,
-            schemaVersion: this.searchVersion,
-            ...(this.searchVersion === 5 ? { watchId: this.watchId! } : {})
-          } as import('../../../shared/nearby-v2.mjs').DiscoverySearchArea);
+      const query = () => {
+        if (this.searchVersion >= 5) this.watchStarted = true;
+        const version = this.searchVersion;
+        return this.request(
+          'nearby:search',
+          version === 5 || version === 6 ? { ...area, schemaVersion: version, watchId: this.watchId! } : { ...area, schemaVersion: version }
+        );
+      };
+      let reply = this.host ? await this.request('nearby:publish', area) : await query();
       // Negotiate once per session for older signaling releases. Never downgrade on denial or
       // transport failures, and retain the strict reply validator.
       while (!this.host && !reply.ok && reply.code === 'INVALID_AREA' && this.searchVersion > 2 && rev === this.revision && !signal.aborted) {
-        this.searchVersion = this.searchVersion === 5 ? 4 : this.searchVersion === 4 ? 3 : 2;
-        reply = await this.request('nearby:search', { ...area, schemaVersion: this.searchVersion });
+        this.searchVersion = this.searchVersion === 6 ? 5 : this.searchVersion === 5 ? 4 : this.searchVersion === 4 ? 3 : 2;
+        reply = await query();
       }
       if (signal.aborted || rev !== this.revision) return;
       if (!safeNearbyReply(reply, this.host)) throw new Error('UNAVAILABLE');

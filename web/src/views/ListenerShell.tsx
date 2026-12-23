@@ -74,17 +74,8 @@ export function ListenerShell() {
     navigateToView,
     openArtistStudio
   } = useNavigation();
-  const {
-    walletState,
-    activeEvmAddress,
-    activeIdentityAddress,
-    listenerEvmAddress,
-    ethRpcUrl,
-    expectedChainId,
-    disconnect: disconnectWallet,
-    productHostMode,
-    productHostStatus
-  } = useWalletContext();
+  const { walletState, activeEvmAddress, activeIdentityAddress, listenerEvmAddress, ethRpcUrl, expectedChainId, productHostMode, productHostStatus } =
+    useWalletContext();
   const [pendingJoin, setPendingJoin] = useState<{ to: string; alias: string; identity: typeof activeIdentityAddress } | null>(null);
   const search = useDiscoverySearch(lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms'));
   // Worldwide needs no location. Only the Room radar may start or renew
@@ -99,7 +90,7 @@ export function ListenerShell() {
   const featured = liveRooms.find(room => !room.unavailable);
   const { openWalletModal, pushNotice } = useUiFeedback();
   const { artistName } = useReleaseForm();
-  const { artistConsole, totalRoyaltyWei } = useArtistStudio();
+  const { artistConsole } = useArtistStudio();
 
   const catalogJourney = useRef(emptyCatalogJourney());
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
@@ -241,7 +232,10 @@ export function ListenerShell() {
     const creationSignal = session.beginRoomCreation();
     const onCreated =
       visibility.visibleNearby || visibility.worldwide
-        ? (roomId: string) => session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide)
+        ? (roomId: string) => {
+            session.previewHost.allow(visibility.previews ? roomId : '');
+            session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide);
+          }
         : undefined;
     const trackInfo = catalogTrackToTrackInfo(track);
     const isCurrentReadyTrack =
@@ -553,12 +547,9 @@ export function ListenerShell() {
                   artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
                   artistRuntimeAddress={artistConsole.artistRuntimeAddress}
                   artistReleaseCount={artistTracks.length}
-                  totalRoyaltyWei={totalRoyaltyWei}
-                  unlockedTrackCount={paidTracks.length}
-                  supportedArtistCount={supportedArtists.length}
                   supportedArtists={supportedArtists}
-                  nativePaymentSymbol={nativePaymentSymbol}
-                  unlockedTracks={paidTracks.map(track => ({
+                  paidTracks={paidTracks.map(track => ({
+                    accessVerified: catalogAccessByTrackId[track.id] === true,
                     id: track.id,
                     title: track.title,
                     artist: track.artist
@@ -618,7 +609,6 @@ export function ListenerShell() {
                   }
                   onOpenArtistStudio={openArtistStudio}
                   onShowWalletModal={() => openWalletModal('account')}
-                  onDisconnectWallet={disconnectWallet}
                 />
               )}
             </>

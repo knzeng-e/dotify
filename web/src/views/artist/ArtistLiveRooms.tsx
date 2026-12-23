@@ -38,7 +38,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
     []
   );
   const online = session.socketStatus === 'online';
-  const known = online && catalog.catalogIsAuthoritative && activity.snapshot !== null;
+  const live = online && catalog.catalogIsAuthoritative ? activity.snapshot : null;
   const rows = catalog.catalogIsAuthoritative ? artistLiveRooms(activity.snapshot?.rooms ?? [], tracks, runtime) : [];
   const currentVisit = rows.find(row => row.room.roomId === visit?.roomId);
   const targetRoomId = invitedRoomId || currentVisit?.room.roomId;
@@ -79,33 +79,37 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
     <section className='artist-live-panel' aria-labelledby='artist-live-title'>
       <div className='studio-section-head'>
         <div>
-          <span className='studio-next-label'>
-            <Radio size={14} aria-hidden='true' /> Happening now
-          </span>
-          <h2 id='artist-live-title'>Your music, live</h2>
+          <h2 id='artist-live-title'>
+            <Radio size={18} aria-hidden='true' /> Your music, live
+          </h2>
         </div>
-        <span className='artist-live-status' data-online={online}>
-          {known ? 'Updates every few seconds' : online ? 'Connecting…' : 'Connection interrupted'}
-        </span>
-      </div>
-      <div className='artist-live-metrics'>
-        <p>
-          <strong data-unavailable={!known}>{known ? activity.snapshot!.roomCount : 'Not available'}</strong>
-          <span>
-            <Radio size={16} /> rooms with your music
+        {live && (
+          <span className='artist-live-status' data-online={online}>
+            Live updates
           </span>
-        </p>
-        <p>
-          <strong data-unavailable={!known}>{known ? activity.snapshot!.connectedCount : 'Not available'}</strong>
-          <span>
-            <Users size={16} /> connected sessions
-          </span>
-        </p>
+        )}
       </div>
-      <p className='artist-live-explanation'>
-        Counts include every room with your music. Public rooms welcome you from anywhere; link-only rooms remain private. Connected sessions include hosts and
-        listeners, not unique people.
-      </p>
+      {live && (
+        <>
+          <div className='artist-live-metrics'>
+            <p>
+              <strong>{live.roomCount}</strong>
+              <span>
+                <Radio size={16} /> rooms with your music
+              </span>
+            </p>
+            <p>
+              <strong>{live.connectedCount}</strong>
+              <span>
+                <Users size={16} /> connected sessions
+              </span>
+            </p>
+          </div>
+          <p className='artist-live-explanation'>
+            Counts include hosts and listeners across all rooms. One person may connect more than once. Private rooms stay hidden.
+          </p>
+        </>
+      )}
       {activity.message && <p role='status'>{activity.message}</p>}
       {activity.needsSession && (
         <button type='button' className='secondary-action compact-action' disabled={activity.connecting} onClick={() => void activity.connect()}>
@@ -158,8 +162,12 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
       {!online ? (
         <p role='status'>Live updates are unavailable. Reconnecting…</p>
       ) : !catalog.catalogIsAuthoritative ? (
-        <p role='status'>Waiting for the verified catalog to match your releases.</p>
-      ) : !known ? null : !rows.length ? (
+        <p role='status'>Checking which rooms are playing your releases…</p>
+      ) : !live ? (
+        activity.message ? null : (
+          <p role='status'>Checking live rooms…</p>
+        )
+      ) : !rows.length ? (
         <div className='artist-live-empty'>
           <Headphones size={22} />
           <p>No public room with your music is open right now. You can still join a private room with an invitation.</p>

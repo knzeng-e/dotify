@@ -1,4 +1,4 @@
-import { Heart } from 'lucide-react';
+import { Bookmark } from 'lucide-react';
 import { useState } from 'react';
 import { isChosenDisplayName, sanitizeDisplayName } from '../features/identity/walletIdentity';
 import { useSessionContext } from '../app/providers';
@@ -10,7 +10,7 @@ export function ListeningProfile({ onFavorites }: { onFavorites: () => void }) {
   return (
     <div className='listening-profile'>
       <button className='secondary-action' type='button' onClick={onFavorites}>
-        <Heart size={18} />
+        <Bookmark size={18} />
         My favorites
       </button>
       <form
