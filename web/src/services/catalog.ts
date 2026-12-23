@@ -139,7 +139,13 @@ export async function fetchCatalog(
 
   try {
     response = await fetch(`${apiUrl}/api/catalog?${query}`, { headers, signal: controller?.signal, ...(options.fresh ? { cache: 'no-store' as const } : {}) });
-    if (response.status === 304 && cached) return cached.response;
+    if (response.status === 304 && cached) {
+      // The ETag covers the records, not the health of the indexer. A
+      // matching revision can be served during an outage.
+      const state = response.headers.get('x-catalog-state');
+      const meta = { ...cached.response.meta, state: isCatalogState(state) ? state : ('stale-cache' as const) };
+      return { ...cached.response, meta };
+    }
 
     const body = await parseResponseBody(response);
     if (!isCatalogResponse(body)) {
@@ -159,6 +165,7 @@ export async function fetchCatalog(
         const next = await fetch(`${apiUrl}/api/catalog?${query}`, { signal: controller?.signal, cache: 'no-store' });
         const page = await parseResponseBody(next);
         if (!next.ok || !isCatalogResponse(page)) throw new CatalogApiError('Catalog changed while refreshing; check again', 'CATALOG_REQUEST_FAILED');
+        if (body.meta.state === 'fresh' && page.meta.state !== 'fresh') body.meta.state = 'stale-cache';
         body.items.push(...page.items);
         body.pagination = page.pagination;
         cursor = page.pagination.nextCursor;
@@ -240,14 +247,17 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
+function isCatalogState(value: unknown): value is CatalogApiState {
+  return value === 'fresh' || value === 'stale-cache' || value === 'indexer-outage' || value === 'rpc-outage' || value === 'empty';
+}
+
 function isCatalogResponse(value: unknown): value is CatalogApiResponse {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as Partial<CatalogApiResponse>;
-  const states: CatalogApiState[] = ['fresh', 'stale-cache', 'indexer-outage', 'rpc-outage', 'empty'];
   return (
     Array.isArray(candidate.items) &&
     Array.isArray(candidate.artists) &&
     Boolean(candidate.pagination && typeof candidate.pagination.total === 'number') &&
-    Boolean(candidate.meta && states.includes(candidate.meta.state as CatalogApiState))
+    Boolean(candidate.meta && isCatalogState(candidate.meta.state))
   );
 }

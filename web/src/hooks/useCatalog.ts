@@ -388,6 +388,9 @@ export function useCatalog(deps: UseCatalogDeps) {
         : 'Loading registry catalog'
   );
   const [catalogIsAuthoritative, setCatalogIsAuthoritative] = useState(false);
+  // A fresh page can describe individual releases without proving the
+  // completeness needed by the Room attribution and payment checks.
+  const [freshTerms, setFreshTerms] = useState<true | ReadonlySet<string>>(() => new Set());
   const [selectedTrackId, setSelectedTrackId] = useState('');
   const [catalogAccessByTrackId, setCatalogAccessByTrackId] = useState<Record<string, boolean>>({});
   const [catalogPaidAccessByTrackId, setCatalogPaidAccessByTrackId] = useState<Record<string, boolean>>({});
@@ -440,31 +443,30 @@ export function useCatalog(deps: UseCatalogDeps) {
     activeViewRef.current = activeView;
   }, [activeView]);
 
-  useEffect(() => {
-    // Product CDM has one supported environment (DevNet/Paseo). Its asset is
-    // known at build time, and opening a room or catalog must not trigger an
-    // unrelated direct EVM RPC request just to rediscover the PAS label.
+  const assetRead = useRef<symbol | null>(null);
+  const refreshPaymentAsset = useCallback(async () => {
+    const revision = Symbol();
+    assetRead.current = revision;
+    // The Product preset already supplies the native unit. Never call an
+    // unrelated EVM RPC just to discover a label in the Host.
     if (runtimeAdapterConfig.kind === 'product-cdm') {
       setNativeRuntimePaymentAsset(DOTIFY_PRODUCT_DEVNET_NATIVE_RUNTIME_ASSET);
       return;
     }
-
-    let cancelled = false;
-
-    async function resolveNativeRuntimePaymentAsset() {
-      try {
-        const chain = await resolveEvmChain(ethRpcUrl);
-        if (!cancelled) setNativeRuntimePaymentAsset(nativeRuntimePaymentAssetFromChain(chain));
-      } catch {
-        if (!cancelled) setNativeRuntimePaymentAsset(DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET);
-      }
+    try {
+      const chain = await resolveEvmChain(ethRpcUrl);
+      if (assetRead.current === revision) setNativeRuntimePaymentAsset(nativeRuntimePaymentAssetFromChain(chain));
+    } catch {
+      if (assetRead.current === revision) setNativeRuntimePaymentAsset(DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET);
     }
-
-    void resolveNativeRuntimePaymentAsset();
-    return () => {
-      cancelled = true;
-    };
   }, [ethRpcUrl, runtimeAdapterConfig.kind]);
+
+  useEffect(() => {
+    void refreshPaymentAsset();
+    return () => {
+      assetRead.current = null;
+    };
+  }, [refreshPaymentAsset]);
 
   function internalSetFileHash(hash: `0x${string}` | '') {
     setFileHashState(hash);
@@ -1602,7 +1604,7 @@ export function useCatalog(deps: UseCatalogDeps) {
 
   // Read only the exact artist record after a write or an unexpected denial.
   // Never reselect another release (including one with the same audio hash).
-  async function refreshReleasePolicy(track: CatalogTrack): Promise<CatalogTrack[]> {
+  async function refreshReleasePolicy(track: CatalogTrack, inspection = false): Promise<CatalogTrack[]> {
     const attempt = Symbol();
     policyReads.current.set(track.id, attempt);
     const reader =
@@ -1617,7 +1619,12 @@ export function useCatalog(deps: UseCatalogDeps) {
     if (!verified) return [];
     const previous = currentTracks.current.find(item => item.id === track.id);
     if (!previous || previous.hash !== verified.hash || previous.artistAddress?.toLowerCase() !== verified.artistAddress?.toLowerCase()) return [];
-    if (sameReleasePolicy(previous, verified)) return [verified];
+    const unchanged = sameReleasePolicy(previous, verified);
+    // Inspecting an offer must not steal an active source. A conflicting
+    // policy on the current work stays unconfirmed until a playback check.
+    if (inspection && !unchanged && selectedTrackIdRef.current === track.id && (audioSourceRef.current || activeTrackSelectionRef.current?.pending)) return [];
+    if (usesCatalogApi) setFreshTerms(current => (current === true || current.has(verified.id) ? current : new Set([...current, verified.id])));
+    if (unchanged) return [verified];
     confirmedPolicies.current.set(track.id, verified);
     const release = releaseIdentityFromTrack(track);
     if (release) invalidatePreparedTrack({ contentHash: track.hash, release });
@@ -1669,6 +1676,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     }
 
     if (usesCatalogApi) {
+      setFreshTerms(new Set());
       if (allCatalogTracks.length === 0) setCatalogStatus('Loading registry catalog');
       try {
         const response = await fetchCatalog({ includeInactive: true, limit: 100, fresh: options.fresh, allPages: options.fresh });
@@ -1676,16 +1684,22 @@ export function useCatalog(deps: UseCatalogDeps) {
         // An edge may still serve the pre-write policy. Recheck only conflicts
         // until indexing catches up, leaving normal browsing at one request.
         const snapshot = new Map(confirmedPolicies.current);
-        const apiTracks = await reconcilePolicies(response.items.map(catalogApiReleaseToTrack), snapshot, runtimeReader);
+        const { tracks: apiTracks, unconfirmed } = await reconcilePolicies(response.items.map(catalogApiReleaseToTrack), snapshot, runtimeReader);
         if (superseded()) return [];
         for (const [index, track] of apiTracks.entries()) {
           const latest = confirmedPolicies.current.get(track.id);
           if (!latest) continue;
-          if (snapshot.get(track.id) !== latest) apiTracks[index] = withReleasePolicy(track, latest);
-          else confirmedPolicies.current.set(track.id, track);
+          if (snapshot.get(track.id) !== latest) {
+            apiTracks[index] = withReleasePolicy(track, latest);
+            unconfirmed.delete(track.id);
+          } else confirmedPolicies.current.set(track.id, track);
         }
         const usesApiResponse = response.meta.cacheAvailable || allCatalogTracks.length === 0;
         const allTracks = usesApiResponse ? apiTracks : currentTracks.current;
+        const freshPage = usesApiResponse && response.meta.state === 'fresh';
+        setFreshTerms(
+          freshPage ? (unconfirmed.size ? new Set(apiTracks.filter(track => !unconfirmed.has(track.id)).map(track => track.id)) : true) : new Set()
+        );
         return commitCatalog(
           allTracks,
           preferredTrackHash,
@@ -1923,6 +1937,14 @@ export function useCatalog(deps: UseCatalogDeps) {
     allCatalogTracks,
     catalogStatus,
     catalogIsAuthoritative,
+    freshTerms: usesCatalogApi ? freshTerms : (true as const),
+    // Read only this release. A full catalog refresh can reselect the first
+    // available track if the playing release disappears in the meantime.
+    inspectTerms: (track: CatalogTrack) =>
+      Promise.all([
+        track.accessMode === 'classic' && nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? refreshPaymentAsset() : undefined,
+        usesCatalogApi ? refreshReleasePolicy(track, true) : undefined
+      ]),
     selectedTrackId,
     setSelectedTrackId,
     catalogAccessByTrackId,

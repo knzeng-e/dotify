@@ -2,7 +2,20 @@
 
 Status: W19 is available by default in Web and Product builds. V4 supplies room identity, stable host choices and authenticated artist activity. The October 18 v5 live-presence follow-up below is published in Product 0.1.55 and signaling release 36. Physical native-location and background validation remain open. Hosts explicitly choose publication. W18 v1 is inert historical scaffolding.
 
-Last reviewed: 2026-10-19. The newest amendment governs room visibility, public presence and artist activity; older dated sections are historical where they conflict.
+## Lagon listener search
+
+In the Le fil client candidate, opening Music, an artist or the player does
+not initiate or renew a Nearby location read, even after a previous grant.
+Worldwide remains independent of location. Only opening Rooms starts or
+resumes the listener's Nearby search under the current permission rules.
+A still-valid result can remain visible on Music until its original expiry.
+Refusing location leaves direct links and Worldwide available.
+
+Host publication follows the separate, explicit visibility choice below.
+Browsing never changes that choice. A host who already opted into Nearby
+can still have an active publication while listening elsewhere.
+The app-entry permission prompt described in earlier releases is historical
+for this candidate. Device acceptance is tracked in [Lagon](../backlog/lagon.md).
 
 ## Live invitations and background continuity, 2026-10-18
 

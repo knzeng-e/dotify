@@ -90,11 +90,50 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   overflow-wrap: anywhere;
 }
 .library-close { position: absolute; top: .65rem; right: .65rem; }
-.modal-card.track-options { text-align: center; display: block; }
+.modal-card.track-options {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.track-options .library-close { z-index: 1; background: var(--lagon-panel); }
+.track-options .options-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: .375rem;
+}
+.track-options .options-identity { overflow-wrap: anywhere; }
+@media (max-height: 740px) {
+  .track-options .options-identity {
+    display: grid;
+    grid-template-columns: clamp(3.25rem, 12vh, 5rem) minmax(0, 1fr);
+    gap: .75rem;
+    align-items: center;
+    text-align: left;
+    padding-right: 2.25rem;
+  }
+  .track-options .options-identity .options-art { width: 100%; }
+  .track-options .options-identity h2 { margin: 0 0 .2rem; font-size: 1.15rem; }
+}
 .track-options h2 { margin: 1rem 0 .25rem; letter-spacing: -.025em; }
 .track-options .options-art { width: min(50%,10rem); aspect-ratio: 1; border-radius: 14px; object-fit: cover; margin: auto; }
 .track-options .primary-action { width: 100%; margin: .625rem 0; }
 .track-options .options-about { display: inline-flex; }
+.track-options .options-terms {
+  display: grid;
+  margin: .8rem auto .25rem;
+  justify-items: center;
+  color: var(--lagon-mint);
+}
+.track-options .options-terms button { text-decoration: underline; text-underline-offset: .2rem; }
+.track-options .listening-now-playing { text-align: left; }
+.listening-sheet.room-release-sheet {
+  height: auto;
+  max-height: calc(var(--form-viewport-height, 100dvh) - 2rem);
+}
+.room-release-sheet .favorite-action { padding-inline: .6rem; }
 .modal-card.track-options p { margin: 0; }
 .options-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
 .track-options .options-actions button {
@@ -142,23 +181,6 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
 @media (min-width: 1024px) and (min-height: 640px) {
   .player-track-heading .favorite-action { width: 7rem; }
   .player-track-heading .favorite-action > span { display: inline; }
-}
-/* In the compact Room, share two text rows with the existing info and tip
-   actions. The final auto column collapses while the chat keyboard is open. */
-@media (max-width: 768px), (max-height: 639px) {
-  html[data-dotify-preview='lagon'] .player-room-mode .track-copy:has(.room-release-details-trigger):has(.favorite-action) {
-    grid-template-columns: minmax(0, 1fr) var(--touch-target) 44px auto;
-    column-gap: 0;
-  }
-  .player-room-mode .track-copy:has(.favorite-action) .room-release-details-trigger > svg { transform: none; }
-  .player-room-mode .player-track-heading .favorite-action {
-    grid-column: 3;
-    grid-row: 1 / 3;
-  }
-  .player-room-mode .track-copy:has(.room-release-details-trigger):has(.favorite-action) .track-attribution .contribution-action {
-    grid-column: 4;
-    padding-inline: .5rem;
-  }
 }
 .player-dock-track:has(.favorite-action) {
   container: favorite-dock / inline-size;

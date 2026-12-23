@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
 
+test('room arrival from Music focuses the code and returns to Join by link on Escape', async ({ page }) => {
+  await page.goto('/?e2eRoom=public');
+  const join = page.getByRole('button', { name: 'Join by link', exact: true });
+  await join.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Join a room' });
+  await expect(dialog.getByLabel('Room code or link')).toBeFocused();
+  await page.keyboard.type('ABC');
+  await expect(dialog.getByLabel('Room code or link')).toHaveValue('ABC');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(join).toBeFocused();
+});
+
 for (const width of [390, 1440]) {
   test(`room arrival puts joining and hosting within reach at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });

@@ -1,3 +1,5 @@
+import { listeningTerms } from '../features/catalog/listeningTerms';
+import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET } from '../features/payments/paymentModel';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { TrackOptionsDialog } from '../components/TrackOptionsDialog';
 import { DiscoverySearch, useDiscoverySearch } from '../components/DiscoverySearch';
@@ -6,6 +8,7 @@ import { isManagedAudioUrl } from '../features/catalog/streamingMediaSource';
 import { lagonEnabled } from '../app/lagon';
 import { liveRoomSummaries } from '../features/rooms/roomDiscoveryPresentation';
 import { useRoomDiscovery } from '../features/rooms/useRoomDiscovery';
+import { useRoomArrival } from '../features/rooms/useRoomArrival';
 import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // Listener shell - the full listener-facing render tree (top bar, nav rail,
 // page views, player dock, room modals) plus the listener-only UI state and
@@ -13,8 +16,8 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // stack, so App.tsx renders it with no props. The artist portal is the other
 // shell (see ArtistPortalView); App switches between the two.
 
-import { Link as LinkIcon, Plus, Radio, Search } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link as LinkIcon, Plus, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
 import { AuraBackground } from '../components/AuraBackground';
@@ -45,7 +48,7 @@ import { isProductionReadinessPanelEnabled } from '../features/observability/pro
 import { requiresExplicitProductRoomEntry, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { roomInvitationCode } from '../features/rooms/roomInvitation';
-import { getInitialRoomCode } from '../features/rooms/roomState';
+import { getInitialRoomCode, roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
 import { deriveSupportSummary } from '../features/wallet/supportSummary';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
@@ -84,7 +87,11 @@ export function ListenerShell() {
   } = useWalletContext();
   const [pendingJoin, setPendingJoin] = useState<{ to: string; alias: string; identity: typeof activeIdentityAddress } | null>(null);
   const search = useDiscoverySearch(lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms'));
-  const passive = Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
+  // Worldwide needs no location. Only the Room radar may start or renew
+  // a Nearby scan. An explicit host visibility choice has its own session.
+  const passive = lagonEnabled
+    ? activeView !== 'rooms' || !!publicArtistName
+    : Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
   const discovery = useRoomDiscovery(session.socketRef.current, lagonEnabled || !passive, passive);
   const liveRooms = liveRoomSummaries(discovery.rooms.filter(room => room.roomId !== session.roomId));
   const [switchRoom, setSwitchRoom] = useState<(RoomSwitch & { identity: typeof activeIdentityAddress }) | null>(null);
@@ -103,8 +110,10 @@ export function ListenerShell() {
   const options = optionsId ? catalog.catalogTracks.find(track => track.id === optionsId) : undefined;
   // A removed release must not reopen an old sheet if it reappears later.
   if (optionsId !== null && !options) setOptionsId(null);
-  const showOptions = (track: CatalogTrack) => setOptionsId(track.id);
-  const [inspectedRoomTrack, setInspectedRoomTrack] = useState<CatalogTrack | null>(null);
+  const showOptions = useCallback((track: CatalogTrack) => setOptionsId(track.id), []);
+  const [inspectedRoomId, setInspectedRoomId] = useState<string | null>(null);
+  const inspectedRoomTrack = inspectedRoomId ? catalog.catalogTracks.find(track => track.id === inspectedRoomId) : undefined;
+  if (inspectedRoomId !== null && !inspectedRoomTrack) setInspectedRoomId(null);
   const pendingSoloTrackRef = useRef<CatalogTrack | null>(null);
 
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
@@ -130,6 +139,18 @@ export function ListenerShell() {
     (import.meta.env.VITE_E2E_READINESS_PANEL === 'true' && new URLSearchParams(window.location.search).get('e2eReadiness') === 'true');
   const connectedWallet = walletState.status === 'connected' ? walletState.wallet : null;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
+  const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
+  const { catalogTracks, catalogAccessByTrackId, freshTerms } = catalog;
+  const terms = useMemo(
+    () =>
+      Object.fromEntries(
+        catalogTracks.map(track => [
+          track.id,
+          listeningTerms(track, catalogAccessByTrackId, verifiedSymbol, freshTerms === true || freshTerms.has(track.id), isRoomGuest)
+        ])
+      ),
+    [catalogTracks, catalogAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
+  );
 
   useEffect(() => {
     session.setSoloListeningTrack(soloTrackHash);
@@ -178,14 +199,29 @@ export function ListenerShell() {
     [setPublicArtistName, openTrack]
   );
 
-  function handleInspectTrack(track: CatalogTrack) {
-    if (isRoomGuest) setInspectedRoomTrack(track);
-    else if (lagonEnabled && roomId) showOptions(track);
-    else openTrack(track);
-  }
+  const inspectRelease = useCallback(
+    (track: CatalogTrack) => {
+      if (isRoomGuest) setInspectedRoomId(track.id);
+      else showOptions(track);
+    },
+    [isRoomGuest, showOptions]
+  );
+
+  // Selecting a first release may use the existing idle player. Discovery
+  // must never retire an active or paused source just to explain a lock.
+  const listening = Boolean(catalog.audioSource || catalog.trackSelectionPending || catalog.audioSourcePending);
+  const handleInspectTrack = useCallback(
+    (track: CatalogTrack) => {
+      const action = terms[track.id];
+      if (!action) return;
+      if (isRoomGuest || (lagonEnabled && (roomId || action.status !== 'known' || (listening && !action.canPlay)))) inspectRelease(track);
+      else openTrack(track);
+    },
+    [isRoomGuest, roomId, terms, listening, inspectRelease, openTrack]
+  );
 
   useEffect(() => {
-    if (!isRoomGuest) setInspectedRoomTrack(null);
+    if (!isRoomGuest) setInspectedRoomId(null);
   }, [isRoomGuest]);
 
   // Wait for room cleanup to restore local transport before consuming an
@@ -197,10 +233,6 @@ export function ListenerShell() {
     pendingSoloTrackRef.current = null;
     handlePlayTrack(pendingTrack);
   }, [roomId, session.mode, handlePlayTrack]);
-
-  function handleOpenArtistProfile(name: string, trackId?: string) {
-    openArtistProfile(name, trackId);
-  }
 
   // Opens the room after the user has confirmed their display name in the modal.
   // Access model v2: rooms always carry the full track; a host who cannot play
@@ -334,6 +366,7 @@ export function ListenerShell() {
   const navItems = NAV_ITEMS.map(item => ({ ...item, onSelect: () => handleNavSelect(item.view) }));
   const roomFocused = activeView === 'player' && Boolean(session.roomId) && !publicArtistName;
   const roomShellRef = useRoomViewport(roomFocused);
+  useRoomArrival(roomShellRef, lagonEnabled && roomFocused, session);
 
   return (
     <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
@@ -350,19 +383,12 @@ export function ListenerShell() {
               <Search size={18} aria-hidden='true' />
               <span>Search</span>
             </button>
-            {activeView === 'listen' &&
-              (featured || roomId) &&
-              (roomId ? (
-                <button type='button' aria-label='My room' onClick={() => navigateToView('player')}>
-                  <Radio size={18} aria-hidden='true' />
-                  <span>My room</span>
-                </button>
-              ) : (
-                <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
-                  <Plus size={18} aria-hidden='true' />
-                  <span>Open a room</span>
-                </button>
-              ))}
+            {activeView === 'listen' && featured && !roomId && (
+              <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
+                <Plus size={18} aria-hidden='true' />
+                <span>Open a room</span>
+              </button>
+            )}
           </div>
         )}
       </TopBar>
@@ -370,9 +396,10 @@ export function ListenerShell() {
         <DiscoverySearch
           rooms={liveRooms}
           tracks={catalog.catalogTracks}
+          terms={terms}
           onJoin={handleJoinRoomRequest}
           onTrack={showOptions}
-          onArtist={handleOpenArtistProfile}
+          onArtist={openArtistProfile}
           onClose={() => search.setOpen(false)}
         />
       )}
@@ -385,12 +412,14 @@ export function ListenerShell() {
           rooms={liveRooms}
           guest={isRoomGuest}
           inRoom={!!roomId}
-          access={options.active !== false && (options.accessMode === 'free' || catalog.catalogAccessByTrackId[options.id] === true)}
+          terms={terms[options.id]}
+          listening={listening}
+          onRefresh={() => catalog.inspectTerms(options)}
           symbol={nativePaymentSymbol}
           onClose={() => setOptionsId(null)}
           onListen={() => {
             setOptionsId(null);
-            if (isRoomGuest) setInspectedRoomTrack(options);
+            if (isRoomGuest) setInspectedRoomId(options.id);
             else handlePlayTrack(options);
           }}
           onRoom={() => {
@@ -406,11 +435,11 @@ export function ListenerShell() {
       {inspectedRoomTrack && isRoomGuest && (
         <RoomReleaseDialog
           track={inspectedRoomTrack}
-          hostName={session.hostName}
-          nativePaymentSymbol={nativePaymentSymbol}
-          onClose={() => setInspectedRoomTrack(null)}
+          hostName={roomHostDisplayName(session.hostName)}
+          terms={terms[inspectedRoomTrack.id]}
+          onClose={() => setInspectedRoomId(null)}
           onLeaveAndOpen={() => {
-            setInspectedRoomTrack(null);
+            setInspectedRoomId(null);
             requestRoomExit({
               onConfirm: () => {
                 pendingSoloTrackRef.current = inspectedRoomTrack;
@@ -445,14 +474,14 @@ export function ListenerShell() {
               artistTrackId={artistTrackId}
               catalogTracks={catalog.catalogTracks}
               openRooms={liveRooms}
-              catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+              terms={terms}
               nativePaymentSymbol={nativePaymentSymbol}
               onBack={closeArtistProfile}
               backLabel={artistReturnLabel}
-              onOpenTrack={handleInspectTrack}
+              roomHost={isRoomGuest ? roomHostDisplayName(session.hostName) : null}
+              onOpenTrack={pilotEnabled ? handleInspectTrack : inspectRelease}
               onPlayTrack={handlePlayTrack}
               onTrackIntent={catalog.prefetchTrackAudio}
-              roomGuest={isRoomGuest}
               inRoom={!!roomId}
               onOpenArtistRoom={handleOpenArtistRoom}
               onJoinRoom={handleJoinRoomFromProfile}
@@ -462,7 +491,20 @@ export function ListenerShell() {
               {activeView === 'listen' && (
                 <ListenView
                   onOptions={showOptions}
-                  currentRoomId={session.roomId || undefined}
+                  currentRoom={
+                    roomId
+                      ? {
+                          id: roomId,
+                          track: catalog.trackInfo,
+                          host: isRoomGuest ? roomHostDisplayName(session.hostName) : null,
+                          hosting: !isRoomGuest,
+                          people: session.socketStatus === 'online' ? roomPresenceCount(session.listenerCount, true) : null
+                        }
+                      : undefined
+                  }
+                  onJoinByLink={showJoinRoom}
+                  worldwide={discovery.worldwide.state.phase}
+                  locationDenied={discovery.locationDenied}
                   joining={session.sessionAction === 'joining'}
                   recentTrackIds={playback.recentTrackIds}
                   onClearRecent={playback.clearRecentPlays}
@@ -471,20 +513,20 @@ export function ListenerShell() {
                   openRooms={liveRooms}
                   journey={catalogJourney}
                   selectedTrackId={catalog.trackInfo ? catalog.selectedTrackId : ''}
-                  catalogAccessByTrackId={catalog.catalogAccessByTrackId}
+                  terms={terms}
                   nativePaymentSymbol={nativePaymentSymbol}
                   onOpenTrack={handleInspectTrack}
                   onPlayTrack={handlePlayTrack}
                   onTrackIntent={catalog.prefetchTrackAudio}
                   roomGuest={isRoomGuest}
-                  onOpenArtist={handleOpenArtistProfile}
+                  onOpenArtist={openArtistProfile}
                   onJoinRoom={handleJoinRoomRequest}
                   onBrowseRooms={() => handleNavSelect('rooms')}
                   onStartRoom={showCreateRoom}
                 />
               )}
 
-              {activeView === 'player' && <PlayerView onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
+              {activeView === 'player' && <PlayerView terms={terms} onShowCreateModal={() => showCreateRoom()} onShowJoinModal={showJoinRoom} />}
 
               {activeView === 'rooms' && (
                 <RoomsView
@@ -582,7 +624,7 @@ export function ListenerShell() {
             </>
           )}
 
-          {session.sessionLink && (
+          {!lagonEnabled && session.sessionLink && (
             <button hidden={roomFocused} className='floating-link' type='button' aria-label='Return to your room' onClick={() => navigateToView('player')}>
               <LinkIcon size={15} />
               {session.roomId}

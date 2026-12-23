@@ -64,8 +64,13 @@ export function RoomViewSwitcher({
             ) : (
               <>
                 <Users size={18} aria-hidden='true' />
-                <span className='sr-only'>{online ? 'People · ' : 'People'}</span>
-                {online && <span className='room-people-count'>{people}</span>}
+                <span className='sr-only'>People</span>
+                {online && (
+                  <span className='room-people-count'>
+                    <span aria-hidden='true'> · </span>
+                    {people}
+                  </span>
+                )}
               </>
             )}
           </button>

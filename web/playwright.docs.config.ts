@@ -26,9 +26,10 @@ export default defineConfig({
         VITE_DOTIFY_API_URL: '',
         VITE_DOTIFY_HOST_MODE: 'off',
         VITE_SIGNAL_URL: 'http://127.0.0.1:8796',
-        VITE_DOTIFY_NEARBY: 'on',
+        VITE_DOTIFY_NEARBY: 'on'
       }
     }
   ],
-  use: { ...base.use, actionTimeout: 10_000, baseURL: 'http://127.0.0.1:5340', viewport: { width: 1440, height: 1000 } }
+  // Use full Chromium for the local WebRTC peers, including in headless mode.
+  use: { ...base.use, channel: 'chromium', actionTimeout: 10_000, baseURL: 'http://127.0.0.1:5340', viewport: { width: 1440, height: 1000 } }
 });

@@ -73,7 +73,7 @@ export function RoomReactions({ selfId }: { selfId: string | undefined }) {
             </span>
           </>
         ) : (
-          <span className='room-reaction-quiet'>{connected ? 'Feel this track?' : 'Reconnecting'}</span>
+          <span className='room-reaction-quiet'>{connected ? 'React in room' : 'Reconnecting'}</span>
         )}
       </div>
       <div className='room-reaction-trail' aria-hidden='true'>

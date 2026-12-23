@@ -20,12 +20,14 @@ export function ReleaseDetailsDialog({
   track,
   nativePaymentSymbol,
   onClose,
+  termsKnown,
   roomContext = false,
   onOpenArtist
 }: {
   track: CatalogTrack | TrackInfo;
   nativePaymentSymbol: string;
   onClose: () => void;
+  termsKnown: boolean;
   roomContext?: boolean;
   onOpenArtist?: () => void;
 }) {
@@ -40,8 +42,9 @@ export function ReleaseDetailsDialog({
   const editorial = manifest?.editorial ?? null;
   const story = track.description || manifest?.track.description;
   const duration = durationLabel(manifest?.track.durationSeconds ?? track.duration);
-  const access =
-    release?.active === false
+  const access = !termsKnown
+    ? 'Listening terms not confirmed'
+    : release?.active === false
       ? 'Release unavailable'
       : track.accessMode === 'classic'
         ? pilotEnabled
@@ -136,9 +139,9 @@ export function ReleaseDetailsDialog({
           {roomContext && (
             <p className='release-metadata-status'>
               You’re still listening in the room.{' '}
-              {release
+              {release && termsKnown
                 ? 'Explore without interrupting the music.'
-                : 'These track details were shared by the host; a matching catalog release is not available.'}
+                : 'The host shared these details. The artist’s solo listening terms could not be confirmed.'}
             </p>
           )}
 
@@ -198,20 +201,18 @@ export function ReleaseDetailsDialog({
               Loading the artist’s release details…
             </p>
           )}
-          {metadataState === 'unavailable' && track.metadataRef && (
-            <p className='release-metadata-status'>Additional release details could not load. The listening price and access conditions are still available.</p>
-          )}
+          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>Additional release details could not load.</p>}
 
           <details className='release-listening-section'>
             <summary>Listening &amp; support</summary>
             <div className='release-listening-content'>
               <p className='release-access-summary'>
-                {track.accessMode === 'classic' && release?.active !== false ? (
+                {termsKnown && track.accessMode === 'classic' && release?.active !== false ? (
                   <Coins size={18} aria-hidden='true' />
                 ) : (
                   <ShieldCheck size={18} aria-hidden='true' />
                 )}
-                <span className='sr-only'>{track.accessMode === 'classic' ? 'Listening price: ' : 'Listening access: '}</span>
+                <span className='sr-only'>{termsKnown && track.accessMode === 'classic' ? 'Listening price: ' : 'Listening access: '}</span>
                 <span>{access}</span>
               </p>
               <dl className='transaction-facts'>
@@ -225,7 +226,7 @@ export function ReleaseDetailsDialog({
                 </div>
               </dl>
               <p>Listening access does not transfer copyright or permission to redistribute the recording.</p>
-              {track.accessMode === 'classic' && (
+              {termsKnown && track.accessMode === 'classic' && (
                 <div>
                   <h4>Where an access payment goes</h4>
                   {release && release.royaltySplits.length ? (

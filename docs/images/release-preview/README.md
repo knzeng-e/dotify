@@ -1,4 +1,4 @@
-# Current interface captures
+# Lagon interface captures
 
 The root README and public project page use this gallery. It replaces the old
 README images; historical screenshots referenced by dated design/evidence
@@ -11,14 +11,18 @@ local, synthetic releases by **Mina**, generated cover artwork and six local
 browser sessions across three concurrently open rooms. Two rooms opt into
 Worldwide discovery; one opts into Nearby. Their connected counts are 2, 3 and 1,
 including hosts. The real local signaling server carries room/chat and presence
-flow. The gallery is a visual introduction, not evidence of live attendance,
-payments, physical audibility or native Product support.
+flow. Before taking the room screenshots, the recipe waits for a live,
+unmuted audio track on the guest and checks that both views still show
+*Riverlight*. The gallery illustrates a Web build under review. It does
+not establish live attendance, payments, audibility or native Product support.
 
 No real wallet, participant, source key, external catalog, location service or
 upload is used. The displayed location is a browser-emulated test fix. The
 documentation server supplies synthetic registry reads for those three releases
 so discovery uses their covers through the normal metadata path. It rejects
-unknown reads and has no signer. No verified artist-presence badge is fabricated.
+unknown reads and has no signer. The browser fixture answers only the Paseo
+chain ID request locally to exercise the currency label. It blocks all other
+external requests. No artist has announced a verified visit.
 
 | File                 | Surface                                                                                                      |
 | -------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -27,6 +31,7 @@ unknown reads and has no signer. No verified artist-presence badge is fabricated
 | `room-desktop.jpg`   | Guest's shared player and conversation.                                                                      |
 | `room-mobile.jpg`    | The same guest room at a 390 × 844 browser viewport.                                                         |
 | `artist-desktop.jpg` | Artist studio's Releases view.                                                                               |
+| `rights-desktop.jpg` | The same Free release in Rights & support. No change or payment was submitted.                                |
 
 `capture.json.source` identifies the committed checkout containing both the
 application and the capture recipe used to produce the gallery.
@@ -54,7 +59,8 @@ npx playwright install chromium
 npx playwright test --config playwright.docs.config.ts
 ```
 
-The dedicated configuration starts local Vite/signaling at ports 5340/8796 and
+The dedicated configuration uses full Chromium in headless mode for WebRTC.
+It starts local Vite/signaling at ports 5340/8796 and
 uses existing browser adapters plus a documentation-only registry fixture.
 External HTTP requests are blocked by the capture contexts. The recipe is excluded from the ordinary browser suite and
 does not introduce a production feature flag or change application code.

@@ -3,8 +3,11 @@ import AxeBuilder from '@axe-core/playwright';
 
 const fix = { latitude: 0.392, longitude: 9.454, accuracy: 100 };
 const title = 'E2E Protected Room Track';
-async function openHost(context: BrowserContext, visibility?: 'Nearby' | 'Everyone', capture: 'synthetic' | 'web-audio' = 'synthetic') {
-  const host = await context.newPage();
+async function openHost(context: BrowserContext, visibility?: 'Nearby' | 'Everyone') {
+  return startHosting(await context.newPage(), visibility, 'synthetic');
+}
+
+async function startHosting(host: Page, visibility: 'Nearby' | 'Everyone' | undefined, capture: 'synthetic' | 'web-audio') {
   await host.goto(`/?e2eRoom=protected-authorized&e2eSync=on&e2eAutoplay=on&e2eCapture=${capture}`);
   await host.getByRole('button', { name: 'Open a room' }).click();
   await host.getByRole('button', { name: `Select ${title}` }).click();
@@ -38,19 +41,42 @@ async function planetVisuals(room: Locator) {
 
 test('automatic radar finds a later nearby publication, then joins real guest audio without keys', async ({ browser }, testInfo) => {
   test.setTimeout(90_000);
-  const hostContext = await browser.newContext({ permissions: ['geolocation'], geolocation: fix });
+  const hostContext = await browser.newContext({ geolocation: fix });
   const guestContext = await browser.newContext({
-    permissions: ['geolocation'],
     geolocation: { ...fix, latitude: 0.395 },
     viewport: { width: 390, height: 844 }
   });
   const packets: string[] = [];
   try {
+    // Scope the fake location grant to this origin. A permissions allowlist also
+    // denies unrelated Chromium defaults and can leave local ICE on a VPN-only
+    // route. Neither listener needs to capture a microphone.
+    const host = await hostContext.newPage();
+    const guest = await guestContext.newPage();
+    for (const page of [host, guest]) {
+      const cdp = await page.context().newCDPSession(page);
+      const {
+        targetInfo: { browserContextId }
+      } = await cdp.send('Target.getTargetInfo');
+      if (!browserContextId || !testInfo.project.use.baseURL) throw new Error('The test needs an isolated Chromium context.');
+      await cdp.send('Browser.setPermission', {
+        browserContextId,
+        permission: { name: 'geolocation' },
+        setting: 'granted',
+        origin: testInfo.project.use.baseURL
+      });
+      await page.addInitScript(() => {
+        Reflect.set(window, 'askedForMedia', false);
+        navigator.mediaDevices.getUserMedia = async () => {
+          Reflect.set(window, 'askedForMedia', true);
+          throw new Error('Room listening must never request a capture device.');
+        };
+      });
+    }
     // Exercise the ordinary Web Audio capture path, not the near-silent
     // negotiation-only oscillator. The protected source is still synthetic.
-    const host = await openHost(hostContext, undefined, 'web-audio');
+    await startHosting(host, undefined, 'web-audio');
     await expect(host.getByRole('region', { name: 'Room visibility' })).toContainText('Link only');
-    const guest = await guestContext.newPage();
     guest.on('websocket', socket =>
       socket.on('framesent', frame => {
         if (String(frame.payload).includes('nearby:')) packets.push(String(frame.payload));
@@ -61,9 +87,11 @@ test('automatic radar finds a later nearby publication, then joins real guest au
       if (body?.includes('nearby:')) packets.push(body);
     });
     await guest.goto('/?e2eRoom=listener');
-    // App startup begins discovery even before Rooms is opened.
-    await expect.poll(() => packets.some(packet => packet.includes('"cell"'))).toBe(true);
+    // Even a granted browser must wait for Rooms before acquiring an area.
+    await expect.poll(() => packets.some(packet => packet.includes('worldwide'))).toBe(true);
+    expect(packets.some(packet => packet.includes('"cell"'))).toBe(false);
     const radar = await rooms(guest);
+    await expect.poll(() => packets.some(packet => packet.includes('"cell"'))).toBe(true);
     await expect(radar.getByRole('heading', { name: title })).toHaveCount(0);
     await expect(radar.getByText('Explore a city')).toHaveCount(0);
     await editVisibility(host, 'Nearby');
@@ -72,7 +100,9 @@ test('automatic radar finds a later nearby publication, then joins real guest au
     await expect(radar.getByRole('heading', { name: title })).toBeVisible({ timeout: 3000 });
     await expect(radar.locator('.discovery-distance')).toHaveText('≈ 0-5 km');
     await guest.getByRole('button', { name: 'Music', exact: true }).click();
-    await expect(guest.locator('.home-room-card')).toContainText('Radar host');
+    await expect(guest.locator('.lagon-hero')).toContainText('Radar host');
+    await expect(guest.locator('.lagon-hero')).toContainText('Nearby');
+    await expect(guest.locator('.home-room-card')).toHaveCount(0);
     await guest.getByRole('button', { name: 'All rooms', exact: true }).click();
     expect((await new AxeBuilder({ page: guest }).include('.room-radar').analyze()).violations).toEqual([]);
     await guest.screenshot({ path: testInfo.outputPath('radar-mobile.png'), fullPage: true });
@@ -157,6 +187,7 @@ test('automatic radar finds a later nearby publication, then joins real guest au
       await meter.evaluate(probe => probe.dispose());
       await meter.dispose();
     }
+    for (const page of [host, guest]) expect(await page.evaluate(() => Reflect.get(window, 'askedForMedia'))).toBe(false);
     expect(packets.join('\n')).not.toMatch(/latitude|longitude|accuracy|0\.392|9\.454|wallet|areaCells/);
     expect(await guest.evaluate(() => JSON.stringify([Object.values(localStorage), Object.values(sessionStorage)]))).not.toMatch(/n2:|0\.395|9\.454/);
     await host.evaluate(() => {
@@ -335,6 +366,12 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     const guest = await guestContext.newPage();
     await guest.goto('/?e2eRoom=listener');
     await expect(guest.locator('.home-room-card:enabled')).toHaveCount(2);
+    // Hover applies to the stable strip only when there are multiple invitations.
+    const card = guest.locator('.home-room-card').first();
+    await card.hover();
+    await expect(card.locator('.home-room-enter')).toHaveCSS('opacity', '1');
+    await expect(card.locator('.home-room-art img')).toHaveCSS('transform', /matrix\(1\.055,/);
+    await guest.screenshot({ path: testInfo.outputPath('live-hover.png') });
     await guest.getByRole('button', { name: 'All rooms', exact: true }).click();
     await guest.getByRole('button', { name: 'Join by link', exact: true }).click();
     await guest.getByLabel('Room code or link').fill(hostRoomCode);
@@ -489,13 +526,9 @@ test('room identity and reversible Hide update live without another scan', async
     await observer.getByRole('button', { name: 'Music', exact: true }).click();
     await expect(observer.locator('.lagon-hero h1')).toHaveText('Escale à Libreville');
     await expect(observer.locator('.lagon-hero')).toContainText('Découvertes et discussion');
-    const card = observer.locator('.home-room-card').filter({ hasText: 'Escale à Libreville' });
-    await expect(card).toBeEnabled();
+    await expect(observer.locator('.home-room-card')).toHaveCount(0);
+    await expect(observer.getByRole('button', { name: 'Join the room' })).toHaveAccessibleDescription('Escale à Libreville');
     await observer.setViewportSize({ width: 1440, height: 900 });
-    await card.hover();
-    await expect(card.locator('.home-room-enter')).toHaveCSS('opacity', '1');
-    await expect(card.locator('.home-room-art img')).toHaveCSS('transform', /matrix\(1\.055,/);
-    await observer.screenshot({ path: info.outputPath('live-hover.png') });
     await observer.getByRole('button', { name: 'All rooms', exact: true }).click();
     await host.getByRole('button', { name: 'Close room', exact: true }).click();
     await expect(radar.getByRole('heading', { name: 'Escale à Libreville' })).toBeVisible();
@@ -506,7 +539,7 @@ test('room identity and reversible Hide update live without another scan', async
   }
 });
 
-test('Lagon home follows Worldwide visibility and joins from a live card without opening the radar', async ({ browser }, info) => {
+test('Lagon shows the only Worldwide invitation once and joins without opening the radar', async ({ browser }, info) => {
   test.setTimeout(60_000);
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext();
@@ -516,7 +549,7 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
     await guest.goto('/?e2eRoom=listener');
     const live = guest.getByRole('region', { name: 'Live rooms' });
     const hero = guest.locator('.lagon-hero');
-    const card = live.getByRole('button', { name: /Join .*Soleil de minuit .*Radar host .*1 listening/ });
+    const card = live.getByRole('button', { name: 'Join the room', exact: true });
     await expect(hero).toContainText('Listen together.');
     const credit = hero.getByRole('button', { name: /Toile · Le fil/ });
     await expect(credit).toBeVisible();
@@ -527,13 +560,18 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
     await expect(hero.locator('h1')).toHaveText('Soleil de minuit');
     await guest.getByRole('dialog', { name: 'Le fil' }).getByRole('button', { name: 'Back' }).click();
     await expect(card).toBeVisible();
+    await expect(card).toHaveAccessibleDescription('Soleil de minuit');
+    await expect(live).toContainText('Radar host');
+    await expect(live).toContainText('1 listening');
+    await expect(guest.locator('.home-room-card')).toHaveCount(0);
+    await expect(guest.getByRole('button', { name: 'All rooms', exact: true })).toHaveCount(1);
     await expect(credit).toHaveCount(0);
     await expect(hero.locator('.lagon-now')).toContainText(title);
     await expect(hero.getByRole('button', { name: 'Join the room' })).toBeEnabled();
     // A click begun on the create button cannot be delivered to a join button
     // reused at the same DOM position when the discovery result arrives.
     expect(await createAction.evaluate(button => button.isConnected)).toBe(false);
-    expect((await new AxeBuilder({ page: guest }).include('.lagon-hero').include('.live-section').analyze()).violations).toEqual([]);
+    expect((await new AxeBuilder({ page: guest }).include('.listen-home').analyze()).violations).toEqual([]);
     await guest.evaluate(() => document.fonts.ready);
     for (const width of [1440, 390, 320]) {
       await guest.setViewportSize({ width, height: 844 });
@@ -562,9 +600,71 @@ test('Lagon home follows Worldwide visibility and joins from a live card without
   }
 });
 
+test('keyboard focus pauses discovery and a withdrawn press cannot join another host', async ({ browser }) => {
+  test.setTimeout(60000);
+  const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext()));
+  try {
+    const first = await openHost(contexts[0]);
+    const second = await openHost(contexts[1]);
+    await editVisibility(first, 'Everyone', 'River');
+    const page = await contexts[2].newPage();
+    await page.goto('/?e2eRoom=listener');
+    const hero = page.locator('.lagon-hero');
+    const join = hero.getByRole('button', { name: 'Join the room', exact: true });
+    await expect(join).toBeEnabled();
+    await page.keyboard.press('Tab');
+    await join.focus();
+    await expect(join).toBeFocused();
+    await expect(join).toHaveAccessibleDescription('River');
+
+    // A touch can synthesize a fresh click at lift-off, even on a new DOM
+    // button. Keep a second context pressed through the same two changes.
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    contexts.push(phone);
+    const mobile = await phone.newPage();
+    await mobile.goto('/?e2eRoom=listener');
+    const mobileJoin = mobile.getByRole('button', { name: 'Join the room', exact: true });
+    await expect(mobileJoin).toHaveAccessibleDescription('River');
+    const touch = await phone.newCDPSession(mobile);
+    const target = (await mobileJoin.boundingBox())!;
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: target.x + 40, y: target.y + 22 }] });
+
+    await editVisibility(second, 'Everyone', 'Ocean');
+    await expect(mobile.getByRole('button', { name: 'Resume slideshow' })).toBeVisible();
+    await expect(hero.getByRole('button', { name: 'Resume slideshow' })).toBeVisible();
+    const title = hero.getByRole('heading', { level: 1 });
+    const original = await title.innerText();
+    await page.waitForTimeout(9000); // Real rotation interval is 8.5 seconds.
+    await expect(title).toHaveText(original);
+    await expect(mobileJoin).toHaveAccessibleDescription('River');
+    await expect(join).toBeFocused();
+    const pressed = await join.elementHandle();
+    const bounds = (await join.boundingBox())!;
+    await page.mouse.move(bounds.x + 20, bounds.y + 20);
+    await page.mouse.down();
+    await editVisibility(original === 'River' ? first : second, 'Link only');
+    await expect(title).not.toHaveText(original);
+    expect(await pressed.evaluate(el => el.isConnected)).toBe(false);
+    await expect(mobileJoin).toHaveAccessibleDescription('Ocean');
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.mouse.up();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByTestId('room-code')).toHaveCount(0);
+    await expect(join).toBeEnabled();
+    await join.click();
+    await expect(page.getByLabel('Your name or nickname')).toBeVisible();
+    await expect(mobile.getByRole('dialog')).toHaveCount(0);
+    await expect(mobile.getByTestId('room-code')).toHaveCount(0);
+    await mobileJoin.tap();
+    await expect(mobile.getByLabel('Your name or nickname')).toBeVisible();
+  } finally {
+    await Promise.allSettled(contexts.map(c => c.close()));
+  }
+});
+
 test('Lagon keeps other invitations visible while listening and requires an explicit switch', async ({ browser }, info) => {
   test.setTimeout(80000);
-  const contexts = await Promise.all([0, 1, 2].map(i => browser.newContext({ hasTouch: i === 0 })));
+  const contexts = await Promise.all([0, 1, 2, 3].map(i => browser.newContext({ hasTouch: i === 0 })));
   try {
     const host = await openHost(contexts[0]);
     const second = await openHost(contexts[1]);
@@ -572,6 +672,29 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await editVisibility(host, 'Everyone', 'Original');
     await editVisibility(second, 'Everyone', 'Lagoon');
     await editVisibility(third, 'Everyone', 'Fjord');
+    const originalCode = (await host.getByTestId('room-code').textContent())!;
+    const listener = await contexts[3].newPage();
+    await listener.goto('/?e2eRoom=listener#/rooms/' + originalCode);
+    await listener.getByLabel('Your name or nickname').fill('Quiet listener');
+    await listener.getByRole('button', { name: 'Join and listen' }).click();
+    await expect(listener.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20000 });
+    const media = listener.locator('audio.native-player-source').nth(1);
+    await expect.poll(() => media.evaluate(a => (a as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+    await media.evaluate(el => {
+      const audio = el as HTMLAudioElement;
+      const start = audio.currentTime;
+      const source = audio.srcObject;
+      const events: string[] = [];
+      for (const event of ['pause', 'emptied', 'ended', 'abort']) audio.addEventListener(event, () => events.push(event));
+      Reflect.set(window, 'stillListening', () => ({
+        source: source === audio.srcObject,
+        same: audio === document.querySelectorAll('audio.native-player-source')[1],
+        advancing: audio.currentTime > start && !audio.paused,
+        events
+      }));
+    });
+    await host.locator('#room-tab-chat').click();
+    await host.getByLabel('Message the room').fill('Wait for this chorus');
     await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
     const strip = host.locator('.home-room-strip');
     await expect(strip.getByRole('button')).toHaveCount(2, { timeout: 15000 });
@@ -594,11 +717,14 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.getByRole('button', { name: 'Music', exact: true }).click();
     await expect(strip.getByRole('button')).toHaveCount(2);
     const hero = host.locator('.lagon-hero');
-    const first = await hero.locator('h1').innerText();
+    await expect(hero.locator('h1')).toHaveText(title);
+    const invitation = hero.locator('#invitation-title');
+    const first = await invitation.innerText();
     await hero.getByRole('button', { name: 'Next room' }).click();
-    await expect(hero.locator('h1')).not.toHaveText(first);
+    await expect(invitation).not.toHaveText(first);
+    await expect(hero.locator('h1')).toHaveText(title);
     await hero.getByRole('button', { name: 'Resume slideshow' }).tap();
-    await expect(hero.locator('h1')).toHaveText(first, { timeout: 13000 });
+    await expect(invitation).toHaveText(first, { timeout: 13000 });
     await host.emulateMedia({ reducedMotion: 'reduce' });
     await expect(hero.getByRole('button', { name: 'Pause slideshow' })).toHaveCount(0);
     await host.setViewportSize({ width: 320, height: 800 });
@@ -606,18 +732,30 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.screenshot({ path: info.outputPath('switch.png') });
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Stay in room' }).click();
-    await expect(host.getByRole('button', { name: 'Resume room view' })).toBeVisible();
+    const resume = host.getByRole('button', { name: 'Resume room view' });
+    await expect(resume).toBeVisible();
+    await resume.click();
+    await expect(host.getByTestId('room-code')).toHaveText(originalCode);
+    await expect(host.getByLabel('Message the room')).toHaveValue('Wait for this chorus');
+    await expect(host.locator('.room-header-meta')).toContainText('2 here');
+    await expect(listener.getByTestId('room-code')).toHaveText(originalCode);
+    expect(await listener.evaluate(() => Reflect.get(window, 'stillListening')())).toEqual({ source: true, same: true, advancing: true, events: [] });
+    await expect(listener.getByRole('log')).not.toContainText('Wait for this chorus');
+    await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
     await strip.getByRole('button', { name: /Fjord/ }).click();
     await editVisibility(third, 'Link only');
     await expect(host.getByRole('button', { name: 'Close and join' })).toBeDisabled();
     await host.getByRole('button', { name: 'Stay in room' }).click();
     await expect(hero.getByRole('button', { name: 'Next room' })).toHaveCount(0);
-    await strip.getByRole('button', { name: /Lagoon/ }).click();
+    await expect(invitation).toHaveText('Lagoon');
+    await expect(strip.getByRole('button', { name: /Lagoon/ })).toHaveCount(0);
+    await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Close and join' }).click();
     await expect(host.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20000 });
     await editVisibility(third, 'Everyone', 'Fjord');
     await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
-    await strip.getByRole('button', { name: /Fjord/ }).click();
+    await expect(invitation).toHaveText('Fjord');
+    await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Leave and join' }).click();
     await expect(host.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20000 });
   } finally {

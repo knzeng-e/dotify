@@ -474,8 +474,8 @@ test('artist can create a runtime, publish a release, and see it in the listener
     })
   );
   const release = page.locator('.artist-release-card').filter({ hasText: 'E2E Published Signal' });
-  await release.getByText('About this release', { exact: true }).click();
-  await expect(release).not.toContainText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
+  await release.getByRole('button', { name: 'About this release, E2E Published Signal' }).click();
+  await expect(release.locator('.artist-release-title small')).toHaveText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   const releaseDialog = page.getByRole('dialog', { name: 'About this release' });
   await expect(releaseDialog).toContainText('A deterministic artist publish e2e release.');
   await expect(releaseDialog).toContainText('E2E Night Lines');
@@ -493,6 +493,10 @@ test('artist can create a runtime, publish a release, and see it in the listener
     new RegExp(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`)
   );
   await release.getByRole('button', { name: /Open E2E Published Signal by E2E Artist/ }).click();
+  const options = page.getByRole('dialog', { name: 'E2E Published Signal', exact: true });
+  await expect(options).toContainText(`Solo listening · 0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
+  await expect(page.getByTestId('access-warning')).toHaveCount(0);
+  await options.getByRole('button', { name: 'Open in player' }).click();
   await page.getByRole('button', { name: 'Unlock listening', exact: true }).click();
   await expect(page.getByTestId('access-warning')).toContainText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   await expect(page.getByTestId('access-warning')).toContainText('Additional, shown before you approve');

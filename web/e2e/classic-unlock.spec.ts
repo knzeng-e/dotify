@@ -104,6 +104,20 @@ test('account loss during support hands off to one visible account dialog', asyn
 });
 
 test('account loss while the payment intent resolves keeps recovery visible', async ({ page }) => {
+  // Present a real fixture unit before the user agrees to pay. Only the
+  // subsequent intent read should be pending when the account disconnects.
+  await page.goto('/?e2eClassic=intent-account-loss');
+  await expect(page.getByTestId('track-card')).toContainText('0.5 PAS');
+  await page.getByTestId('track-card-open').click();
+  await openClassicSupport(page);
+  await expect(page.getByTestId('classic-unlock-button')).toContainText('0.5 PAS');
+  await page.evaluate(async () => {
+    // Constructing a client for a different endpoint evicts the cached chain
+    // without making a request. The intent must resolve its real endpoint again.
+    const path = '/src/shared/config/contracts.ts';
+    const { getPublicClient } = await import(/* @vite-ignore */ path);
+    getPublicClient(location.origin + '/unused-test-rpc');
+  });
   await page.unroute('https://eth-rpc-testnet.polkadot.io/**');
 
   let markChainReadStarted: () => void;
@@ -122,10 +136,6 @@ test('account loss while the payment intent resolves keeps recovery visible', as
     await chainReadReleased;
     await route.fulfill({ json: { jsonrpc: '2.0', id: request.id, result: `0x${(420420417).toString(16)}` } });
   });
-
-  await page.goto('/?e2eClassic=intent-account-loss');
-  await page.getByTestId('track-card-open').click();
-  await openClassicSupport(page);
 
   await page.getByTestId('classic-unlock-button').click();
   await chainReadStarted;

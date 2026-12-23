@@ -6,8 +6,8 @@ import type { NearbyResult } from './nearbyTypes';
 
 export type DiscoveredRoom = NearbyResult & { scope: 'nearby' | 'worldwide'; owner: NearbySession };
 
-// One instance lives in the listener shell, so opening Rooms uses the scan
-// already started on app entry. No coordinates or consent are persisted.
+// One subscription per scope across navigation. Passive views can display
+// unexpired results and start Worldwide, without initiating a location read.
 export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean, passive = false) {
   const nearby = useNearby(port, false, 'radar');
   const worldwide = useNearby(port, false, 'worldwide');

@@ -4,15 +4,8 @@ import { encodeAbiParameters, encodeEventTopics, zeroHash } from 'viem';
 import { musicRoyaltiesAbi } from '../src/generated/contracts/musicRoyalties';
 import type { ContributionReceipt } from '../src/features/donations/contributions';
 import { renderedTextContrast } from './helpers/renderedContrast';
-// Pin the fixture currency for track tips and personal history even offline.
-// The app still verifies the network and reads the simulated receipts.
-async function usePasNetwork(page: Page) {
-  await page.route('https://eth-rpc-testnet.polkadot.io/**', async route => {
-    const rpc = route.request().postDataJSON();
-    if (rpc?.method === 'eth_chainId') return route.fulfill({ json: { jsonrpc: '2.0', id: rpc.id, result: '0x190f1b41' } });
-    return route.continue();
-  });
-}
+import { mockPaseo } from './helpers/listeningRequests';
+
 function contributionDialog(page: Page) {
   return page.locator('.artist-gift-dialog');
 }
@@ -66,7 +59,7 @@ for (const width of [320, 390, 430, 1440]) {
   test(`track tips stay separate from playback and paid access at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await usePasNetwork(page);
+    await mockPaseo(page);
     await page.goto('/');
     await page.getByTestId('track-card-open').first().click();
     const transport = page.getByRole('group', { name: 'Playback controls', exact: true });
@@ -129,7 +122,7 @@ for (const width of [320, 390, 430, 1440]) {
   });
 }
 test('a confirmed gift is visible in You with a dated exportable receipt', async ({ page }, info) => {
-  await usePasNetwork(page);
+  await mockPaseo(page);
   await openGift(page);
   await review(page, '0.5');
   await page.getByRole('button', { name: 'Confirm gift · 0.5 PAS', exact: true }).click();
@@ -512,7 +505,9 @@ test('wallet connection resumes the chosen contribution at review without sendin
 });
 
 test('a disconnected listener resumes a track tip with the same amount after connecting', async ({ page }) => {
+  await mockPaseo(page);
   await page.goto('/?e2eGift=connect');
+  await expect(page.getByTestId('track-card').first()).toContainText('0.5 PAS');
   await page.getByTestId('track-card-open').first().click();
   await page.getByRole('button', { name: 'Tip this track', exact: true }).click();
   await review(page, '0.37', 'tip');

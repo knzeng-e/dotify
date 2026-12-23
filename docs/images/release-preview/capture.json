@@ -1,15 +1,16 @@
 {
-  "source": "964eaab320400abef240938c942cb4b39cde08f8",
-  "applicationTree": "e6a759e14b2d50f47e2159402438c8e2cfd165c3",
+  "source": "864f652c6fc5c02dac3f1c00ad903a1bc3923a6b",
+  "applicationTree": "a5fddaaff6d6c474bf14bf30e74bd0bdbb35d8f8",
   "profile": "web/playwright.docs.config.ts",
-  "capturedAt": "2026-10-20T14:43:25.974Z",
+  "capturedAt": "2026-12-22T23:14:28.182Z",
   "browser": "149.0.7827.55",
   "surfaces": [
     "music-desktop",
     "rooms-desktop",
     "room-desktop",
     "room-mobile",
-    "artist-desktop"
+    "artist-desktop",
+    "rights-desktop"
   ],
   "galaxy": {
     "rooms": 3,

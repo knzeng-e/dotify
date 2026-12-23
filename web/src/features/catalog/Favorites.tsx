@@ -1,4 +1,4 @@
-import { Heart } from 'lucide-react';
+import { Bookmark } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useUiFeedback } from '../../app/providers/UiFeedbackProvider';
 import type { CatalogTrack } from '../../shared/types';
@@ -60,13 +60,13 @@ export function FavoriteButton({ track, compact = false }: { track: CatalogTrack
     <button
       type='button'
       className='favorite-action'
-      aria-label={`Favorite ${track.title} on this device`}
+      aria-label={`Save ${track.title} on this device`}
       aria-pressed={saved}
-      title={saved ? 'Remove from favorites' : 'Save on this device'}
+      title={saved ? (favorites.temporary ? 'Remove from this session' : 'Remove from favorites') : 'Save on this device'}
       onClick={() => favorites.toggle(track.id)}
     >
-      <Heart size={18} fill={saved ? 'currentColor' : 'none'} aria-hidden='true' />
-      {!compact && <span>{saved ? 'Saved' : 'Favorite'}</span>}
+      <Bookmark size={18} fill={saved ? 'currentColor' : 'none'} aria-hidden='true' />
+      {!compact && <span>{saved ? (favorites.temporary ? 'In session' : 'Saved') : 'Save'}</span>}
     </button>
   );
 }

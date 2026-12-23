@@ -15,6 +15,7 @@ import { useWalletContext } from './WalletProvider';
 import { useNavigation } from './NavigationProvider';
 import { useCatalogContext } from './CatalogProvider';
 import { useRoomContributionTrackRecovery } from '../../features/donations/useRoomContributionTrackRecovery';
+import { useRoomChatMemory } from '../../features/rooms/roomChatMemory';
 import { useRoomProgramme } from '../../features/rooms/useRoomProgramme';
 import { useHostTipBinding } from '../../features/donations/useHostTipBinding';
 import { useNearby } from '../../features/rooms/useNearby';
@@ -24,6 +25,7 @@ const signalUrl = import.meta.env.VITE_SIGNAL_URL ?? `${window.location.protocol
 const publicAppUrl = import.meta.env.VITE_PUBLIC_APP_URL?.trim() || null;
 
 type SessionValue = ReturnType<typeof useSession> & {
+  chatMemory: ReturnType<typeof useRoomChatMemory>;
   programme: ReturnType<typeof useRoomProgramme>;
   hostTipBinding: ReturnType<typeof useHostTipBinding>;
   nearbyHost: ReturnType<typeof useNearby>;
@@ -61,6 +63,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setTrackInfo: catalog.setTrackInfo,
     socketEmit: session.socketEmit
   });
+  const chatMemory = useRoomChatMemory(session.roomId, session.mode, activeIdentityAddress);
   const programme = useRoomProgramme(session.mode === 'host' ? session.roomId : null, activeIdentityAddress, expectedChainId);
   const hostSocket = session.socketRef.current;
   const nearbyHost = useNearby(hostSocket, true, session.mode === 'host' ? session.roomId : '');
@@ -127,7 +130,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [activeIdentityAddress, hostDisplayName, session.roomId, setDisplayName]);
 
   return (
-    <SessionContext.Provider value={{ ...session, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>
+    <SessionContext.Provider value={{ ...session, chatMemory, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>
       {pilotEnabled && <PlaybackLease />}
       {children}
     </SessionContext.Provider>

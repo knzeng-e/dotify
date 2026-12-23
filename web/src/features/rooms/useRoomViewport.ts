@@ -12,7 +12,6 @@ export function useRoomViewport(active: boolean) {
     let restingInset = 0;
     let layoutWidth = 0;
     let initialized = false;
-    let composingSession = false;
     let wasKeyboardOpen = false;
     let frame = 0;
     let pressingControl = false;
@@ -50,25 +49,28 @@ export function useRoomViewport(active: boolean) {
       }
       layoutWidth = window.innerWidth;
       baselineHeight = Math.max(baselineHeight, window.innerHeight);
-      if (editing) composingSession = true;
       // Existing browser chrome is not keyboard occlusion. Measure changes
       // from the resting viewport, including during the closing animation.
       const restingHeight = baselineHeight - restingInset;
-      const keyboardOpen = composingSession && (keyboardOccludesRoom(restingHeight, height, scale) || (wasKeyboardOpen && restingHeight - height * scale > 40));
+      const keyboardOpen = (editing && keyboardOccludesRoom(restingHeight, height, scale)) || (wasKeyboardOpen && restingHeight - height * scale > 40);
       // Focus precedes the keyboard animation. Compact only with measured
       // occlusion, avoiding a full-height flash and hardware-keyboard jumps.
       const composing = keyboardOpen;
       wasKeyboardOpen = keyboardOpen;
       if (!editing && !keyboardOpen) {
-        composingSession = false;
         restingInset = Math.max(0, baselineHeight - height * scale);
       }
-      shell.style.setProperty('--room-viewport-height', `${height}px`);
-      shell.style.setProperty('--room-viewport-top', `${top}px`);
+      // A pinch magnifies a portion of the resting Room. Keep its layout
+      // steady so the browser can pan to the conversation and composer.
+      const magnified = !composing && scale > 1;
+      const roomHeight = magnified ? Math.min(window.innerHeight, height * scale) : height;
+      shell.style.setProperty('--room-viewport-height', `${roomHeight}px`);
+      shell.style.setProperty('--room-viewport-top', `${magnified ? 0 : top}px`);
       shell.style.setProperty('--room-viewport-width', `${composing ? width : window.innerWidth}px`);
       shell.style.setProperty('--room-viewport-left', `${composing ? left : 0}px`);
       shell.dataset.keyboardOpen = String(keyboardOpen);
       shell.dataset.composing = String(composing);
+      shell.toggleAttribute('data-short-composer', composing && height < 375);
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -91,8 +93,10 @@ export function useRoomViewport(active: boolean) {
     };
     update();
     window.addEventListener('pointerdown', pointerStarted, true);
-    window.addEventListener('pointerup', pointerFinished);
-    window.addEventListener('pointercancel', pointerFinished);
+    // Reply controls consume pointerup to avoid a swipe. Release the layout
+    // lock in capture too, before the editor opens the software keyboard.
+    window.addEventListener('pointerup', pointerFinished, true);
+    window.addEventListener('pointercancel', pointerFinished, true);
     viewport?.addEventListener('resize', schedule);
     viewport?.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
@@ -101,8 +105,8 @@ export function useRoomViewport(active: boolean) {
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener('pointerdown', pointerStarted, true);
-      window.removeEventListener('pointerup', pointerFinished);
-      window.removeEventListener('pointercancel', pointerFinished);
+      window.removeEventListener('pointerup', pointerFinished, true);
+      window.removeEventListener('pointercancel', pointerFinished, true);
       timers.forEach(clearTimeout);
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
@@ -112,6 +116,7 @@ export function useRoomViewport(active: boolean) {
       for (const name of ['height', 'top', 'width', 'left']) shell.style.removeProperty(`--room-viewport-${name}`);
       delete shell.dataset.keyboardOpen;
       delete shell.dataset.composing;
+      shell.removeAttribute('data-short-composer');
     };
   }, [active]);
   return ref;

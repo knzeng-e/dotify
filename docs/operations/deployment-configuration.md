@@ -12,7 +12,10 @@ Web and Product load Lagon from the main entry. Remove any obsolete
 comparison query. Check the six-dot icon, local fonts, discovery invitation
 and a direct Room link on the built client. For a rollback, restore a verified
 earlier package with its matching executable record and recheck both records.
-See the [comparison and device checks](../backlog/lagon.md).
+For the Le fil candidate, verify that Music opens without a location prompt
+on a fresh browser profile. Check Rooms with location declined, then follow
+a direct link and test Worldwide. Use the [two-listener checks](../backlog/lagon.md#review-the-listening-journey)
+on matching Web and Product clients. No new environment setting is required.
 
 ## Native price and NFT removal (#493)
 

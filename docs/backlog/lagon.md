@@ -18,26 +18,25 @@ accepting the client on a device.
 
 ## Live discovery on Music
 
-Music uses the same scoped Nearby and Worldwide results as the radar,
-excluding the current Room. The banner rotates through joinable Rooms every
-8.5 seconds. The featured track's cover lights the banner without selecting
-audio. Use the arrows, swipe or pause. Hover and a hidden page suspend the
-timer. Manual navigation and keyboard focus pause rotation. Reduced motion
-leaves manual navigation available. Up to four listings
-appear above the catalogue, with joinable Rooms first. **All rooms** opens
-the complete radar with Hide and Report. Full and
-reconnecting Rooms remain visible with their status and cannot be joined.
-An empty result puts the catalogue first. Artist pages filter the same
-listings by the artist on the current track.
+On Music, a single joinable invitation appears once, beside **All rooms**.
+Full and reconnecting listings stay visible as unavailable. With several
+choices, the banner rotates every 8.5 seconds above a stable strip of up to
+four cards. Hover or a hidden page suspends the timer. A press, keyboard focus
+or manual navigation pauses rotation. Resume with the rotation control.
+Reduced motion keeps navigation manual. A withdrawn target cannot redirect a
+press to its replacement. **All rooms** opens the radar with Hide and Report.
+An empty result leaves the catalogue directly below the listening canvas.
+Artist pages show relevant public invitations based on the work being played.
+A verified artist visit requires its own signal.
 
 Only the host name and the available presence count or range are public in
 the people preview. Other avatars are anonymous marks. The Room name and
 invitation are optional. Without them the title and host identify the session.
-Link-only Rooms stay out of discovery. During a session Music offers My room
-and Resume room view without starting another location search. While
-listening away from Rooms, Worldwide stays live and already authorised
-Nearby results expire on their normal schedule. Returning to Rooms resumes
-the existing consent flow. Radar, Cards and List share local filters for All,
+Link-only Rooms stay out of discovery. During a session **Resume room view**
+returns to the current Room. Other invitations remain separate. Worldwide
+stays live. Music can show unexpired Nearby results from Rooms without starting
+or renewing a location search. See the [location boundary](../design/dotify-nearby-discovery-privacy.md#lagon-listener-search).
+Radar, Cards and List share local filters for All,
 Nearby and Worldwide. Filtering does not publish a location or extend a lease.
 
 Choosing another Room asks before leaving. A host must explicitly close
@@ -48,10 +47,10 @@ cannot restore the previous audience. Browsing, cancelling and rotating
 the banner must all leave the current conversation and sound intact.
 
 Check on two devices. Keep Music open on the guest device. Change the host
-visibility from Link only to Everyone, confirm the invitation and live card
-appear, then return to Link only and confirm both disappear. Repeat with
-Nearby inside the selected range. Check Hide and Show again from All rooms.
-Join from the card and return from Music without interrupting playback.
+visibility from Link only to Everyone, check the single invitation and then
+return to Link only. Verify it disappears. Open Rooms to check Nearby inside
+the selected range. Check Hide and Show again from All rooms. Join and return
+from Music without interrupting playback.
 
 ## Finding and saving music
 
@@ -61,29 +60,40 @@ The shelf search filters tracks and artists only. **See all** opens the
 grid with All tracks and My favorites. **You** also leads to favorites
 and lets the listener edit their room name.
 
-The three dots beside a track open listening, release details, the heart,
+The three dots beside a track open listening, release details, **Save**,
 artist support and Room actions. When the catalogue has a unique title
 and artist pair, matching invitations appear below the actions. Beacons
 carry display text, so this is a discovery hint only. The existing player,
 access policy and contribution flow still decide what can play or be paid.
 
-The heart beside the current song, in the mini-player or in track options
-uses the same saved state. In a Room the heart by the title is private to the
-browser profile. The reaction bar sends a reaction to the Room. A guest can
-save a uniquely matched release without interrupting the live stream. Solo
-replay still follows the artist’s current access settings.
+**Save** bookmarks the identified release on the current device. The player,
+mini-player, artist and options share the same state. **Saved** means the
+browser stored the public release identifier for this origin. Anyone using
+that browser profile can see it. If storage fails, **In session** lasts only
+until reload. Use the bookmark again to remove it. No wallet is involved.
+**React in room** sends a reaction to the Room. A guest can save a uniquely
+matched live release without changing the host stream. The artist’s access
+settings still apply to solo playback.
 
-The heart stores public release identifiers in local storage on this device, shared
-by people using this browser profile and origin. Nothing is synced to a
-wallet or published. Remove a favorite with the same heart. If storage is
-unavailable, changes last only for this page session. Listening alone
-never adds a favorite.
+## Following the artist
+
+Open the artist from the playing credit. A playable release can start
+directly. A locked latest release offers **View listening options** with
+the confirmed terms. An unresolved policy or unit offers a check. Inspecting
+terms leaves a playing or paused source alone. A guest can stay or explicitly
+leave to open the release. Gifts and listening access have separate actions.
+
+Within one membership, **Back to listening** restores unsent text, a valid
+reply, reading position and the first unread boundary. Navigation stops the
+typing signal. The text lives in memory only. Leaving, changing Room,
+changing identity or reloading starts fresh. A failed send keeps the draft
+without automatic retry. See [the two-listener check](implementation/evidence/lagon-le-fil-2026-12-22.md).
 
 ## Listening canvas
 
 When there is no active session or joinable Room, Music shows *Le fil*.
 Three people in different places hear the same chorus. **Open a room**
-remains the primary action. The small **Toile · Le fil** signature and eye
+remains the primary action beside **Join by link**. The small **Toile · Le fil** signature and eye
 open the full illustration, its story and its credit. The image is bundled
 with the app. A square composition serves screens up to 768 CSS pixels and
 a panoramic composition serves wider screens.
@@ -122,6 +132,12 @@ during a signal outage. Select **People** or the header count to see the full
 roster and room controls. **Chat** restores the conversation and draft.
 **Queue** still opens a separate dialog. On shorter or narrower screens the
 player stays compact to leave room for typing.
+
+Only the host can see the first confirmed arrival light. It needs an
+initially empty Room, a single connected peer, an arrival event and loaded
+artwork. Smaller screens briefly highlight the cover and the presence dot.
+Reduced motion, uncertain counts, hydration and reconnects keep the static
+presentation. The count and People view carry the information in every case.
 
 Check arrival, departure and reconnect on two devices. Change tracks, try a
 protected release and switch panels while composing. Verify that only the host
@@ -174,7 +190,7 @@ With the repository's Playwright browsers and test prerequisites installed, run 
 npx playwright test e2e/lagon.spec.ts
 npm run test:nearby
 npx playwright test e2e/design-surfaces.spec.ts e2e/catalog-journey.spec.ts e2e/room-workspace.spec.ts e2e/artist-gift.spec.ts e2e/artist-publish.spec.ts
-npx playwright test e2e/room-continuity.spec.ts
+npx playwright test e2e/room-continuity.spec.ts e2e/room-thread.spec.ts e2e/artist-listening.spec.ts
 ```
 
 The room check needs a working WebRTC route. A moving host clock alone does not demonstrate guest audio. Retain the device, browser, revision and any interruptions observed for both Web and Product before changing the default.

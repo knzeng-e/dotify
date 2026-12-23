@@ -184,7 +184,7 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
       }
       expect(await host.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.offers)).toBe(offers);
       await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
-      await expect(host.getByRole('heading', { name: 'Listen together.', exact: true })).toBeVisible();
+      await expect(host.getByRole('heading', { level: 1, name: classic ? 'Listen together.' : 'Second room track', exact: true })).toBeVisible();
       await expect.poll(async () => Math.abs((await tone()) - 660)).toBeLessThan(25);
       // Returning through the persistent dock must retain hosting without public discovery.
       await host.getByRole('button', { name: 'Return to your room', exact: true }).click();
@@ -193,7 +193,7 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
       await expect.poll(async () => Math.abs((await tone()) - 660)).toBeLessThan(25);
       await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
       await host.getByRole('link', { name: 'Dotify home', exact: true }).click();
-      await expect(host.getByRole('heading', { name: 'Listen together.', exact: true })).toBeVisible();
+      await expect(host.getByRole('heading', { level: 1, name: classic ? 'Listen together.' : 'Second room track', exact: true })).toBeVisible();
       await expect(host.getByRole('button', { name: /Toile · Le fil/ })).toHaveCount(0);
       if (!classic) await expect(host.getByRole('button', { name: 'Resume room view' })).toBeVisible();
       await host.getByRole('button', { name: 'Return to your room', exact: true }).click();

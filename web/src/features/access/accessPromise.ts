@@ -104,6 +104,12 @@ export function buildClassicSupportFacts(
   ];
 }
 
+export function classicAccessMessage(title: string, supportAmount: string, action: 'payment' | 'signin'): string {
+  return action === 'signin'
+    ? `Unlocking "${title}" costs ${supportAmount}. See who receives it, then connect the account you want to pay with.`
+    : `Unlocking "${title}" costs ${supportAmount}. Full playback opens after payment and access verification.`;
+}
+
 export function buildAccessGate(input: { track: CatalogTrack; connected: boolean; nativePaymentAsset: RuntimeAssetShape }): AccessGate {
   const { track, connected, nativePaymentAsset } = input;
   const supportAmount = nativeRuntimeAmountLabel(track.pricePlanck === undefined ? track.priceDot : formatEther(track.pricePlanck), nativePaymentAsset);
@@ -143,7 +149,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
       return {
         track,
         title: 'Unlock listening',
-        message: `Unlocking "${track.title}" costs ${supportAmount}. See who receives it, then connect the account you want to pay with.`,
+        message: classicAccessMessage(track.title, supportAmount, 'signin'),
         hint: 'Nothing is sent until you confirm.',
         actionType: 'signin'
       };
@@ -170,7 +176,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
   return {
     track,
     title: 'Unlock listening',
-    message: `Unlocking "${track.title}" costs ${supportAmount}. Full playback opens after payment and access verification.`,
+    message: classicAccessMessage(track.title, supportAmount, 'payment'),
     hint: 'Nothing is sent until you confirm.',
     actionType: 'payment'
   };

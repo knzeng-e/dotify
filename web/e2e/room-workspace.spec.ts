@@ -1,8 +1,11 @@
+import { PNG } from 'pngjs';
+import { renderedTextContrast } from './helpers/renderedContrast';
+import { mockPaseo } from './helpers/listeningRequests';
 import { io } from 'socket.io-client';
 import { expect, test, type Page } from '@playwright/test';
 
-async function hostRoom(page: Page, wideCatalog = false) {
-  await page.goto(wideCatalog ? '/?e2eRoom=public&e2eCatalog=wide' : '/?e2eRoom=public');
+async function hostRoom(page: Page, fixture = '') {
+  await page.goto('/?e2eRoom=public' + fixture);
   // Room setup starts at the same control even if the discovery banner updates.
   await page.getByRole('button', { name: 'Rooms', exact: true }).click();
   await page.getByRole('region', { name: 'Join or host a room' }).getByRole('button', { name: 'Open a room', exact: true }).click();
@@ -84,7 +87,7 @@ async function expectConversationFits(page: Page) {
 }
 
 test('a host can browse past the first six tracks and refine the queue search', async ({ page }) => {
-  await hostRoom(page, true);
+  await hostRoom(page, '&e2eCatalog=wide');
   await page.getByRole('button', { name: /Queue/ }).click();
   const browse = page.getByRole('button', { name: 'Browse catalog' });
   await browse.click();
@@ -394,6 +397,90 @@ test('room controls fit a small desktop and the QR remains discoverable', async 
   await page.getByRole('button', { name: 'Close projected QR' }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('pinching a Room does not collapse the conversation into the keyboard layout', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await hostRoom(page);
+  const composer = page.getByRole('textbox', { name: 'Message the room' });
+  await composer.fill('A little closer');
+  const log = page.getByRole('log');
+  const height = (await log.boundingBox())!.height;
+  expect(height).toBeGreaterThan(80);
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
+  await expect.poll(() => page.evaluate(() => window.visualViewport!.scale)).toBe(2);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator('.app-shell')).toHaveAttribute('data-composing', 'false');
+  expect((await log.boundingBox())!.height).toBeCloseTo(height, 0);
+  await devtools.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+  await expect(composer).toHaveValue('A little closer');
+  await expectConversationFits(page);
+});
+
+for (const [art, gray] of [
+  ['white', 255],
+  ['black', 0]
+] as const) {
+  test('rendered text contrast across a ' + art + ' cover and accessible Room controls at large text sizes', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await mockPaseo(page);
+    const cover = new PNG({ width: 64, height: 64 });
+    cover.data.fill(gray);
+    for (let i = 3; i < cover.data.length; i += 4) cover.data[i] = 255;
+    await page.route('**/*bafy-e2e-cover*/**', route =>
+      route.fulfill({
+        contentType: 'image/png',
+        headers: { 'access-control-allow-origin': '*' },
+        body: PNG.sync.write(cover)
+      })
+    );
+    await hostRoom(page, '&e2eResponsiveCover=on&e2eSync=on');
+    // srcset density-corrects naturalWidth. Inspect the actual decoded
+    // bitmap so a network fallback cannot make the contrast test pass.
+    const width = await page.locator('.player-stage .cover img').evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const bitmap = await createImageBitmap(image);
+      const width = bitmap.width;
+      bitmap.close();
+      return width;
+    });
+    expect(width).toBe(64);
+    await page.evaluate(() => document.fonts.ready);
+    const samples = await renderedTextContrast(page);
+    expect(samples.map(sample => sample.text)).toEqual(expect.arrayContaining(['Save', 'Dotify Room Host']));
+    expect(samples.filter(sample => sample.ratio < sample.minimum)).toEqual([]);
+
+    await page.setViewportSize({ width: 720, height: 450 });
+    await expect.poll(async () => (await page.getByRole('tab', { name: /People/ }).boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addStyleTag({ content: 'html {font-size:200% !important}' });
+    await expect.poll(() => page.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth)).toBe(true);
+    await expectConversationFits(page);
+    for (const [width, height] of [
+      [568, 320],
+      [720, 450],
+      [320, 568],
+      [390, 844]
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.locator('main').evaluate(main => main.scrollWidth <= main.clientWidth)).toBe(true);
+      await expect.poll(async () => (await page.getByRole('log').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await page.locator('.player-artist-link').click();
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+      await expect(page.locator('.artist-profile-view')).toBeVisible();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const save = page.locator('.artist-release-actions .favorite-action').first();
+      await save.scrollIntoViewIfNeeded();
+      await expect(save).toHaveAccessibleName(/Save .+ on this device/);
+      const dock = page.locator('.player-dock');
+      await expect(dock.locator('.favorite-action')).toBeVisible();
+      expect((await dock.locator('.player-dock-title').boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    }
+  });
+}
 
 for (const scenario of ['zoomed-chat', 'zoomed-chat-tab']) {
   test(`composer remains above the keyboard with ${scenario}`, async ({ page }, testInfo) => {
@@ -739,6 +826,17 @@ test('live chat lets readers pause history and catch up after visiting another t
     await guest.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await guest.locator('#room-tab-chat').click();
     await guest.getByRole('button', { name: /\d+ new messages?/ }).click();
+    await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveCount(0);
+    expect(await log.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
+
+    // A full screen arrived while Chat was hidden. Return to its beginning.
+    await guest.getByRole('tab', { name: /People/ }).click();
+    await host.getByRole('textbox', { name: 'Message the room' }).fill('A voice in the distance. '.repeat(9));
+    await host.getByRole('button', { name: 'Send message' }).click();
+    await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveText('1');
+    await guest.locator('#room-tab-chat').click();
+    await expect(guest.locator('.room-chat-unread-divider')).toBeInViewport();
+    await guest.getByRole('button', { name: '1 new message' }).click();
     await expect(guest.locator('#room-tab-chat .room-request-count')).toHaveCount(0);
     expect(await log.evaluate(element => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThan(2);
   } finally {

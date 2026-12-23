@@ -37,6 +37,11 @@ html[data-dotify-preview='lagon'] :is(.artist-claim-kicker, .artist-console .stu
   .artist-console .console-tabs button[aria-selected='true'], .dashboard-metrics > div:first-child dd) {
   color: var(--lagon-mint);
 }
+/* Native WebKit menus otherwise extend the page at large text sizes. */
+html[data-dotify-preview='lagon'] .contribution-policy select.field {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 html[data-dotify-preview='lagon'] .artist-console .studio-publish:enabled {
   background: linear-gradient(165deg, #acfff2, var(--lagon-mint) 48%, #49d9c8);
   color: #05262d;
@@ -44,8 +49,75 @@ html[data-dotify-preview='lagon'] .artist-console .studio-publish:enabled {
   box-shadow: inset 0 1px 1px #fff9, inset 0 -2px 3px #008d8d68, 0 4px 12px #0002;
 }
 
-html[data-dotify-preview='lagon'] .artist-profile-view { gap: clamp(1rem, 2vw, 1.5rem); }
-html[data-dotify-preview='lagon'] .artist-profile-art { border-radius: 20%; }
+html[data-dotify-preview='lagon'] .artist-profile-view { container: artist-profile / inline-size; gap: clamp(1rem, 2vw, 1.5rem); }
+html[data-dotify-preview='lagon'] .artist-return {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem .75rem;
+  color: var(--lagon-muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+html[data-dotify-preview='lagon'] .artist-profile-hero {
+  grid-template-columns: clamp(8.5rem, 15vw, 11rem) minmax(0, 1fr);
+  gap: .9rem clamp(1.25rem, 3vw, 2rem);
+  padding: clamp(1rem, 2vw, 1.5rem);
+}
+html[data-dotify-preview='lagon'] .artist-profile-art {
+  grid-row: span 2;
+  border-radius: 13%;
+}
+html[data-dotify-preview='lagon'] .artist-profile-copy { align-self: end; }
+html[data-dotify-preview='lagon'] .artist-profile-copy h1 {
+  display: block;
+  margin-top: .2rem;
+  font-size: clamp(1.625rem, 3.5vw, 3rem);
+}
+html[data-dotify-preview='lagon'] .artist-profile-copy > .eyebrow { color: var(--lagon-muted); }
+html[data-dotify-preview='lagon'] .artist-profile-meta {
+  align-items: baseline;
+  gap: .125rem .75rem;
+  margin-top: .45rem;
+  color: var(--lagon-mint);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+html[data-dotify-preview='lagon'] .artist-profile-meta strong {
+  color: var(--lagon-text);
+  font-weight: 500;
+  font-size: 1rem;
+}
+html[data-dotify-preview='lagon'] .artist-profile-actions {
+  margin: 0;
+  padding: 0;
+  gap: .5rem;
+  align-self: start;
+}
+html[data-dotify-preview='lagon'] .artist-profile-actions button { min-height: 44px; white-space: normal; }
+html[data-dotify-preview='lagon'] .artist-profile-actions .contribution-action {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+html[data-dotify-preview='lagon'] .artist-live-room > span { min-width: 0; overflow-wrap: anywhere; }
+html[data-dotify-preview='lagon'] .artist-live-room .artist-live-pill { flex: none; color: var(--lagon-mint); }
+@media (max-width: 768px) {
+  html[data-dotify-preview='lagon'] .artist-profile-hero {
+    grid-template-columns: clamp(4rem, 21vw, 6rem) minmax(0, 1fr);
+    align-items: center;
+    gap: .875rem;
+  }
+  html[data-dotify-preview='lagon'] .artist-profile-art { grid-row: auto; }
+  html[data-dotify-preview='lagon'] .artist-profile-copy { align-self: center; }
+  html[data-dotify-preview='lagon'] .artist-profile-actions { grid-column: 1 / -1; }
+  html[data-dotify-preview='lagon'] .artist-profile-actions > button { flex: 1 1 auto; padding-inline: .625rem; }
+}
+@media (max-width: 520px) {
+  html[data-dotify-preview='lagon'] .artist-profile-actions button.primary-action:only-child,
+  html[data-dotify-preview='lagon'] .artist-profile-actions button.primary-action:first-child:nth-last-child(3) { flex-basis: 100%; }
+}
 html[data-dotify-preview='lagon'] .artist-release-grid {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
   gap: 1.25rem;
@@ -57,15 +129,42 @@ html[data-dotify-preview='lagon'] .artist-release-grid .artist-release-card {
   overflow: visible;
 }
 html[data-dotify-preview='lagon'] .artist-release-card .track-artwork-button { border-radius: 1rem; }
-html[data-dotify-preview='lagon'] .artist-release-card .artist-release-copy { padding: .5rem 0 0; gap: 0; }
-html[data-dotify-preview='lagon'] .artist-release-copy .text-action {
-  gap: .4rem;
-  padding-inline: 0;
+html[data-dotify-preview='lagon'] .artist-release-card .artist-release-copy { padding: .5rem 0 0; gap: 0; grid-template-columns: minmax(0, 1fr); }
+html[data-dotify-preview='lagon'] .artist-release-copy .artist-release-title {
+  display: grid;
+  gap: .15rem;
   min-height: 44px;
-  font-size: .8125rem;
-  justify-content: flex-start;
-  text-align: left;
+  line-height: 1.4;
+  min-width: 0;
+  white-space: normal;
+}
+html[data-dotify-preview='lagon'] .artist-release-copy small {
+  color: var(--lagon-mint);
+  margin: 0;
+  font-size: .875rem;
+  font-weight: 600;
+  display: block;
+  overflow: visible;
+}
+html[data-dotify-preview='lagon'] .artist-release-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .25rem;
+}
+html[data-dotify-preview='lagon'] .artist-release-actions button {
+  padding: 0;
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
   color: var(--lagon-muted);
+}
+html[data-dotify-preview='lagon'] .artist-release-actions .favorite-action span { color: inherit; font-size: .875rem; font-weight: 600; }
+html[data-dotify-preview='lagon'] .artist-release-actions .text-action { gap: .25rem; }
+html[data-dotify-preview='lagon'] .artist-release-actions .text-action span { color: inherit; font-size: .8125rem; }
+@media (max-width: 360px) {
+  html[data-dotify-preview='lagon'] .artist-release-actions .text-action span { display: none; }
 }
 html[data-dotify-preview='lagon'] .artist-release-copy .text-action svg { flex: none; }
 html[data-dotify-preview='lagon'] .artist-release-copy button:is(:hover, :focus-visible) { color: var(--lagon-mint); }
@@ -97,4 +196,19 @@ html[data-dotify-preview='lagon'] .release-stepper [aria-current='step'] .releas
     gap: .875rem;
   }
   html[data-dotify-preview='lagon'] .artist-console .field { font-size: 1rem; }
+}
+@container artist-profile (width < 17.5rem) {
+  html[data-dotify-preview='lagon'] .artist-profile-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+    gap: .5rem;
+  }
+  html[data-dotify-preview='lagon'] .artist-profile-art { width: 72px; grid-row: auto; }
+  html[data-dotify-preview='lagon'] .artist-profile-copy h1 { font-size: 1.25rem; }
+  html[data-dotify-preview='lagon'] .artist-profile-actions > button {
+    max-width: 100%;
+    padding-inline: 8px;
+    overflow-wrap: anywhere;
+  }
+  html[data-dotify-preview='lagon'] .artist-release-grid { grid-template-columns: minmax(0, 1fr); }
 }

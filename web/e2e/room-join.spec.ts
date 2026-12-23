@@ -67,7 +67,7 @@ test('room release discovery follows the live track without leaving or requestin
     await expect.poll(async () => (await readMediaSessionProbe(host)).album).toBe('Dotify');
 
     const favorite = guest.locator('.player-track-heading .favorite-action');
-    await expect(favorite).toHaveAccessibleName(`Favorite ${PUBLIC_TITLE} on this device`);
+    await expect(favorite).toHaveAccessibleName(`Save ${PUBLIC_TITLE} on this device`);
     await favorite.click();
     await expect(favorite).toHaveAttribute('aria-pressed', 'true');
     await expect(host.locator('.player-track-heading .favorite-action')).toHaveAttribute('aria-pressed', 'false');

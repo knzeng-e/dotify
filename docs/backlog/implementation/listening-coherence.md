@@ -2,6 +2,10 @@
 
 Scope of the 22 December 2026 review on [dev b9d39ac6](https://github.com/knzeng-e/dotify/commit/b9d39ac67e496831bbdc5faa96acad9dcbd1270a).
 This is a Web and Product candidate under [Lagon #532](../lagon.md).
+The [Le fil follow-up](../lagon.md#following-the-artist) builds on #558.
+It changes the heart to a bookmark and covers the discovery and artist
+paths below. See the [browser comparison](evidence/lagon-le-fil-2026-12-22.md)
+for the 101-release check and the remaining device work.
 The [production sequence](listening-and-publication-readiness.md) still owns pilot readiness.
 
 ## What failed on the delivered client

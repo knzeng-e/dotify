@@ -1,43 +1,42 @@
 import { ArrowDown, LoaderCircle, MessageCircle, Send, ListFilter, BadgeCheck, Pin, X } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { useSessionContext } from '../app/providers';
 import { roomPresenceCount } from '../features/rooms/roomState';
 import { PanelTitle } from '../shared/ui/PanelTitle';
 import { CHAT_TEXT_MAX_LENGTH } from '../shared/social';
-import type { RoomChatMessage as Message } from '../shared/types';
 import { RoomChatMessage } from './RoomChatMessage';
 import { chatTimeline, typingLabel } from '../features/rooms/chatTimeline';
-import { updateChatUnread, type ChatReadState } from '../features/rooms/chatUnread';
+import { useChatReading } from '../features/rooms/useChatReading';
+import { replyTarget } from '../features/rooms/roomChatMemory';
 
 export function RoomChat({
   active = true,
+  reactions,
   onUnreadChange,
   onMentionChange
 }: {
   active?: boolean;
+  reactions?: ReactNode;
   onUnreadChange?: (unread: number) => void;
   onMentionChange?: (count: number) => void;
 }) {
   const session = useSessionContext();
-  const { roomId, chatMessages, sendChatMessage } = session;
-  const [draft, setDraft] = useState('');
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState('');
-  const [unread, setUnread] = useState(0);
-  const [mentions, setMentions] = useState(0);
-  const [firstUnread, setFirstUnread] = useState<string>();
-  const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const [mentionIds, setMentionIds] = useState<string[]>([]);
-  const [showActivity, setShowActivity] = useState(true);
+  const { roomId, chatMessages, sendChatMessage, chatMemory } = session;
+  const {
+    draft: { text: draft, replyId },
+    sending,
+    sendError,
+    showActivity
+  } = useSyncExternalStore(chatMemory.subscribe, chatMemory.snapshot);
+  const replyTo = replyTarget(chatMessages, replyId);
   const [clock, setClock] = useState(() => Date.now());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastTypingRef = useRef(0);
-  const followingRef = useRef(true);
-  const readStateRef = useRef<ChatReadState | null>(null);
   const connected = session.socketStatus === 'online';
-  const listRef = useRef<HTMLDivElement | null>(null);
   const selfId = session.socketRef.current?.id;
   const hostId = session.mode === 'host' ? selfId : session.hostIdRef.current;
+
+  const { listRef, noteScrollInput, onScroll, follow, unread, mentions, firstUnread } = useChatReading(chatMemory, chatMessages, selfId, active);
 
   useEffect(() => onUnreadChange?.(unread), [unread, onUnreadChange]);
   useEffect(() => onMentionChange?.(mentions), [mentions, onMentionChange]);
@@ -51,7 +50,9 @@ export function RoomChat({
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 1000);
     const hidden = () => {
-      if (document.hidden) socket?.emitVolatile('room:typing', { active: false });
+      if (!document.hidden) return;
+      lastTypingRef.current = 0;
+      socket?.emitVolatile('room:typing', { active: false });
     };
     document.addEventListener('visibilitychange', hidden);
     return () => {
@@ -60,31 +61,6 @@ export function RoomChat({
       socket?.emitVolatile('room:typing', { active: false });
     };
   }, [socket]);
-
-  // Follow the conversation unless the reader has scrolled up into history.
-  useEffect(() => {
-    const list = listRef.current;
-    readStateRef.current = updateChatUnread(readStateRef.current, chatMessages, selfId, active && followingRef.current);
-    setUnread(readStateRef.current.unread);
-    setMentions(readStateRef.current.mentions);
-    setFirstUnread(readStateRef.current.firstUnread);
-    if (!list) return;
-    if (active && followingRef.current) {
-      list.scrollTop = list.scrollHeight;
-    }
-  }, [chatMessages, active, selfId]);
-
-  // Keyboard/viewport changes should keep a live reader at the newest message,
-  // without pulling somebody who is reading older messages back to the bottom.
-  useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const observer = new ResizeObserver(() => {
-      if (active && followingRef.current) list.scrollTop = list.scrollHeight;
-    });
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [active]);
 
   // Resize only the editor, never remount it: selection, IME and keyboard survive sends.
   useLayoutEffect(() => {
@@ -99,32 +75,13 @@ export function RoomChat({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const text = draft.trim();
-    if (!text || sending || !connected) return;
-    setSending(true);
-    setSendError('');
-    followingRef.current = true;
-    const result = await sendChatMessage(text, { replyTo: replyTo?.id, mentions: mentionIds });
-    setSending(false);
-    if (result.ok) {
-      setDraft(current => (current.trim() === text ? '' : current));
-      setReplyTo(null);
-      setMentionIds([]);
-    } else setSendError(result.message || 'Message not sent. Your draft is still here.');
-  }
-  function markRead() {
-    if (readStateRef.current) {
-      readStateRef.current.unread = 0;
-      readStateRef.current.mentions = 0;
-      readStateRef.current.firstUnread = undefined;
-    }
-    setUnread(0);
-    setMentions(0);
-    setFirstUnread(undefined);
+    if (!draft.trim() || sending || !connected || !active) return;
+    follow();
+    await chatMemory.submit(sendChatMessage, chatMessages, participants);
   }
   function pin(id: string | null) {
     socket?.request('room:pin', { id }, { timeoutMs: 5000, volatile: true }, (error, result) => {
-      if (error || !result?.ok) setSendError('Could not update the pinned message. Try again.');
+      if (error || !result?.ok) chatMemory.pinFailed();
     });
   }
   const timeline = chatTimeline(chatMessages, session.roomActivity, showActivity);
@@ -151,7 +108,7 @@ export function RoomChat({
           aria-label='Room activity'
           aria-pressed={showActivity}
           title='Show or hide arrivals, departures, track changes and confirmed tips in this chat'
-          onClick={() => setShowActivity(value => !value)}
+          onClick={() => chatMemory.toggleActivity()}
         >
           <ListFilter size={14} aria-hidden='true' />
           <span>Room activity</span>
@@ -176,13 +133,15 @@ export function RoomChat({
         <div
           className='room-chat-list'
           ref={listRef}
-          onScroll={event => {
-            if (!active) return;
-            const list = event.currentTarget;
-            followingRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 90;
-            if (followingRef.current) {
-              markRead();
-            }
+          onScroll={onScroll}
+          onWheel={event => {
+            if (event.deltaY && !event.ctrlKey) noteScrollInput();
+          }}
+          onTouchMove={event => {
+            if (event.touches.length === 1) noteScrollInput();
+          }}
+          onKeyDown={event => {
+            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) noteScrollInput();
           }}
           role='log'
           aria-live={active ? 'polite' : 'off'}
@@ -193,8 +152,8 @@ export function RoomChat({
             {timeline.length === 0 ? (
               <div className='room-chat-empty'>
                 <MessageCircle size={24} aria-hidden='true' />
-                <p>Same track. Your people.</p>
-                <span>Say hello to the room.</span>
+                <p>Room chat</p>
+                <span>Listen quietly or say hello.</span>
               </div>
             ) : (
               timeline.map(entry => (
@@ -209,7 +168,7 @@ export function RoomChat({
                       pinDisabled={!connected}
                       onPin={pin}
                       onReply={message => {
-                        setReplyTo(message);
+                        chatMemory.reply(message.id);
                         inputRef.current?.focus();
                       }}
                     />
@@ -226,27 +185,18 @@ export function RoomChat({
         </div>
 
         {unread > 0 && (
-          <button
-            type='button'
-            className='room-chat-latest'
-            onClick={() => {
-              followingRef.current = true;
-              if (listRef.current) {
-                listRef.current.scrollTop = listRef.current.scrollHeight;
-                markRead();
-              }
-            }}
-          >
+          <button type='button' className='room-chat-latest' onClick={() => follow()}>
             <ArrowDown size={14} aria-hidden='true' /> {unread} new {unread === 1 ? 'message' : 'messages'}
           </button>
         )}
       </div>
+      {reactions}
       {replyTo && (
         <div className='room-chat-reply-draft'>
           <span>
-            Replying to <strong>{replyTo.artist?.name ?? replyTo.senderName}</strong>
+            Replying to <strong>{replyTo.artist?.name ?? replyTo.senderName}</strong> · {replyTo.text}
           </span>
-          <button type='button' className='text-action' aria-label='Cancel reply' onClick={() => setReplyTo(null)}>
+          <button type='button' className='text-action' aria-label='Cancel reply' onClick={() => chatMemory.reply()}>
             <X size={16} />
           </button>
         </div>
@@ -258,8 +208,7 @@ export function RoomChat({
               type='button'
               key={person.id}
               onClick={() => {
-                setDraft(value => value.slice(0, value.lastIndexOf('@')) + `@${person.displayName} `);
-                setMentionIds(ids => [...new Set([...ids, person.id])].slice(0, 5));
+                chatMemory.mention(person);
                 inputRef.current?.focus();
               }}
             >
@@ -282,14 +231,16 @@ export function RoomChat({
           value={draft}
           onChange={event => {
             const value = event.target.value;
-            setDraft(value);
-            setMentionIds(ids => ids.filter(id => participants.some(person => person.id === id && value.includes(`@${person.displayName}`))));
-            if (value.trim() && connected && Date.now() - lastTypingRef.current > 1500) {
+            chatMemory.edit(value, participants);
+            if (active && value.trim() && connected && !document.hidden && Date.now() - lastTypingRef.current > 1500) {
               socket?.emitVolatile('room:typing', { active: true });
               lastTypingRef.current = Date.now();
             }
           }}
-          onBlur={() => socket?.emitVolatile('room:typing', { active: false })}
+          onBlur={() => {
+            lastTypingRef.current = 0;
+            socket?.emitVolatile('room:typing', { active: false });
+          }}
           placeholder='Message the room'
           maxLength={CHAT_TEXT_MAX_LENGTH}
           aria-label='Message the room'
