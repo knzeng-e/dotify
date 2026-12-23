@@ -11,6 +11,13 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--header-height) + 1.5rem);
 }
+/* Native focus and anchor navigation must clear the fixed controls too. */
+html:has(.bottom-nav) {
+  scroll-padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 0.75rem);
+}
+html:has(.player-dock) {
+  scroll-padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + var(--dock-height) + 0.75rem);
+}
 body {
   min-width: 320px;
   min-height: 100vh;

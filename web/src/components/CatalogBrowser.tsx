@@ -114,8 +114,16 @@ export const CatalogBrowser = memo(function CatalogBrowser({
           journey.current.focusLibrary = false;
           return;
         }
-        const top = target && viewportTop !== null ? window.scrollY + target.getBoundingClientRect().top - viewportTop : savedTop;
-        window.scrollTo({ top, behavior: 'instant' });
+        if (!target || viewportTop === null) {
+          window.scrollTo({ top: savedTop, behavior: 'instant' });
+          return;
+        }
+        // The mini-player may have appeared since departure. Respect the same
+        // bottom inset as keyboard navigation without moving the shelf sideways.
+        const rect = target.getBoundingClientRect();
+        const inset = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
+        const visibleTop = Math.min(viewportTop, Math.max(0, innerHeight - inset - rect.height));
+        window.scrollTo({ top: window.scrollY + rect.top - visibleTop, behavior: 'instant' });
       };
       restore();
       // View-transition layout can adjust scroll after the synchronous commit.

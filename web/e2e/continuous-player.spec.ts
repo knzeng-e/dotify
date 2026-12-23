@@ -1,3 +1,4 @@
+import { dragTrack } from './fixtures/dragTrack';
 import { syntheticWav } from './fixtures/syntheticWav';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -134,35 +135,24 @@ test.describe('track gestures', () => {
     const cover = page.locator('.player-stage .cover');
     const heading = page.locator('.player-track-heading h2');
     await expect(cover).toHaveAttribute('data-track-swipe', 'true');
-    const touch = await page.context().newCDPSession(page);
-    async function drag(target: typeof cover, dx: number, dy = 0, cancel = false) {
-      await target.tap({ trial: true });
-      const rect = (await target.boundingBox())!;
-      const start = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [start] });
-      for (const step of [0.25, 0.5, 0.75, 1]) {
-        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x + step * dx, y: start.y + step * dy }] });
-      }
-      await touch.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
-    }
-    await drag(cover, -30);
-    await drag(cover, -90, 0, true);
-    await drag(cover, 15, -75);
+    await dragTrack(cover, -30);
+    await dragTrack(cover, -90, 0, true);
+    await dragTrack(cover, 15, -75);
     await expect(cover).not.toHaveAttribute('data-drag-track');
     await expect(heading).toHaveText('E2E Public Room Track');
-    await drag(cover, -98);
+    await dragTrack(cover, -98);
     await expect(heading).toHaveText('Second room track');
     await expect(source(page)).toHaveJSProperty('paused', false);
     await source(page).evaluate(audio => {
       audio.currentTime = 17;
     });
-    await drag(cover, 100);
+    await dragTrack(cover, 100);
     await expect(heading).toHaveText('E2E Public Room Track');
     await browseMusic(page, 390);
     const dock = page.locator('.player-dock-meta');
     await expect(dock).toBeVisible();
     await expect(dock.locator('..')).toHaveAttribute('data-track-swipe', 'true');
-    await drag(dock, -80);
+    await dragTrack(dock, -80);
     await expect(dock.locator('.player-dock-title')).toHaveText('Second room track');
     await expect(cover).toHaveCount(0);
     await dock.tap();

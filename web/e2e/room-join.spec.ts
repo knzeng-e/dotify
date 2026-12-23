@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
+import { dragTrack } from './fixtures/dragTrack';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
 //
@@ -192,6 +193,39 @@ test('host lineup is shared, advances on track end, and Previous follows real hi
   } finally {
     await hostContext.close();
     await listenerContext.close();
+  }
+});
+
+test('only host swipes change the shared track and a guest keeps their draft', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP dispatches real touch sequences.');
+  test.setTimeout(60000);
+  const mobile = { viewport: { width: 390, height: 844 }, hasTouch: true };
+  const hostContext = await browser.newContext(mobile);
+  const guestContext = await browser.newContext(mobile);
+  try {
+    const host = await hostContext.newPage();
+    const code = await openHostRoom(host, 'public', PUBLIC_TITLE, { catalogSequence: true, captureMode: 'web-audio', autoplay: true, sync: true });
+    await host.getByRole('button', { name: 'Queue', exact: true }).click();
+    await host.getByRole('textbox', { name: 'Find a track to add next' }).fill('Second room track');
+    await host.getByRole('button', { name: 'Add to queue Second room track by Dotify Room Host' }).click();
+    await expect(host.locator('.host-lineup')).toContainText('Second room track');
+    await host.getByRole('button', { name: 'Close room queue', exact: true }).click();
+    const guest = await joinAsListener(guestContext, code, { displayName: 'Alex' });
+    const title = guest.locator('.track-copy h2');
+    const cover = host.locator('.player-stage .cover');
+    await expect(title).toHaveText(PUBLIC_TITLE);
+    await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
+    await dragTrack(guest.locator('.player-stage .cover'), -59);
+    await expect(host.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
+    await dragTrack(cover, -59);
+    await expect(title).toHaveText('Second room track', { timeout: 15000 });
+    const draft = guest.getByLabel('Message the room');
+    await draft.fill('Can we hear that first song again?');
+    await dragTrack(cover, 68);
+    await expect(title).toHaveText(PUBLIC_TITLE, { timeout: 15000 });
+    await expect(draft).toHaveValue('Can we hear that first song again?');
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
   }
 });
 
