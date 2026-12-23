@@ -6,6 +6,37 @@ export const PRODUCT_DEVNET_BOOTSTRAP_PRODUCT_ID = 'dotify-test01.dot';
 export const PRODUCT_DEVNET_BOOTSTRAP_CATALOG: CatalogApiResponse = {
   items: [
     {
+      id: '0x51CD1fd92883b4712d604A3fb07298b7f56Aa463:0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320',
+      hash: '0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320',
+      runtimeAddress: '0x51CD1fd92883b4712d604A3fb07298b7f56Aa463',
+      artistAddress: '0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0',
+      title: 'street scriptures',
+      artist: 'Lord Ékomy Ndong ☥',
+      description: 'When the Forest memory flows into the street',
+      imageRef: 'ipfs://bafykbzaceanwhrodbidywxi3akn2gqldknmodhj7qkhm26kozffrt5r3wkf6s/cover/640.webp',
+      coverVariants: ['ipfs://bafykbzaceanwhrodbidywxi3akn2gqldknmodhj7qkhm26kozffrt5r3wkf6s/cover/640.webp'],
+      audioRef: 'dotify:enc:v3:key-v6:ipfs://bafykbzacebhmspydxajhzzc5szhiyzh65pj2pebbkimp4jdrq4w3agiivvs3i',
+      metadataRef: 'ipfs://bafykbzaceam7szckluwlz62xqskw4waz533u6uvs6n7jecp7k3xtfldlb64iw/release.json',
+      bulletinRef: '',
+      artistContractRef: 'dotify:self-certified:0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320',
+      accessMode: 'classic',
+      priceWei: '4210000000000000000',
+      priceDot: '4.21',
+      personhoodLevel: 'DIM1',
+      active: true,
+      encrypted: true,
+      royaltyBps: 10000,
+      royaltySplits: [
+        {
+          label: 'Primary recipient',
+          recipient: '0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0',
+          bps: 10000
+        }
+      ],
+      registeredAtBlock: 17363451,
+      sourceBlock: 17363451
+    },
+    {
       id: '0x51CD1fd92883b4712d604A3fb07298b7f56Aa463:0xda00c99152af2b9f057e92ae90a11741a0bd2ed29807806d25ccd833199f1eb3',
       hash: '0xda00c99152af2b9f057e92ae90a11741a0bd2ed29807806d25ccd833199f1eb3',
       runtimeAddress: '0x51CD1fd92883b4712d604A3fb07298b7f56Aa463',
@@ -51,22 +82,22 @@ export const PRODUCT_DEVNET_BOOTSTRAP_CATALOG: CatalogApiResponse = {
       artistAddress: '0x8D0aaC111b152fF2d549d7bFf5ad04C5aE5df4c0',
       runtimeAddress: '0x51CD1fd92883b4712d604A3fb07298b7f56Aa463',
       name: 'Lord Ékomy Ndong ☥',
-      releaseCount: 1,
-      activeReleaseCount: 1,
-      latestReleaseBlock: 16646287
+      releaseCount: 2,
+      activeReleaseCount: 2,
+      latestReleaseBlock: 17363451
     }
   ],
   pagination: {
     limit: 100,
     nextCursor: null,
-    total: 1
+    total: 2
   },
   meta: {
     state: 'stale-cache',
     cacheAvailable: true,
-    indexedAt: '2026-12-20T00:26:20.976Z',
-    lastIndexedBlock: 17250048,
-    chainHeadBlock: 17250050,
+    indexedAt: '2026-12-23T02:51:23.008Z',
+    lastIndexedBlock: 17381948,
+    chainHeadBlock: 17381950,
     blockLag: 2,
     staleAfterMs: 60000,
     lastErrorCode: null

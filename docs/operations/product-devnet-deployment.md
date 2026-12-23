@@ -1,5 +1,21 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.108 · Le fil candidate
+
+The manifest reserves **0.1.108** for the Web and Product client changes in
+[#558](../backlog/implementation/listening-coherence.md) and
+[#559](../backlog/implementation/evidence/lagon-le-fil-2026-12-22.md).
+The frozen catalogue now includes *street scriptures* and *Adang Fobe*.
+It supplies an initial view while the API refreshes. The artist runtime
+determines solo access and price. Saving a release grants no access.
+
+Keep the standard Product CDM profile, existing Fly services and musical
+storage account. Check [the Lagon journey](deployment-configuration.md#lagon-interface-532)
+on both clients. Record both finalized DotNS names, the executable version
+and the served bytes before testing the installed Host. Retain the
+[verified 0.1.107 artifacts](../backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)
+for client rollback.
+
 ## Product 0.1.107 public-asset reservation
 
 **0.1.107 was published on 22 December 2026** from merged dev `d4865515`.
