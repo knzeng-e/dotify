@@ -146,6 +146,29 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   await expect(page.locator('.release-earnings-status')).toHaveCount(0);
 });
 
+test('changing the selected release resets its private worksheet and availability controls together', async ({ page }) => {
+  const collisions: string[] = [];
+  page.on('console', message => {
+    if (message.text().includes('two children with the same key')) collisions.push(message.text());
+  });
+  await openStudio(page);
+  await page.getByRole('tab', { name: 'Rights & support' }).click();
+  await page.getByRole('tab', { name: /Street scriptures/i }).click();
+  const availability = page.locator('details.release-availability');
+  await availability.locator('summary').click();
+  await expect(availability).toHaveJSProperty('open', true);
+  const sheet = page.getByRole('region', { name: 'Private rights worksheet' });
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await sheet.getByLabel('Writers and composers').fill('First release only');
+  await page.getByRole('tab', { name: /Mon cerveau/i }).click();
+  await expect(availability).toHaveCount(1);
+  await expect(availability).toHaveJSProperty('open', false);
+  await expect(sheet).toHaveCount(1);
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await expect(sheet.getByLabel('Writers and composers')).toHaveValue('');
+  expect(collisions).toEqual([]);
+});
+
 async function addContributionSources(page: Page) {
   await page.getByRole('tab', { name: 'Earnings', exact: true }).click();
   await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('4.2 PAS');

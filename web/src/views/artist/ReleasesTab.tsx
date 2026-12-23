@@ -1,7 +1,7 @@
 import { ReleaseAccessEditor } from './ReleaseAccessEditor';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
-import { useEffect, useState, useRef } from 'react';
+import { Fragment, useEffect, useState, useRef } from 'react';
 import { Library, Play, Power, PowerOff, ShieldCheck, Pencil } from 'lucide-react';
 import { RightsWorksheet } from './RightsWorksheet';
 import { ReleaseMetadataEditor } from '../../components/ReleaseMetadataEditor';
@@ -290,7 +290,7 @@ export function ReleasesTab({
           )}
 
           {mode === 'rights' && (
-            <>
+            <Fragment key={selectedRelease.id}>
               {selectedReleaseActive && (
                 <ReleaseAccessEditor
                   key={JSON.stringify([
@@ -307,7 +307,7 @@ export function ReleasesTab({
                   onSave={onUpdateReleaseAccessMode}
                 />
               )}
-              <details key={selectedRelease.id} className='release-availability' open={!selectedReleaseActive || undefined}>
+              <details className='release-availability' open={!selectedReleaseActive || undefined}>
                 <summary>{selectedReleaseActive ? 'Deactivate this release' : 'Reactivate this release'}</summary>
                 <p>Deactivating stops new listening access. Previous buyers regain access when you reactivate the release.</p>
                 <button
@@ -320,8 +320,8 @@ export function ReleasesTab({
                   {isActiveBusy ? 'Updating…' : selectedReleaseActive ? 'Deactivate' : 'Reactivate'}
                 </button>
               </details>
-              <RightsWorksheet key={selectedRelease.id} track={selectedRelease} />
-            </>
+              <RightsWorksheet track={selectedRelease} />
+            </Fragment>
           )}
 
           <details className='studio-technical'>
