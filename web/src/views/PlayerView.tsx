@@ -71,6 +71,17 @@ type PlayerViewProps = {
   onShowJoinModal: () => void;
 };
 
+function SoundBars() {
+  return (
+    <span className='sound-bars' aria-hidden='true'>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const catalog = useCatalogContext();
   const session = useSessionContext();
@@ -208,6 +219,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const audioStartupDetail = mode === 'host' && (status === 'idle' || status === 'preparing') ? (catalog.audioStartupStatus ?? undefined) : undefined;
   const isBusy = status === 'preparing' || status === 'joining' || status === 'buffering' || status === 'recovering' || Boolean(audioStartupDetail);
   const isOnAir = !isBusy && transport.playing;
+  const showSoloPulse = lagonEnabled && !roomId && isOnAir;
   const statusLabel = isOnAir
     ? roomId
       ? 'ON AIR'
@@ -400,7 +412,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label='Back to Music' title='Back to Music'>
             <ChevronDown size={24} />
           </button>
-          <span>{showUnlockAction ? 'Listening access' : 'Now playing'}</span>
+          <span className='solo-player-caption'>
+            {showSoloPulse && !showUnlockAction && <SoundBars />}
+            {showUnlockAction ? 'Listening access' : 'Now playing'}
+          </span>
           <PlayerAccountButton />
         </header>
       )}
@@ -655,7 +670,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   role='status'
                   aria-label='Playback status'
                   data-active={transport.playing}
-                  data-quiet={!isBusy && !transport.playing && (status === 'idle' || status === 'ready')}
+                  data-quiet={showSoloPulse || (!isBusy && !transport.playing && (status === 'idle' || status === 'ready'))}
                 >
                   {audioStartupDetail === 'Checking your access…' ? (
                     <ShieldCheck size={16} aria-hidden='true' />
@@ -689,12 +704,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 light={roomId && lagonEnabled ? roomLight : undefined}
               />
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
-              <span className='sound-bars' aria-hidden='true'>
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
+              {(!lagonEnabled || roomId) && <SoundBars />}
               {ritualKey !== 0 && <span className='unlock-ritual' key={ritualKey} aria-hidden='true' />}
             </div>
           </div>
@@ -704,7 +714,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <div className='track-copy'>
             {!roomId && (
               <span className='solo-kicker'>
-                <AudioLines size={17} aria-hidden='true' /> {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
+                {showSoloPulse ? <SoundBars /> : <AudioLines size={17} aria-hidden='true' />} {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
               </span>
             )}
             <div className='player-track-heading'>

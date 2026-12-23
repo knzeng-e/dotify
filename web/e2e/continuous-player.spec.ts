@@ -221,6 +221,10 @@ test.describe('track gestures', () => {
     const heading = page.locator('.player-track-heading h2');
     const previous = page.getByRole('button', { name: 'Previous track', exact: true });
     const next = page.getByRole('button', { name: 'Next track', exact: true });
+    await expect(page.locator('.solo-player-header .sound-bars')).toBeVisible();
+    await expect(cover.locator('.sound-bars')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: 'Playback status' })).toHaveText('Playing');
+    await expect(page.getByRole('status', { name: 'Playback status' })).toHaveCSS('clip-path', 'inset(50%)');
     await cover.evaluate(element => {
       const turns: string[] = [];
       let card = element.querySelector('img[data-current-cover]');
