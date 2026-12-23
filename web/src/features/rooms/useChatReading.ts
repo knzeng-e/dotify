@@ -21,6 +21,7 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
   const read = useRef<ChatReadState | null>(null);
   const returning = useRef(false);
   const measured = useRef<{ height: number; content: number } | null>(null);
+  const inputFrame = useRef<number | null>(null);
   const [view, setView] = useState<ChatReadState | null>(null);
 
   useLayoutEffect(() => {
@@ -85,21 +86,31 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
     return () => {
       observer.disconnect();
       measured.current = null;
+      if (inputFrame.current !== null) cancelAnimationFrame(inputFrame.current);
+      inputFrame.current = null;
     };
   }, [active]);
+
+  // The browser can report both a layout clamp and a reader's scroll before
+  // ResizeObserver runs. A gesture only identifies the current scroll frame.
+  function noteScrollInput() {
+    if (inputFrame.current !== null) return;
+    inputFrame.current = requestAnimationFrame(() => {
+      inputFrame.current = null;
+    });
+  }
 
   function onScroll() {
     const list = listRef.current;
     if (!active || !list?.clientHeight) return;
-    // Closing message actions can clamp scrollTop before ResizeObserver
-    // sees the reply bar. Let that reflow preserve the existing reading
-    // intent. Only a scroll within settled geometry changes the anchor.
     const previous = measured.current;
-    if (previous && (previous.height !== list.clientHeight || previous.content !== list.firstElementChild?.clientHeight)) return;
+    // Keep following through automatic reflow (e.g. closing the message
+    // actions), but let a reader move into history during that same resize.
+    if (inputFrame.current === null && previous && (previous.height !== list.clientHeight || previous.content !== list.firstElementChild?.clientHeight)) return;
     const distance = list.scrollHeight - list.scrollTop - list.clientHeight;
     if (distance > 2) anchor.current = capture(list);
     else if (anchor.current) follow();
   }
 
-  return { listRef, onScroll, follow, unread: view?.unread ?? 0, mentions: view?.mentions ?? 0, firstUnread: view?.firstUnread };
+  return { listRef, noteScrollInput, onScroll, follow, unread: view?.unread ?? 0, mentions: view?.mentions ?? 0, firstUnread: view?.firstUnread };
 }

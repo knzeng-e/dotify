@@ -36,7 +36,7 @@ export function RoomChat({
   const selfId = session.socketRef.current?.id;
   const hostId = session.mode === 'host' ? selfId : session.hostIdRef.current;
 
-  const { listRef, onScroll, follow, unread, mentions, firstUnread } = useChatReading(chatMemory, chatMessages, selfId, active);
+  const { listRef, noteScrollInput, onScroll, follow, unread, mentions, firstUnread } = useChatReading(chatMemory, chatMessages, selfId, active);
 
   useEffect(() => onUnreadChange?.(unread), [unread, onUnreadChange]);
   useEffect(() => onMentionChange?.(mentions), [mentions, onMentionChange]);
@@ -134,6 +134,15 @@ export function RoomChat({
           className='room-chat-list'
           ref={listRef}
           onScroll={onScroll}
+          onWheel={event => {
+            if (event.deltaY && !event.ctrlKey) noteScrollInput();
+          }}
+          onTouchMove={event => {
+            if (event.touches.length === 1) noteScrollInput();
+          }}
+          onKeyDown={event => {
+            if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) noteScrollInput();
+          }}
           role='log'
           aria-live={active ? 'polite' : 'off'}
           aria-relevant='additions'

@@ -212,10 +212,18 @@ for (const change of [false, true]) {
       if (!change) {
         await guest.setViewportSize({ width: 320, height: 568 });
         const history = guest.getByRole('log');
-        await history.evaluate(el => {
-          el.scrollTop = 45;
-          el.dispatchEvent(new Event('scroll'));
+        await expect.poll(endDistance).toBeLessThanOrEqual(1);
+        await history.hover();
+        // Resize the log in the same frame as an actual scroll, before
+        // React handles it. Returning from the artist restores the full size.
+        const { from, height } = await history.evaluate(el => {
+          const height = `${el.clientHeight - 12}px`;
+          el.addEventListener('scroll', () => el.style.setProperty('height', height), { capture: true, once: true });
+          return { from: el.scrollTop, height };
         });
+        expect(from).toBeGreaterThan(45);
+        await guest.mouse.wheel(0, 45 - from);
+        await expect(history).toHaveCSS('height', height);
         const reading = () => history.evaluate(el => Math.round(el.scrollTop));
         await expect.poll(reading).toBe(45);
         await guest.locator('.player-artist-link').click();
