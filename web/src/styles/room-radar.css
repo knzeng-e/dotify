@@ -162,7 +162,7 @@
   height: auto;
 }
 .radar-logo .brand-mark-orbit,
-.radar-logo .brand-mark-clef {
+.radar-logo .brand-mark-note {
   fill: currentColor;
   filter: drop-shadow(0 0 3px rgba(114, 227, 213, 0.65));
 }

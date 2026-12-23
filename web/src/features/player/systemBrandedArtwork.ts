@@ -1,4 +1,4 @@
-import { dotifyClefPath, dotifyOrbit } from '../../shared/branding/dotifyMarkGeometry';
+import { dotifyNotePath, dotifyOrbit } from '../../shared/branding/dotifyMarkGeometry';
 
 /** A cover-first signature that survives the small native player size. No room text. */
 export function drawSystemBrandedArtwork(context: CanvasRenderingContext2D, cover: CanvasImageSource) {
@@ -11,7 +11,6 @@ export function drawSystemBrandedArtwork(context: CanvasRenderingContext2D, cove
   context.drawImage(cover, 24, 24, 592, 592);
   context.restore();
   // A larger complete mark on an opaque badge stays legible over light or busy covers.
-  // Keep the original logo geometry; only the decorative outer petals are removed.
   context.save();
   context.translate(534, 534);
   context.fillStyle = '#081c30';
@@ -30,9 +29,6 @@ export function drawSystemBrandedArtwork(context: CanvasRenderingContext2D, cove
     context.fill();
   }
   context.fillStyle = '#f1f7fb';
-  context.translate(24, 24);
-  context.scale(0.0059, 0.0059);
-  context.translate(-1903.5, -7641);
-  context.fill(new Path2D(dotifyClefPath));
+  context.fill(new Path2D(dotifyNotePath));
   context.restore();
 }

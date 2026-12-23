@@ -582,7 +582,7 @@ select[aria-invalid='true']:focus {
   .live-dot,
   .brand-mark-core,
   .brand-mark-orbit ellipse,
-  .brand-mark-clef {
+  .brand-mark-note {
     stroke: CanvasText;
   }
 }

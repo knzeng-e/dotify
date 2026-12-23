@@ -1,6 +1,6 @@
-import { dotifyClefPath, dotifyOrbit } from '../shared/branding/dotifyMarkGeometry';
+import { dotifyNotePath, dotifyOrbit } from '../shared/branding/dotifyMarkGeometry';
 
-/** The shared Dotify mark: orbit and treble clef match the application header. */
+/** The shared Dotify mark: six dots around one eighth note. */
 export function DotifyMark({ className = 'brand-mark' }: { className?: string }) {
   return (
     <svg className={className} viewBox='0 0 48 48' aria-hidden='true' focusable='false'>
@@ -10,8 +10,7 @@ export function DotifyMark({ className = 'brand-mark' }: { className?: string })
         ))}
       </g>
       <circle className='brand-mark-core' cx='24' cy='24' r='12.75' />
-      {/* Public-domain treble-clef silhouette, compacted for the Dotify mark. */}
-      <path className='brand-mark-clef' d={dotifyClefPath} transform='translate(24 24) scale(.0059) translate(-1903.5 -7641)' />
+      <path className='brand-mark-note' d={dotifyNotePath} />
     </svg>
   );
 }

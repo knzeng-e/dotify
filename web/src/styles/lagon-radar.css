@@ -33,7 +33,7 @@ html[data-dotify-preview='lagon'] .radar-sky .radar-sweep {
   html[data-dotify-preview='lagon'] .radar-sweep { display: none; }
   html[data-dotify-preview='lagon'] .radar-logo { filter: none; }
   html[data-dotify-preview='lagon'] .radar-logo .brand-mark-core { fill: Canvas; }
-  html[data-dotify-preview='lagon'] .radar-logo :is(.brand-mark-clef, .brand-mark-orbit) {
+  html[data-dotify-preview='lagon'] .radar-logo :is(.brand-mark-note, .brand-mark-orbit) {
     fill: CanvasText;
     filter: none;
   }
