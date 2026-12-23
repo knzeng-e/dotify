@@ -168,9 +168,9 @@
 .studio-connect p { color: var(--ink-soft); }
 .studio-artist-name > span { font-size: var(--text-sm); font-weight: 700; }
 .studio-artist-name .field { min-width: 0; min-height: 50px; font-size: 1rem; }
-.studio-enrol .consent-row { gap: .75rem; cursor: pointer; line-height: 1.5; }
-.studio-enrol .consent-checkbox { width: 1.25rem; height: 1.25rem; flex: none; margin: .125rem 0 0; }
-.studio-enrol .consent-row strong { display: block; color: var(--ink); margin-bottom: .25rem; }
+:is(.studio-enrol, .studio-profile-setup-form) .consent-row { gap: .75rem; cursor: pointer; line-height: 1.5; }
+:is(.studio-enrol, .studio-profile-setup-form) .consent-checkbox { width: 1.25rem; height: 1.25rem; flex: none; margin: .125rem 0 0; }
+:is(.studio-enrol, .studio-profile-setup-form) .consent-row strong { display: block; color: var(--ink); margin-bottom: .25rem; }
 .studio-enrol button {
   justify-content: center;
   white-space: normal;

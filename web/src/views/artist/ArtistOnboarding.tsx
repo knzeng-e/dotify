@@ -2,6 +2,7 @@ import { ChevronDown, Disc3, ExternalLink, FileSignature, Music2, RefreshCw, Use
 import { useState } from 'react';
 import { SupportAgreements } from './SupportAgreements';
 import { StudioSleeve } from './StudioSleeve';
+import { SharedListeningConsent } from './SharedListeningConsent';
 import { PublishingPause } from './PublishingPause';
 import { useContributionHistory } from '../../features/donations/useContributionHistory';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
@@ -96,19 +97,7 @@ export function ArtistOnboarding() {
               disabled={isRegisteringArtist}
             />
           </label>
-          <label className='consent-row'>
-            <input
-              type='checkbox'
-              className='consent-checkbox'
-              checked={consented}
-              disabled={!connectedWallet || isRegisteringArtist}
-              onChange={event => setConsented(event.target.checked)}
-            />
-            <span>
-              <strong>I understand and consent to shared listening.</strong>
-              People with access can play my music for others in live rooms.
-            </span>
-          </label>
+          <SharedListeningConsent checked={consented} disabled={!connectedWallet || isRegisteringArtist} onChange={setConsented} />
           {releases > 0 && (
             <p className='info-box'>
               We found {releases} release{releases === 1 ? '' : 's'} for this account. Check for an existing profile before creating one.

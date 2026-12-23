@@ -83,7 +83,9 @@ async function openArtistScenario(page: Page, scenario: string) {
 async function createArtistProfile(page: Page, scenario = 'happy') {
   await openArtistScenario(page, scenario);
   await page.getByTestId('artist-name-input').fill('E2E Artist');
-  await page.getByLabel(/I understand and consent/i).check();
+  const consent = page.getByRole('checkbox', { name: /shared listening.*up to 12 seconds before joining/i });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
   await page.getByTestId('create-artist-profile').click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');
   await page.getByRole('button', { name: 'Close', exact: true }).click();

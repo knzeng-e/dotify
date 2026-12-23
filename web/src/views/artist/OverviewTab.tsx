@@ -9,6 +9,7 @@ import { ArtistEarningsSummary } from './ArtistEarningsSummary';
 import { DashboardActivity } from './DashboardActivity';
 import { ReleaseEarningsList } from './ReleaseEarningsList';
 import { StudioSleeve } from './StudioSleeve';
+import { SharedListeningConsent } from './SharedListeningConsent';
 import { ArtistLiveRooms } from './ArtistLiveRooms';
 
 type OverviewTabProps = {
@@ -67,15 +68,7 @@ export function OverviewTab({
               <span>Artist name</span>
               <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} placeholder='Your artist name' />
             </label>
-            <label className='consent-row'>
-              <input
-                type='checkbox'
-                className='consent-checkbox'
-                checked={registrationConsented}
-                onChange={event => setRegistrationConsented(event.target.checked)}
-              />
-              <span>I understand and consent to shared listening on Dotify. People with access can play my music for others in live rooms.</span>
-            </label>
+            <SharedListeningConsent checked={registrationConsented} disabled={isRegisteringArtist} onChange={setRegistrationConsented} />
             <button className='primary-action compact-action' type='button' onClick={onRegisterArtist} disabled={!canRegisterProfile}>
               {isRegisteringArtist ? <Disc3 size={16} className='spin' /> : <UserRoundPlus size={16} />}
               {isRegisteringArtist ? 'Creating...' : 'Create artist profile'}

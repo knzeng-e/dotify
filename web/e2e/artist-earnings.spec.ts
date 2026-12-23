@@ -240,7 +240,9 @@ test('a collaborator without a runtime can create an artist profile without losi
   const createProfile = page.getByRole('button', { name: 'Create artist profile' });
   await expect(createProfile).toBeDisabled();
   await page.screenshot({ path: info.outputPath('collaborator-profile-390.png'), fullPage: true, animations: 'disabled' });
-  await page.getByLabel('I understand and consent to shared listening on Dotify.').check();
+  const consent = page.getByRole('checkbox', { name: /shared listening.*up to 12 seconds before joining/i });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
   await expect(createProfile).toBeEnabled();
   await createProfile.click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');
