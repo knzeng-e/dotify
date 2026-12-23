@@ -232,9 +232,15 @@ test('capture current documentation surfaces with disclosed local demo data', as
     const artistPage = await setup.newPage();
     await artistPage.goto('/artists?e2eArtist=happy');
     await expect(artistPage.getByRole('heading', { name: 'Create your artist profile' })).toBeVisible();
+    await artistPage.getByTestId('artist-name-input').fill('Mina');
+    await artistPage.getByTestId('artist-name-input').blur();
+    await expect(artistPage.locator('.studio-jacket')).toHaveText('Mina');
+    await expect(artistPage.getByRole('checkbox', { name: /consent to shared listening/ })).not.toBeChecked();
+    await expect(artistPage.getByTestId('create-artist-profile')).toBeDisabled();
     await capture(artistPage, 'studio-mobile');
     await artistPage.locator('.wallet-pill-open').click();
     await expect(artistPage.getByRole('dialog', { name: 'Your wallet' })).toBeVisible();
+    await expect(artistPage.getByRole('dialog').getByText('Demo wallet', { exact: true })).toBeVisible();
     await capture(artistPage, 'wallet-mobile');
     await writeFile(
       path.join(output, 'capture.json'),

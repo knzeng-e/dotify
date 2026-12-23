@@ -150,7 +150,7 @@ export function createArtistPublishE2eWallet(): ConnectedWallet {
 
   return {
     method: 'extension',
-    label: 'E2E artist wallet',
+    label: 'Demo wallet',
     evmAddress: E2E_ARTIST_ADDRESS,
     chainId,
     createEvmClient: (chain: Chain, rpcUrl: string) =>
