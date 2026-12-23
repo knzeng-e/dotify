@@ -16,13 +16,15 @@ export function ReleaseEarningsList({
   onOpen: (track: CatalogTrack) => void;
 }) {
   return (
-    <div className='earnings-release-list'>
-      <div className='earnings-release-columns' aria-hidden='true'>
-        <span>Release</span>
-        <span>Generated</span>
-        <span>Your receipts</span>
-        <span />
-      </div>
+    <div className='earnings-release-list' data-known={known}>
+      {known && (
+        <div className='earnings-release-columns' aria-hidden='true'>
+          <span>Release</span>
+          <span>Generated</span>
+          <span>Your receipts</span>
+          <span />
+        </div>
+      )}
       {rows.map(row => (
         <button className='earnings-release-row' type='button' key={row.track.id} onClick={() => onOpen(row.track)}>
           <span className='earnings-release-title'>
@@ -35,14 +37,18 @@ export function ReleaseEarningsList({
               </small>
             </span>
           </span>
-          <span className='earnings-release-amount'>
-            <small>Generated</small>
-            {known ? `${formatWeiAsDot(row.generatedWei)} ${symbol}` : 'Unavailable'}
-          </span>
-          <span className='earnings-release-amount'>
-            <small>Your receipts</small>
-            {known ? `${formatWeiAsDot(row.receivedWei)} ${symbol}` : 'Unavailable'}
-          </span>
+          {known && (
+            <>
+              <span className='earnings-release-amount'>
+                <small>Generated</small>
+                {`${formatWeiAsDot(row.generatedWei)} ${symbol}`}
+              </span>
+              <span className='earnings-release-amount'>
+                <small>Your receipts</small>
+                {`${formatWeiAsDot(row.receivedWei)} ${symbol}`}
+              </span>
+            </>
+          )}
           <ChevronRight size={17} aria-hidden='true' />
         </button>
       ))}

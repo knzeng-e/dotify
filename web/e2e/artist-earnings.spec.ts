@@ -134,6 +134,16 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   await expect(summary).toContainText('History unavailable');
   await expect(summary.locator('[data-metric=generated]')).toContainText('Unavailable');
   await expect(summary.locator('[data-metric=generated]')).not.toContainText('0 PAS');
+  await expect(page.locator('.earnings-release-amount')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Recent receipts' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Releases', exact: true }).click();
+  await page.getByRole('tab', { name: /Street scriptures/i }).click();
+  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this release are unavailable.');
+  await expect(page.locator('.release-earnings-totals')).toHaveCount(0);
+  control.failed = false;
+  await page.getByRole('button', { name: 'Refresh earnings', exact: true }).click();
+  await expect(page.locator('.release-earnings-totals')).toContainText('1.764 PAS');
+  await expect(page.locator('.release-earnings-status')).toHaveCount(0);
 });
 
 async function addContributionSources(page: Page) {

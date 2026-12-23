@@ -893,7 +893,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
       const displayName = sanitizeText(payload.displayName, '', 32);
       if (!displayName || displayName === 'Listener') {
-        reply?.({ ok: false, error: 'Choose a room name first.' });
+        reply?.({ ok: false, error: 'Enter your name or nickname first.' });
         return;
       }
 

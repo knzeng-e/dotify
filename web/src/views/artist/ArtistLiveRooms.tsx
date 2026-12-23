@@ -260,7 +260,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
               <small>
                 {announce
                   ? 'The room will see a verified artist welcome and an artist badge on your messages. Your departure will also be announced.'
-                  : 'Join as an ordinary participant, with your room name. You will still appear in the people list.'}
+                  : 'Join with your nickname. People in the room will see you as a listener.'}
               </small>
             </span>
           </label>

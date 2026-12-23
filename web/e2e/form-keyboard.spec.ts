@@ -162,7 +162,7 @@ test.describe('form keyboard', () => {
       await expectFieldAboveKeyboard(roomNickname, 24, 414);
       await expect(roomNickname).toHaveValue('Élo together');
       await viewport(page, { height: 844, offsetTop: 0 });
-      await page.getByRole('button', { name: 'Update room name', exact: true }).click();
+      await page.getByRole('button', { name: 'Update my nickname', exact: true }).click();
       await expect(roomNickname).toHaveValue('Élo together');
     } finally {
       host.emit('room:leave');

@@ -1907,7 +1907,7 @@ export function useSession(deps: UseSessionDeps) {
     const clean = sanitizeDisplayName(nextDisplayName);
     setDisplayName(clean);
     if (!isChosenDisplayName(clean)) {
-      setError('Choose a room name first.');
+      setError('Enter your name or nickname first.');
       return;
     }
 
@@ -1917,7 +1917,7 @@ export function useSession(deps: UseSessionDeps) {
     const socket = connectSocket();
     socket.request('room:rename', { displayName: clean }, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS }, (error, response) => {
       if (error || !response?.ok) {
-        setError(response?.error ?? 'Unable to update room name.');
+        setError(response?.error ?? 'Your nickname could not be updated. Try again.');
         return;
       }
       setDisplayName(response.displayName ?? clean);

@@ -357,7 +357,7 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
       await listener.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await listener.getByRole('tab', { name: /People/ }).click();
     await listener.getByLabel('Your name or nickname').fill('Nia');
-    await listener.getByRole('button', { name: 'Update room name' }).click();
+    await listener.getByRole('button', { name: 'Update my nickname' }).click();
     await expect(host.locator('.listener-list')).toContainText('Nia', { timeout: 20_000 });
     await expect(secondListener.locator('.listener-list')).toContainText('Nia', { timeout: 20_000 });
 

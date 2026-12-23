@@ -21,7 +21,7 @@ import { AdvancedTab } from './AdvancedTab';
 import { Plus } from 'lucide-react';
 import { RightsWorkspace, type RightsTask } from './RightsWorkspace';
 import { CoverImage } from '../../components/CoverImage';
-import { summarizeReleaseEarnings } from '../../features/artist-studio/earnings';
+import { earningsHistoryStatus, summarizeReleaseEarnings } from '../../features/artist-studio/earnings';
 import { useContributionHistory } from '../../features/donations/useContributionHistory';
 import { addReleaseTips, artistActivity } from '../../features/artist-studio/dashboard';
 import type { EarningsSummaryProps } from './EarningsSummary';
@@ -504,8 +504,12 @@ export function ArtistConsole() {
               arrivedReleaseId={arrivedReleaseId}
               nativePaymentSymbol={nativePaymentSymbol}
               earnings={releaseEarnings}
-              earningsKnown={artistConsole.royaltyUpdatedAt !== null && history.known}
-              earningsStale={artistConsole.royaltyHistoryState === 'stale'}
+              historyStatus={earningsHistoryStatus(earningsSummary, history)}
+              refreshing={earningsSummary.refreshing || history.busy}
+              onRefreshEarnings={() => {
+                earningsSummary.onRefresh();
+                void history.refresh();
+              }}
             />
           </RightsWorkspace>
         )}

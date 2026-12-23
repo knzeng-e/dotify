@@ -1079,7 +1079,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     maxLength={32}
                     autoComplete='nickname'
                   />
-                  <button className='secondary-action icon-action' type='submit' disabled={!isChosenDisplayName(displayName)} aria-label='Update room name'>
+                  <button className='secondary-action icon-action' type='submit' disabled={!isChosenDisplayName(displayName)} aria-label='Update my nickname'>
                     <Check size={16} />
                   </button>
                 </div>

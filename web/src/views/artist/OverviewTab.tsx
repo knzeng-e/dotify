@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Disc3, RefreshCw, Upload, UserRoundPlus } from 'lucide-react';
 import type { CatalogTrack } from '../../shared/types';
-import type { ReleaseEarnings } from '../../features/artist-studio/earnings';
+import { earningsHistoryStatus, type ReleaseEarnings } from '../../features/artist-studio/earnings';
 import type { EarningsSummaryProps } from './EarningsSummary';
 import type { ContributionHistoryState } from '../../features/donations/useContributionHistory';
 import type { ArtistActivity } from '../../features/artist-studio/dashboard';
@@ -47,6 +47,8 @@ export function OverviewTab({
   onOpenRelease
 }: OverviewTabProps) {
   const [registrationConsented, setRegistrationConsented] = useState(false);
+  const status = earningsHistoryStatus(earnings, history);
+  const known = status === 'ready' || status === 'stale';
   const needsArtistProfile = !artistRuntimeAddress;
   const isNewArtist = !needsArtistProfile && releases.length === 0;
   const hasEarningsActivity = activity.length > 0 || earnings.generatedWei > 0n || earnings.claimableWei > 0n;
@@ -118,12 +120,7 @@ export function OverviewTab({
             {releases.length === 0 ? (
               <p className='studio-empty'>Your published music will appear here.</p>
             ) : (
-              <ReleaseEarningsList
-                rows={releases.slice(0, 5)}
-                known={earnings.updatedAt !== null && history.known}
-                symbol={earnings.symbol}
-                onOpen={onOpenRelease}
-              />
+              <ReleaseEarningsList rows={releases.slice(0, 5)} known={known} symbol={earnings.symbol} onOpen={onOpenRelease} />
             )}
             {releases.length > 0 && (
               <div className='dashboard-catalog-foot'>
@@ -137,9 +134,10 @@ export function OverviewTab({
             )}
           </section>
           <DashboardActivity
+            incomplete={status === 'unavailable'}
             activity={activity}
             symbol={earnings.symbol}
-            known={earnings.updatedAt !== null && history.known}
+            known={known}
             onDetails={() => onSetArtistTab('royalties')}
           />
         </div>

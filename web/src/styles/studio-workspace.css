@@ -62,6 +62,20 @@
 .artist-console .dashboard-finances .earnings-actions .text-action { padding-inline: 0; gap: .25rem; }
 .artist-console .earnings-definition { font-size: var(--text-sm); }
 .artist-console .dashboard-finances .earnings-freshness .icon-button { min-width: 44px; min-height: 44px; }
+.earnings-release-list[data-known='false'] .earnings-release-row {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+.earnings-release-list[data-known='false'] .earnings-release-title { grid-column: 1; }
+.earnings-release-list[data-known='false'] .earnings-release-row > svg { grid-column: 2; grid-row: 1; }
+.release-earnings-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+.release-earnings-status button { min-height: 44px; }
 .studio-rights-picker {
   display: flex;
   min-width: 0;

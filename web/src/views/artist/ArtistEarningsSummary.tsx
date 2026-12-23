@@ -1,6 +1,6 @@
 import { ArrowUpRight, RefreshCw } from 'lucide-react';
 import { useWalletContext } from '../../app/providers';
-import { combineEarningsSources, summarizeContributionEarnings } from '../../features/artist-studio/earnings';
+import { combineEarningsSources, earningsHistoryStatus, summarizeContributionEarnings } from '../../features/artist-studio/earnings';
 import type { ContributionHistoryState } from '../../features/donations/useContributionHistory';
 import { formatWeiAsDot } from '../../shared/utils/format';
 import type { EarningsSummaryProps } from './EarningsSummary';
@@ -32,8 +32,9 @@ export function ArtistEarningsSummary({
     },
     history.known ? contributions : null
   );
-  const unavailable = access.historyState === 'unavailable' || (!history.known && Boolean(history.error));
-  const delayed = access.historyState === 'stale' || Boolean(history.error);
+  const status = earningsHistoryStatus(access, history);
+  const unavailable = status === 'unavailable';
+  const delayed = status === 'stale';
   const busy = access.refreshing || history.busy;
   const missingBalance = known && !access.claimableKnown;
   const hasListening = access.claimableKnown && access.claimableWei > 0n;
@@ -51,10 +52,10 @@ export function ArtistEarningsSummary({
     { id: 'tips', label: 'Tips', value: history.known ? contributions.tipsReceivedWei : null, gross: history.known ? contributions.tipsGeneratedWei : null }
   ];
   const total = (value: bigint | null) =>
-    value === null && !unavailable ? (
+    value === null ? (
       <>
         <span aria-hidden='true'>—</span>
-        <span className='sr-only'>Checking…</span>
+        <span className='sr-only'>{unavailable ? 'Unavailable' : 'Checking…'}</span>
       </>
     ) : (
       amount(value)
@@ -147,7 +148,7 @@ export function ArtistEarningsSummary({
               <span className='source-dot' aria-hidden='true' />
               <span>{source.label}</span>
               <strong>{amount(source.value)}</strong>
-              <small>{source.gross === null ? 'Total pending' : `${amount(source.gross)} generated`}</small>
+              {source.gross !== null && <small>{amount(source.gross)} generated</small>}
             </div>
           ))}
         </div>

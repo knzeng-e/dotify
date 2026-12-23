@@ -10,7 +10,7 @@ import { EndpointRow } from '../../shared/ui/EndpointRow';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
 import { formatWeiAsDot, shorten } from '../../shared/utils/format';
-import type { ReleaseEarnings } from '../../features/artist-studio/earnings';
+import type { EarningsHistoryState, ReleaseEarnings } from '../../features/artist-studio/earnings';
 import { runtimeAddressFromTrackId } from '../../features/catalog/trackModel';
 import { formatRoyaltyPercent } from '../../features/artist-studio/releaseForm';
 import type { AccessMode, CatalogTrack, PersonhoodLevel } from '../../shared/types';
@@ -28,8 +28,9 @@ type ReleasesTabProps = {
   checkReleaseUpdate?: (trackId: string) => (() => void) | null;
   nativePaymentSymbol: string;
   earnings: ReleaseEarnings[];
-  earningsKnown: boolean;
-  earningsStale: boolean;
+  historyStatus: EarningsHistoryState;
+  refreshing: boolean;
+  onRefreshEarnings: () => void;
   /** Into orbit (Constellation phase C): id of a release that just landed on
    * chain while the console was open; its card plays a one-shot arrival. */
   arrivedReleaseId?: string | null;
@@ -52,8 +53,9 @@ export function ReleasesTab({
   checkReleaseUpdate,
   nativePaymentSymbol,
   earnings,
-  earningsKnown,
-  earningsStale,
+  historyStatus,
+  refreshing,
+  onRefreshEarnings,
   arrivedReleaseId = null
 }: ReleasesTabProps) {
   const [search, setSearch] = useState('');
@@ -250,25 +252,40 @@ export function ReleasesTab({
 
           {mode === 'releases' && (
             <div>
-              {earningsStale && (
+              {historyStatus === 'stale' && (
                 <p className='earnings-freshness' role='status'>
                   Update delayed. Showing the last complete reading.
                 </p>
               )}
-              <dl className='release-earnings-totals'>
-                <div>
-                  <dt>Generated</dt>
-                  <dd>{earningsKnown && selectedEarnings ? `${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}` : 'Unavailable'}</dd>
+              {selectedEarnings && (historyStatus === 'ready' || historyStatus === 'stale') ? (
+                <dl className='release-earnings-totals'>
+                  <div>
+                    <dt>Generated</dt>
+                    <dd>{`${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}`}</dd>
+                  </div>
+                  <div>
+                    <dt>Received by you</dt>
+                    <dd>{`${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}`}</dd>
+                  </div>
+                  <div>
+                    <dt>Payments</dt>
+                    <dd>{selectedEarnings.payments}</dd>
+                  </div>
+                </dl>
+              ) : (
+                <div className='release-earnings-status'>
+                  {historyStatus === 'loading' ? (
+                    <span role='status'>Checking earnings…</span>
+                  ) : (
+                    <>
+                      <span role='status'>Earnings for this release are unavailable.</span>
+                      <button type='button' className='text-action' onClick={onRefreshEarnings} disabled={refreshing}>
+                        {refreshing ? 'Checking…' : 'Refresh earnings'}
+                      </button>
+                    </>
+                  )}
                 </div>
-                <div>
-                  <dt>Received by you</dt>
-                  <dd>{earningsKnown && selectedEarnings ? `${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}` : 'Unavailable'}</dd>
-                </div>
-                <div>
-                  <dt>Payments</dt>
-                  <dd>{earningsKnown && selectedEarnings ? selectedEarnings.payments : 'Unavailable'}</dd>
-                </div>
-              </dl>
+              )}
             </div>
           )}
 

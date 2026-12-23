@@ -41,6 +41,17 @@ export type ReleaseEarnings = {
 
 export type EarningsHistoryState = 'idle' | 'loading' | 'ready' | 'stale' | 'unavailable';
 
+// A missing source cannot be inferred from the other one. A delayed refresh
+// with two complete readings keeps the earlier numbers visible.
+export function earningsHistoryStatus(
+  listening: { historyState: EarningsHistoryState; updatedAt: number | null },
+  support: { known: boolean; error: string | null }
+): EarningsHistoryState {
+  if (listening.historyState === 'unavailable' || (!support.known && support.error)) return 'unavailable';
+  if (listening.updatedAt === null || !support.known) return 'loading';
+  return listening.historyState === 'stale' || support.error ? 'stale' : 'ready';
+}
+
 export function releaseEarningsKey(runtime: string, hash: string) {
   return `${runtime.toLowerCase()}:${hash.toLowerCase()}`;
 }
