@@ -561,18 +561,37 @@ export function usePlayback(deps: UsePlaybackDeps) {
     [catalogTracks, consumeLineupTrack, shuffleEnabled]
   );
 
+  const previousDestination = useCallback(
+    (currentTime: number) => {
+      const decision = previousTrackDecision(playbackHistoryRef.current, selectedTrackId, currentTime);
+      if (decision.action === 'restart') return decision;
+      if (decision.action === 'open') {
+        const track = catalogTracks.find(item => item.id === decision.trackId && item.active !== false);
+        if (track) return { action: 'open' as const, track, history: decision.history };
+      }
+      return { action: 'open' as const, track: getCatalogSkipTrack('previous'), history: null };
+    },
+    [catalogTracks, getCatalogSkipTrack, selectedTrackId]
+  );
+
+  // Looking under a cover must not consume the queue or change playback.
+  const peekSkip = useCallback(
+    (direction: 'previous' | 'next') => {
+      if (!canSkip) return null;
+      if (direction === 'next') return getNextTrack();
+      const previous = previousDestination(0);
+      return previous.action === 'open' ? previous.track : null;
+    },
+    [canSkip, getNextTrack, previousDestination]
+  );
+
   const prefetchSkip = useCallback(
     (direction: 'previous' | 'next') => {
-      if (!canSkip || !playbackPrefetchAllowed()) return;
-      const history = recordPlaybackHistory(playbackHistoryRef.current, selectedTrackId);
-      const previousId = history.length > 1 ? history[history.length - 2] : null;
-      const track =
-        direction === 'next'
-          ? getNextTrack()
-          : (catalogTracks.find(item => item.id === previousId && item.active !== false) ?? getCatalogSkipTrack('previous'));
+      if (!playbackPrefetchAllowed()) return;
+      const track = peekSkip(direction);
       if (track) void prefetchStreamingAudio(track.audioRef).catch(() => undefined);
     },
-    [canSkip, catalogTracks, getCatalogSkipTrack, getNextTrack, selectedTrackId]
+    [peekSkip]
   );
 
   const skip = useCallback(
@@ -582,7 +601,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
         const audio = getControllingAudio();
         // A swipe changes the track. The previous button still restarts a track already underway.
         const restartTime = input === 'swipe' || trackSelectionPending ? 0 : (audio?.currentTime ?? 0);
-        const decision = previousTrackDecision(playbackHistoryRef.current, selectedTrackId, restartTime);
+        const decision = previousDestination(restartTime);
         if (decision.action === 'restart') {
           if (!audio) return;
           audio.currentTime = 0;
@@ -590,16 +609,8 @@ export function usePlayback(deps: UsePlaybackDeps) {
           onEmitPlayerState(true);
           return;
         }
-        if (decision.action === 'open') {
-          const previous = catalogTracks.find(track => track.id === decision.trackId && track.active !== false);
-          if (previous) {
-            commitPlaybackHistory(decision.history);
-            openPlaybackTrack(previous);
-            return;
-          }
-        }
-        const previous = getCatalogSkipTrack('previous');
-        if (previous) openPlaybackTrack(previous);
+        if (decision.history) commitPlaybackHistory(decision.history);
+        if (decision.track) openPlaybackTrack(decision.track);
         return;
       }
 
@@ -608,14 +619,12 @@ export function usePlayback(deps: UsePlaybackDeps) {
     },
     [
       canSkip,
-      catalogTracks,
       commitPlaybackHistory,
-      getCatalogSkipTrack,
       getControllingAudio,
       getNextTrack,
       onEmitPlayerState,
       openPlaybackTrack,
-      selectedTrackId,
+      previousDestination,
       syncFromAudio,
       trackSelectionPending
     ]
@@ -843,6 +852,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
     seekToProgress,
     toggleMute,
     skip,
+    peekSkip,
     prefetchSkip,
     toggleRepeat,
     toggleShuffle,

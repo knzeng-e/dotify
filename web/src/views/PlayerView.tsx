@@ -5,7 +5,7 @@ import { useTrackSwipe } from '../features/player/useTrackSwipe';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
 import { PlayerTransport } from '../components/PlayerTransport';
-import { RoomOrbit, paintRoomLight } from '../components/RoomOrbit';
+import { RoomOrbit } from '../components/RoomOrbit';
 import { RoomViewSwitcher } from '../components/RoomViewSwitcher';
 import { RoomQueueDialog } from '../components/RoomQueueDialog';
 import { PlayerQueueDialog } from '../components/PlayerQueueDialog';
@@ -37,13 +37,11 @@ import {
   RefreshCw,
   Share2,
   ShieldCheck,
-  SkipBack,
-  SkipForward,
   X
 } from 'lucide-react';
 import { PanelTitle } from '../shared/ui/PanelTitle';
 import { EndpointRow } from '../shared/ui/EndpointRow';
-import { CoverImage } from '../components/CoverImage';
+import { PlayerSleeves } from '../components/PlayerSleeves';
 import { Avatar, AvatarStack } from '../components/Presence';
 import { AccessGateOverlay, RecordedAccessCheck } from '../components/AccessGateOverlay';
 import { RoomChat } from '../components/RoomChat';
@@ -128,8 +126,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             : 'This track has no verified contribution route.';
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
-  const swipe = useTrackSwipe(playback, selectedTrack ? roomId + '/' + selectedTrack.id : '');
-  useListeningCoverTransition(swipe.ref, roomId, currentTrack?.hash ?? '');
+  const swipe = useTrackSwipe(playback, roomId, selectedTrack);
+  useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
   const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
   const streamArtist = currentTrack?.artist || (mode === 'listener' ? '' : artistName);
   const selectedTrackHasAccess = selectedTrack ? trackHasAccess(selectedTrack, catalog.catalogAccessByTrackId) : false;
@@ -678,24 +676,18 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </div>
               )}
             </div>
-            <div className='cover' {...swipe} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
-              <CoverImage
-                key={roomId && lagonEnabled ? currentTrack?.hash : undefined}
-                onLoad={roomId && lagonEnabled ? event => paintRoomLight(roomLight.current, event.currentTarget) : undefined}
-                src={currentTrack?.imageRef ?? (mode === 'host' ? coverSource : undefined)}
-                alt=''
-                fallbackLabel={streamTitle || 'Dotify'}
-                loading='eager'
-                draggable={false}
-                fetchPriority='high'
-                sizes='(max-width: 760px) calc(100vw - 40px), 440px'
+            <div className='cover' {...swipe.bind} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
+              <PlayerSleeves
+                current={{
+                  id: mode === 'host' && selectedTrack ? selectedTrack.id : (currentTrack?.hash ?? ''),
+                  imageRef: currentTrack?.imageRef ?? (mode === 'host' ? coverSource : undefined),
+                  title: streamTitle || 'Dotify'
+                }}
+                scene={swipe.scene}
+                surface={swipe.bind.ref}
+                canSkip={playback.canSkip}
+                light={roomId && lagonEnabled ? roomLight : undefined}
               />
-              {playback.canSkip && (
-                <span className='track-swipe-hint' aria-hidden='true'>
-                  <SkipBack size={19} />
-                  <SkipForward size={19} />
-                </span>
-              )}
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
               <span className='sound-bars' aria-hidden='true'>
                 <i />

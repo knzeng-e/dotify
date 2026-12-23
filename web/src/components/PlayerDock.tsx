@@ -64,7 +64,7 @@ export function PlayerDock({
   const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
-  const swipe = useTrackSwipe(playback, title && track ? roomId + '/' + track.id : '');
+  const swipe = useTrackSwipe(playback, roomId, title ? track : undefined);
   if (!title) return null;
 
   const { transport, status } = playback;
@@ -87,7 +87,7 @@ export function PlayerDock({
       data-access-required={Boolean(accessAction && !playback.canUseTransport && !isBusy) || undefined}
     >
       <div className='player-dock-inner'>
-        <div className='player-dock-track' {...swipe}>
+        <div className='player-dock-track' {...swipe.bind}>
           <button
             className='player-dock-art'
             type='button'
@@ -127,6 +127,12 @@ export function PlayerDock({
               artist && <span className='player-dock-artist'>{artist}</span>
             )}
           </button>
+          {swipe.scene?.phase === 'pull' && (
+            <span className='dock-swipe-hint' aria-hidden='true'>
+              <CoverImage src={swipe.scene.to.imageRef} fallbackLabel={swipe.scene.to.title} loading='eager' sizes='44px' fetchPriority='low' />
+              {swipe.scene.direction === 'next' ? <SkipForward size={17} /> : <SkipBack size={17} />}
+            </span>
+          )}
           {lagonEnabled && favoriteTrack && <FavoriteButton track={favoriteTrack} compact />}
         </div>
 

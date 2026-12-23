@@ -159,6 +159,60 @@ test.describe('track gestures', () => {
     await expect(heading).toHaveText('Second room track');
   });
 
+  test('the sleeve follows the finger, throws over the next cover and springs back on a short drag', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await play(page);
+    const cover = page.locator('.player-stage .cover');
+    const heading = page.locator('.player-track-heading h2');
+    await expect(cover).toHaveAttribute('data-track-swipe', 'true');
+    await cover.evaluate(element => {
+      const animations: string[] = [];
+      element.addEventListener('animationstart', event => animations.push((event as AnimationEvent).animationName));
+      Reflect.set(window, '__sleeveAnimations', animations);
+    });
+    const started = () => page.evaluate(() => Reflect.get(window, '__sleeveAnimations') as string[]);
+    const drag = async (dx: number) => {
+      const box = (await cover.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 4 });
+    };
+    await drag(-110);
+    await expect(cover).toHaveAttribute('data-swipe-phase', 'pull');
+    const pose = await cover.evaluate(element => {
+      const front = element.querySelector('.sleeve-front')!;
+      const under = element.querySelector('.sleeve-under')!;
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(front).transform);
+      Reflect.set(window, '__nextSleeve', under);
+      return { x: matrix.e, tilt: (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI, distance: document.documentElement.scrollWidth - innerWidth };
+    });
+    expect(pose.x).toBeCloseTo(-110, 0);
+    expect(pose.tilt).toBeLessThan(-7);
+    expect(pose.distance).toBeLessThanOrEqual(1);
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await page.mouse.up();
+    await expect(heading).toHaveText('Second room track');
+    await expect.poll(started).toEqual(expect.arrayContaining(['sleeve-throw', 'sleeve-land']));
+    await expect(cover.locator('img')).toHaveCount(1);
+    expect(await cover.locator('img').evaluate(image => image === Reflect.get(window, '__nextSleeve'))).toBe(true);
+    await drag(36);
+    await page.mouse.up();
+    await expect.poll(started).toContain('sleeve-return');
+    await expect(cover.locator('img')).toHaveCount(1);
+    await expect(heading).toHaveText('Second room track');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await drag(105);
+    await expect(cover).toHaveAttribute('data-drag-track', 'previous');
+    await expect(cover).not.toHaveAttribute('data-swipe-phase');
+    await expect(cover.locator('img')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(heading).toHaveText('E2E Public Room Track');
+    await expect(cover).not.toHaveAttribute('data-swipe-phase');
+  });
+
   test('trackpad momentum skips once, vertical scroll and zoom remain available', async ({ page }) => {
     await play(page);
     const cover = page.locator('.player-stage .cover');

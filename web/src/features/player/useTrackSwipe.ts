@@ -1,34 +1,86 @@
-import { useLayoutEffect, useRef, type MouseEvent, type PointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import type { PlaybackControls } from '../../hooks/usePlayback';
+import type { CatalogTrack } from '../../shared/types';
 
 const threshold = 48;
-type Gesture = { id: number; x: number; y: number; dragging: boolean; element: HTMLDivElement };
+type Direction = 'previous' | 'next';
+type Sleeve = Pick<CatalogTrack, 'id' | 'title' | 'imageRef'>;
+export type TrackSwipeScene = {
+  phase: 'pull' | 'throw' | 'return';
+  direction: Direction;
+  roomId: string;
+  from: Sleeve;
+  to: Sleeve;
+};
 
-function clearFeedback(active: Gesture | null) {
-  if (!active) return;
-  active.element.style.removeProperty('--track-offset');
-  delete active.element.dataset.dragTrack;
-}
+type Gesture = { id: number; x: number; y: number; width: number; direction?: Direction; animate: boolean };
 
 function onControl(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('button:not(.player-dock-meta, .player-dock-art), a, input, [role="slider"]');
 }
 
-/** The cover and compact player share the ordinary transport. A release
- * commits at most one change. Moving the pointer never prepares a track. */
-export function useTrackSwipe({ canSkip, skip }: PlaybackControls, identity: string) {
+function sleeve({ id, title, imageRef }: Sleeve) {
+  return { id, title, imageRef };
+}
+
+function motionAllowed() {
+  return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// The pointer surface stays still. Only the two sleeves move. Measure once
+// at press, then write compositor inputs without re-rendering the player.
+function pose(element: HTMLElement, dx: number, dy: number, width: number) {
+  const x = Math.sign(dx) * Math.min(Math.abs(dx), width * 1.1);
+  const pull = Math.min(1, Math.abs(dx) / Math.max(width * 0.55, threshold));
+  const y = Math.max(-12, Math.min(12, dy * 0.42)) - pull * Math.min(5, width * 0.03);
+  element.style.setProperty('--swipe-x', x + 'px');
+  element.style.setProperty('--swipe-y', y + 'px');
+  element.style.setProperty('--swipe-angle', Math.sign(x) * pull * 13 + 'deg');
+  element.style.setProperty('--swipe-pull', String(pull));
+}
+
+/** A gesture borrows the ordinary transport. The release, never an animation
+ * callback, selects the next song. A cancelled drag cannot start playback. */
+export function useTrackSwipe({ canSkip, skip, peekSkip }: PlaybackControls, roomId: string, current: Sleeve | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
   const blockClick = useRef(false);
   const wheel = useRef({ time: -Infinity, distance: 0, consumed: false });
-  const enabled = canSkip && Boolean(identity);
+  const [motion, setMotion] = useState<TrackSwipeScene | null>(null);
+  const enabled = canSkip && !!current;
+  const scene = enabled && motion?.roomId === roomId && (motion.phase === 'throw' ? motion.to : motion.from).id === current.id ? motion : null;
+
+  const draw = useCallback(
+    (direction: Direction, phase: 'pull' | 'throw') => {
+      const target = peekSkip(direction);
+      if (!current || !target || target.id === current.id) return setMotion(null);
+      setMotion({ direction, phase, roomId, from: sleeve(current), to: sleeve(target) });
+    },
+    [current, peekSkip, roomId]
+  );
 
   function cancel() {
-    clearFeedback(gesture.current);
+    if (!gesture.current) return;
     gesture.current = null;
+    if (ref.current) delete ref.current.dataset.dragTrack;
+    setMotion(previous => (previous?.phase === 'pull' ? { ...previous, phase: 'return' } : null));
   }
 
-  useLayoutEffect(() => cancel, [identity, enabled]);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    return () => {
+      gesture.current = null;
+      if (element) delete element.dataset.dragTrack;
+    };
+  }, [roomId, current?.id, enabled]);
+
+  // Retire both layers even when the browser suppresses animations. A new
+  // gesture can take over immediately, including during the return spring.
+  useEffect(() => {
+    if (!motion || scene?.phase === 'pull') return;
+    const timeout = window.setTimeout(() => setMotion(null), scene ? 430 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [motion, scene]);
 
   // Keep the consumed flag through a track change. Trackpad momentum can
   // outlive the cover, especially when decoding the next track is fast.
@@ -50,55 +102,72 @@ export function useTrackSwipe({ canSkip, skip }: PlaybackControls, identity: str
       burst.distance += event.deltaX * (event.deltaMode === 0 ? 1 : event.deltaMode === 1 ? 16 : 100);
       if (Math.abs(burst.distance) >= 80) {
         burst.consumed = true;
-        skip(burst.distance > 0 ? 'next' : 'previous', 'swipe');
+        const direction = burst.distance > 0 ? 'next' : 'previous';
+        if (motionAllowed() && element) {
+          pose(element, 0, 0, 1);
+          draw(direction, 'throw');
+        }
+        skip(direction, 'swipe');
       }
     }
     element.addEventListener('wheel', scroll, { passive: false });
     return () => element.removeEventListener('wheel', scroll);
-  }, [enabled, identity, skip]);
+  }, [enabled, draw, skip]);
 
-  return {
+  const bind = {
     ref,
     'data-track-swipe': enabled || undefined,
+    'data-swipe-phase': scene?.phase,
+    'data-swipe-direction': scene?.direction,
     onPointerDown(event: PointerEvent<HTMLDivElement>) {
       if (!event.isPrimary) return cancel();
       blockClick.current = false;
       if (!enabled || event.button !== 0 || onControl(event.target) || event.ctrlKey || event.metaKey) return;
       if (event.clientX < 20 || event.clientX > window.innerWidth - 20) return;
-      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false, element: event.currentTarget };
+      setMotion(null);
+      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width: event.currentTarget.offsetWidth, animate: motionAllowed() };
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
       if (!active || event.pointerId !== active.id) return;
       const dx = event.clientX - active.x;
       const dy = event.clientY - active.y;
-      if (!active.dragging) {
+      if (!active.direction) {
         if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
         if (Math.abs(dx) <= 2 * Math.abs(dy)) return cancel();
-        active.dragging = true;
         blockClick.current = true;
-        active.element.setPointerCapture(active.id);
+        event.currentTarget.setPointerCapture(active.id);
       }
-      active.element.dataset.dragTrack = Math.abs(dx) < threshold ? 'moving' : dx < 0 ? 'next' : 'previous';
-      active.element.style.setProperty('--track-offset', Math.max(-22, Math.min(22, dx * 0.25)) + 'px');
+      const direction = dx < 0 ? 'next' : 'previous';
+      if (active.animate) {
+        pose(event.currentTarget, dx, dy, active.width);
+        if (active.direction !== direction) draw(direction, 'pull');
+      }
+      active.direction = direction;
+      event.currentTarget.dataset.dragTrack = Math.abs(dx) < threshold ? 'moving' : direction;
     },
     onPointerUp(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
       if (!active || event.pointerId !== active.id) return;
       const dx = event.clientX - active.x;
       const dy = event.clientY - active.y;
-      cancel();
-      if (enabled && Math.abs(dx) >= threshold && Math.abs(dx) > 2 * Math.abs(dy)) {
-        blockClick.current = true;
-        skip(dx < 0 ? 'next' : 'previous', 'swipe');
+      if (!enabled || Math.abs(dx) < threshold || Math.abs(dx) <= 2 * Math.abs(dy)) return cancel();
+      gesture.current = null;
+      delete event.currentTarget.dataset.dragTrack;
+      blockClick.current = true;
+      const direction = dx < 0 ? 'next' : 'previous';
+      if (active.animate) {
+        pose(event.currentTarget, dx, dy, active.width);
+        draw(direction, 'throw');
       }
+      skip(direction, 'swipe');
     },
     onPointerCancel: cancel,
     onLostPointerCapture(event: PointerEvent<HTMLDivElement>) {
       if (event.target === event.currentTarget) cancel();
     },
     onPointerLeave(event: PointerEvent<HTMLDivElement>) {
-      if (event.pointerType === 'mouse' && !gesture.current?.dragging) cancel();
+      if (event.pointerType === 'mouse' && !gesture.current?.direction) cancel();
     },
     onClickCapture(event: MouseEvent<HTMLDivElement>) {
       if (!event.detail || !blockClick.current) return;
@@ -107,4 +176,5 @@ export function useTrackSwipe({ canSkip, skip }: PlaybackControls, identity: str
       event.stopPropagation();
     }
   };
+  return { bind, scene };
 }

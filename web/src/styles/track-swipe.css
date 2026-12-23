@@ -1,0 +1,177 @@
+/* A stationary hit area keeps the gesture independent of the moving art. */
+[data-track-swipe] {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+[data-drag-track] { cursor: grabbing; }
+.track-swipe-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: none;
+  pointer-events: none;
+}
+.track-swipe-hint > span {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  position: absolute;
+  top: 8%;
+  padding: 7px 11px;
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+  color: #a9fff2;
+  background: #081e2ced;
+  border: 1px solid #a9fff2bb;
+  border-radius: 12px;
+  box-shadow: 0 3px 12px #050e2752;
+}
+.track-swipe-hint > :first-child { left: 8%; }
+.track-swipe-hint > :last-child { right: 8%; }
+[data-drag-track] .track-swipe-hint { display: block; }
+[data-drag-track='next'] .track-swipe-hint > :last-child,
+[data-drag-track='previous'] .track-swipe-hint > :first-child { display: flex; }
+.player-room-mode .track-swipe-hint > span {
+  font-size: 0;
+  gap: 0;
+  padding: 6px;
+  border-radius: 50%;
+}
+[data-swipe-phase] {
+  --side: -1;
+  --hand: translate3d(var(--swipe-x), var(--swipe-y), 0) rotate(var(--swipe-angle));
+  --behind: translateX(calc(var(--side) * (var(--swipe-pull) - 1) * 6%))
+    rotate(calc(var(--side) * (var(--swipe-pull) - 1) * 5deg)) scale(calc(.84 + var(--swipe-pull) * .12));
+}
+[data-swipe-direction='previous'] { --side: 1; }
+.dock-swipe-hint { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .player-cover-column:has(.cover[data-swipe-phase]) {
+    overflow: clip;
+    overflow-clip-margin: 18px;
+  }
+  @media (max-width: 768px) {
+    .player-view-grid:not(.player-room-mode) .player-cover-column:has(.cover[data-swipe-phase]) {
+      overflow: visible;
+      clip-path: inset(-26px -40px -20px);
+    }
+    .player-view-grid:not(.player-room-mode):has(.cover[data-swipe-phase]) {
+      overflow-x: clip;
+      overflow-clip-margin: 18px;
+    }
+  }
+  .cover-card:has(.cover[data-swipe-phase]) .audio-stack,
+  .cover[data-swipe-phase] :is(.room-orbit, .sound-bars) { opacity: 0; pointer-events: none; }
+  .player-cover-column .cover[data-swipe-phase] {
+    overflow: visible;
+    isolation: isolate;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    animation: none;
+  }
+  .cover[data-swipe-phase] > img {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--night-raised);
+    pointer-events: none;
+  }
+  .cover .sleeve-under {
+    transform: var(--behind);
+    opacity: calc(.58 + var(--swipe-pull) * .38);
+    box-shadow: 0 0 0 1px #ffffff36;
+  }
+  .cover .sleeve-front {
+    z-index: 2;
+    box-shadow: 0 16px 32px #01091969, 0 0 0 1px #ffffff42;
+  }
+  .cover .sleeve-front,
+  .cover[data-swipe-phase] .track-swipe-hint { transform: var(--hand); }
+  .cover[data-swipe-phase='throw'] .sleeve-front {
+    animation: sleeve-throw 320ms cubic-bezier(.24,.32,.55,.98) both;
+  }
+  .cover[data-swipe-phase='throw'] .sleeve-under {
+    animation: sleeve-land 410ms cubic-bezier(.25,.8,.34,1) both;
+  }
+  .cover[data-swipe-phase='return'] .sleeve-front {
+    animation: sleeve-return 360ms cubic-bezier(.22,.88,.23,1) both;
+  }
+  .cover[data-swipe-phase='return'] .sleeve-under {
+    animation: sleeve-withdraw 245ms ease both;
+  }
+
+  /* In the dock only the art and title travel. Keep Save and Play in place. */
+  .player-dock-track[data-swipe-phase] { position: relative; overflow: clip; }
+  .player-dock-track[data-drag-track='next'] { mask-image: linear-gradient(to right, transparent, black 26px); }
+  .player-dock-track .dock-swipe-hint {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset-inline-end: 2px;
+    width: 40px;
+    height: 40px;
+    color: white;
+    background: #11202f;
+    border-radius: 12px;
+    overflow: hidden;
+    transform: translateX(calc(var(--side) * (1 - var(--swipe-pull)) * 8px)) scale(calc(.75 + .25 * var(--swipe-pull)));
+    border: 1px solid #9cf6e7ad;
+    opacity: min(1, calc(var(--swipe-pull) * 1.8));
+    pointer-events: none;
+  }
+  .player-dock-track[data-swipe-direction='next']:has(.favorite-action) .dock-swipe-hint { inset-inline-end: 52px; }
+  .player-dock-track[data-swipe-direction='previous'] .dock-swipe-hint { inset-inline: 2px auto; }
+  .dock-swipe-hint img { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: .62; }
+  .dock-swipe-hint svg { position: relative; filter: drop-shadow(0 1px 3px #081321); }
+  .player-dock-track[data-swipe-phase] .favorite-action { position: relative; background: var(--night-raised); }
+  .player-dock-track[data-swipe-phase] :is(.player-dock-art, .player-dock-meta) {
+    --hand: translateX(calc(var(--swipe-x) * .68));
+    transform: var(--hand);
+    opacity: calc(1 - var(--swipe-pull) * .62);
+  }
+  .player-dock-track[data-swipe-phase] .player-dock-art {
+    --hand: translateX(calc(var(--swipe-x) * .68)) rotate(var(--swipe-angle));
+  }
+  .player-dock-track[data-swipe-phase='return'] :is(.player-dock-art, .player-dock-meta) {
+    animation: sleeve-return 360ms cubic-bezier(.22,.88,.23,1) both;
+    opacity: 1;
+  }
+  .player-dock-track[data-swipe-phase='throw'] :is(.player-dock-art, .player-dock-meta) {
+    animation: dock-arrive 335ms cubic-bezier(.22,.86,.23,1) both;
+  }
+}
+
+@keyframes sleeve-throw {
+  from { transform: var(--hand); }
+  70% { opacity: 1; }
+  to { transform: translate3d(calc(var(--side) * 153%), -17%, 0) rotate(calc(var(--side) * 29deg)); opacity: 0; }
+}
+@keyframes sleeve-land {
+  from { transform: var(--behind); }
+  68% { transform: scale(1.025); opacity: 1; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes sleeve-return {
+  from { transform: var(--hand); }
+  67% { transform: translateX(calc(var(--swipe-x) * -.07)) rotate(calc(var(--swipe-angle) * -.08)); }
+  to { transform: none; }
+}
+@keyframes sleeve-withdraw {
+  from { transform: var(--behind); }
+  to { transform: scale(.82); opacity: 0; }
+}
+@keyframes dock-arrive {
+  from { transform: translateX(calc(var(--side) * -84px)); opacity: .15; }
+  70% { transform: translateX(calc(var(--side) * 4px)); opacity: 1; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Also covers a preference change in the middle of a gesture. */
+@media (prefers-reduced-motion: reduce) {
+  .cover[data-swipe-phase] > img:not([data-current-cover]) { display: none; }
+}
