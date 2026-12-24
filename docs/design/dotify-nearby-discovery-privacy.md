@@ -36,6 +36,15 @@ Discovery areas are self-reported. They cannot prove a person's location.
 The new client requests no media on a timer, hover, scroll, room change or
 discovery response. A visitor starts a single excerpt with **Preview**.
 
+On Product, this gesture runs the existing [room permission check](../../web/src/features/productHost/productHost.ts)
+before asking the host for an excerpt. It requests `WebRtc`, then `Remote`
+for the signaling domain alone. The preview needs no grant for the media
+service, wallet, location or microphone. An explicit denial leaves discovery
+available. On an older Host that cannot offer a permission method, the same
+compatibility path as regular room entry applies. The browser may still
+deny the connection. Cancelling discards a late answer and prevents any
+follow-up prompt for that attempt. The Host controls its own permission dialog.
+
 The peers exchange session descriptions and connectivity candidates through
 signaling. The direct route can expose IP addresses to the other peer and
 uses the existing STUN service. No TURN credentials are issued for sampling.

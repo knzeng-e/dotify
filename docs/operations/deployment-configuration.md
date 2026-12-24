@@ -580,6 +580,13 @@ backgrounding the host stops the excerpt and that a listener can explicitly
 join after sampling. Repeat on the installed Product. Record the device and
 build, without copying network candidates, wallet addresses or listening data.
 
+Start with a fresh visitor on Product. Verify that browsing Music opens no
+room permission prompt. Tap **Preview** and decline live audio. Repeat with
+audio allowed and the room connection denied. Each time check the explanation,
+return to solo playback and absence of a new peer. Cancel during a prompt and
+check that a late grant starts nothing. Retry with both grants, listen and
+stop the excerpt. The visitor must still be outside the room.
+
 ## Validation checklist
 
 1. Verify the candidate's required checks. Use the

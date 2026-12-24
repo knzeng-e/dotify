@@ -75,6 +75,10 @@ with a room. With reduced motion, advance manually.
   Both devices connect directly and may see each other's IP addresses.
   The slideshow and your solo music pause. **Stop preview** returns to your
   track. After a preview ends, another room stays silent until you choose it.
+- The Polkadot app may ask you to allow live audio and a room connection.
+  If you decline, your music resumes and you can still browse. The invitation
+  tells you which permission is missing. Tap **Preview** to try again.
+  **Cancel preview** stops this attempt even if an earlier prompt is still open.
 - **Join the room** opens the usual invitation. If the preview cannot connect,
   you can still try joining. Some browsers and networks only support the
   regular room connection.

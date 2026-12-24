@@ -2,7 +2,7 @@
 
 Local review on 23–24 December 2026 for [Lagon](../../lagon.md#studio-and-live-room-review).
 The reference was `aa111377372a046db9185495d9b2842f6e0a77f9` on `dev`.
-The candidate is `f9aacdbccbaeca91753a32079453da64de66f6d2` on `feat/lagon-studio-and-live-discovery`.
+The initial interface and gallery use `f9aacdbccbaeca91753a32079453da64de66f6d2` on `feat/lagon-studio-and-live-discovery`.
 See the [gallery](../../../images/release-preview/README.md) and its
 [source record](../../../images/release-preview/capture.json).
 Browser profiles used synthetic music, accounts, approvals and people.
@@ -73,7 +73,16 @@ view and again on **Refresh**. Neither request carried a cookie, access token
 or referring URL. The history on `dev` did not yet contain the new public
 file, so the site displayed its dated 0.1.108 copy. Tests used an updated
 fixture to check the later transition to a verified record at a specific
-commit. Confirm that transition on the public journal after merge.
+commit.
+
+An additional browser check used the published Dashboard. It changed just
+the history request's local branch parameter from `dev` to the public
+[`85faeb86` revision](https://github.com/knzeng-e/dotify/blob/85faeb8632af3632c43785d75d22446b57db9699/docs/public-status.json)
+in the test browser. Chromium and WebKit fetched real public history and
+the corresponding file twice, including a manual refresh. All eight
+requests returned HTTP 200 without credentials or a referring URL. Both
+languages linked to the expected source. The published code still follows
+`dev`. Check that transition on the public journal after merge.
 
 ### First tap and paid tracks
 
@@ -126,7 +135,7 @@ for actual participants.
 Local Chromium peers produced non-silent samples. Chromium with WebKit also
 delivered samples in both directions. The mixed-engine and WebKit probes used
 `bfd928e9e28102778e1e2d3ae6255f0e6d9916ed`, before the catalogue focus fix.
-The preview implementation and signaling code are unchanged.
+The initial gallery revision used the same preview and signaling code as this probe.
 
 Two WebKit peers could not connect with the default host-only test settings.
 Repeating the two audio scenarios with a STUN binding responder restricted to
@@ -137,7 +146,7 @@ in WebKit. The test used no relay or public STUN server. The application
 uses the existing STUN configuration. A network that blocks a direct path
 can still prevent a preview.
 
-## Checks
+## Initial checks
 
 Node 22.23.5 and npm 10.9.2 were used locally. The browser runs used full
 Chromium for local peer connections. Product identity, permission and host
@@ -210,7 +219,85 @@ process as an unprivileged user with `NODE_ENV=production`. The health endpoint
 reported HTTP 200 with Nearby enabled and zero rooms. The process stopped
 cleanly. All 12 [preview broker tests](../../../../web/server/room-previews.test.mjs)
 also passed under these conditions. This repeats part of the 144 signaling
-checks. Image build and container startup still need verification.
+checks. The [Linux job](https://github.com/knzeng-e/dotify/actions/runs/51470748080/job/159058995409)
+subsequently verified the non-root signaling image and startup on `85faeb86`.
+The [Linux streaming checks](https://github.com/knzeng-e/dotify/actions/runs/51470748080/job/159060181073)
+also passed in three engines, including Firefox.
+
+## Product preview permissions, 24 December
+
+An automated review of [#561](https://github.com/knzeng-e/dotify/pull/561)
+identified a gap for a fresh Product visitor. The first version went directly
+from a tap to peer setup. The new [browser check](../../../../web/e2e/nearby.spec.ts)
+failed on `85faeb86` because the simulated Host received no permission request.
+
+In `a0021e05a0c6f492769737915b7c24cb47d6dbae`, [Preview](../../../../web/src/features/rooms/listenToPreview.ts)
+activates audio on the tap and checks the Host's room permissions before
+requesting a peer. Only the signaling domain needs remote access. The peer
+setup deadline starts after permission. The fixture covers a denied audio
+request, a denied connection, cancellation with a late approval and a fresh
+successful request. It observed one preview start, no join, no account or
+location request and restoration of the same solo source.
+
+The initial permission message could extend 92 CSS pixels under the player
+in Chromium and 108 in WebKit. In a 320 × 568 view at 125% text size, the
+test placed the button eight pixels above the player. WebKit reported 132
+pixels of scroll padding for 142 pixels of controls. The
+[visible area calculation](../../../../web/src/shared/ui/listeningViewport.ts)
+now uses the rendered controls as well as the page's scroll padding.
+The message cleared the player by 23 pixels in Chromium and 12 in WebKit.
+With a separate row for the controls, the track label had 159 pixels of
+space, up from 29. Neither browser reported an axe violation in this
+invitation.
+
+The mixed-browser check used the interface from `2990d07b78ea2a29a54515a0e745f2965604cc32`.
+Audio exceeded the 0.01 threshold in both directions between Chromium and
+WebKit and between two WebKit peers. The WebKit pair used the loopback
+responder described above. These checks exercised browser audio and simulated
+Host decisions. A device still needs to confirm the actual prompts.
+
+### Keeping the host’s controls clear
+
+A screenshot at 320 pixels showed a persistent **Room updated** notice
+over the next **Switch rooms** action. The new [keyboard test](../../../../web/e2e/form-keyboard.spec.ts)
+failed on `2990d07b` with a notice still present. On
+`4c00f31b28953a1feba7547d9d1d6092f7eb20fa`, the server’s confirmation updates
+the room name and briefly changes the pencil to a check mark in the header
+and in People. The button describes the result when it regains focus.
+Returning to Music leaves the next invitation clear. The change affects
+the room edit confirmation alone. Wallet and payment notices are unchanged.
+
+### Follow-up checks
+
+On `4c00f31b28953a1feba7547d9d1d6092f7eb20fa` both builds, formatting, the
+production environment smoke and all 1,460 unit checks passed. ESLint
+reported the same two dependency warnings and Vite still flagged large
+chunks.
+
+The first follow-up on `a0021e05` passed 17 discovery checks, three
+Product location checks, one discovery rollback, 18 identity, ten sign-out,
+20 WebKit listening and 61 Chromium room and player checks. In one WebKit
+qualification run the simulated Host exceeded the 1.5-second information
+deadline. The app kept account sharing disabled. The full qualification
+suite passed in isolation (14/14) without changing the deadline.
+
+On `4c00f31b`, Chromium passed all 17 discovery scenarios
+and 29 catalogue, keyboard, Lagon and player scenarios. WebKit passed
+the 12 catalogue and keyboard scenarios. The 14 qualification checks passed
+again across both engines. With external requests blocked, both engines
+opened each compiled profile and loaded Studio's script and stylesheet only
+when visiting Studio. At 320 pixels with 125% text, the wallet opened from
+the keyboard, kept its details within the panel and returned focus on
+Escape. Axe reported no violations in the tested views.
+
+The final one-line style adjustment in `27bec6ac0cb77998993a03507094128d17b22886`
+centers the empty Chat icon over the invitation. In a local room at 390 and
+1,440 pixels the horizontal centers differed by less than one CSS pixel.
+The host edited the description twice. The visitor saw the new text and
+remained outside the room after denying preview access. The Web and Product
+builds and production environment smoke passed again. Using the entry
+measurement above, Web loaded 449,389 B (+1.95% against the reference)
+and Product loaded 462,764 B (+1.90%).
 
 ## What remains
 
