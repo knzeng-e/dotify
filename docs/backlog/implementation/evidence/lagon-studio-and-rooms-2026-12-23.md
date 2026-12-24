@@ -336,6 +336,88 @@ was 462,806 B (+1.91%). In Chromium and WebKit, Studio assets loaded
 only on opening Studio. Both builds passed the keyboard and targeted
 axe checks on the wallet at 320 pixels with 125% text.
 
+## Overlapping track changes, 24 December
+
+In the [Linux run on `f3e4cd14`](https://github.com/knzeng-e/dotify/actions/runs/51478007222/job/159084293252)
+the listener received the right audio after **Previous**. The trace
+showed two covers in the DOM, but the browser reported no second
+`sleeve-throw` start. Cleanup ran on a 430 ms timer from the render.
+In the [room scenario](../../../../web/e2e/room-continuity.spec.ts), delaying
+the guest’s first frame by 650 ms reproduced the missing animation on
+`e90a23d9`. The [mini-player scenario](../../../../web/e2e/continuous-player.spec.ts)
+also failed on that revision when a system **Previous** arrived during
+the first frame of **Next**.
+
+On `556166f0f66eac6f75fdbdcd19f2267472f38ee6` the
+[gesture hook](../../../../web/src/features/player/useTrackSwipe.ts)
+waits for the cover animations to settle before removing the extra layer.
+The mini-player restarts an overlapping animation on the same controls,
+keeping keyboard focus. Old completions cannot remove a newer cover.
+A two-second fallback handles missing browser notifications. Neither
+completion nor timeout can select a track or delay its audio.
+
+The delayed guest check passed twice in Chromium. The overlapping
+mini-player check passed three times in each of Chromium and WebKit.
+
+## Guest audio after a stalled connection, 24 December
+
+On `556166f0`, 38 of 39 Chromium checks passed in a combined local run.
+The remaining continuity check saw the guest receive a track with no
+network route. Both peers were still new, the guest measured no signal
+and the UI already said **In sync**. The case passed three times in
+isolation and all three continuity cases then passed together.
+
+The [join test](../../../../web/e2e/room-join.spec.ts) reproduces the
+first connection failing deterministically. Only the first guest peer
+requires a relay with no servers available. On the previous build the
+test failed at **Connecting audio** because the guest saw **In sync**.
+With the [readiness check](../../../explanation/room-playback-synchronization.md#when-a-guest-sees-in-sync)
+on `63e937d640f5207d73e91a18d2f0ce6d0230949c`, both repetitions
+received inbound audio packets after one automatic retry. Each run
+recorded one join, two offers and zero content key requests by the guest.
+
+In a separate local Chromium probe, blocking both the first attempt and
+the automatic retry produced **Audio interrupted**. Selecting **Retry audio** allowed a third offer. Audio packets arrived within the same
+membership without a guest key request. These tests used the local
+fixture and signaling server.
+
+On the same revision, formatting, lint, 1,462 unit checks, Web,
+Product DevNet frozen and the production configuration smoke check
+passed. ESLint retained two existing hook warnings and Vite reported
+large chunks. The Web entry measured 449,736 B (+2.03%) and Product
+463,107 B (+1.97%) against the reference builds above.
+
+Chromium and WebKit opened both compiled clients with external requests
+blocked. Studio loaded only on entry. The Web fixture kept publishing
+disabled when the network could not be verified. In all four runs the
+wallet opened by keyboard at 320 pixels with 125% text. The targeted
+axe scans and overflow checks passed before opening it, in the wallet
+and after expanding connection details.
+
+## Discovering two hosts playing the same track, 24 December
+
+On `63e937d640f5207d73e91a18d2f0ce6d0230949c`, Chromium passed 86 checks
+for the catalogue, transport and rooms. The three Product discovery
+simulations passed. WebKit passed 36 listening checks and skipped the
+Chromium-only gesture case, which ran on Chromium.
+
+The first discovery run passed 16 of 17 checks. A guest joining one of
+two Worldwide rooms stayed on **Connecting audio**. Three isolated
+probes on macOS showed both offers and answers, one host candidate at
+each end, a remote track and no incoming audio packets. A local STUN
+responder restored packet delivery in all three comparison runs.
+Removing just the geolocation-only permission list let Chromium use
+its ordinary local routes. Both runs then received packets without the
+responder.
+
+These rooms use Worldwide visibility. Their [test](../../../../web/e2e/nearby.spec.ts)
+needs no simulated location. It now checks that the current guest stream
+has a live, enabled and unmuted audio track before inspecting the two
+rooms. The location-specific discovery test retains its scoped grant
+and decoded signal check. On `de6a645a008c55bf57ac4d310d6d758e3885c21a`,
+the full discovery run passed all 17 checks. Production code and network
+permissions were unchanged by the test adjustment.
+
 ## What remains
 
 The owner's iPhone, browser and desktop trial preceded this candidate.

@@ -587,6 +587,12 @@ return to solo playback and absence of a new peer. Cancel during a prompt and
 check that a late grant starts nothing. Retry with both grants, listen and
 stop the excerpt. The visitor must still be outside the room.
 
+After explicitly joining, stall the first audio connection. Confirm the
+[guest status](../explanation/room-playback-synchronization.md#when-a-guest-sees-in-sync)
+stays on **Connecting audio** until a connection and stream are available.
+Restore the network and check actual sound, one guest entry and no extra
+approval. If both attempts time out, check **Retry audio**.
+
 ## Validation checklist
 
 1. Verify the candidate's required checks. Use the
