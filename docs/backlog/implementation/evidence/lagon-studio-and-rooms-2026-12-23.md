@@ -299,6 +299,43 @@ builds and production environment smoke passed again. Using the entry
 measurement above, Web loaded 449,389 B (+1.95% against the reference)
 and Product loaded 462,764 B (+1.90%).
 
+## Returning to Music, 24 December
+
+On `f3e4cd1410e1fb8fbc23740a577335e8a9deeba4`, clicking *Le fil*
+in WebKit and pressing Escape failed to restore focus to its button. Closing
+the song menu after a visit to the gift sheet had the same effect.
+The [WebKit listening profile](../../../../web/playwright.listening-webkit.config.ts)
+now covers both paths and the continuous player. Both opening buttons
+take focus before the dialog mounts.
+
+A new invitation can replace the artwork button while the dialog is open.
+The [invitation check](../../../../web/e2e/nearby.spec.ts) reproduced the
+loss of focus in Chromium. Closing the artwork now focuses the invitation
+title. The visitor still decides whether to join.
+
+On `e90a23d9fd2335ecaebaabf11f7353340dbe34d7`, WebKit returned focus
+at 320, 390, 768 and 1,440 CSS pixels while the original audio element
+kept playing. The full listening profile passed 36 checks. One test uses
+Chromium’s touch protocol and ran in the Chromium profile instead. All
+22 Chromium player, artwork and catalogue checks passed, along with 15
+discovery checks and three Product discovery simulations.
+
+In additional local sessions on both engines, the visitor opened the
+artwork while a host changed their audience twice. After a new invitation
+replaced the artwork, the visitor closed the dialog and pressed Tab to
+reach **Join the room**. Holding a drag across the end of a song advanced
+once. After three quick pairs of **Next** and **Previous** commands, only
+the original cover remained. Playback stayed paused. In Chromium, withdrawing
+preview permission on the host also restored a visitor’s previous solo
+source. These seven checks used temporary tests with the local fixtures.
+
+Both builds, production configuration smoke, formatting and 1,460 unit
+checks passed. ESLint reported the same two warnings in `App.tsx`. With
+the measurement above, the Web entry was 449,450 B (+1.97%) and Product
+was 462,806 B (+1.91%). In Chromium and WebKit, Studio assets loaded
+only on opening Studio. Both builds passed the keyboard and targeted
+axe checks on the wallet at 320 pixels with 125% text.
+
 ## What remains
 
 The owner's iPhone, browser and desktop trial preceded this candidate.
