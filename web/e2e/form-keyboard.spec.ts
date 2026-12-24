@@ -116,6 +116,10 @@ test.describe('form keyboard', () => {
     await page.mouse.up();
     await expect(sheet).toHaveCount(0);
     await expect(settings).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Dismiss Room updated' })).toHaveCount(0);
+    await expect(settings).toHaveAccessibleDescription('Room updated. Visibility unchanged.');
+    await expect(settings).not.toHaveAttribute('aria-describedby');
+    await expect(settings).toBeFocused();
     await settings.click();
     await expect(sheet.getByLabel('Room name', { exact: false })).toHaveValue('After hours');
     await expect(sheet.getByLabel('Description', { exact: false })).toHaveValue('One more song together.');

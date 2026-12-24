@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
-import { useUiFeedback } from '../app/providers/UiFeedbackProvider';
 import type { RoomRealtimePort } from '../features/rooms/roomRealtimePort';
 import { Dialog } from './Dialog';
 import { RoomProfileFields, type RoomProfile } from './RoomProfileFields';
@@ -10,10 +9,12 @@ const requestOptions = { connectedOnly: true, timeoutMs: 6000 };
 /** Read on entry, including after returning from Browse. Only a host can read or write the profile. */
 export function useHostedRoomProfile(roomId: string | null, port: RoomRealtimePort | null) {
   const [profile, setProfile] = useState<RoomProfile | null>(null);
+  const [saved, setSaved] = useState(false);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     setProfile(null);
+    setSaved(false);
     setFailed(false);
     if (!roomId || !port?.connected) return;
     let active = true;
@@ -26,7 +27,18 @@ export function useHostedRoomProfile(roomId: string | null, port: RoomRealtimePo
       active = false;
     };
   }, [roomId, port, attempt]);
-  return { profile, setProfile, failed, reload: () => setAttempt(n => n + 1) };
+  // Keep confirmation beside the room name. A global notice would cover
+  // other invitations after the host returns to Music.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => setSaved(false), 3200);
+    return () => window.clearTimeout(timer);
+  }, [profile, saved]);
+  function confirmUpdate(update: RoomProfile) {
+    setProfile(update);
+    setSaved(true);
+  }
+  return { profile, confirmUpdate, saved, failed, reload: () => setAttempt(n => n + 1) };
 }
 
 export function RoomProfileDialog({
@@ -43,7 +55,6 @@ export function RoomProfileDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const operation = useRef<AbortSignal | null>(null);
-  const { pushNotice } = useUiFeedback();
   const value = draft ?? room.profile;
   const changed = value && room.profile && (value.name !== room.profile.name || value.introduction !== room.profile.introduction);
   useEffect(() => {
@@ -64,9 +75,8 @@ export function RoomProfileDialog({
         setError('We could not confirm the change. Check your connection and try again.');
         return;
       }
-      room.setProfile(reply.profile);
+      room.confirmUpdate(reply.profile);
       onClose();
-      pushNotice({ tone: 'success', title: 'Room updated', message: 'Your visibility settings stayed the same.' });
     });
   }
   return (

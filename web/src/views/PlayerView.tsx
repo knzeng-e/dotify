@@ -176,6 +176,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const hostedRoomId = mode === 'host' && roomId ? roomId : null;
   const hostPort = hostedRoomId && session.socketStatus === 'online' ? session.socketRef.current : null;
   const hostedProfile = useHostedRoomProfile(hostedRoomId, hostPort);
+  const RoomEditIcon = hostedProfile.saved ? Check : Pencil;
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const detailsTrack = detailsId ? catalog.catalogTracks.find(track => track.id === detailsId) : undefined;
   if (detailsId !== null && !detailsTrack) setDetailsId(null);
@@ -540,15 +541,21 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             {roomId}
           </span>
           {hostedRoomId && (
+            <span id='room-update-status' role='status' className='sr-only'>
+              {hostedProfile.saved && 'Room updated. Visibility unchanged.'}
+            </span>
+          )}
+          {hostedRoomId && (
             <button
               type='button'
               className='room-edit-trigger'
               aria-label='Edit room'
+              aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
               aria-haspopup='dialog'
               title='Edit room name and description'
               onClick={() => editRoom(hostedRoomId)}
             >
-              <Pencil size={17} aria-hidden='true' />
+              <RoomEditIcon size={17} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
               <span>
                 Edit<span className='room-edit-scope'> room</span>
               </span>
@@ -917,8 +924,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           {roomId && mode === 'host' && (
             <>
               <div className='host-room-settings'>
-                <button type='button' className='discovery-host-trigger' aria-haspopup='dialog' onClick={() => editRoom(roomId)}>
-                  <Pencil size={19} aria-hidden='true' />
+                <button
+                  type='button'
+                  className='discovery-host-trigger'
+                  aria-haspopup='dialog'
+                  aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
+                  onClick={() => editRoom(roomId)}
+                >
+                  <RoomEditIcon size={19} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
                   <span>
                     <small>Room name and description</small>
                     <strong dir='auto'>{hostedProfile.profile?.name || 'Edit invitation'}</strong>

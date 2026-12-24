@@ -746,6 +746,7 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await expect(hero.locator('.room-sequence [data-state=current]')).toHaveCount(1);
     await host.setViewportSize({ width: 320, height: 800 });
     await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 320);
+    await expect(host.getByRole('button', { name: 'Dismiss Room updated' })).toHaveCount(0);
     const trackLabel = hero.locator('.lagon-now strong');
     expect(await trackLabel.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
     await host.screenshot({ path: info.outputPath('switch.png') });
