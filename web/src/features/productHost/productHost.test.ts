@@ -206,6 +206,31 @@ describe('ensureProductHostRoomPermissions', () => {
     });
   });
 
+  it.each(['WebRtc', 'Remote'])('stops a cancelled preview when the %s prompt answers late', async pending => {
+    const controller = new AbortController();
+    const requestPermission = vi.fn(async ({ tag }: { tag: string }) => {
+      if (tag === pending) controller.abort();
+      return { ok: true as const, value: true };
+    });
+    await expect(
+      ensureProductHostRoomPermissions('https://dotify-signal.fly.dev', { isInsideContainer: () => true, requestPermission }, { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(requestPermission).toHaveBeenCalledTimes(pending === 'WebRtc' ? 1 : 2);
+  });
+
+  it('opens no prompts if a preview ends during Host detection', async () => {
+    const controller = new AbortController();
+    const requestPermission = vi.fn();
+    const pending = ensureProductHostRoomPermissions(
+      'https://dotify-signal.fly.dev',
+      { isInsideContainer: async () => true, requestPermission },
+      { signal: controller.signal }
+    );
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
   it('requests every remote room dependency domain inside the Product host', async () => {
     const requestPermission = vi.fn(async () => ({ ok: true as const, value: true }));
 
@@ -299,6 +324,7 @@ describe('ensureProductHostRoomPermissions', () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
+      expect(result.denied).toBe('Remote');
       expect(result.reason).toContain('Allow remote access to dotify-signal.fly.dev');
     }
     expect(requestPermission).toHaveBeenCalledTimes(2);
@@ -315,6 +341,7 @@ describe('ensureProductHostRoomPermissions', () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) {
+      expect(result.denied).toBe('WebRtc');
       expect(result.reason).toContain('Allow WebRTC');
     }
     expect(requestPermission).toHaveBeenCalledTimes(1);

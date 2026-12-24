@@ -912,6 +912,75 @@ test('a preview pauses a solo track, restores the same source and never follows 
   }
 });
 
+test('a fresh Product visitor can deny, cancel and retry live preview permissions before any connection', async ({ browser }, info) => {
+  const left = await browser.newContext();
+  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  try {
+    const host = await openPreviewHost(left);
+    await host.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
+    const guest = await right.newPage();
+    await guest.addInitScript(() => Object.assign(window, { __HOST_WEBVIEW_MARK__: true }));
+    const sent: string[] = [];
+    // Product stays on Fetch polling, including when an ICE route is available.
+    guest.on('request', request => {
+      if (!request.url().includes('/socket.io/')) return;
+      for (const event of (request.postData() ?? '').matchAll(/\["((?:preview|room):[a-z-]+)"/g)) sent.push(event[1]);
+    });
+    await guest.goto('/e2e/fixtures/product-host.html?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on');
+    await guest.getByRole('button', { name: /^Play E2E Public Room Track by/ }).tap();
+    const solo = guest.locator('audio').first();
+    await expect(solo).toHaveJSProperty('paused', false);
+    const song = await solo.evaluate(audio => audio.currentSrc);
+    await guest.getByRole('button', { name: 'Back to Music', exact: true }).tap();
+    const preview = guest.getByRole('button', { name: 'Preview room audio' });
+    const requests = () => guest.evaluate(() => window.identityFixture.roomRequests);
+    await expect(preview).toBeVisible();
+    expect(await requests()).toEqual([]);
+    await preview.tap();
+    await expect.poll(requests).toEqual(['WebRtc']);
+    const feedback = guest.locator('.lagon-invite').getByRole('status');
+    await expect(feedback).toContainText('Allow live audio');
+    await expect(solo).toHaveJSProperty('paused', false);
+    await expect(solo).toHaveJSProperty('currentSrc', song);
+    await expect(guest.getByRole('button', { name: 'Join the room' })).toBeEnabled();
+    await guest.screenshot({ path: info.outputPath('preview-audio-denied.png') });
+
+    await guest.evaluate(() => (window.identityFixture.roomPermission = 'deny-remote'));
+    await preview.tap();
+    await expect.poll(requests).toEqual(['WebRtc', 'WebRtc', '127.0.0.1']);
+    await expect(feedback).toContainText('Allow the room connection');
+    await expect(feedback).not.toContainText('Allow live audio');
+    await expect(solo).toHaveJSProperty('paused', false);
+    await expect(preview).toBeEnabled();
+
+    await guest.evaluate(() => (window.identityFixture.roomPermission = 'wait'));
+    await preview.tap();
+    await expect.poll(requests).toHaveLength(4);
+    await guest.getByRole('button', { name: 'Cancel preview' }).tap();
+    await guest.evaluate(() => window.identityFixture.allowPendingAudio());
+    await expect(preview).toBeEnabled();
+    await expect(feedback).toBeEmpty();
+    await expect(solo).toHaveJSProperty('paused', false);
+    expect(sent).not.toContain('preview:start');
+
+    await guest.evaluate(() => (window.identityFixture.roomPermission = 'grant'));
+    await preview.tap();
+    await expect(guest.getByRole('button', { name: 'Stop preview' })).toBeVisible({ timeout: 10000 });
+    expect(await requests()).toEqual(['WebRtc', 'WebRtc', '127.0.0.1', 'WebRtc', 'WebRtc', '127.0.0.1']);
+    expect(sent.filter(event => event === 'preview:start')).toHaveLength(1);
+    expect(sent).not.toContain('room:join');
+    await expect(feedback).toBeEmpty();
+    await expect(solo).toHaveJSProperty('paused', true);
+    expect(await guest.evaluate(() => [window.identityFixture.locationRequests, window.identityFixture.accountRequests])).toEqual([0, 0]);
+    await expect(host.getByText('1 previewing now')).toBeVisible();
+    await guest.getByRole('button', { name: 'Stop preview' }).tap();
+    await expect(solo).toHaveJSProperty('paused', false);
+    await expect(solo).toHaveJSProperty('currentSrc', song);
+  } finally {
+    await Promise.all([left.close(), right.close()]);
+  }
+});
+
 test('a refused direct connection leaves an explicit way to join and no pending preview', async ({ browser }) => {
   const left = await browser.newContext();
   const right = await browser.newContext();

@@ -895,8 +895,8 @@ export function useSession(deps: UseSessionDeps) {
     // Discovery is public metadata and does not capture or receive media. Do
     // not gate it on Product WebRTC/Remote permission preflight: Product Web
     // can reject that passive prompt before Socket.IO gets a chance to list a
-    // perfectly live room. Join/create paths still call connectRoomSocket and
-    // request the host permissions at the user action boundary.
+    // perfectly live room. Join/create and preview each request their own
+    // permissions from the user's explicit gesture.
     const socket = connectSocket();
     socket.emit('rooms:list', (rooms: OpenRoom[]) => {
       setSignalRooms(normalizeRooms(rooms));
@@ -2130,6 +2130,9 @@ export function useSession(deps: UseSessionDeps) {
     lastPlayerStateEmitRef,
     // Functions
     connectSocket,
+    // Each direct preview is a new connection. Keep its permission scoped to
+    // signaling and separate from room entry, which may also need relay access.
+    preparePreviewPermissions: (signal: AbortSignal) => ensureProductHostRoomPermissions(signalUrl, undefined, { signal }),
     getSocket,
     requestOpenRooms,
     beginRoomCreation,

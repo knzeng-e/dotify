@@ -472,6 +472,19 @@ html[data-dotify-preview='lagon'] .home-room-join {
   color: #d3e2ea;
   text-wrap: pretty;
 }
+.room-preview-feedback {
+  order: 1;
+  flex: 0 0 100%;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  color: #f5f8ff;
+  text-wrap: pretty;
+  text-shadow: 0 1px 4px #000;
+}
+.room-preview-feedback strong {
+  display: block;
+  color: var(--lagon-mint);
+}
 .room-listen-preview {
   display: inline-flex;
   align-items: center;

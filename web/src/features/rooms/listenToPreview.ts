@@ -1,19 +1,21 @@
 import { PREVIEW_MS, PREVIEW_SETUP_MS } from '../../../shared/room-preview.mjs';
+import type { ProductHostRoomPermissionResult } from '../productHost/productHost';
 import { openPreviewPeer } from './previewPeer';
 import type { RoomRealtimePort } from './roomRealtimePort';
 
-type Result = 'ended' | 'busy' | 'unavailable';
+export type PreviewResult = 'ended' | 'busy' | 'unavailable' | 'audio-denied' | 'remote-denied';
 type PreviewInput = {
   roomId: string;
   previewId: string;
   port: RoomRealtimePort;
+  preparePermissions: (signal: AbortSignal) => Promise<ProductHostRoomPermissionResult>;
   onPlaying: () => void;
-  onFinish: (result: Result) => void;
+  onFinish: (result: PreviewResult) => void;
 };
 
 /** Called inside the listener's tap. Own only the received remote track
  * and this short audio graph, never a catalog URL or the main player. */
-export function listenToPreview({ roomId, previewId, port, onPlaying, onFinish }: PreviewInput) {
+export function listenToPreview({ roomId, previewId, port, preparePermissions, onPlaying, onFinish }: PreviewInput) {
   const context = new AudioContext();
   // Chromium can receive RTP without decoding any samples into Web Audio
   // until a media element consumes the stream. It never supplies a second output.
@@ -23,11 +25,13 @@ export function listenToPreview({ roomId, previewId, port, onPlaying, onFinish }
   let remote: MediaStreamTrack | undefined;
   let playing = false;
   let done = false;
-  let timer = setTimeout(() => finish('unavailable'), PREVIEW_SETUP_MS);
+  const permission = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function finish(result: Result) {
+  function finish(result: PreviewResult) {
     if (done) return;
     done = true;
+    permission.abort();
     clearTimeout(timer);
     closePeer?.();
     decoder.pause();
@@ -74,11 +78,21 @@ export function listenToPreview({ roomId, previewId, port, onPlaying, onFinish }
       .catch(() => finish('unavailable'));
   }
 
-  // Audio activation belongs to this gesture even when negotiation is slow.
-  void context
-    .resume()
-    .then(() => {
+  // Activate audio in the tap itself. A visitor can take their time with the
+  // Host prompt without reserving a peer or using the negotiation deadline.
+  const audioReady = context.resume().catch(() => finish('unavailable'));
+  void preparePermissions(permission.signal)
+    .then(async result => {
       if (done) return;
+      if (!result.ok) {
+        if (result.denied === 'WebRtc') return finish('audio-denied');
+        if (result.denied === 'Remote') return finish('remote-denied');
+        return finish('unavailable');
+      }
+      timer = setTimeout(() => finish('unavailable'), PREVIEW_SETUP_MS);
+      await audioReady;
+      if (done || document.hidden) return finish('ended');
+      if (!port.connected) return finish('unavailable');
       port.request('preview:start', { roomId, previewId }, { connectedOnly: true, timeoutMs: 5000 }, (error, reply) => {
         if (error || !reply?.ok) return finish(reply && !reply.ok && reply.code === 'BUSY' ? 'busy' : 'unavailable');
         if (done || document.hidden) {
