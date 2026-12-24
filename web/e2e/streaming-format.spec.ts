@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './fixtures/loopback-ice';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { CID } from 'multiformats/cid';
@@ -347,9 +348,7 @@ test('publication compatibility playback uses authenticated AAC when both stream
   // (Linux WebKit reported 4.01 for this 24.2-second fixture). Verify the whole
   // rendition actually plays to completion, rather than seeking against that
   // preliminary estimate. Early truncation still fails the final clock check.
-  await expect
-    .poll(() => page.evaluate(() => document.querySelector('audio')!.ended), { timeout: expectedDuration * 1000 + 10_000 })
-    .toBe(true);
+  await expect.poll(() => page.evaluate(() => document.querySelector('audio')!.ended), { timeout: expectedDuration * 1000 + 10_000 }).toBe(true);
   expect(await page.evaluate(() => document.querySelector('audio')!.currentTime)).toBeCloseTo(expectedDuration, 0);
   await expect(page.locator('audio')).toHaveJSProperty('error', null);
 });
@@ -414,13 +413,14 @@ test('the reader starts at 96, upgrades on measured headroom and downshifts afte
   await expect.poll(() => page.locator('audio').evaluate(audio => audio.currentTime)).toBeGreaterThan(14.1);
 });
 
-test('managed room capture authenticates a complete AAC Blob and transmits measurable audio', async ({ page, browserName }) => {
+test('managed room capture authenticates a complete AAC Blob and transmits measurable audio', async ({ page, browserName, iceServers }) => {
   test.skip(browserName !== 'webkit', 'ManagedMediaSource hosting is a WebKit capability; standard Chromium capture has its own room energy regression.');
   await page.route('**/room-codec', route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Room capture</title><button>Start room capture</button><audio></audio>' })
   );
   await page.goto('/room-codec');
-  const result = await page.evaluate(async fixture => {
+  const inputs = { fixture, iceServers };
+  const result = await page.evaluate(async ({ fixture, iceServers }) => {
     const playbackPath = '/src/features/catalog/streamingPlayback.ts',
       gainPath = '/src/features/player/audioNormalization.ts';
     const { createStreamingPlayback } = (await import(playbackPath)) as typeof import('../src/features/catalog/streamingPlayback');
@@ -450,8 +450,8 @@ test('managed room capture authenticates a complete AAC Blob and transmits measu
     audio.src = prepared.url;
     gain.attachAudioNormalization(audio);
     const capture = gain.normalizedAudioCapture(audio)!;
-    const sender = new RTCPeerConnection({ iceServers: [] }),
-      receiver = new RTCPeerConnection({ iceServers: [] });
+    const sender = new RTCPeerConnection({ iceServers }),
+      receiver = new RTCPeerConnection({ iceServers });
     const gathered = (peer: RTCPeerConnection) =>
       new Promise<void>(resolve => {
         if (peer.iceGatheringState === 'complete') resolve();
@@ -491,7 +491,7 @@ test('managed room capture authenticates a complete AAC Blob and transmits measu
       void audio.play();
     };
     return { progressive: prepared.progressive, paths };
-  }, fixture);
+  }, inputs);
   expect(result.progressive).toBe(false);
   expect(result.paths).toContain('96/segment-000.bin');
   expect(result.paths.some(path => /^(archive|160|320)\//.test(path))).toBe(false);

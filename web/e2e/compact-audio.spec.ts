@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { test } from './fixtures/loopback-ice';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BulletinCodecFixture } from '../../services/api/src/scripts/bulletinCodecTypes.test';
@@ -121,7 +122,7 @@ test('a cold transport restart reopens the same compact graph with measurable ou
   await hear(page);
 });
 
-test('compact compatibility AAC reaches a WebRTC guest and plays to its authenticated end', async ({ page, browserName }) => {
+test('compact compatibility AAC reaches a WebRTC guest and plays to its authenticated end', async ({ page, browserName, iceServers }) => {
   // Full authenticated rendition, the same portable fallback used by managed
   // Room capture. This is a loopback guest, not physical iPhone background proof.
   expect(await start(page, 'compact', true)).toEqual({ progressive: false });
@@ -133,7 +134,7 @@ test('compact compatibility AAC reaches a WebRTC guest and plays to its authenti
     await page.evaluate(() => Reflect.get(window, '__compactAudio').pause());
   }
   const pausedAt = (await snapshot(page)).currentTime;
-  await page.evaluate(() => Reflect.get(window, '__compactAudio').connectGuest());
+  await page.evaluate(servers => Reflect.get(window, '__compactAudio').connectGuest(servers), iceServers);
   expect(await snapshot(page)).toMatchObject({ paused: true, currentTime: pausedAt });
   await hear(page);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__compactAudio').guestPower())).toBeGreaterThan(0.01);
