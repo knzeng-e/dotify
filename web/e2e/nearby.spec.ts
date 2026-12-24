@@ -39,6 +39,20 @@ async function rooms(page: Page) {
   await page.getByRole('button', { name: 'Rooms', exact: true }).click();
   return page.getByRole('region', { name: 'Room galaxy', exact: true });
 }
+async function expectLiveGuestStream(guest: Page) {
+  // ontrack/signaling can precede decoded frames. Bind the measurement to
+  // the current live receiver, as in the Room continuity acceptance tests.
+  await expect
+    .poll(() =>
+      guest.evaluate(() => {
+        const audio = [...document.querySelectorAll('audio')].find(item => item.srcObject instanceof MediaStream);
+        const tracks = (audio?.srcObject as MediaStream | null)?.getAudioTracks() ?? [];
+        return tracks.length > 0 && tracks.every(track => track.readyState === 'live' && !track.muted && track.enabled);
+      })
+    )
+    .toBe(true);
+}
+
 async function planetVisuals(room: Locator) {
   return room.locator('.radar-room-sphere').evaluate(sphere => ({
     size: Number.parseFloat(getComputedStyle(sphere).width),
@@ -126,17 +140,7 @@ test('automatic radar finds a later nearby publication, then joins real guest au
     await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
     await expect.poll(() => guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.remotePlaybackCues ?? 0), { timeout: 15_000 }).toBeGreaterThan(0);
     expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0)).toBe(0);
-    // ontrack/signaling can precede decoded frames. Bind the measurement to
-    // the current live receiver, as in the Room continuity acceptance tests.
-    await expect
-      .poll(() =>
-        guest.evaluate(() => {
-          const audio = [...document.querySelectorAll('audio')].find(item => item.srcObject instanceof MediaStream);
-          const tracks = (audio?.srcObject as MediaStream | null)?.getAudioTracks() ?? [];
-          return tracks.length > 0 && tracks.every(track => track.readyState === 'live' && !track.muted && track.enabled);
-        })
-      )
-      .toBe(true);
+    await expectLiveGuestStream(guest);
     const meter = await guest.evaluateHandle(async () => {
       const audio = [...document.querySelectorAll('audio')].find(item => item.srcObject instanceof MediaStream);
       if (!audio?.srcObject) throw new Error('The guest has no received audio stream.');
@@ -363,9 +367,11 @@ test('classic radar sweep follows the system motion preference', async ({ page, 
 
 test('cover galaxies show exact live people and distinguish my room from an identical track next door', async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
-  const hostContext = await browser.newContext({ permissions: ['geolocation'], geolocation: fix });
-  const otherContext = await browser.newContext({ permissions: ['geolocation'], geolocation: fix });
-  const guestContext = await browser.newContext({ permissions: ['geolocation'], geolocation: fix });
+  // Both rooms are Worldwide. A geolocation-only permission list restricts
+  // unrelated Chromium defaults and can remove usable local ICE routes.
+  const hostContext = await browser.newContext();
+  const otherContext = await browser.newContext();
+  const guestContext = await browser.newContext();
   try {
     const host = await openHost(hostContext, 'Everyone');
     const hostRoomCode = (await host.getByTestId('room-code').textContent())!;
@@ -386,6 +392,7 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     await guest.getByLabel('Your name or nickname').fill('Orbit listener');
     await guest.getByRole('button', { name: 'Join room', exact: true }).click();
     await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    await expectLiveGuestStream(guest);
     await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
     const radar = await rooms(host);
     // Exercise pointer crossing, not CSS-driven auto-scroll. A smooth scroll

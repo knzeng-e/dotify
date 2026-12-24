@@ -22,7 +22,7 @@ async function join(page: Page, id: string) {
   await page.getByLabel('Your name or nickname').fill('Sync guest');
   await page.getByRole('button', { name: 'Join and listen' }).click();
   await expect(page.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
-  // "In sync" is set by ontrack, before ICE/DTLS has necessarily connected.
+  // A connected peer and its attached track can precede the first packets.
   // Bind the meter and drive host playback only once the current receiver has
   // actually received media (including silence while the host is paused).
   await expect
