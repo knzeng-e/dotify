@@ -691,16 +691,22 @@ socket.emit('peer:connected', { targetId: string /* host socket ID */ });
 // Host receives
 socket.on('peer:connected', (payload: { from: string }) => { ... });
 ```
-## Nearby v2 publication / v2–v4 search (W19, available by default)
+## Nearby discovery
 
 Unset or exact `on` includes Nearby for `SIGNAL_NEARBY` and the client setting
 `VITE_DOTIFY_NEARBY`. Explicit `off` or an invalid value disables the respective
 boundary. The listener shell automatically starts permission-gated foreground searches. Room publication remains explicit, off for every new room.
 All requests use connected-only acknowledgements without disconnected buffering.
-All four events are non-volatile so connected polling backpressure cannot silently discard an initial search, publication or revocation. Unknown fields,
+Connected polling backpressure must preserve the initial search, publication and revocation. Unknown fields,
 unsupported schemas, cell arrays and unsupported radii are rejected. Publication and v2 search accept exactly `{ schemaVersion: 2, cell: "n2:<band>:<sector>", radiusKm }`
 with an integer radius from 5 through 42, or exactly `{ schemaVersion: 2, worldwide: true }`.
 Search additionally accepts these exact shapes with `schemaVersion: 3` or `4`. V3 returns a coarse distance band; v4 also returns exact listener counts and public artwork. Publication still accepts v2 only.
+Versions 5 and 6 add a `watchId`. The reply carries a monotonically increasing
+`sequence`. Scoped `nearby:updated` pushes carry `{watchId, reply}`. A client
+can end a watch early with `nearby:unwatch` and `{watchId}`. V5 adds
+`roomName`, `introduction`, `artistPresent` and `connection` to each v4 result.
+V6 also requires `previewId`, a UUID or null. The candidate tries v6 first
+and negotiates earlier versions only on `INVALID_AREA`.
 The worldwide mode has no cell/radius and matches worldwide publications only.
 Publishing either mode replaces the previous lease. Neither mode enters legacy
 global room snapshots.
@@ -710,10 +716,12 @@ The cell is computed on-device; precise fixes never enter Socket.IO.
 | --- | --- |
 | `nearby:publish` | Current room-host socket only; `{ok:true, expiresInMs}`. Server sets 90-second lease; derives metadata from its room. |
 | `nearby:off`, `{}` | Removes current host's lease; `{ok:true}`. Never rate limited. |
-| `nearby:search` | No wallet or room membership; `{ok:true, schemaVersion, expiresInMs, results}` (matches request version). At most 20 matches within both approximate radii. |
+| `nearby:search` | No wallet or room membership. Returns the requested version, expiry, results and watch sequence where applicable. At most 20 matches, respecting both radii for Nearby. |
+| `nearby:hold`, `{}` | Current host only. Hold the last active area without publishing new coordinates. Withdraw any live audio preview. |
+| `room:profile:get`, `{}` and `room:profile`, `{name, introduction}` | Current host only. Read or save room text independently of discovery settings. On success, return the authoritative profile. |
 | `nearby:report`, `{discoveryId, reason}` | Reason is `unwanted`, `misleading` or `offensive`; `{ok:true}` counts an aggregate safety signal. Not a durable moderation case. |
 
-Each result contains only `roomId`, `discoveryId`, `expiresInMs`, `hostName`,
+Each v2 result contains only `roomId`, `discoveryId`, `expiresInMs`, `hostName`,
 `title`, `artist`, bucketed `presence`, and `isFull`. v3 adds `distanceBand`: one of `0–5 km`, `5–10 km`, …, `40–45 km`, or `null` for Worldwide. v4 additionally includes `listenerCount` (connected listeners excluding the host) and `imageRef` (validated public artwork or null). V2/v3 retain their exact old shapes. There is no area, precise distance, bearing, wallet or protected source reference. Join uses the existing
 room flow. Search leases are bounded at 45 seconds and by remaining host presence (90 seconds maximum); the client subtracts the
 request round trip, avoiding dependence on synchronized device/server clocks.
@@ -732,6 +740,29 @@ listener session with HTTP 401. The host may discard only the rejected token
 and establish a fresh signed session once. Network/service failures never
 trigger repeated reauthorization; server verification remains authoritative.
 
+
+## Live preview signaling
+
+The candidate uses the existing connection. These events are independent of
+`room:playback-mode`. See [consent and privacy](../design/dotify-nearby-discovery-privacy.md#live-audio-previews).
+
+| Event | Accepted path |
+| --- | --- |
+| `preview:publish` | The host sends `{roomId, trackHash}` for a visible room and its current song. The server issues a new `previewId`. A null hash revokes the offer. |
+| `preview:start` | A visitor outside a room requests `{roomId, previewId}`. An eligible watch and free capacity yield `{ok:true, id}`. Refusal returns `UNAVAILABLE` or `BUSY`. |
+| `preview:request` | The server supplies `{id, previewId}` to the host. This pair ID identifies one connection. |
+| `preview:signal` | Only this pair exchanges `{id, description}` or `{id, candidate}`. One audio-only send-only offer, one receive-only answer, at most 32 ICE candidates per peer. |
+| `preview:playing` | The host signals `{id}` after connection. The first valid notice starts the playing deadline. |
+| `preview:end` | Either peer can close with `{id}`. The server also closes on loss of eligibility and notifies both peers. |
+
+Setup has eight seconds. Both clients independently stop after at most twelve
+seconds of connected playback. The server also prunes expired pairs. One
+visitor socket can hold one pair. A room serves up to two previews within its
+existing listener capacity. A joining listener takes priority. The service
+limits starts to six and new offers to thirty per minute per socket, with
+ten times those budgets per shared network. Revocation is always available.
+See [shared constants](../../web/shared/room-preview.mjs) and the
+[pair broker](../../web/server/room-previews.mjs).
 
 ## Artist live room activity — 2026-10-17
 

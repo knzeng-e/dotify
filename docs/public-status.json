@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "web": {
+    "version": "0.1.108",
+    "date": "2026-12-23",
+    "source": "84ec843cc975cf491cca7db5da1c108e0af3d32c",
+    "pullRequest": 560,
+    "summary": {
+      "en": "Save a song while you listen, on your own or in a room. Follow the conversation without losing your place.",
+      "fr": "Garde un morceau en favori, en solo comme en salle. Retrouve le fil de la conversation là où tu l’as laissé."
+    },
+    "verification": {
+      "en": "All 27 published files matched the Web build. Opening a direct link also loaded the app.",
+      "fr": "Les 27 fichiers publiés correspondent à la version Web préparée. Un lien direct ouvre aussi l’application."
+    }
+  },
+  "product": {
+    "version": "0.1.108",
+    "date": "2026-12-23",
+    "source": "84ec843cc975cf491cca7db5da1c108e0af3d32c",
+    "pullRequest": 560,
+    "summary": {
+      "en": "Open dotify-test01.dot in the Polkadot app to explore the same music and rooms on your phone or desktop.",
+      "fr": "Ouvre dotify-test01.dot dans l’application Polkadot pour retrouver la musique et les salles sur ton téléphone ou ton ordinateur."
+    },
+    "verification": {
+      "en": "All 79 files retrieved from dotify-test01.dot matched the published package. The test also checked 112 storage blocks.",
+      "fr": "Les 79 fichiers relus sur dotify-test01.dot correspondent à la version publiée. La vérification couvre aussi 112 blocs de stockage."
+    }
+  },
+  "next": {
+    "en": "Before the public pilot, artists need to be able to publish independently. We’re also checking playback on phones, storage renewals and what artists receive after a payment.",
+    "fr": "Avant le pilote public, nous vérifions que chaque artiste peut publier en autonomie, que la musique continue sur mobile, que le stockage se renouvelle et que les paiements arrivent aux bonnes personnes."
+  }
+}

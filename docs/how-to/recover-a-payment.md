@@ -36,6 +36,18 @@ do not buy listening access.
 
 ## Classic listening access
 
+In the [Studio and live rooms candidate](../backlog/lagon.md#studio-and-live-room-review),
+open the wallet you paid with and select **Your collection**. This view
+only lists payments Dotify can currently match to a release. An empty
+collection is inconclusive. Keep the original payment reference.
+
+Select the title to inspect its options. **Payment recorded** with **Access
+not verified** means Dotify found a payment but could not confirm listening
+access. Open the player and choose **Check access again**. This checks the
+track without requesting another payment. Playback can resume if the check
+succeeds. If access stays closed, keep the receipt and contact the operator
+before considering another payment.
+
 Reopen the original release with the original payer account. Follow the offered
 access/status check. A confirmed transaction does not by itself open the audio:
 the current runtime must confirm paid access and permission to play that release.

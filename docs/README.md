@@ -2,9 +2,14 @@
 
 Start with the [December 2026 presentation](presentation/README.md) for the
 English and French slides, speaker notes and two-device demo. The
+[0.1.108 readback](backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md)
+records the Web and Product delivery behind the [public release record](public-status.json).
+See [how to keep the Dashboard current](operations/deployment-configuration.md#public-delivery-record).
+The
 [listening and publication plan](backlog/implementation/listening-and-publication-readiness.md)
-tracks what remains before a pilot. The [Web preview](backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
-shows the interface under review.
+tracks what remains before a pilot. See the [two-browser listening demonstration](backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
+and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
+for the latest local checks and outstanding device work.
 
 [Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
 

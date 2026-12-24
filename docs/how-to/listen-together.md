@@ -13,6 +13,13 @@ signature or access payment is required just to hear the host's stream.
 3. Choose who can find it. **Link only** is the default.
 4. Select **Open the room**, then use **Invite** to share its link or QR code.
 
+In the Studio and discovery candidate, the host can select the pencil marked
+**Edit** or **Edit room** beside the room name. Change the name or description
+and select **Save changes**. You can also open **Room name and description**
+in **People**. The link stays the same. **Who can find this room?** controls
+visibility separately. To change only the name people see next to your own
+messages, use **Your name or nickname** in **People**.
+
 The host needs listening access to the selected track. Free music does not
 require a wallet; protected music may require sign-in, a purchase or a supported
 personhood proof. If access is missing, choose another playable track or follow
@@ -53,6 +60,27 @@ Exact coordinates are not published in discovery. Distance labels describe
 approximate bands; the radar is not a geographic map. Link-only rooms can
 contribute to private artist activity totals without exposing their identity.
 
+## Sample a live room
+
+In the Web and Product candidate, **Music** shows one invitation at a time.
+When several rooms are open, the bar above the invitation shows when the next
+one will appear. Swipe, use the arrows or select **Pause slideshow** to stay
+with a room. With reduced motion, advance manually.
+
+- As a host, choose **Everyone** or **Nearby**, then **Allow 12-second previews**
+  when opening the room or later in **People**. This is optional and starts off.
+  It applies to the music you play in this room. Uncheck it to stop sharing
+  previews immediately. Changing the audience or range clears the choice.
+- As a visitor, tap **Preview** to listen without appearing in the room.
+  Both devices connect directly and may see each other's IP addresses.
+  The slideshow and your solo music pause. **Stop preview** returns to your
+  track. After a preview ends, another room stays silent until you choose it.
+- **Join the room** opens the usual invitation. If the preview cannot connect,
+  you can still try joining. Some browsers and networks only support the
+  regular room connection.
+
+Sampling never unlocks a solo replay. See the [listening policy](../product/room-access-policy.md#live-discovery-previews).
+
 ## Follow a song in Lagon
 
 In the **Le fil** client candidate, you can stay quiet or join the conversation.
@@ -80,6 +108,14 @@ Chat, react, or request a track for the host to consider. Guests can mute or
 pause their own audio; the host controls the shared track. Browsing Music or
 Rooms keeps the session available through the compact player. The same player
 stays available in the artist studio.
+
+In the candidate, swipe left on the cover or mini-player title to go to the
+next song. Swipe right for the previous song. A horizontal trackpad gesture
+works too. The cover also moves when the buttons or the end of the song
+change tracks. After three seconds, **Previous** restarts the current song
+first and leaves the cover in place. Reduce Motion turns off cover travel.
+As a guest you follow the host's selection. You can save the song without
+changing it for anyone else.
 
 **Leave** returns to the home screen and stops your room audio. **Close room**
 ends a hosted room; when others are listening, the host confirms first. If the
