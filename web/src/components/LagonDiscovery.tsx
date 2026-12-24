@@ -122,7 +122,7 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
             </span>
             <Heading
               ref={invitationTitle}
-              tabIndex={featured ? -1 : undefined}
+              tabIndex={-1}
               aria-live={slides.multiple && (slides.paused || slides.reduced) ? 'polite' : 'off'}
               id={current ? 'invitation-title' : 'now-title'}
             >
