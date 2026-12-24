@@ -6,13 +6,16 @@
 
 import { StudioRehearsal } from '../features/artist-month/StudioRehearsal';
 import { pilotEnabled } from '../features/artist-month/pilot';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useVisibleRefresh } from '../hooks/useVisibleRefresh';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
 import { useReleaseForm, useWalletContext, useArtistStudio } from '../app/providers';
 import { ArtistPortalView } from './ArtistPortalView';
 import { ArtistConsole } from './artist/ArtistConsole';
 import { ArtistOnboarding } from './artist/ArtistOnboarding';
+import '../styles/artist-dashboard.css';
+import '../styles/studio-profile.css';
+import '../styles/studio-workspace.css';
 
 export function ArtistShell() {
   const { setArtistName } = useReleaseForm();
@@ -28,11 +31,15 @@ export function ArtistShell() {
 
   const showConsole = Boolean(connectedWallet && (artistConsole.artistRuntimeAddress || artistConsole.hasKnownRoyaltyRuntime));
 
-  // The console is shorter than the onboarding form: without this, a freshly
-  // registered artist lands mid-page with the studio tabs under the top bar.
-  useEffect(() => {
-    if (showConsole) window.scrollTo({ top: 0 });
+  // Start the new workspace at its tabs, even after keyboard scrolling.
+  useLayoutEffect(() => {
+    if (showConsole) window.scrollTo({ top: 0, behavior: 'instant' });
   }, [showConsole]);
 
-  return <ArtistPortalView>{pilotEnabled ? <StudioRehearsal /> : showConsole ? <ArtistConsole /> : <ArtistOnboarding />}</ArtistPortalView>;
+  // A new signing account must give its own consent and review its own files.
+  return (
+    <ArtistPortalView>
+      {pilotEnabled ? <StudioRehearsal /> : showConsole ? <ArtistConsole /> : <ArtistOnboarding key={connectedWallet?.evmAddress} />}
+    </ArtistPortalView>
+  );
 }

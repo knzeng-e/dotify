@@ -20,6 +20,7 @@ export function CoverImage({
   alt = '',
   fallbackLabel,
   loading = 'lazy',
+  fetchPriority,
   decoding = 'async',
   sizes,
   onError,
@@ -133,6 +134,7 @@ export function CoverImage({
   return (
     <img
       {...props}
+      {...(fetchPriority && { fetchpriority: fetchPriority })}
       ref={imageRef}
       src={activeSource}
       srcSet={responsive?.srcSet}

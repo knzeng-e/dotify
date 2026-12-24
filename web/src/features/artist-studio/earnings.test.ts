@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeReleaseEarnings } from './earnings';
+import { earningsHistoryStatus, summarizeReleaseEarnings } from './earnings';
 import type { CatalogTrack, RoyaltyPayment } from '../../shared/types';
 
 const artist = '0x1111111111111111111111111111111111111111';
@@ -49,5 +49,21 @@ describe('release earnings', () => {
   it('keeps the same content hash in another runtime out of the artist total', () => {
     const result = summarizeReleaseEarnings([track], [payment({ runtimeAddress: collaborator })], artist);
     expect(result[0]).toMatchObject({ generatedWei: 0n, receivedWei: 0n, payments: 0 });
+  });
+});
+
+describe('the artist’s combined history', () => {
+  const listening = { historyState: 'ready', updatedAt: 100 } as const;
+  const support = { known: true, error: '' };
+  it('waits for both sources and distinguishes failure from pending reads', () => {
+    expect(earningsHistoryStatus(listening, support)).toBe('ready');
+    expect(earningsHistoryStatus(listening, { known: false, error: '' })).toBe('loading');
+    expect(earningsHistoryStatus({ historyState: 'loading', updatedAt: null }, support)).toBe('loading');
+    expect(earningsHistoryStatus(listening, { known: false, error: 'offline' })).toBe('unavailable');
+    expect(earningsHistoryStatus({ historyState: 'unavailable', updatedAt: null }, support)).toBe('unavailable');
+  });
+  it('marks the last complete readings as delayed when either refresh fails', () => {
+    expect(earningsHistoryStatus(listening, { known: true, error: 'offline' })).toBe('stale');
+    expect(earningsHistoryStatus({ ...listening, historyState: 'stale' }, support)).toBe('stale');
   });
 });

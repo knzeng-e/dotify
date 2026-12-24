@@ -3,6 +3,7 @@ import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { lagonEnabled } from '../app/lagon';
 import { useFavorites } from '../features/catalog/Favorites';
 import { MusicSearchField } from '../shared/ui/MusicSearchField';
+import { listeningViewportBottom } from '../shared/ui/listeningViewport';
 import { searchCatalog } from '../features/catalog/searchCatalog';
 import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, GalleryHorizontal, Info, LayoutGrid, Library, Search } from 'lucide-react';
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
@@ -114,8 +115,15 @@ export const CatalogBrowser = memo(function CatalogBrowser({
           journey.current.focusLibrary = false;
           return;
         }
-        const top = target && viewportTop !== null ? window.scrollY + target.getBoundingClientRect().top - viewportTop : savedTop;
-        window.scrollTo({ top, behavior: 'instant' });
+        if (!target || viewportTop === null) {
+          window.scrollTo({ top: savedTop, behavior: 'instant' });
+          return;
+        }
+        // The mini-player may have appeared since departure. Respect the same
+        // bottom inset as keyboard navigation without moving the shelf sideways.
+        const rect = target.getBoundingClientRect();
+        const visibleTop = Math.min(viewportTop, Math.max(0, listeningViewportBottom() - rect.height));
+        window.scrollTo({ top: window.scrollY + rect.top - visibleTop, behavior: 'instant' });
       };
       restore();
       // View-transition layout can adjust scroll after the synchronous commit.
@@ -281,7 +289,8 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                       aria-label={`Options for ${title}`}
                       title={`Options for ${title}`}
                       data-catalog-target={`options:${track.id}`}
-                      onClick={() => {
+                      onClick={event => {
+                        event.currentTarget.focus({ preventScroll: true });
                         rememberTarget(`options:${track.id}`);
                         onOptions(track);
                       }}

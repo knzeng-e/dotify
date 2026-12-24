@@ -83,7 +83,9 @@ async function openArtistScenario(page: Page, scenario: string) {
 async function createArtistProfile(page: Page, scenario = 'happy') {
   await openArtistScenario(page, scenario);
   await page.getByTestId('artist-name-input').fill('E2E Artist');
-  await page.getByLabel(/I understand and consent/i).check();
+  const consent = page.getByRole('checkbox', { name: /shared listening.*up to 12 seconds before joining/i });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
   await page.getByTestId('create-artist-profile').click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
@@ -147,6 +149,7 @@ async function completeReleaseDraft(page: Page, options: { royaltySharePercent?:
 test('artist saves a scheduled gift destination and reloads it from Rights', async ({ page }) => {
   await createArtistProfile(page);
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   const policy = page.locator('.contribution-policy');
   await policy.getByLabel('Purpose', { exact: true }).fill('Community music school');
   await policy.getByLabel('Starts (local time)', { exact: true }).fill('2026-10-01T08:00');
@@ -158,6 +161,7 @@ test('artist saves a scheduled gift destination and reloads it from Rights', asy
   await expect(policy.getByRole('status')).toContainText('settings saved');
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   await expect(policy.getByLabel('Purpose', { exact: true })).toHaveValue('Community music school');
   await expect(policy.getByLabel('Share (%)', { exact: true })).toHaveValue('75');
   await expect(policy).toContainText('25% of your remaining portion stays with you');
@@ -170,6 +174,7 @@ async function openPublishedTipPolicy(page: Page) {
   await expect(page.getByRole('dialog')).toContainText('Release published');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   const policy = page.locator('.contribution-policy');
   await policy.locator('select').selectOption({ label: 'Tips · E2E Published Signal' });
   return policy;
@@ -260,6 +265,7 @@ test('host sharing prepares verification automatically but only persists after a
   // Preparing the public address must not save a policy or request a signature.
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   await policy.locator('select').selectOption({ label: 'Tips · E2E Published Signal' });
   await expect(policy.getByLabel('Share room tips with hosts', { exact: true })).not.toBeChecked();
   await policy.getByLabel('Share room tips with hosts', { exact: true }).check();
@@ -268,6 +274,7 @@ test('host sharing prepares verification automatically but only persists after a
   await expect(policy).toContainText('Contribution settings saved');
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   await policy.locator('select').selectOption({ label: 'Tips · E2E Published Signal' });
   await expect(policy.getByLabel('Share room tips with hosts', { exact: true })).toBeChecked();
   await policy.locator('summary').click();
@@ -343,6 +350,7 @@ test('a pending room authority lookup cannot leak into another contribution scop
   await expect(policy).toContainText('Contribution settings saved');
   await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
   await policy.locator('summary').click();
   await expect(policy.getByLabel('Room authority address', { exact: true })).toHaveValue('');
 });
@@ -404,7 +412,8 @@ test('artist can create a runtime, publish a release, and see it in the listener
   await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Rights & support', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
-  const accessMode = page.getByRole('combobox', { name: 'Access mode', exact: true });
+  const accessMode = page.getByRole('combobox', { name: 'Who can listen', exact: true });
+  await expect(accessMode).toBeFocused();
   await expect(accessMode).toHaveAccessibleDescription('Anyone who can play this release can host it live. Guests need their own access to replay it alone.');
   await accessMode.selectOption('free');
   await expect(page.getByRole('button', { name: 'Save access', exact: true })).toBeEnabled();
@@ -413,6 +422,21 @@ test('artist can create a runtime, publish a release, and see it in the listener
   const sheet = page.getByRole('region', { name: 'Private rights worksheet' });
   await sheet.getByLabel('Intended administrator').fill('SACEM');
   await sheet.getByLabel('Writers and composers').fill('Studio test composer');
+  const listening = page.getByRole('radio', { name: 'Listening' });
+  await listening.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Agreements' })).toBeChecked();
+  await expect(page.getByRole('region', { name: 'Track support agreements' })).toBeVisible();
+  await expect(sheet).toBeHidden();
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
+  const purpose = page.locator('.contribution-policy').getByLabel('Purpose', { exact: true });
+  await purpose.fill('Our music school');
+  await listening.check();
+  await expect(accessMode).toHaveValue('free');
+  await expect(sheet.getByLabel('Writers and composers')).toHaveValue('Studio test composer');
+  await page.getByRole('radio', { name: 'Gifts & tips' }).check();
+  await expect(purpose).toHaveValue('Our music school');
+  await listening.check();
   await sheet.getByRole('button', { name: 'Preview private file' }).click();
   const worksheet = JSON.parse(await sheet.getByLabel('Prepared file').inputValue());
   expect(worksheet.status).toBe('prepared');
@@ -506,10 +530,10 @@ test('artist onboarding handles a missing wallet without enabling profile creati
   await openArtistScenario(page, 'missing-wallet');
 
   await expect(page.getByTestId('artist-name-input')).toHaveValue('');
-  await expect(page.getByText('Connect your account to create your artist profile.')).toBeVisible();
+  await expect(page.getByText('Choose the account that will approve your releases.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Use my account/i })).toBeVisible();
   await expect(page.getByTestId('create-artist-profile')).toBeDisabled();
-  await expect(page.getByText('Connect your account to continue.')).toBeVisible();
+  await expect(page.getByLabel(/I understand and consent/i)).toBeDisabled();
 
   const state = await readArtistPublishState(page);
   expect(state?.registerArtistTransactions ?? 0).toBe(0);
@@ -578,6 +602,26 @@ test('artist publish surfaces transaction failure after successful uploads', asy
   const state = await readArtistPublishState(page);
   expect(state?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 1 });
   expect(state?.transactionFailures).toBe(1);
+  expect(state?.registerTrackTransactions).toBe(0);
+});
+
+test('a paid draft needs a positive price even when jumping straight to review', async ({ page }) => {
+  await createArtistProfile(page);
+  await completeReleaseDraft(page);
+  await page.locator('.release-stepper button').nth(2).click();
+  const price = page.getByTestId('release-price-input');
+  await price.fill('0');
+  await expect(price).toHaveAccessibleDescription(/Enter a price above 0/);
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.locator('.release-stepper button').last().click();
+  await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit price', exact: true }).click();
+  await expect(price).toHaveValue('0');
+  await price.fill('0.75');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByTestId('publish-release-button')).toBeEnabled();
+  const state = await readArtistPublishState(page);
+  expect(state?.uploadRequests.metadata).toBe(0);
   expect(state?.registerTrackTransactions).toBe(0);
 });
 
@@ -726,7 +770,7 @@ for (const width of [320, 390, 430, 1440]) {
       await expect(tab).toHaveAttribute('aria-selected', 'true');
       expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       if (name === 'Overview' || name === 'Earnings') {
-        const summary = page.getByText(name === 'Overview' ? 'Access and support choices' : 'How unsettled support is recovered', { exact: true });
+        const summary = page.getByText(name === 'Overview' ? 'Artist name and profile status' : 'What if a payment fails?', { exact: true });
         const disclosure = summary.locator('..');
         await expect(disclosure).not.toHaveAttribute('open', '');
         await summary.click();
@@ -799,7 +843,7 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await expect(page.getByRole('dialog')).toContainText('Release published');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
-  const mode = page.getByRole('combobox', { name: 'Access mode', exact: true });
+  const mode = page.getByRole('combobox', { name: 'Who can listen', exact: true });
   const price = page.getByRole('spinbutton', { name: /^Price / });
   const save = page.getByRole('button', { name: 'Save access', exact: true });
   await mode.selectOption('free');
@@ -808,6 +852,10 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(mode).toHaveValue('free');
   await mode.selectOption('classic');
+  await price.fill('0');
+  await expect(price).toHaveAttribute('aria-invalid', 'true');
+  await expect(price).toHaveAccessibleDescription(/Enter a price above 0/);
+  await expect(save).toBeDisabled();
   await price.fill('4.21');
   await mode.selectOption('free');
   await expect(save).toBeDisabled();
@@ -817,6 +865,7 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(mode).toHaveValue('classic');
   await expect(price).toHaveValue('4.21');
+  await price.fill('4.210');
   await expect(save).toBeDisabled();
   await expect(page.locator('.release-tab-access')).toContainText(`4.21 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   await page.getByRole('link', { name: 'Listener app', exact: true }).click();

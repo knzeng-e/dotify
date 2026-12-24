@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Open a listening room and share a song as it plays. Discover the artist behind the music and see how they set listening terms and royalties on Polkadot." />
     <meta name="theme-color" content="#090e16" />
+    <link rel="icon" type="image/svg+xml" href="./images/lagon-icon.svg" />
     <title>Dotify | Let the music connect the dots</title>
     <style>
       :root {
@@ -1197,6 +1198,22 @@
         color: var(--cyan);
         padding: 0.75rem 0;
       }
+      .gallery-phones {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1.5rem;
+        margin-top: 1.25rem;
+      }
+      .gallery-phones a {
+        display: block;
+      }
+      @media (max-width: 58rem) {
+        .gallery-phones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 32rem) {
+        .gallery-phones { grid-template-columns: minmax(0, 1fr); }
+        .gallery-phones figure { width: min(100%, 19.5rem); margin-inline: auto; }
+      }
       .gallery-source {
         margin-top: 1.5rem;
         color: var(--slate);
@@ -1256,7 +1273,8 @@
               <a href="presentation/dotify-showcase-2026-fr.pptx" hreflang="fr" aria-label="PowerPoint en français avec notes de présentation" download>PowerPoint</a>
             </p>
             <p class="hero-note">
-              Testnet preview. <a href="#progress">See the December 2026 results</a>.
+              Testnet preview. <a href="https://knzeng-e.github.io/dotify-dashboard/">Take the bilingual tour</a> or
+              <a href="#progress">see the December 2026 results</a>.
             </p>
           </div>
         </div>
@@ -1319,6 +1337,39 @@
               <figcaption>
                 <strong>Rooms.</strong> The host chooses visibility. Listeners can browse worldwide without sharing a location.
               </figcaption>
+            </figure>
+          </div>
+        </details>
+        <details class="product-gallery-more">
+          <summary>See the mobile preview for listeners, hosts and artists</summary>
+          <div class="gallery-phones" id="mobile-preview">
+            <figure>
+              <a href="images/release-preview/live-mobile.jpg">
+                <img src="images/release-preview/live-mobile.jpg" alt="Music offers a separate 12-second preview beside Join the room"
+                  width="390" height="844" loading="lazy" decoding="async" />
+              </a>
+              <figcaption><strong>Listen in.</strong> When a host allows it, sample the song before joining. Sound starts on your tap.</figcaption>
+            </figure>
+            <figure>
+              <a href="images/release-preview/edit-room-mobile.jpg">
+                <img src="images/release-preview/edit-room-mobile.jpg" alt="Edit room with the room name and description together"
+                  width="390" height="844" loading="lazy" decoding="async" />
+              </a>
+              <figcaption><strong>Set the mood.</strong> Change the invitation beside the room name. The link and audience stay the same.</figcaption>
+            </figure>
+            <figure>
+              <a href="images/release-preview/studio-mobile.jpg">
+                <img src="images/release-preview/studio-mobile.jpg" alt="Artist setup with the name and shared listening choice on one screen"
+                  width="390" height="844" loading="lazy" decoding="async" />
+              </a>
+              <figcaption><strong>Introduce yourself.</strong> Choose your artist name and review how people can share your music.</figcaption>
+            </figure>
+            <figure>
+              <a href="images/release-preview/wallet-mobile.jpg">
+                <img src="images/release-preview/wallet-mobile.jpg" alt="Connected account with a link to the listener’s collection"
+                  width="390" height="844" loading="lazy" decoding="async" />
+              </a>
+              <figcaption><strong>Find your collection.</strong> Check which account is connected or return to music you paid for.</figcaption>
             </figure>
           </div>
         </details>
@@ -1586,12 +1637,13 @@
                 </p>
               </li>
               <li>
-                <p class="horizon-label">Web preview</p>
+                <p class="horizon-label">Web and Product 0.1.108</p>
                 <h3>Follow the artist and return to your reply</h3>
                 <p>
                   In the <a href="backlog/implementation/evidence/lagon-le-fil-2026-12-22.md">two-browser demonstration</a>,
                   a guest visited the artist, saved a track privately and returned to an unfinished message while the music continued.
-                  The <a href="backlog/lagon.md">new listening interface</a> still needs review on physical devices.
+                  The project owner tried the <a href="backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md">December 23 delivery</a> on iPhone, Web and desktop.
+                  The <a href="backlog/lagon.md#studio-and-live-room-review">latest changes</a> still need a two-device listening check.
                 </p>
               </li>
               <li>
@@ -1857,7 +1909,11 @@
               <p>
                 The <a href="backlog/lagon.md">Lagon interface</a> brings the six-dot identity to Web and Product. With no joinable Room, the credited <a href="backlog/lagon.md#listening-canvas">listening canvas</a> <em>Le fil</em> invites listeners to open a Room or join by link.
                 In the <a href="backlog/implementation/evidence/lagon-le-fil-2026-12-22.md">local client candidate</a>, a listener can start a reply, visit the artist, save a release and return to the same conversation while the music continues.
-                The bookmark stays in the browser. Reactions reach the Room. Artists still set the terms for solo listening. Physical review with two listeners remains open.
+                The bookmark stays in the browser. Reactions reach the Room. Artists still set the terms for solo listening.
+                In the <a href="#mobile-preview">mobile preview</a>, hosts and solo listeners can swipe the cover to change songs.
+                The new cover also moves into place when a button or the end of a song advances the player. Reduce Motion keeps it still.
+                An optional 12-second excerpt lets a visitor hear a live room before joining. This direct connection may reveal each peer’s IP address to the other.
+                Physical review with two listeners remains open.
                 The September interface sequence gives the first listening screen, room entry, solo player, support prompt, and artist workspace one clearer
                 hierarchy. Its shared visual contract defines the type roles, color semantics, icons, live states, responsive boundaries, and accessibility
                 checks that keep those surfaces coherent as Dotify evolves. Mobile rooms retain the desktop palette and track-driven light, with controls

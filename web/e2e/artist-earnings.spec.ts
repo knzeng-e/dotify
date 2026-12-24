@@ -134,6 +134,39 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   await expect(summary).toContainText('History unavailable');
   await expect(summary.locator('[data-metric=generated]')).toContainText('Unavailable');
   await expect(summary.locator('[data-metric=generated]')).not.toContainText('0 PAS');
+  await expect(page.locator('.earnings-release-amount')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Recent receipts' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Releases', exact: true }).click();
+  await page.getByRole('tab', { name: /Street scriptures/i }).click();
+  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this release are unavailable.');
+  await expect(page.locator('.release-earnings-totals')).toHaveCount(0);
+  control.failed = false;
+  await page.getByRole('button', { name: 'Refresh earnings', exact: true }).click();
+  await expect(page.locator('.release-earnings-totals')).toContainText('1.764 PAS');
+  await expect(page.locator('.release-earnings-status')).toHaveCount(0);
+});
+
+test('changing the selected release resets its private worksheet and availability controls together', async ({ page }) => {
+  const collisions: string[] = [];
+  page.on('console', message => {
+    if (message.text().includes('two children with the same key')) collisions.push(message.text());
+  });
+  await openStudio(page);
+  await page.getByRole('tab', { name: 'Rights & support' }).click();
+  await page.getByRole('tab', { name: /Street scriptures/i }).click();
+  const availability = page.locator('details.release-availability');
+  await availability.locator('summary').click();
+  await expect(availability).toHaveJSProperty('open', true);
+  const sheet = page.getByRole('region', { name: 'Private rights worksheet' });
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await sheet.getByLabel('Writers and composers').fill('First release only');
+  await page.getByRole('tab', { name: /Mon cerveau/i }).click();
+  await expect(availability).toHaveCount(1);
+  await expect(availability).toHaveJSProperty('open', false);
+  await expect(sheet).toHaveCount(1);
+  await sheet.getByRole('button', { name: 'Prepare worksheet' }).click();
+  await expect(sheet.getByLabel('Writers and composers')).toHaveValue('');
+  expect(collisions).toEqual([]);
 });
 
 async function addContributionSources(page: Page) {
@@ -182,8 +215,15 @@ test('earnings leads with all sources, distinguishes shares and keeps its summar
   await expect(summary.locator('[data-metric=claimable]')).toContainText('0.5 PAS');
   await expect(page.getByRole('tabpanel', { name: 'Listening payments', exact: true })).toBeVisible();
   await expect(page.locator('.contribution-history')).toHaveCount(0);
+  const reviewGifts = summary.getByRole('button', { name: 'Review gifts & tips' });
+  await reviewGifts.click();
+  await expect(page.getByRole('tab', { name: 'Gifts & tips', exact: true })).toBeFocused();
+  const pending = page.locator('.contribution-entry summary').filter({ hasText: 'Your share · 0.5 PAS to claim' });
+  await pending.click();
+  await expect(page.getByRole('button', { name: 'Claim your share · 0.5 PAS' })).toBeVisible();
+  expect(await page.evaluate(() => Reflect.get(window, '__DOTIFY_E2E_DONATION__').sends)).toBe(0);
   const listening = page.getByRole('tab', { name: 'Listening payments', exact: true });
-  await listening.focus();
+  await listening.click();
   await listening.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Gifts & tips', exact: true })).toBeFocused();
   await expect(page.locator('.contribution-history')).toBeVisible();
@@ -195,6 +235,8 @@ test('earnings leads with all sources, distinguishes shares and keeps its summar
   await page.getByRole('button', { name: 'Refresh all earnings' }).click();
   await expect(summary.locator('[data-metric=received]')).toContainText('2.664 PAS');
   await expect(summary.locator('[data-metric=claimable]')).toContainText('0 PAS');
+  await expect(reviewGifts).toHaveCount(0);
+  await expect(pending).toHaveCount(0);
   await expect(summary.locator('[data-metric=generated]')).toContainText('7.2 PAS');
   await page.evaluate(() => {
     Reflect.get(window, '__DOTIFY_E2E_DONATION__').historyError = 'Receipt source unavailable';
@@ -221,7 +263,9 @@ test('a collaborator without a runtime can create an artist profile without losi
   const createProfile = page.getByRole('button', { name: 'Create artist profile' });
   await expect(createProfile).toBeDisabled();
   await page.screenshot({ path: info.outputPath('collaborator-profile-390.png'), fullPage: true, animations: 'disabled' });
-  await page.getByLabel('I understand and consent to shared listening on Dotify.').check();
+  const consent = page.getByRole('checkbox', { name: /shared listening.*up to 12 seconds before joining/i });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
   await expect(createProfile).toBeEnabled();
   await createProfile.click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');

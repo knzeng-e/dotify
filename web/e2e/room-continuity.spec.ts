@@ -26,7 +26,7 @@ function toneWav(frequency: number): Buffer {
 for (const capture of ['standard', 'without-native-api', 'classic']) {
   test(`room audio survives next and home navigation with ${capture} capture`, async ({ browser }, testInfo) => {
     const hostContext = await browser.newContext();
-    const guestContext = await browser.newContext();
+    const guestContext = await browser.newContext({ reducedMotion: 'no-preference' });
     try {
       if (capture === 'without-native-api')
         await hostContext.addInitScript(() => {
@@ -151,6 +151,14 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
         expect(routes.some(candidate => candidate.includes('.local'))).toBe(false);
       }
       const offers = await host.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.offers);
+      await guest.evaluate(() => {
+        const sleeves: string[] = [];
+        document.addEventListener('animationstart', event => {
+          if (event.animationName === 'sleeve-throw') sleeves.push(document.querySelector('.track-copy h2')?.textContent ?? '');
+        });
+        Reflect.set(window, '__guestSleeves', sleeves);
+      });
+      const heard: string[] = [];
       expect(await host.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.webAudioCaptures)).toBe(1);
       for (const [action, title, frequency] of [
         ['Next track', 'Second room track', 660],
@@ -158,6 +166,11 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
         ['Next track', 'Second room track', 660]
       ] as const) {
         if (action === 'Previous track') {
+          // Exercise a guest whose first rendered frame is later than the
+          // whole normal animation. The sound must still arrive immediately.
+          if (capture === 'without-native-api') {
+            await guest.addStyleTag({ content: ".player-stage .cover[data-swipe-phase='throw'] > img { animation-delay: 650ms; }" });
+          }
           // Previous intentionally restarts a track after its opening seconds.
           // This scenario checks history navigation, not that restart policy;
           // reset through the real transport so runner speed cannot change it.
@@ -178,6 +191,9 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
         await expect(guest.locator('.track-copy h2')).toHaveText(title);
         await expect(host.locator('audio').first()).toHaveJSProperty('paused', false);
         await expectTone(frequency, action);
+        heard.push(title);
+        await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__guestSleeves'))).toEqual(heard);
+        await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
         expect(
           await guest.evaluate(() => Reflect.get(window, '__continuityStream') === document.querySelectorAll<HTMLAudioElement>('audio')[1].srcObject)
         ).toBe(true);

@@ -12,6 +12,7 @@ publish through their own smart runtime, keeping control over their catalog,
 access policies, rights and value flows.
 
 [Try the Web app](https://muzinga.netlify.app) ·
+[Tour Dotify](https://knzeng-e.github.io/dotify-dashboard/) ·
 [Explore the project](https://knzeng-e.github.io/dotify/) ·
 [Presentation in English and French](docs/presentation/README.md) ·
 [Read the docs](docs/README.md) ·
@@ -21,7 +22,8 @@ Dotify runs on **Polkadot test networks**. In December 2026, the artist
 confirmed solo and room playback of *Adang Fobe* on Product 0.1.94.
 After the Web and Product 0.1.107 rollout, an artist published a full-length
 track and the [catalog check](docs/backlog/implementation/listening-coherence.md)
-found it active. The [next checks](docs/backlog/implementation/listening-and-publication-readiness.md)
+found it active. The [0.1.108 delivery](docs/backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md)
+brought Lagon to Web and Product. The [next checks](docs/backlog/implementation/listening-and-publication-readiness.md)
 cover independent artists, reliable playback, storage renewal and payments
 before a [public pilot](docs/operations/pilot-release-plan.md).
 
@@ -53,8 +55,8 @@ location. Nearby uses approximate areas, not a public map of people's positions.
 
 ## A look inside
 
-The [December Web preview](docs/backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
-shows the Lagon interface under review. These screenshots use local demo
+The [Studio and live rooms review](docs/backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
+shows the latest Lagon candidate. These screenshots use local demo
 releases, listeners and rooms. The counts reflect those browser sessions.
 [Capture source and reproduction](docs/images/release-preview/README.md).
 
@@ -75,10 +77,24 @@ and see the current music and listeners before joining.
 ![A listening room with shared playback and conversation](docs/images/release-preview/room-desktop.jpg)
 
 <details>
-<summary>Mobile listening and the artist studio</summary>
+<summary>Mobile listening, room controls and Studio</summary>
+
+In this candidate the host can offer a [short live preview](docs/how-to/listen-together.md#sample-a-live-room).
+Sound starts when the visitor taps **Preview**. **Edit** changes the room
+invitation independently of visibility.
 
 <p>
-  <img src="docs/images/release-preview/room-mobile.jpg" alt="Mobile room with player, chat and bottom navigation" width="320" loading="lazy">
+  <img src="docs/images/release-preview/live-mobile.jpg" alt="Music with live invitations and a separate preview control" width="240" loading="lazy">
+  <img src="docs/images/release-preview/room-mobile.jpg" alt="Mobile room with player, chat and bottom navigation" width="240" loading="lazy">
+  <img src="docs/images/release-preview/edit-room-mobile.jpg" alt="The host editing the room name and description" width="240" loading="lazy">
+</p>
+
+Studio shows the approving account beside the artist name and the shared
+listening choice. The wallet keeps network details available on demand.
+
+<p>
+  <img src="docs/images/release-preview/studio-mobile.jpg" alt="Artist name and shared listening consent" width="280" loading="lazy">
+  <img src="docs/images/release-preview/wallet-mobile.jpg" alt="Wallet and collection shortcut" width="280" loading="lazy">
 </p>
 
 ![Artist studio with release management controls](docs/images/release-preview/artist-desktop.jpg)

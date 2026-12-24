@@ -50,7 +50,6 @@ import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterC
 import { roomInvitationCode } from '../features/rooms/roomInvitation';
 import { getInitialRoomCode, roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
-import { deriveSupportSummary } from '../features/wallet/supportSummary';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
 import { normalizeRoomCode } from '../shared/utils/format';
 import type { CatalogTrack, View } from '../shared/types';
@@ -74,17 +73,8 @@ export function ListenerShell() {
     navigateToView,
     openArtistStudio
   } = useNavigation();
-  const {
-    walletState,
-    activeEvmAddress,
-    activeIdentityAddress,
-    listenerEvmAddress,
-    ethRpcUrl,
-    expectedChainId,
-    disconnect: disconnectWallet,
-    productHostMode,
-    productHostStatus
-  } = useWalletContext();
+  const { walletState, activeEvmAddress, activeIdentityAddress, listenerEvmAddress, ethRpcUrl, expectedChainId, productHostMode, productHostStatus } =
+    useWalletContext();
   const [pendingJoin, setPendingJoin] = useState<{ to: string; alias: string; identity: typeof activeIdentityAddress } | null>(null);
   const search = useDiscoverySearch(lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms'));
   // Worldwide needs no location. Only the Room radar may start or renew
@@ -99,7 +89,7 @@ export function ListenerShell() {
   const featured = liveRooms.find(room => !room.unavailable);
   const { openWalletModal, pushNotice } = useUiFeedback();
   const { artistName } = useReleaseForm();
-  const { artistConsole, totalRoyaltyWei } = useArtistStudio();
+  const { artistConsole } = useArtistStudio();
 
   const catalogJourney = useRef(emptyCatalogJourney());
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
@@ -118,7 +108,6 @@ export function ListenerShell() {
 
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));
-  const { paidTracks, supportedArtists } = deriveSupportSummary(catalog.catalogTracks, catalog.catalogPaidAccessByTrackId);
   const roomId = session.roomId;
   const setSessionDisplayName = session.setDisplayName;
   const initialRoomCode = getInitialRoomCode();
@@ -140,16 +129,23 @@ export function ListenerShell() {
   const connectedWallet = walletState.status === 'connected' ? walletState.wallet : null;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
   const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
-  const { catalogTracks, catalogAccessByTrackId, freshTerms } = catalog;
+  const { catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, freshTerms } = catalog;
   const terms = useMemo(
     () =>
       Object.fromEntries(
         catalogTracks.map(track => [
           track.id,
-          listeningTerms(track, catalogAccessByTrackId, verifiedSymbol, freshTerms === true || freshTerms.has(track.id), isRoomGuest)
+          listeningTerms(
+            track,
+            catalogAccessByTrackId,
+            verifiedSymbol,
+            freshTerms === true || freshTerms.has(track.id),
+            isRoomGuest,
+            catalogPaidAccessByTrackId[track.id]
+          )
         ])
       ),
-    [catalogTracks, catalogAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
+    [catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
   );
 
   useEffect(() => {
@@ -241,7 +237,10 @@ export function ListenerShell() {
     const creationSignal = session.beginRoomCreation();
     const onCreated =
       visibility.visibleNearby || visibility.worldwide
-        ? (roomId: string) => session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide)
+        ? (roomId: string) => {
+            session.previewHost.allow(visibility.previews ? roomId : '');
+            session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide);
+          }
         : undefined;
     const trackInfo = catalogTrackToTrackInfo(track);
     const isCurrentReadyTrack =
@@ -553,16 +552,7 @@ export function ListenerShell() {
                   artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
                   artistRuntimeAddress={artistConsole.artistRuntimeAddress}
                   artistReleaseCount={artistTracks.length}
-                  totalRoyaltyWei={totalRoyaltyWei}
-                  unlockedTrackCount={paidTracks.length}
-                  supportedArtistCount={supportedArtists.length}
-                  supportedArtists={supportedArtists}
-                  nativePaymentSymbol={nativePaymentSymbol}
-                  unlockedTracks={paidTracks.map(track => ({
-                    id: track.id,
-                    title: track.title,
-                    artist: track.artist
-                  }))}
+                  onInspectTrack={inspectRelease}
                   productionReadiness={
                     showProductionReadinessPanel
                       ? {
@@ -618,7 +608,6 @@ export function ListenerShell() {
                   }
                   onOpenArtistStudio={openArtistStudio}
                   onShowWalletModal={() => openWalletModal('account')}
-                  onDisconnectWallet={disconnectWallet}
                 />
               )}
             </>

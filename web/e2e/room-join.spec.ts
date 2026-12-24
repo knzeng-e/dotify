@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
+import { dragTrack } from './fixtures/dragTrack';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
 //
@@ -195,6 +196,39 @@ test('host lineup is shared, advances on track end, and Previous follows real hi
   }
 });
 
+test('only host swipes change the shared track and a guest keeps their draft', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'CDP dispatches real touch sequences.');
+  test.setTimeout(60000);
+  const mobile = { viewport: { width: 390, height: 844 }, hasTouch: true };
+  const hostContext = await browser.newContext(mobile);
+  const guestContext = await browser.newContext(mobile);
+  try {
+    const host = await hostContext.newPage();
+    const code = await openHostRoom(host, 'public', PUBLIC_TITLE, { catalogSequence: true, captureMode: 'web-audio', autoplay: true, sync: true });
+    await host.getByRole('button', { name: 'Queue', exact: true }).click();
+    await host.getByRole('textbox', { name: 'Find a track to add next' }).fill('Second room track');
+    await host.getByRole('button', { name: 'Add to queue Second room track by Dotify Room Host' }).click();
+    await expect(host.locator('.host-lineup')).toContainText('Second room track');
+    await host.getByRole('button', { name: 'Close room queue', exact: true }).click();
+    const guest = await joinAsListener(guestContext, code, { displayName: 'Alex' });
+    const title = guest.locator('.track-copy h2');
+    const cover = host.locator('.player-stage .cover');
+    await expect(title).toHaveText(PUBLIC_TITLE);
+    await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
+    await dragTrack(guest.locator('.player-stage .cover'), -59);
+    await expect(host.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
+    await dragTrack(cover, -59);
+    await expect(title).toHaveText('Second room track', { timeout: 15000 });
+    const draft = guest.getByLabel('Message the room');
+    await draft.fill('Can we hear that first song again?');
+    await dragTrack(cover, 68);
+    await expect(title).toHaveText(PUBLIC_TITLE, { timeout: 15000 });
+    await expect(draft).toHaveValue('Can we hear that first song again?');
+  } finally {
+    await Promise.all([hostContext.close(), guestContext.close()]);
+  }
+});
+
 test('rapid host Next commands consume distinct lineup entries', async ({ browser }) => {
   const hostContext = await browser.newContext();
   try {
@@ -315,6 +349,48 @@ async function blockFirstRemoteStreamAutoplay(context: BrowserContext) {
   });
 }
 
+test('a guest with a track but no network route stays connecting and recovers once', async ({ browser }) => {
+  // The first attempt deliberately consumes the real ten-second deadline.
+  test.setTimeout(45_000);
+  const hostContext = await browser.newContext();
+  const listenerContext = await browser.newContext();
+  try {
+    // Receive the real offer and ontrack, but give only the first peer no
+    // possible route. The ordinary retry must use the existing membership.
+    await listenerContext.addInitScript(() => {
+      let first = true;
+      const Peer = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Peer {
+        constructor(config?: RTCConfiguration) {
+          super(first ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : config);
+          first = false;
+          Reflect.set(window, '__receivedRoomAudio', async () => {
+            const stats = await this.getStats();
+            return Array.from(stats.values()).some(row => row.type === 'inbound-rtp' && row.kind === 'audio' && row.packetsReceived > 0);
+          });
+        }
+      };
+    });
+    const host = await hostContext.newPage();
+    const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { autoplay: true, sync: true });
+    const guest = await joinAsListener(listenerContext, roomId, { displayName: 'River' });
+    const status = guest.getByTestId('room-listener-sync');
+    await expect.poll(async () => (await readRoomQuality(guest))?.events.some(event => event.phase === 'remote-track')).toBe(true);
+    await expect(status).toHaveText('Connecting audio');
+    expect((await readRoomQuality(guest))?.latestRemoteAudioMs).toBeNull();
+    await expect(status).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest);
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__receivedRoomAudio')())).toBe(true);
+    const quality = await readRoomQuality(guest);
+    expect(quality?.events.filter(event => event.phase === 'retry-requested')).toHaveLength(1);
+    expect(quality?.events.filter(event => event.phase === 'room-joined')).toHaveLength(1);
+    expect((await readRoomJoinState(host))?.offers).toBe(2);
+    expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+  } finally {
+    await Promise.all([hostContext.close(), listenerContext.close()]);
+  }
+});
+
 test('public room: listener joins via link, hears full playback, no wallet, no content key', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const listenerContext = await browser.newContext();
@@ -357,7 +433,7 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
       await listener.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await listener.getByRole('tab', { name: /People/ }).click();
     await listener.getByLabel('Your name or nickname').fill('Nia');
-    await listener.getByRole('button', { name: 'Update room name' }).click();
+    await listener.getByRole('button', { name: 'Update my nickname' }).click();
     await expect(host.locator('.listener-list')).toContainText('Nia', { timeout: 20_000 });
     await expect(secondListener.locator('.listener-list')).toContainText('Nia', { timeout: 20_000 });
 

@@ -15,6 +15,7 @@ export function PlayerDockSurface({ onStartRoom }: { onStartRoom?: () => void })
   if (!catalog.trackInfo && !session.roomId) return null;
   if (playerDismissed && !playback.transport.playing && !session.roomId) return null;
   const track = catalog.catalogTracks.find(item => item.id === catalog.selectedTrackId);
+  const locked = session.mode !== 'listener' && track && track.accessMode === 'classic' && catalog.catalogAccessByTrackId[track.id] !== true;
   return (
     <PlayerDock
       track={track}
@@ -27,7 +28,7 @@ export function PlayerDockSurface({ onStartRoom }: { onStartRoom?: () => void })
       listenerCount={session.listenerCount}
       listeners={session.listeners}
       socketStatus={session.socketStatus}
-      locked={Boolean(session.mode !== 'listener' && track && track.accessMode === 'classic' && catalog.catalogAccessByTrackId[track.id] !== true)}
+      accessAction={locked ? (catalog.catalogPaidAccessByTrackId[track.id] ? 'Check access' : 'Unlock') : null}
       audioStartupStatus={catalog.audioStartupStatus}
       onOpenPlayer={() => animatePlayerNavigation('open', () => navigateToView('player'))}
       onStartRoom={onStartRoom}

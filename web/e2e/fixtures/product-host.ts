@@ -16,6 +16,9 @@ declare global {
       resolveHostInfo: () => void;
       locationRequests: number;
       locationGranted: boolean;
+      roomRequests: string[];
+      roomPermission: 'deny' | 'deny-remote' | 'wait' | 'grant';
+      allowPendingAudio: () => void;
       setProfile: (name: string, key?: number, delayed?: boolean, denied?: boolean) => void;
       resolveName: () => void;
       addressForKey: (key: number) => string;
@@ -49,9 +52,28 @@ window.identityFixture = {
   resolveHostInfo: () => finishHostInfo(),
   locationRequests: 0,
   locationGranted: new URLSearchParams(location.search).get('location') !== 'denied',
+  roomRequests: [],
+  roomPermission: 'deny',
+  allowPendingAudio: () => {
+    throw new Error('No audio permission request is waiting');
+  },
   setProfile(name, key = 17, delayed = false, denied = false) {
     const host = createFakeHost({ primaryUsername: name, publicKey: new Uint8Array(32).fill(key) });
     const merchantProbe = new URLSearchParams(location.search).get('merchantProbe') === 'on';
+    host.client.permissions.requestRemotePermission = ({ permission }) => {
+      if (permission.tag !== 'WebRtc' && permission.tag !== 'Remote') throw new Error('Unexpected remote permission in fixture');
+      const fixture = window.identityFixture;
+      fixture.roomRequests.push(permission.tag === 'Remote' ? permission.value.domains.join(',') : 'WebRtc');
+      if (permission.tag === 'WebRtc' && fixture.roomPermission === 'wait') {
+        return ResultAsync.fromSafePromise(
+          new Promise<{ granted: boolean }>(resolve => {
+            fixture.allowPendingAudio = () => resolve({ granted: true });
+          })
+        );
+      }
+      const granted = fixture.roomPermission === 'grant' || (fixture.roomPermission === 'deny-remote' && permission.tag === 'WebRtc');
+      return ResultAsync.fromSafePromise(Promise.resolve({ granted }));
+    };
     host.client.permissions.requestDevicePermission = permission => {
       if (permission !== 'Location') throw new Error('Unexpected device permission in fixture');
       window.identityFixture.locationRequests++;

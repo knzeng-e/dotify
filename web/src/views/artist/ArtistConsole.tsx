@@ -14,15 +14,15 @@ import { isTrackManagedByArtist } from '../../features/catalog/trackModel';
 import { useLibraryPlayback } from '../../app/providers/LibraryPlayback';
 import { useReleaseForm, useWalletContext, useCatalogContext, useSessionContext, useArtistStudio } from '../../app/providers';
 import { OverviewTab } from './OverviewTab';
+import { PublishingPause } from './PublishingPause';
 import { NewReleaseTab } from './NewReleaseTab';
 import { ReleasesTab } from './ReleasesTab';
 import { ArtistEarnings } from './ArtistEarnings';
 import { AdvancedTab } from './AdvancedTab';
 import { Plus } from 'lucide-react';
-import { SupportAgreements } from './SupportAgreements';
-import { ContributionPolicyEditor } from './ContributionPolicyEditor';
+import { RightsWorkspace, type RightsTask } from './RightsWorkspace';
 import { CoverImage } from '../../components/CoverImage';
-import { summarizeReleaseEarnings } from '../../features/artist-studio/earnings';
+import { earningsHistoryStatus, summarizeReleaseEarnings } from '../../features/artist-studio/earnings';
 import { useContributionHistory } from '../../features/donations/useContributionHistory';
 import { addReleaseTips, artistActivity } from '../../features/artist-studio/dashboard';
 import type { EarningsSummaryProps } from './EarningsSummary';
@@ -95,7 +95,7 @@ export function ArtistConsole() {
     releaseStep,
     setReleaseStep
   } = useReleaseForm();
-  const { connectedWallet, activeEvmAddress } = useWalletContext();
+  const { activeEvmAddress } = useWalletContext();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { artistConsole, totalRoyaltyWei } = useArtistStudio();
@@ -105,7 +105,11 @@ export function ArtistConsole() {
   const directoryAddress = deployments.directory;
 
   // Bind the names the render body + subtabs read.
-  const onSetArtistTab = setArtistTab;
+  const [rightsTask, setRightsTask] = useState<RightsTask>('listening');
+  function onSetArtistTab(tab: ArtistTab) {
+    if (tab === 'rights' && artistTab !== tab) setRightsTask('listening');
+    setArtistTab(tab);
+  }
   const currentSection = artistTab === 'new' ? 'releases' : artistTab === 'advanced' ? 'rights' : artistTab;
   const artistRuntimeAddress = artistConsole.artistRuntimeAddress;
   const artistRegistrationStatus = artistConsole.artistRegistrationStatus;
@@ -343,13 +347,12 @@ export function ArtistConsole() {
           <CoverImage src={artistTracks[0]?.imageRef ?? ''} alt='' fallbackLabel={artistName || 'Artist'} />
         </div>
         <div className='studio-id'>
-          <p className='studio-kicker'>Artist space</p>
+          <p className='studio-kicker'>Artist studio</p>
           <h1>{artistName.trim() || 'Your music'}</h1>
           <div className='studio-id-sub'>
             <span>
               {artistTracks.length} release{artistTracks.length === 1 ? '' : 's'}
             </span>
-            <span>{connectedWallet?.label ?? 'Artist account'}</span>
           </div>
         </div>
         {artistRuntimeAddress && (artistTracks.length > 0 || artistTab !== 'overview') && artistTab !== 'new' && (
@@ -360,12 +363,7 @@ export function ArtistConsole() {
         )}
       </header>
 
-      {artistPublicationQuarantined && (
-        <div className='artist-publication-quarantine' role='status'>
-          <strong>New artist profiles and releases are paused.</strong>
-          <span>{artistConsole.artistPublicationQuarantineReason}</span>
-        </div>
-      )}
+      {artistPublicationQuarantined && <PublishingPause reason={artistConsole.artistPublicationQuarantineReason} />}
 
       <div className='console-tabs-shell'>
         <div className='console-tabs' role='tablist' aria-label='Artist workspace'>
@@ -406,6 +404,7 @@ export function ArtistConsole() {
       <div id='artist-task-panel' role='tabpanel' aria-labelledby={`artist-tab-${currentSection}`}>
         {artistTab === 'overview' && (
           <OverviewTab
+            key={activeEvmAddress}
             artistName={artistName}
             artistRuntimeAddress={artistRuntimeAddress}
             artistRegistrationStatus={artistRegistrationStatus}
@@ -480,29 +479,37 @@ export function ArtistConsole() {
         )}
 
         {(artistTab === 'releases' || artistTab === 'rights') && (
-          <ReleasesTab
-            mode={artistTab === 'rights' ? 'rights' : 'releases'}
-            onManageRights={() => onSetArtistTab('rights')}
-            artistTracks={artistTracks}
-            selectedReleaseId={selectedReleaseId}
-            onSelectRelease={setSelectedReleaseId}
-            onOpenTrack={onOpenTrack}
-            onUpdateReleaseAccessMode={onUpdateReleaseAccessMode}
-            onSetReleaseActive={onSetReleaseActive}
-            releaseActionId={artistConsole.releaseActionId}
-            checkReleaseUpdate={artistConsole.checkReleaseUpdate}
-            arrivedReleaseId={arrivedReleaseId}
-            nativePaymentSymbol={nativePaymentSymbol}
-            earnings={releaseEarnings}
-            earningsKnown={artistConsole.royaltyUpdatedAt !== null && history.known}
-            earningsStale={artistConsole.royaltyHistoryState === 'stale'}
-          />
+          <RightsWorkspace
+            task={artistTab === 'rights' ? rightsTask : null}
+            onChange={setRightsTask}
+            runtime={artistRuntimeAddress}
+            tracks={artistTracks}
+            history={history}
+          >
+            <ReleasesTab
+              mode={artistTab === 'rights' ? 'rights' : 'releases'}
+              onManageRights={() => onSetArtistTab('rights')}
+              artistTracks={artistTracks}
+              selectedReleaseId={selectedReleaseId}
+              onSelectRelease={setSelectedReleaseId}
+              onOpenTrack={onOpenTrack}
+              onUpdateReleaseAccessMode={onUpdateReleaseAccessMode}
+              onSetReleaseActive={onSetReleaseActive}
+              releaseActionId={artistConsole.releaseActionId}
+              checkReleaseUpdate={artistConsole.checkReleaseUpdate}
+              arrivedReleaseId={arrivedReleaseId}
+              nativePaymentSymbol={nativePaymentSymbol}
+              earnings={releaseEarnings}
+              historyStatus={earningsHistoryStatus(earningsSummary, history)}
+              refreshing={earningsSummary.refreshing || history.busy}
+              onRefreshEarnings={() => {
+                earningsSummary.onRefresh();
+                void history.refresh();
+              }}
+            />
+          </RightsWorkspace>
         )}
 
-        {artistTab === 'rights' && <SupportAgreements tracks={artistTracks} history={history} />}
-        {artistTab === 'rights' && artistRuntimeAddress && (
-          <ContributionPolicyEditor key={artistRuntimeAddress} runtime={artistRuntimeAddress} tracks={artistTracks} />
-        )}
         {artistTab === 'royalties' && (
           <ArtistEarnings
             history={history}

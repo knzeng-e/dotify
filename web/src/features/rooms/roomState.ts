@@ -56,6 +56,14 @@ export function roomHostDisplayName(hostName: string | null | undefined): string
   return isChosenDisplayName(clean) && clean.toLowerCase() !== 'host' ? clean : null;
 }
 
+/** Prefer the whole peer's state. Older WebViews may expose only ICE. */
+export function listenerPeerState(peer: { connectionState?: RTCPeerConnectionState; iceConnectionState: RTCIceConnectionState }): RTCPeerConnectionState {
+  if (peer.connectionState) return peer.connectionState;
+  if (peer.iceConnectionState === 'checking') return 'connecting';
+  if (peer.iceConnectionState === 'completed') return 'connected';
+  return peer.iceConnectionState;
+}
+
 /** Listener-facing host/audio state, kept short enough for the compact player roster. */
 export function roomListenerSyncLabel(remoteReady: boolean, sessionStatus: string): string {
   if (remoteReady) return 'In sync';

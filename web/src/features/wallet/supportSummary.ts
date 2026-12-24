@@ -8,6 +8,7 @@ import type { CatalogTrack } from '../../shared/types';
 export type SupportedArtist = {
   artist: string;
   artistAddress?: `0x${string}`;
+  trackId: string;
   trackCount: number;
 };
 
@@ -26,16 +27,21 @@ export function deriveSupportSummary(catalogTracks: CatalogTrack[], paidAccessBy
     .filter(([, granted]) => granted)
     .map(([id]) => id);
 
-  const paidTracks = paidTrackIds.map(id => catalogTracks.find(track => track.id === id)).filter((track): track is CatalogTrack => Boolean(track));
+  if (!paidTrackIds.length) return { paidTracks: [], supportedArtists: [] };
+  const tracks = new Map(catalogTracks.map(track => [track.id, track]));
+  const paidTracks = paidTrackIds.map(id => tracks.get(id)).filter((track): track is CatalogTrack => Boolean(track));
 
   const supportedArtists = Array.from(
     paidTracks
       .reduce((artistsByKey, track) => {
-        const key = track.artistAddress?.toLowerCase() ?? track.artist.toLowerCase();
+        // Keep a real release for the profile route, including when two
+        // artists share a name or a name happens to look like an address.
+        const key = track.artistAddress ? 'address:' + track.artistAddress.toLowerCase() : 'name:' + track.artist.toLowerCase();
         const existing = artistsByKey.get(key);
         artistsByKey.set(key, {
           artist: track.artist,
           artistAddress: track.artistAddress,
+          trackId: track.id,
           trackCount: (existing?.trackCount ?? 0) + 1
         });
         return artistsByKey;

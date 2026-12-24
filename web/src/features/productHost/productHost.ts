@@ -25,10 +25,11 @@ export class ProductHostSigningAllowanceError extends Error {
   }
 }
 
-export type ProductHostRoomPermissionResult = { ok: true } | { ok: false; reason: string };
+export type ProductHostRoomPermissionResult = { ok: true } | { ok: false; reason: string; denied?: 'WebRtc' | 'Remote' };
 export type ProductHostNavigationResult = { ok: true } | { ok: false; reason: string };
 export type ProductHostRoomPermissionOptions = {
   remoteUrls?: string[];
+  signal?: AbortSignal;
 };
 
 export type ProductRoomEntryRuntime = {
@@ -189,6 +190,7 @@ export async function ensureProductHostRoomPermissions(
 ): Promise<ProductHostRoomPermissionResult> {
   const { isInsideContainer, requestPermission } = deps ?? (await loadProductHostRoomPermissionDeps());
   if (!(await isInsideContainer())) return { ok: true };
+  options.signal?.throwIfAborted();
 
   let remoteDomains: string[];
   try {
@@ -203,17 +205,21 @@ export async function ensureProductHostRoomPermissions(
   // state, so returning early after Remote would open a room that can exchange
   // metadata but can never publish media.
   const webRtc = await requestHostRoomPermission(requestPermission, { tag: 'WebRtc' });
+  // The Host owns the current prompt. A cancelled preview must not open
+  // another prompt or begin a connection if that prompt finishes late.
+  options.signal?.throwIfAborted();
   if (!('unsupported' in webRtc) && !webRtc.ok) {
     return { ok: false, reason: `Room service unavailable. The Polkadot host could not request WebRTC access: ${describeHostError(webRtc.error)}` };
   }
   if (!('unsupported' in webRtc) && !webRtc.value) {
-    return { ok: false, reason: 'Room service unavailable. Allow WebRTC in the Polkadot host to share live room audio.' };
+    return { ok: false, denied: 'WebRtc', reason: 'Room service unavailable. Allow WebRTC in the Polkadot host to share live room audio.' };
   }
 
   const remote = await requestHostRoomPermission(requestPermission, {
     tag: 'Remote',
     value: { domains: remoteDomains }
   });
+  options.signal?.throwIfAborted();
   if (!('unsupported' in remote) && !remote.ok) {
     return {
       ok: false,
@@ -221,7 +227,11 @@ export async function ensureProductHostRoomPermissions(
     };
   }
   if (!('unsupported' in remote) && !remote.value) {
-    return { ok: false, reason: `Room service unavailable. Allow remote access to ${remoteDomains.join(', ')} in the Polkadot host to open listening rooms.` };
+    return {
+      ok: false,
+      denied: 'Remote',
+      reason: `Room service unavailable. Allow remote access to ${remoteDomains.join(', ')} in the Polkadot host to open listening rooms.`
+    };
   }
 
   return { ok: true };

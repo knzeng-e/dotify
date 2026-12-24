@@ -1,0 +1,244 @@
+/* Shared hierarchy for Overview, Releases, Earnings and Rights. */
+.artist-console {
+  gap: 1.125rem;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.artist-console .studio-head {
+  gap: 1rem;
+  align-items: center;
+}
+.artist-console .studio-portrait img { border-radius: 20%; }
+.artist-console .studio-id-sub { margin-top: .25rem; }
+.artist-console .studio-id h1 { margin-top: .1rem; line-height: 1.15; }
+.artist-console .studio-publish { padding: .75rem 1rem; }
+.artist-console .console-tabs-shell { margin-bottom: .375rem; }
+.artist-console .console-tabs { gap: clamp(.625rem, 2vw, 2rem); }
+.artist-console .console-tabs button { min-height: 48px; }
+.artist-console .studio-overview { gap: 1.75rem; }
+.artist-console .studio-next-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  align-items: center;
+  gap: clamp(1.5rem, 4vw, 3.5rem);
+  padding: clamp(1.5rem, 4vw, 3rem);
+  background:
+    radial-gradient(ellipse 44% 110% at 30% 95%, #bf4b5733, transparent),
+    radial-gradient(ellipse 60% 140% at 0 0, #1672766b, transparent),
+    linear-gradient(120deg,#122431,#131c28 85%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+.studio-next-step > div:last-child { justify-items: start; gap: .875rem; }
+.artist-console .studio-next-step h2 { font-size: clamp(1.6rem, 3vw, 2.5rem); letter-spacing: -.035em; }
+.studio-next-step em { font: italic 400 1.1em/1 LagonPlayfair, Georgia, serif; }
+.studio-next-step p { max-width: 44ch; color: var(--ink-soft); }
+.studio-next-step .primary-action { margin-top: .375rem; white-space: normal; }
+.artist-console .studio-profile-settings { margin: 0; border-top: 1px solid var(--line); }
+.artist-console .studio-profile-settings > summary { min-height: 48px; color: var(--ink); font-weight: 700; }
+.artist-console .studio-profile-settings .rights-status { margin: .75rem 0; }
+.artist-console .artist-live-panel { display: grid; gap: .875rem; grid-template-columns: minmax(0, 1fr); }
+.artist-live-panel .studio-section-head { padding: 0; border: 0; }
+.artist-live-panel h2 { display: flex; align-items: center; gap: .5rem; }
+.artist-live-panel h2 svg { color: var(--action); }
+.artist-live-panel .artist-live-metrics { margin: 0; }
+.artist-live-panel > p { font-size: var(--text-sm); color: var(--ink-soft); }
+.artist-live-panel > button { justify-self: start; }
+.artist-live-panel .room-action-form { margin: 0; }
+.artist-console .dashboard-finances .dashboard-metrics { margin: .875rem 0 .625rem; }
+.artist-console .dashboard-finances .dashboard-metrics dd { margin-top: .5rem; }
+.artist-console .dashboard-finances .dashboard-metrics .earnings-total-note {
+  color: var(--ink-soft);
+  font-weight: 400;
+  margin-top: .375rem;
+}
+.artist-console .dashboard-metrics > div { padding: clamp(1rem, 2vw, 1.375rem); }
+.artist-console .dashboard-source-heading[data-summary='true'] { justify-content: flex-end; }
+.artist-console .dashboard-source-heading .text-action { font-size: var(--text-sm); }
+.artist-console .dashboard-source-heading { flex-wrap: wrap; }
+.artist-console .dashboard-source-heading h3 { font-size: var(--text-sm); font-weight: 650; margin-block: .75rem .375rem; }
+.artist-console .earnings-definition > summary { min-height: 44px; }
+.artist-console .dashboard-finances .earnings-actions { letter-spacing: 0; }
+.artist-console .dashboard-finances .earnings-actions .text-action { padding-inline: 0; gap: .25rem; }
+.artist-console .earnings-definition { font-size: var(--text-sm); }
+.artist-console .dashboard-finances .earnings-freshness .icon-button { min-width: 44px; min-height: 44px; }
+.earnings-release-list[data-known='false'] .earnings-release-row {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+.earnings-release-list[data-known='false'] .earnings-release-title { grid-column: 1; }
+.earnings-release-list[data-known='false'] .earnings-release-row > svg { grid-column: 2; grid-row: 1; }
+.release-earnings-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1rem;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+}
+.release-earnings-status button { min-height: 44px; }
+.studio-rights-picker {
+  display: flex;
+  min-width: 0;
+  width: min(100%, 29rem);
+  gap: .1875rem;
+  margin: 0 0 1.375rem;
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface-soft);
+}
+.studio-rights-picker label {
+  flex: 1 1 auto;
+  position: relative;
+  min-width: 0;
+  display: grid;
+  place-items: stretch;
+}
+.studio-rights-picker input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+}
+.studio-rights-picker span {
+  display: grid;
+  place-items: center;
+  padding-inline: .25rem;
+  border-radius: .75rem;
+  min-height: 44px;
+  color: var(--ink-soft);
+  font-size: clamp(.75rem, 3.4vw, .875rem);
+  font-weight: 700;
+  text-align: center;
+}
+.studio-rights-picker input:hover + span { color: var(--ink); }
+.studio-rights-picker input:checked + span { background: var(--action-soft); color: var(--action); }
+.studio-rights-picker input:focus-visible + span { outline: 2px solid var(--action); outline-offset: 1px; }
+.studio-rights-form { max-width: 44rem; }
+.studio-rights-form .contribution-policy { border: 0; padding-top: 0; }
+.studio-rights-form .studio-section-head { border: 0; padding: 0; }
+.studio-rights-form .studio-section-head h2 { margin-bottom: .5rem; }
+.artist-console .release-access-editor select { scroll-margin-block: 6rem; }
+.studio-rights-form .support-agreements { margin-top: 0; }
+.studio-rights-form h2 { font-size: clamp(1.125rem, 3.4vw, 1.375rem); }
+.artist-console .release-tabs { gap: .375rem; }
+.artist-console .release-tab {
+  border-radius: .9375rem;
+  border: 1px solid transparent;
+  padding: .65rem;
+  min-width: 0;
+}
+.artist-console .release-tab img { border-radius: .5625rem; }
+.release-tab:is(:hover, :focus-visible) { background: var(--surface-soft); }
+.artist-console .release-tab[aria-selected='true'] { border-color: #70eed670; background: var(--action-soft); }
+.artist-console .release-tab-access { color: var(--ink-soft); font-size: var(--text-sm); }
+.artist-console .release-tab[aria-selected='true'] .release-tab-access { color: var(--action); }
+.artist-console .release-focus-hero {
+  display: grid;
+  grid-template-columns: clamp(6rem, 10vw, 9rem) minmax(0,1fr);
+  align-items: center;
+  gap: .875rem 1.25rem;
+}
+.artist-console .release-focus-hero > .release-focus-cover { width: 100%; }
+.artist-console .release-focus-copy { min-width: 0; }
+.artist-console .release-focus-copy :is(.access-badges, .release-artist-line, h2) { margin-top: .375rem; }
+.artist-console .release-focus-copy .access-badges { gap: .75rem; }
+.artist-console .release-focus-copy .access-chip { font-size: var(--text-sm); }
+.artist-console .release-description, .artist-console .release-primary-actions { grid-column: 1 / -1; margin: 0; }
+.artist-console .release-primary-actions { justify-content: flex-start; gap: .5rem; }
+.artist-console :is(.release-primary-actions, .release-availability, .release-access-editor) button { min-height: 44px; }
+.artist-console .release-primary-actions button { gap: .45rem; }
+.artist-console .release-focus-panel > .studio-technical { margin: 0; }
+.artist-console .release-access-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  align-items: start;
+  padding: clamp(1rem, 2vw, 1.375rem);
+  gap: .875rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.artist-console .release-editor-field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.artist-console .release-editor-field .field { min-height: 46px; width: 100%; }
+.artist-console .release-editor-field select { white-space: normal; overflow-wrap: anywhere; }
+.release-listening-hint, .release-price-error, .release-save-row {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+.release-price-error { color: var(--danger); }
+.release-save-row {
+  display: flex;
+  border-top: 1px solid var(--line);
+  padding-top: .875rem;
+  gap: .875rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.release-save-row > span { flex: 1 1 14rem; }
+.release-availability { color: var(--ink-soft); font-size: var(--text-sm); }
+.release-availability summary { cursor: pointer; padding-block: .75rem; min-height: 44px; width: fit-content; color: var(--ink); }
+.release-availability p { max-width: 54ch; margin-bottom: .75rem; }
+
+@media (max-width: 700px) {
+  .artist-console { gap: .875rem; }
+  .artist-console .studio-head {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    gap: .625rem;
+    padding-block: 0;
+  }
+  .artist-console .studio-portrait { width: 48px; height: 48px; }
+  .artist-console .studio-publish { grid-column: auto; gap: .25rem; padding-inline: .75rem; }
+  .artist-console .studio-id h1 { font-size: 1.25rem; }
+  .artist-console .console-tabs { gap: .375rem; }
+  .artist-console .studio-next-step {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    padding: 1.25rem;
+    text-align: center;
+  }
+  .studio-next-step .studio-sleeve { width: min(12rem, 80%); }
+  .studio-next-step > div:last-child { justify-items: center; }
+  .artist-console .release-console-grid { gap: 1.25rem; }
+  .artist-console .release-tabs {
+    display: flex;
+    max-height: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    padding: .25rem;
+    margin-inline: -.25rem;
+    scrollbar-width: thin;
+  }
+  .artist-console .release-tab {
+    flex: 0 0 min(75%, 12.5rem);
+    scroll-snap-align: start;
+    align-content: center;
+    gap: .125rem .625rem;
+    padding: .625rem;
+    min-height: 4.25rem;
+  }
+  .artist-console .release-tab:only-child { flex-basis: 100%; }
+  .artist-console .release-tab-copy { align-self: end; }
+  .artist-console .release-tab-access { align-self: start; }
+  .artist-console .release-focus-hero { grid-template-columns: 5rem minmax(0, 1fr); gap: .75rem 1rem; }
+  .artist-console .release-primary-actions button { flex: 1 1 auto; padding-inline: .625rem; }
+  .artist-console .release-save-row button { width: 100%; }
+  .artist-console .release-earnings-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .artist-console .release-earnings-totals > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 22.5rem) {
+  .artist-console .studio-head { grid-template-columns: 48px minmax(0, 1fr); }
+  .artist-console .studio-publish { grid-column: 1 / -1; width: 100%; }
+  .artist-console .console-tabs { flex-wrap: wrap; }
+  .artist-console .console-tabs button { flex: 1 0 42%; }
+  .artist-console .release-tabs .release-tab { grid-template-columns: minmax(0, 1fr); }
+  .artist-console .release-tabs .release-tab img { grid-row: auto; }
+  .artist-console .release-tabs .release-tab-access { grid-column: 1; }
+}

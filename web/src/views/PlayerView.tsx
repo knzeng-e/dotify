@@ -1,14 +1,16 @@
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
+import { useTrackSwipe } from '../features/player/useTrackSwipe';
 import { useListeningCoverTransition } from '../features/player/useListeningCoverTransition';
 import { animatePlayerNavigation } from '../features/player/playerMotion';
 import { PlayerTransport } from '../components/PlayerTransport';
-import { RoomOrbit, paintRoomLight } from '../components/RoomOrbit';
+import { RoomOrbit } from '../components/RoomOrbit';
 import { RoomViewSwitcher } from '../components/RoomViewSwitcher';
 import { RoomQueueDialog } from '../components/RoomQueueDialog';
 import { PlayerQueueDialog } from '../components/PlayerQueueDialog';
 import { RoomShareDialog } from '../components/RoomShareDialog';
+import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfileDialog';
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
@@ -17,8 +19,10 @@ import { RoomProgramme } from '../components/RoomProgramme';
 import { HostContributions } from '../components/HostContributions';
 import {
   ArrowLeft,
+  Pencil,
   AudioLines,
   ChevronDown,
+  ChevronRight,
   Coins,
   Check,
   ExternalLink,
@@ -37,9 +41,9 @@ import {
 } from 'lucide-react';
 import { PanelTitle } from '../shared/ui/PanelTitle';
 import { EndpointRow } from '../shared/ui/EndpointRow';
-import { CoverImage } from '../components/CoverImage';
+import { PlayerSleeves } from '../components/PlayerSleeves';
 import { Avatar, AvatarStack } from '../components/Presence';
-import { AccessGateOverlay } from '../components/AccessGateOverlay';
+import { AccessGateOverlay, RecordedAccessCheck } from '../components/AccessGateOverlay';
 import { RoomChat } from '../components/RoomChat';
 import { RoomReactions } from '../components/RoomReactions';
 import { RoomQrCode } from '../components/RoomQrCode';
@@ -58,7 +62,7 @@ import { useCatalogContext, useSessionContext, usePlaybackContext, useUiFeedback
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { sameReleasePolicy } from '../features/catalog/releasePolicy';
 import type { CatalogTrack } from '../shared/types';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 // The player and discovery show the same terms. Neither can grant access.
 type PlayerViewProps = {
@@ -66,6 +70,17 @@ type PlayerViewProps = {
   onShowCreateModal: () => void;
   onShowJoinModal: () => void;
 };
+
+function SoundBars() {
+  return (
+    <span className='sound-bars' aria-hidden='true'>
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
 
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const catalog = useCatalogContext();
@@ -122,8 +137,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             : 'This track has no verified contribution route.';
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
-  const coverRef = useRef<HTMLDivElement>(null);
-  useListeningCoverTransition(coverRef, roomId, currentTrack?.hash ?? '');
+  const swipe = useTrackSwipe(playback, roomId, currentTrack);
+  useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
   const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
   const streamArtist = currentTrack?.artist || (mode === 'listener' ? '' : artistName);
   const selectedTrackHasAccess = selectedTrack ? trackHasAccess(selectedTrack, catalog.catalogAccessByTrackId) : false;
@@ -157,6 +172,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const releaseDescription = trackDetails.description;
   const [isQrProjectorOpen, setIsQrProjectorOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [editingRoom, editRoom] = useState<string | null>(null);
+  const hostedRoomId = mode === 'host' && roomId ? roomId : null;
+  const hostPort = hostedRoomId && session.socketStatus === 'online' ? session.socketRef.current : null;
+  const hostedProfile = useHostedRoomProfile(hostedRoomId, hostPort);
+  const RoomEditIcon = hostedProfile.saved ? Check : Pencil;
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const detailsTrack = detailsId ? catalog.catalogTracks.find(track => track.id === detailsId) : undefined;
   if (detailsId !== null && !detailsTrack) setDetailsId(null);
@@ -171,12 +191,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     setRoomDetailsOpen(false);
     setShareOpen(false);
     setIsQrProjectorOpen(false);
+    editRoom(null);
   }, [accessGateOpen]);
   const [roomPanel, setRoomPanel] = useState<'chat' | 'people'>('chat');
   const [chatUnread, setChatUnread] = useState(0);
   const [chatMentions, setChatMentions] = useState(0);
   useEffect(() => {
     setRoomPanel('chat');
+    editRoom(null);
     setQueueOpen(false);
     setShareOpen(false);
     setRoomDetailsOpen(false);
@@ -198,6 +220,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const audioStartupDetail = mode === 'host' && (status === 'idle' || status === 'preparing') ? (catalog.audioStartupStatus ?? undefined) : undefined;
   const isBusy = status === 'preparing' || status === 'joining' || status === 'buffering' || status === 'recovering' || Boolean(audioStartupDetail);
   const isOnAir = !isBusy && transport.playing;
+  const showSoloPulse = lagonEnabled && !roomId && isOnAir;
   const statusLabel = isOnAir
     ? roomId
       ? 'ON AIR'
@@ -211,6 +234,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const needsTrackAccess = Boolean(!isRoomGuest && selectedTrack && isManagedTrack && !selectedTrackHasAccess);
   const showUnlockAction = Boolean(needsTrackAccess && selectedTrack && !selectedTrackInactive);
   const checkingFreeAccess = !pilotEnabled && needsTrackAccess && effectiveAccessMode === 'free';
+  const recordedPayment = selectedTrack && terms[selectedTrack.id]?.paymentRecorded;
   const accessStatusLabel = isRoomGuest
     ? remoteReady
       ? 'Listening with the host'
@@ -249,6 +273,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     selectedTrack &&
     (pilotEnabled ? (
       <TrackOffer track={selectedTrack} key={selectedTrack.id} />
+    ) : recordedPayment ? (
+      <RecordedAccessCheck key={selectedTrack.id} pending={catalog.trackSelectionPending} onRetry={() => openTrack(selectedTrack)} />
     ) : (
       <div className='listening-choice'>
         <div>
@@ -334,11 +360,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     previousAccessRef.current = trackId ? { trackId, needed: needsTrackAccess } : null;
   }, [selectedTrack?.id, needsTrackAccess]);
 
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      document.querySelector('.player-view-grid')?.scrollIntoView({ block: 'start' });
-    });
-    return () => window.cancelAnimationFrame(frame);
+  const playerGrid = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // Settle the new view before its first paint. A smooth scroll here can
+    // move a transport or tip button between pointerdown and pointerup.
+    playerGrid.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, []);
 
   const qrProjectorDialog =
@@ -375,6 +401,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
   return (
     <section
+      ref={playerGrid}
       className={'content-grid player-view-grid' + (roomId ? ' player-room-mode' : '')}
       data-access-required={showUnlockAction || undefined}
       data-room-preparing={(!roomId && sessionAction === 'creating') || undefined}
@@ -386,7 +413,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label='Back to Music' title='Back to Music'>
             <ChevronDown size={24} />
           </button>
-          <span>{showUnlockAction ? 'Listening access' : 'Now playing'}</span>
+          <span className='solo-player-caption'>
+            {showSoloPulse && !showUnlockAction && <SoundBars />}
+            {showUnlockAction ? 'Listening access' : 'Now playing'}
+          </span>
           <PlayerAccountButton />
         </header>
       )}
@@ -442,7 +472,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     {session.socketStatus !== 'online' ? (
                       'Reconnecting'
                     ) : mode === 'host' ? (
-                      'Hosting'
+                      hostedProfile.profile?.name ? (
+                        <>
+                          <span className='sr-only'>Hosting · </span>
+                          <bdi title={hostedProfile.profile.name}>{hostedProfile.profile.name}</bdi>
+                        </>
+                      ) : (
+                        'Hosting'
+                      )
                     ) : visibleHostName ? (
                       <>
                         <span className='sr-only'>Together · </span>With {visibleHostName}
@@ -503,6 +540,27 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <span className='sr-only' data-testid='room-code'>
             {roomId}
           </span>
+          {hostedRoomId && (
+            <span id='room-update-status' role='status' className='sr-only'>
+              {hostedProfile.saved && 'Room updated. Visibility unchanged.'}
+            </span>
+          )}
+          {hostedRoomId && (
+            <button
+              type='button'
+              className='room-edit-trigger'
+              aria-label='Edit room'
+              aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
+              aria-haspopup='dialog'
+              title='Edit room name and description'
+              onClick={() => editRoom(hostedRoomId)}
+            >
+              <RoomEditIcon size={17} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
+              <span>
+                Edit<span className='room-edit-scope'> room</span>
+              </span>
+            </button>
+          )}
           <button
             className='icon-action room-exit-trigger'
             type='button'
@@ -540,6 +598,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           </button>
           <PlayerAccountButton />
         </div>
+      )}
+      {hostedRoomId && editingRoom === hostedRoomId && (
+        <RoomProfileDialog key={`profile-${hostedRoomId}`} room={hostedProfile} port={hostPort} onClose={() => editRoom(null)} />
       )}
       {roomId &&
         (session.socketStatus !== 'online' ||
@@ -616,7 +677,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   role='status'
                   aria-label='Playback status'
                   data-active={transport.playing}
-                  data-quiet={!isBusy && !transport.playing && (status === 'idle' || status === 'ready')}
+                  data-quiet={showSoloPulse || (!isBusy && !transport.playing && (status === 'idle' || status === 'ready'))}
                 >
                   {audioStartupDetail === 'Checking your access…' ? (
                     <ShieldCheck size={16} aria-hidden='true' />
@@ -637,24 +698,20 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </div>
               )}
             </div>
-            <div className='cover' ref={coverRef} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
-              <CoverImage
-                key={roomId && lagonEnabled ? currentTrack?.hash : undefined}
-                onLoad={roomId && lagonEnabled ? event => paintRoomLight(roomLight.current, event.currentTarget) : undefined}
-                src={currentTrack?.imageRef ?? (mode === 'host' ? coverSource : undefined)}
-                alt=''
-                fallbackLabel={streamTitle || 'Dotify'}
-                loading='eager'
-                fetchPriority='high'
-                sizes='(max-width: 760px) calc(100vw - 40px), 440px'
+            <div className='cover' {...swipe.bind} data-live={localStreamReady || remoteReady} data-playing={transport.playing}>
+              <PlayerSleeves
+                current={{
+                  id: mode === 'host' && selectedTrack ? selectedTrack.id : (currentTrack?.hash ?? ''),
+                  imageRef: currentTrack?.imageRef ?? (mode === 'host' ? coverSource : undefined),
+                  title: streamTitle || 'Dotify'
+                }}
+                scene={swipe.scene}
+                surface={swipe.bind.ref}
+                canSkip={playback.canSkip}
+                light={roomId && lagonEnabled ? roomLight : undefined}
               />
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
-              <span className='sound-bars' aria-hidden='true'>
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
+              {(!lagonEnabled || roomId) && <SoundBars />}
               {ritualKey !== 0 && <span className='unlock-ritual' key={ritualKey} aria-hidden='true' />}
             </div>
           </div>
@@ -664,7 +721,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <div className='track-copy'>
             {!roomId && (
               <span className='solo-kicker'>
-                <AudioLines size={17} aria-hidden='true' /> {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
+                {showSoloPulse ? <SoundBars /> : <AudioLines size={17} aria-hidden='true' />} {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
               </span>
             )}
             <div className='player-track-heading'>
@@ -866,6 +923,23 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           />
           {roomId && mode === 'host' && (
             <>
+              <div className='host-room-settings'>
+                <button
+                  type='button'
+                  className='discovery-host-trigger'
+                  aria-haspopup='dialog'
+                  aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
+                  onClick={() => editRoom(roomId)}
+                >
+                  <RoomEditIcon size={19} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
+                  <span>
+                    <small>Room name and description</small>
+                    <strong dir='auto'>{hostedProfile.profile?.name || 'Edit invitation'}</strong>
+                  </span>
+                  <ChevronRight size={19} aria-hidden='true' />
+                </button>
+                <NearbyControls key={roomId} nearby={session.nearbyHost} previewHost={session.previewHost} />
+              </div>
               <HostContributions key={roomId} />
               <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
             </>
@@ -883,7 +957,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           {roomId && mode === 'host' && (
             <>
               {sessionLink && hostIsAlone && <p className='room-track-search-hint'>Invite someone using the button above. They can join without an account.</p>}
-              <NearbyControls key={roomId} nearby={session.nearbyHost} port={session.socketRef.current} host />
 
               <div className='listener-list'>
                 <div className='list-row'>
@@ -1025,7 +1098,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     maxLength={32}
                     autoComplete='nickname'
                   />
-                  <button className='secondary-action icon-action' type='submit' disabled={!isChosenDisplayName(displayName)} aria-label='Update room name'>
+                  <button className='secondary-action icon-action' type='submit' disabled={!isChosenDisplayName(displayName)} aria-label='Update my nickname'>
                     <Check size={16} />
                   </button>
                 </div>

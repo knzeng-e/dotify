@@ -52,29 +52,36 @@ async function capture(page: Page, name: string) {
   await page.screenshot({ path: path.join(output, `${name}.jpg`), type: 'jpeg', quality: 85, animations: 'disabled' });
 }
 
-async function seed(context: BrowserContext) {
+async function seed(context: BrowserContext, registered = true) {
   // Local mock delivery for synthetic, content-addressed artwork; no pinning.
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
-    // Give Studio its Paseo currency label locally. No other RPC method is supported.
+    // Resolve currency, royalties and contributions locally. The demo has
+    // three free releases, a fixed block and no receipts of either kind.
     if (url.origin === 'https://eth-rpc-testnet.polkadot.io') {
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       const input = route.request().postDataJSON();
-      if (input?.method !== 'eth_chainId') return route.abort();
-      return route.fulfill({ headers, json: { jsonrpc: '2.0', id: input.id, result: '0x' + (420420417).toString(16) } });
+      let result: unknown;
+      if (input?.method === 'eth_chainId') result = '0x' + (420420417).toString(16);
+      else if (input?.method === 'eth_getLogs') result = [];
+      else if (input?.method === 'eth_getBlockByNumber' && input.params?.[0] === 'finalized') {
+        result = { number: '0x64', hash: '0x' + 'de'.repeat(32), timestamp: '0x6abc0000', transactions: [] };
+      } else return route.abort();
+      return route.fulfill({ headers, json: { jsonrpc: '2.0', id: input.id, result } });
     }
     const cover = covers.find(item => url.pathname === `/ipfs/${item.cid}` || url.hostname.startsWith(`${item.cid}.`));
     if (cover) return route.fulfill({ contentType: 'image/svg+xml', body: cover.body, headers: { 'access-control-allow-origin': '*' } });
     return url.hostname === '127.0.0.1' || url.protocol === 'data:' || url.protocol === 'blob:' ? route.continue() : route.abort();
   });
-  await context.addInitScript(
-    ({ tracks, artist }) => {
-      localStorage.setItem('dotify:e2e:artist-publish', JSON.stringify({ runtimeCreated: true, tracks }));
-      localStorage.setItem(`dotify:artist-name:${artist}`, 'Mina');
-    },
-    { tracks, artist }
-  );
+  if (registered)
+    await context.addInitScript(
+      ({ tracks, artist }) => {
+        localStorage.setItem('dotify:e2e:artist-publish', JSON.stringify({ runtimeCreated: true, tracks }));
+        localStorage.setItem(`dotify:artist-name:${artist}`, 'Mina');
+      },
+      { tracks, artist }
+    );
 }
 
 async function openRoom(page: Page, title: string, nickname: string, name: string, visibility: 'Everyone' | 'Nearby') {
@@ -85,8 +92,15 @@ async function openRoom(page: Page, title: string, nickname: string, name: strin
   await page.getByLabel('Room name', { exact: false }).fill(name);
   await page.getByLabel('A short invitation', { exact: false }).fill('Come share a discovery. Stay for the conversation.');
   await page.getByRole('radio', { name: visibility, exact: true }).check();
+  if (visibility === 'Everyone') await page.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z2-9]{6}/);
+  // Each documentation track is only 20 seconds long. Keep the hosts on
+  // their chosen songs while the other seven browser contexts start up.
+  const repeat = page.getByRole('button', { name: 'Repeat this track', exact: true });
+  await repeat.click();
+  await expect(repeat).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('loop', true);
   return (await page.getByTestId('room-code').innerText()).trim();
 }
 
@@ -146,6 +160,14 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await guest.setViewportSize({ width: 390, height: 844 });
     await capture(guest, 'room-mobile');
     await expect(guest.getByLabel('Message the room')).toBeInViewport();
+    await host.bringToFront();
+    await host.setViewportSize({ width: 390, height: 844 });
+    await host.getByRole('button', { name: 'Edit room', exact: true }).click();
+    const editor = host.getByRole('dialog', { name: 'Edit room', exact: true });
+    await expect(editor.getByLabel('Room name (optional)')).toHaveValue('Riverlight sessions');
+    await capture(host, 'edit-room-mobile');
+    await editor.getByRole('button', { name: 'Close room editor' }).click();
+    await host.setViewportSize({ width: 1440, height: 1400 });
     // Open additional actual rooms before the galaxy capture, rather than
     // painting planets or injecting discovery counts into the interface.
     for (const room of [
@@ -179,16 +201,47 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await expect(radar.locator('.radar-invitations').getByText(/3 listening/)).toBeVisible();
     await expect(radar.locator('.radar-room-sphere img')).toHaveCount(3);
     await capture(host, 'rooms-desktop');
+    // A seventh browser can see both public invitations without entering either one.
+    const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    contexts.push(visitor);
+    await seed(visitor);
+    const listen = await visitor.newPage();
+    await listen.goto('/?e2eArtist=happy');
+    await expect(listen.locator('.room-sequence > span')).toHaveCount(2);
+    // Discovery order can vary. Follow the same song from Music into the room
+    // and Studio using the visitor's own navigation.
+    const song = listen.locator('.lagon-now strong');
+    if ((await song.textContent()) !== 'Riverlight') await listen.getByRole('button', { name: 'Next room', exact: true }).click();
+    await expect(song).toHaveText('Riverlight');
+    await expect(listen.getByRole('button', { name: 'Preview room audio' })).toBeVisible();
+    await capture(listen, 'live-mobile');
     await host.setViewportSize({ width: 1440, height: 1000 });
     await host.goto('/artists?e2eArtist=happy');
     await host.getByRole('tab', { name: 'Releases', exact: true }).click();
     await expect(host.getByText('Riverlight', { exact: true }).first()).toBeVisible();
+    await expect(host.locator('.release-earnings-totals dd')).toHaveText(['0 PAS', '0 PAS', '0']);
     await capture(host, 'artist-desktop');
     await host.getByRole('button', { name: 'Manage rights', exact: true }).click();
-    await expect(host.getByRole('combobox', { name: 'Access mode', exact: true })).toHaveValue('free');
-    await expect(host.getByRole('spinbutton', { name: 'Price PAS', exact: true })).toBeDisabled();
+    await expect(host.getByRole('combobox', { name: 'Who can listen', exact: true })).toHaveValue('free');
+    await expect(host.getByRole('spinbutton', { name: 'Price PAS', exact: true })).toHaveCount(0);
     await expect(host.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
     await capture(host, 'rights-desktop');
+    const setup = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+    contexts.push(setup);
+    await seed(setup, false);
+    const artistPage = await setup.newPage();
+    await artistPage.goto('/artists?e2eArtist=happy');
+    await expect(artistPage.getByRole('heading', { name: 'Create your artist profile' })).toBeVisible();
+    await artistPage.getByTestId('artist-name-input').fill('Mina');
+    await artistPage.getByTestId('artist-name-input').blur();
+    await expect(artistPage.locator('.studio-jacket')).toHaveText('Mina');
+    await expect(artistPage.getByRole('checkbox', { name: /consent to shared listening/ })).not.toBeChecked();
+    await expect(artistPage.getByTestId('create-artist-profile')).toBeDisabled();
+    await capture(artistPage, 'studio-mobile');
+    await artistPage.locator('.wallet-pill-open').click();
+    await expect(artistPage.getByRole('dialog', { name: 'Your wallet' })).toBeVisible();
+    await expect(artistPage.getByRole('dialog').getByText('Demo wallet', { exact: true })).toBeVisible();
+    await capture(artistPage, 'wallet-mobile');
     await writeFile(
       path.join(output, 'capture.json'),
       JSON.stringify(
@@ -198,7 +251,18 @@ test('capture current documentation surfaces with disclosed local demo data', as
           profile: 'web/playwright.docs.config.ts',
           capturedAt: new Date().toISOString(),
           browser: browser.version(),
-          surfaces: ['music-desktop', 'rooms-desktop', 'room-desktop', 'room-mobile', 'artist-desktop', 'rights-desktop'],
+          surfaces: [
+            'music-desktop',
+            'rooms-desktop',
+            'room-desktop',
+            'room-mobile',
+            'artist-desktop',
+            'rights-desktop',
+            'live-mobile',
+            'edit-room-mobile',
+            'studio-mobile',
+            'wallet-mobile'
+          ],
           galaxy: { rooms: 3, connectedSessions: [2, 3, 1], visibility: ['Worldwide', 'Worldwide', 'Nearby'] },
           data: 'Local synthetic releases, artwork, accounts and participants; not live activity.',
           validation: 'Visual documentation only, not native Product or pilot acceptance.'

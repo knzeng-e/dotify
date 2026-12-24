@@ -1,7 +1,9 @@
+import { useRef } from 'react';
 import { AudioLines, Headphones, Radio, ChevronLeft, ChevronRight, Link, Pause, Play } from 'lucide-react';
-import { useRoomSlides } from '../features/rooms/useRoomSlides';
+import { ROOM_SLIDE_MS, useRoomSlides } from '../features/rooms/useRoomSlides';
 import type { TrackInfo } from '../shared/types';
 import type { LiveRoom } from '../features/rooms/roomDiscoveryPresentation';
+import { RoomPreviewButton, supportsRoomPreview } from './RoomPreviewButton';
 import { CoverImage } from './CoverImage';
 import { ListeningCanvas } from './ListeningCanvas';
 import { DiscoveryAvatars } from './Presence';
@@ -55,12 +57,16 @@ function CurrentListening({ room, onResume }: { room: CurrentRoom; onResume: () 
 }
 
 export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, onJoinRoom, onStartRoom, joining }: DiscoveryProps) {
-  const slides = useRoomSlides(rooms);
+  const section = useRef<HTMLElement>(null);
+  const invitationTitle = useRef<HTMLHeadingElement>(null);
+  const slides = useRoomSlides(rooms, section, joining);
   const { featured } = slides;
   const canvas = !featured && !current;
+  const preview = !joining && !current && supportsRoomPreview() && featured?.previewId;
   const Heading = current ? 'h2' : 'h1';
   return (
     <section
+      ref={section}
       className='now-intro lagon-hero'
       data-featured={!!featured}
       data-canvas={canvas}
@@ -77,27 +83,36 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
             </div>
           )}
           {slides.multiple && (
-            <div className='room-slides' role='group' aria-label='Live room slideshow'>
-              <button type='button' aria-label='Previous room' onClick={() => slides.move(-1)}>
-                <ChevronLeft size={18} />
-              </button>
-              <span>
-                {slides.index + 1} / {slides.count}
-              </span>
-              <button type='button' aria-label='Next room' onClick={() => slides.move(1)}>
-                <ChevronRight size={18} />
-              </button>
-              {!slides.reduced && (
-                <button
-                  type='button'
-                  data-rotation
-                  aria-label={slides.paused ? 'Resume slideshow' : 'Pause slideshow'}
-                  onClick={() => slides.pause(!slides.paused)}
-                >
-                  {slides.paused ? <Play size={15} /> : <Pause size={15} />}
+            <>
+              <div className='room-sequence' aria-hidden='true' data-reduced={slides.reduced}>
+                {slides.ids.map((id, i) => (
+                  <span key={id} data-state={i === slides.index ? 'current' : i < slides.index ? 'past' : 'next'}>
+                    {i === slides.index && !slides.reduced && (
+                      <i
+                        style={{ animationDuration: ROOM_SLIDE_MS + 'ms', animationPlayState: slides.rotating ? 'running' : 'paused' }}
+                        onAnimationEnd={() => slides.advance(id)}
+                      />
+                    )}
+                  </span>
+                ))}
+              </div>
+              <div className='room-slides' role='group' aria-label='Live room slideshow' onKeyDown={slides.onArrow}>
+                <button type='button' aria-label='Previous room' onClick={() => slides.move(-1)}>
+                  <ChevronLeft size={18} />
                 </button>
-              )}
-            </div>
+                <span>
+                  {slides.index + 1} / {slides.count}
+                </span>
+                <button type='button' aria-label='Next room' onClick={() => slides.move(1)}>
+                  <ChevronRight size={18} />
+                </button>
+                {!slides.reduced && (
+                  <button type='button' data-rotation aria-label={slides.paused ? 'Resume slideshow' : 'Pause slideshow'} onClick={slides.toggleRotation}>
+                    {slides.paused ? <Play size={15} /> : <Pause size={15} />}
+                  </button>
+                )}
+              </div>
+            </>
           )}
           <div className='lagon-lead'>
             <span className='lagon-kicker'>
@@ -105,7 +120,12 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
               {featured ? (current ? 'Another room' : 'Live room') : 'Discover'}
               {featured?.scopeLabel && <span>· {featured.scopeLabel}</span>}
             </span>
-            <Heading id={current ? 'invitation-title' : 'now-title'}>
+            <Heading
+              ref={invitationTitle}
+              tabIndex={-1}
+              aria-live={slides.multiple && (slides.paused || slides.reduced) ? 'polite' : 'off'}
+              id={current ? 'invitation-title' : 'now-title'}
+            >
               {featured ? (
                 <RoomTitle name={featured.name} />
               ) : (
@@ -117,7 +137,7 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
             <p className='now-intro-copy'>
               {featured ? featured.invitation || `Hosted by ${featured.host}` : 'Share a link so anyone can listen with you. No account needed.'}
             </p>
-            <div className='lagon-invite'>
+            <div className='lagon-invite' data-previewable={!!preview}>
               {/* Keep an in-progress press from activating a different Room when discovery updates. */}
               <button
                 key={featured?.roomId ?? 'create-room'}
@@ -130,6 +150,15 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
                 {featured ? <Headphones size={19} /> : <Radio size={19} />}
                 {featured ? (current ? 'Switch rooms' : 'Join the room') : 'Open a room'}
               </button>
+              {preview && (
+                <RoomPreviewButton
+                  key={preview}
+                  roomId={featured.roomId}
+                  previewId={preview}
+                  offscreen={slides.offscreen}
+                  pauseSlides={() => slides.pause(true)}
+                />
+              )}
               {canvas && (
                 <button type='button' className='text-action join-by-link' onClick={onJoinByLink} disabled={joining}>
                   <Link size={17} /> Join by link
@@ -145,6 +174,7 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
                 </span>
               )}
             </div>
+            {preview && <small className='room-preview-note'>A live preview may share your IP address with the host.</small>}
           </div>
           {onBrowseRooms && (
             <button className='text-action lagon-all' type='button' onClick={onBrowseRooms}>
@@ -163,7 +193,7 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
           )}
         </div>
       )}
-      <ListeningCanvas visible={canvas} />
+      <ListeningCanvas visible={canvas} invitationTitle={invitationTitle} />
     </section>
   );
 }

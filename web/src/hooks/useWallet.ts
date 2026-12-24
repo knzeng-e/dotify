@@ -200,10 +200,14 @@ export function useWallet() {
   const [hasLegacyPasskeyData, setHasLegacyPasskeyData] = useState(hasLegacyPasskeyCredential);
 
   useEffect(() => {
-    if (!isClassicUnlockE2e || !['bulletin-account-switch', 'bulletin-network-switch', 'bulletin-profile-refresh'].includes(classicUnlockE2eScenario())) return;
+    if (
+      !isClassicUnlockE2e ||
+      !['bulletin-account-switch', 'bulletin-network-switch', 'bulletin-profile-refresh', 'paid-without-access'].includes(classicUnlockE2eScenario())
+    )
+      return;
     const changeAccount = () => {
       const wallet = createClassicUnlockE2eWallet();
-      if (classicUnlockE2eScenario() === 'bulletin-account-switch') {
+      if (classicUnlockE2eScenario() === 'bulletin-account-switch' || classicUnlockE2eScenario() === 'paid-without-access') {
         setState({ status: 'connected', wallet: createClassicUnlockE2eWallet('0x0000000000000000000000000000000000001002') });
       } else if (classicUnlockE2eScenario() === 'bulletin-network-switch') {
         setState({ status: 'connected', wallet: { ...wallet, chainId: 1 } });

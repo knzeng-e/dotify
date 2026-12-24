@@ -5,7 +5,7 @@ const test = base.extend<{ merchantProbe: boolean }>({ merchantProbe: [false, { 
 async function connect(page: Page) {
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('button', { name: 'Use Polkadot app' }).click();
-  await expect(page.getByRole('button', { name: 'Disconnect wallet' })).toBeVisible();
+  await expect(page.getByTitle('Manage wallet')).toBeVisible();
 }
 
 test.beforeEach(async ({ page, merchantProbe }) => {
@@ -19,8 +19,10 @@ test('host username labels the account and seeds a room without publishing it on
   expect(await page.evaluate(() => window.identityFixture.requests)).toBe(0);
   await connect(page);
   await expect(page.locator('.wallet-pill-open')).toHaveText('gaby.dot');
+  await expect(page.getByRole('button', { name: 'Disconnect wallet' })).toBeHidden();
   await page.locator('.wallet-pill-open').click();
   await expect(page.locator('.wallet-identity')).toContainText('gaby.dot');
+  await expect(page.getByRole('dialog', { name: 'Your wallet' }).getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
@@ -77,7 +79,12 @@ test('remembered aliases stay account scoped and long usernames fit the mobile h
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
   await expect(page.getByLabel('Your name or nickname')).toHaveValue('Saved circle name');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Disconnect wallet' }).click();
+  await page.getByTitle('Manage wallet').click();
+  const account = page.getByRole('dialog', { name: 'Your wallet' });
+  await expect(account).toContainText('a-very-long-musical-username.dot');
+  await account.getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(account).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible();
   await page.evaluate(() => window.identityFixture.setProfile('next.dot', 34));
   await connect(page);
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();

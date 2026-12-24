@@ -1243,7 +1243,7 @@
 }
 .artist-live-panel {
   min-width: 0;
-  margin: 24px 0;
+  margin: 0;
   padding: clamp(18px, 3vw, 30px);
   border: 1px solid #244d59;
   border-radius: 18px;
@@ -1279,11 +1279,6 @@
   font-size: 2.5rem;
   line-height: 1;
   font-weight: 600;
-}
-.artist-live-metrics strong[data-unavailable='true'] {
-  font-size: 1rem;
-  line-height: 1.4;
-  color: #a6b9ca;
 }
 .artist-live-metrics span {
   display: flex;

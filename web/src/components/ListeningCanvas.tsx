@@ -1,5 +1,5 @@
 import { Eye, Image } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import wide from '../assets/lagon/le-fil.webp';
 import square from '../assets/lagon/le-fil-square.webp';
 import { Dialog } from './Dialog';
@@ -18,7 +18,7 @@ function LeFil({ decorative = false }: { decorative?: boolean }) {
   );
 }
 
-export function ListeningCanvas({ visible }: { visible: boolean }) {
+export function ListeningCanvas({ visible, invitationTitle }: { visible: boolean; invitationTitle: RefObject<HTMLHeadingElement> }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -33,7 +33,11 @@ export function ListeningCanvas({ visible }: { visible: boolean }) {
             aria-haspopup='dialog'
             aria-label='Toile · Le fil — view artwork'
             title='View artwork'
-            onClick={() => setOpen(true)}
+            onClick={event => {
+              // WebKit leaves a clicked button unfocused. Give Dialog a return target.
+              event.currentTarget.focus({ preventScroll: true });
+              setOpen(true);
+            }}
           >
             <Image size={15} aria-hidden='true' />
             Toile · <strong>Le fil</strong>
@@ -43,7 +47,7 @@ export function ListeningCanvas({ visible }: { visible: boolean }) {
       )}
       {/* A new live invitation can replace the banner while someone is reading. */}
       {open && (
-        <Dialog className='canvas-dialog' size='wide' historyDismiss labelledBy='canvas-title' onClose={() => setOpen(false)}>
+        <Dialog className='canvas-dialog' size='wide' historyDismiss labelledBy='canvas-title' fallbackFocus={invitationTitle} onClose={() => setOpen(false)}>
           <LeFil />
           <div className='canvas-story'>
             <span className='lagon-kicker'>Listening canvas</span>

@@ -284,6 +284,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     color: var(--ink-soft);
     line-height: 1.35;
   }
+  .room-presence-copy > span:last-child { flex-shrink: 0; }
   .room-social-context .room-live-chip {
     display: flex;
     align-items: center;
@@ -344,6 +345,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
   .room-header .room-exit-trigger { margin-inline: .375rem; }
   .room-chat-panel .room-chat-messages { padding-block: .375rem; }
   .room-chat-empty { margin: auto; text-align: center; }
+  .room-chat-empty > svg { margin-inline: auto; }
   .room-chat-messages:has(.room-chat-empty) { margin: auto; }
 }
 
@@ -379,6 +381,15 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .room-presence-copy { flex-direction: column; gap: 0; align-items: start; }
     .room-social-context.room-header-meta { gap: .25rem; padding-inline: 3px; }
     .room-social-context .room-live-chip { gap: 0; max-width: 100%; font-size: .875rem; }
+    .room-header:has(.room-edit-trigger) .room-presence-label:has(bdi) {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-height: 1.2;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .room-header:has(.room-edit-trigger) .room-social-context:has(bdi) .ava-stack { display: none; }
     .room-header .room-exit-trigger { margin-inline: 0; }
     .room-chat-panel { padding: 0 .25rem .25rem; }
     .room-chat-form { margin-top: .125rem; }
@@ -471,6 +482,9 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .room-header-meta .ava-stack { display: none; }
     .room-header .room-live-chip { font-size: .8125rem; }
     .room-header { gap: .125rem; }
+    .room-header:has(.room-edit-trigger) { margin-inline: -8px; gap: 1px; }
+    .room-header:has(.room-edit-trigger) .room-social-context { padding-inline: 1px; }
+    .room-header:has(.room-edit-trigger) .live-dot { margin-inline: 2px 5px; }
     .player-track-heading .favorite-action { font-size: .8125rem; padding-inline: .125rem; }
   }
 }

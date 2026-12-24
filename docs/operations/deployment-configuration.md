@@ -5,6 +5,31 @@ encoder or signaling delivery. It identifies what to compare and what evidence
 to retain. Component runbooks contain the actual publication and maintenance
 procedures; this guide does not authorize or execute a delivery.
 
+## Public delivery record
+
+After checking the published files against the intended build, record each
+verified Web or Product delivery in a dated evidence note, for example
+[0.1.108](../backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md).
+Update [public-status.json](../public-status.json) in the follow-up to
+`dev`. This is the source for the release journal on the
+[bilingual Dashboard](https://knzeng-e.github.io/dotify-dashboard/).
+A version bump, a merged PR or a successful build
+alone says nothing about what listeners can open.
+
+1. Keep schema version 1 and increase the integer revision. For each verified
+   channel, supply the release version, UTC date, full build commit and release
+   PR number. Preserve the other channel on a partial delivery. Record a
+   verified rollback with its new date and the restored version.
+2. Describe the user-visible change, the checks performed and the next
+   milestone in English and French. Use short plain text. Keep private
+   reports, raw logs, wallet data and service credentials out of this file.
+   Keep device acceptance separate from package readback.
+3. Follow the [Dashboard sync instructions](https://github.com/knzeng-e/dotify-dashboard#maintenance)
+   to check the record, refresh its offline copy and review any changed
+   screenshots. On the published page, compare both languages, both channels
+   and links with the delivery evidence. The older, dated copy remains visible
+   if a visitor cannot reach GitHub.
+
 ## Lagon interface (#532)
 
 Web and Product load Lagon from the main entry. Remove any obsolete
@@ -531,6 +556,42 @@ updating signaling. Rooms and chat use process memory. Follow the reviewed
 maintenance conditions and check active Rooms before a restart. An empty Room
 count does not by itself authorize deployment. Preserve the configured single
 signaling machine until shared-state scaling has been implemented and accepted.
+
+### Room preview candidate
+
+Before enabling previews for an existing catalogue, review the
+[scope of artist consent](../product/room-access-policy.md#live-discovery-previews).
+Earlier registrations have no separate approval for a twelve-second excerpt.
+
+Deploy a reviewed signaling image with [discovery v6](../reference/socket-events.md#live-preview-signaling)
+before the matching Web and Product clients. Keep the existing Nearby flags,
+origins, network settings and single machine. Include both `server/` and
+`shared/` in the image. No change to custody, storage, the API, keys or relay
+credentials is needed. Older clients retain their discovery shapes. An older
+server can show rooms without preview controls. Roll back clients first if
+needed and observe the same room maintenance checks before reverting signaling.
+
+On two independent devices, verify a link-only room stays absent and a
+discoverable room starts silent. Opt in, tap Preview, hear the current track,
+check that the people count is unchanged, then withdraw consent. Repeat
+through natural expiry, an audience change and a track change. Block the
+direct connection and check the regular invitation still works. Check that
+backgrounding the host stops the excerpt and that a listener can explicitly
+join after sampling. Repeat on the installed Product. Record the device and
+build, without copying network candidates, wallet addresses or listening data.
+
+Start with a fresh visitor on Product. Verify that browsing Music opens no
+room permission prompt. Tap **Preview** and decline live audio. Repeat with
+audio allowed and the room connection denied. Each time check the explanation,
+return to solo playback and absence of a new peer. Cancel during a prompt and
+check that a late grant starts nothing. Retry with both grants, listen and
+stop the excerpt. The visitor must still be outside the room.
+
+After explicitly joining, stall the first audio connection. Confirm the
+[guest status](../explanation/room-playback-synchronization.md#when-a-guest-sees-in-sync)
+stays on **Connecting audio** until a connection and stream are available.
+Restore the network and check actual sound, one guest entry and no extra
+approval. If both attempts time out, check **Retry audio**.
 
 ## Validation checklist
 

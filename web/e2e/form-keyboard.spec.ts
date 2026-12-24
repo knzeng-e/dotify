@@ -93,19 +93,17 @@ test.describe('form keyboard', () => {
     await dialog.getByLabel('Your name or nickname').fill('Keyboard host');
     await dialog.getByRole('button', { name: 'Open the room', exact: true }).click();
     await expect(page.getByTestId('room-code')).toHaveText(/[A-Z2-9]{6}/);
-    await page.getByRole('tab', { name: /People/ }).click();
-    const settings = page.getByRole('button', { name: /Who can find this room/ });
+    const settings = page.getByRole('button', { name: 'Edit room', exact: true });
     await settings.focus();
     await settings.press('Enter');
-    const sheet = page.getByRole('dialog', { name: 'Who can find this room?' });
-    await sheet.getByText('Room name and invitation', { exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Edit room', exact: true });
     await sheet.getByLabel('Room name', { exact: false }).fill('After hours');
-    const invitation = sheet.getByLabel('A short invitation', { exact: false });
+    const invitation = sheet.getByLabel('Description', { exact: false });
     await invitation.fill('One more song together.');
     await viewport(page, { height: 430, offsetTop: 0 });
     await expectFieldAboveKeyboard(invitation, 0, 430);
 
-    const done = sheet.getByRole('button', { name: 'Done', exact: true });
+    const done = sheet.getByRole('button', { name: 'Save changes', exact: true });
     await done.scrollIntoViewIfNeeded();
     const box = (await done.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(430);
@@ -118,11 +116,14 @@ test.describe('form keyboard', () => {
     await page.mouse.up();
     await expect(sheet).toHaveCount(0);
     await expect(settings).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Dismiss Room updated' })).toHaveCount(0);
+    await expect(settings).toHaveAccessibleDescription('Room updated. Visibility unchanged.');
+    await expect(settings).not.toHaveAttribute('aria-describedby');
+    await expect(settings).toBeFocused();
     await settings.click();
-    await sheet.getByText('Room name and invitation', { exact: true }).click();
     await expect(sheet.getByLabel('Room name', { exact: false })).toHaveValue('After hours');
-    await expect(sheet.getByLabel('A short invitation', { exact: false })).toHaveValue('One more song together.');
-    await sheet.getByRole('button', { name: 'Close visibility settings' }).click();
+    await expect(sheet.getByLabel('Description', { exact: false })).toHaveValue('One more song together.');
+    await sheet.getByRole('button', { name: 'Close room editor' }).click();
     await page.getByRole('button', { name: 'Close room', exact: true }).click();
     await page.getByRole('button', { name: 'Close room and stop', exact: true }).click();
   });
@@ -165,7 +166,7 @@ test.describe('form keyboard', () => {
       await expectFieldAboveKeyboard(roomNickname, 24, 414);
       await expect(roomNickname).toHaveValue('Élo together');
       await viewport(page, { height: 844, offsetTop: 0 });
-      await page.getByRole('button', { name: 'Update room name', exact: true }).click();
+      await page.getByRole('button', { name: 'Update my nickname', exact: true }).click();
       await expect(roomNickname).toHaveValue('Élo together');
     } finally {
       host.emit('room:leave');
@@ -219,6 +220,7 @@ test.describe('form keyboard', () => {
     await expect(page.getByRole('dialog')).toContainText('Artist registered');
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.getByRole('tab', { name: 'Rights & support', exact: true }).click();
+    await page.getByRole('radio', { name: 'Gifts & tips' }).check();
     const policy = page.locator('.contribution-policy');
     await policy.getByLabel('Purpose', { exact: true }).fill('A community music school');
     await policy.getByRole('button', { name: 'Add recipient', exact: true }).click();

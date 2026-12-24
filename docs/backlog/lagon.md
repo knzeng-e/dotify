@@ -16,18 +16,53 @@ candidate changes to access confirmation, favorites, pasted Room links and
 library rendering. Check these flows together on Web and Product before
 accepting the client on a device.
 
+## Studio and live room review
+
+The [local review](implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
+covers the next Web and Product candidate. Use the
+[mobile gallery](../index.html#mobile-preview) to compare the four entry points.
+
+- Open Studio with a new account. Check the approving account, artist name and
+  shared listening consent together. An existing artist can choose a release
+  and **Manage rights**. **Listening**, **Agreements** and **Gifts & tips** keep
+  unfinished edits while switching between these tasks. Saving access needs
+  an actual change. An invalid price cannot reach publication. When publishing
+  cannot be verified, Studio names the actions that remain available and keeps
+  the operator's diagnostic under **Technical details**.
+- Open the connected wallet. Copy the address or expand **Address and network**.
+  **Your collection** opens listening purchases. Open a title to see its
+  options, then visit an artist and return to the same row. Exercise the
+  [recorded payment check](../how-to/recover-a-payment.md#classic-listening-access)
+  from the mini-player. On a phone, disconnect inside the wallet.
+- As a host use **Edit** beside the room name or **Room name and description**
+  in People. The visibility control has its own purpose. As a guest, verify
+  the new invitation and the absence of host editing and transport controls.
+- In solo playback or as host, swipe across the cover or the mini-player
+  title. Try the buttons, a horizontal trackpad gesture and a vertical scroll.
+  Let a song end. Expect one animation per new track, including for a guest.
+  Restarting the current song keeps its cover still. With reduced motion, the
+  new cover appears immediately. A track change should leave
+  an open library or Studio task in place.
+
 ## Live discovery on Music
 
 On Music, a single joinable invitation appears once, beside **All rooms**.
 Full and reconnecting listings stay visible as unavailable. With several
 choices, the banner rotates every 8.5 seconds above a stable strip of up to
-four cards. Hover or a hidden page suspends the timer. A press, keyboard focus
+four cards. A segmented bar shows time left for the current invitation.
+Hover, leaving the viewport or a hidden page suspends the timer. A press, keyboard focus
 or manual navigation pauses rotation. Resume with the rotation control.
 Reduced motion keeps navigation manual. A withdrawn target cannot redirect a
 press to its replacement. **All rooms** opens the radar with Hide and Report.
 An empty result leaves the catalogue directly below the listening canvas.
 Artist pages show relevant public invitations based on the work being played.
 A verified artist visit requires its own signal.
+
+Hosts can separately offer a [short live preview](../how-to/listen-together.md#sample-a-live-room).
+Preview audio always needs an explicit visitor action. Check the direct
+connection notice, stop, host withdrawal and the normal invitation after
+a failed preview. Use the [room access policy](../product/room-access-policy.md#live-discovery-previews)
+for the exact scope of this permission.
 
 Only the host name and the available presence count or range are public in
 the people preview. Other avatars are anonymous marks. The Room name and
@@ -58,7 +93,7 @@ On Music and Rooms, use Search or press `/` outside an input or dialog.
 Matches come from the current public discovery results and catalogue.
 The shelf search filters tracks and artists only. **See all** opens the
 grid with All tracks and My favorites. **You** also leads to favorites
-and lets the listener edit their room name.
+and lets the listener edit their own nickname.
 
 The three dots beside a track open listening, release details, **Save**,
 artist support and Room actions. When the catalogue has a unique title

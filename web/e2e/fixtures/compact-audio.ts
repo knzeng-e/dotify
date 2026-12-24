@@ -115,11 +115,11 @@ function signalEvidence() {
   } else lastSignal = syntheticTone(new Float32Array(), 48_000);
   return lastSignal;
 }
-async function connectGuest() {
+async function connectGuest(iceServers: RTCIceServer[]) {
   const capture = normalizedAudioCapture(audio);
   if (!capture) throw new Error('Room capture unavailable');
-  const sender = new RTCPeerConnection({ iceServers: [] });
-  const receiver = new RTCPeerConnection({ iceServers: [] });
+  const sender = new RTCPeerConnection({ iceServers });
+  const receiver = new RTCPeerConnection({ iceServers });
   peers.push(sender, receiver);
   guestContext = new AudioContext();
   guestAnalyser = guestContext.createAnalyser();

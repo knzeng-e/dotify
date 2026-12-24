@@ -1,5 +1,27 @@
 # Dotify logo pack
 
+## Lagon
+
+The current Studio and live rooms candidate uses a single eighth note inside
+six rose dots. The slight lean and tapered flag leave room between the
+note and the ring. Keep their spacing and the pink dot over the “i”. Use the
+[horizontal wordmark](../web/src/assets/lagon/dotify.svg) or
+[standalone mark](../web/src/assets/lagon/logo.svg) on dark surfaces. Use the
+[small icon](../web/src/assets/lagon/favicon.svg) in a browser tab and the
+[full icon](../web/src/assets/lagon/icon.svg) for an app tile.
+
+The [shared geometry](../web/src/shared/branding/dotifyMarkGeometry.ts)
+also draws the radar and system player badge. To export the SVGs, the
+180-pixel Product icon and the documentation assets, run
+`npm run brand:render` from `web` with the repository’s Node version and
+Playwright Chromium installed. Check both the small icon and the full
+lockup after export. The icon on an installed Product can change only with
+a separate delivery.
+
+## Earlier artwork
+
+The files in this directory preserve the earlier identity for past releases.
+
 The Polkadot ring of six dots with a stylised G clef at the centre. The dots stay pink; the clef carries the contrast colour, so the mark reads on any support. The clef is drawn as vector outlines, so every SVG here is self-contained and needs no music font.
 
 ## Mark

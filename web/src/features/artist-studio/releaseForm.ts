@@ -5,11 +5,26 @@
 
 import type { AccessMode, PersonhoodLevel, ReleaseRoyaltySplitDraft, ReleaseStep, TransactionFeedback, TransactionFeedbackFact } from '../../shared/types';
 import { releaseDetailsPreflightError, type ReleaseDetails } from './releaseDetails';
+import { MAX_REGISTRY_PRICE, parseExactEvmAmount } from '../runtime/nativePrice';
 import { shortenAddress } from '../../shared/utils/format';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
 import { isAddress } from 'viem';
 
 export const ROYALTY_BPS_DENOMINATOR = 10_000;
+
+/** Check the entered amount without rounding it. The writer still verifies
+ * the actual artist runtime's native precision before a submission. */
+export function listeningPriceDraft(mode: AccessMode, price: string, symbol: string) {
+  if (mode !== 'classic') return { amount: null, error: '' };
+  try {
+    const amount = parseExactEvmAmount(price);
+    if (amount <= 0n) return { amount: null, error: `Enter a price above 0 ${symbol} or choose free listening.` };
+    if (amount > MAX_REGISTRY_PRICE) return { amount: null, error: 'This price is too high. Enter a smaller amount.' };
+    return { amount, error: '' };
+  } catch {
+    return { amount: null, error: `Enter a decimal price, such as 0.50 ${symbol}, with at most 18 decimal places.` };
+  }
+}
 
 /** Ordered release wizard steps. Labels match what the studio renders. */
 export const RELEASE_STEPS: Array<{ id: ReleaseStep; label: string }> = [

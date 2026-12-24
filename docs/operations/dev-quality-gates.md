@@ -129,6 +129,13 @@ synthetic data, not the real Host bridge or key-delivery service. All fixture
 scripts end in `.test.ts` and are excluded from the production API build.
 Do not publish the fixture server or copy these local settings into Fly/Netlify.
 
+On macOS, the Chromium and WebKit guest audio checks in the streaming and
+compact suites also use a [local STUN responder](../../web/e2e/fixtures/loopback-ice.ts).
+It binds a temporary UDP port on `127.0.0.1` so the two peers on the same
+machine can discover a route when host candidates fail. Audio still passes
+through the browsers. The test measures the received signal and closes the
+socket at teardown. Other platforms use the original host candidates alone.
+
 The WebKit compatibility Room case first requires measured source PCM after an
 explicit Play gesture and pauses the source before connecting the loopback
 guest. This avoids starting every WebKit audio/RTC consumer against an unprimed

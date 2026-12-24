@@ -115,6 +115,13 @@ it('v5 accepts only bounded invitation data and a sequenced server artist flag',
     connection: 'online'
   };
   const reply = { ok: true, schemaVersion: 5, sequence: 1, expiresInMs: 45_000, results: [item] };
+  const v6 = (patch: object) => ({ ...reply, schemaVersion: 6, results: [{ ...item, ...patch }] });
+  const previewId = '11111111-1111-1111-1111-111111111111';
+  expect(safeNearbyReply(v6({ previewId }), false)).toBe(true);
+  expect(safeNearbyReply(v6({ previewId: null }), false)).toBe(true);
+  expect(safeNearbyReply({ ...v6({ previewId }), schemaVersion: 5 }, false)).toBe(false);
+  for (const fields of [{}, { previewId: 'invalid' }, { previewId, isFull: true }, { previewId, connection: 'reconnecting' }, { previewId, audioRef: 'x' }])
+    expect(safeNearbyReply(v6(fields), false)).toBe(false);
   expect(safeNearbyReply(reply, false)).toBe(true);
   for (const sequence of [undefined, 0, -1, 1.5, Infinity, '1']) expect(safeNearbyReply({ ...reply, sequence }, false)).toBe(false);
   for (const patch of [

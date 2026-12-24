@@ -19,6 +19,7 @@ import { useRoomChatMemory } from '../../features/rooms/roomChatMemory';
 import { useRoomProgramme } from '../../features/rooms/useRoomProgramme';
 import { useHostTipBinding } from '../../features/donations/useHostTipBinding';
 import { useNearby } from '../../features/rooms/useNearby';
+import { useRoomPreviewHost } from '../../features/rooms/useRoomPreviewHost';
 import { useRoomVisibilityIntent } from '../../features/rooms/useRoomVisibilityIntent';
 
 const signalUrl = import.meta.env.VITE_SIGNAL_URL ?? `${window.location.protocol}//${window.location.hostname}:8788`;
@@ -29,6 +30,7 @@ type SessionValue = ReturnType<typeof useSession> & {
   programme: ReturnType<typeof useRoomProgramme>;
   hostTipBinding: ReturnType<typeof useHostTipBinding>;
   nearbyHost: ReturnType<typeof useNearby>;
+  previewHost: ReturnType<typeof useRoomPreviewHost>;
   enableNearbyForRoom: ReturnType<typeof useRoomVisibilityIntent>;
 };
 
@@ -67,6 +69,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const programme = useRoomProgramme(session.mode === 'host' ? session.roomId : null, activeIdentityAddress, expectedChainId);
   const hostSocket = session.socketRef.current;
   const nearbyHost = useNearby(hostSocket, true, session.mode === 'host' ? session.roomId : '');
+  const previewHost = useRoomPreviewHost({
+    roomId: session.mode === 'host' ? session.roomId : '',
+    port: hostSocket,
+    visible: nearbyHost.state.phase === 'active' && !nearbyHost.state.held && !nearbyHost.state.revocationPending && session.socketStatus === 'online',
+    trackHash: session.localStreamReady && !catalog.trackSelectionPending && !catalog.audioSourcePending ? (catalog.trackInfo?.hash ?? '') : '',
+    generation: catalog.audioSourceGeneration,
+    audioRef: catalog.localAudioRef,
+    source: session.previewSource
+  });
   const enableNearbyForRoom = useRoomVisibilityIntent(session.mode === 'host' ? session.roomId : '', nearbyHost.session);
   const hostAccount = connectedWallet?.evmAddress;
   const hostTipBinding = useHostTipBinding({
@@ -130,7 +141,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [activeIdentityAddress, hostDisplayName, session.roomId, setDisplayName]);
 
   return (
-    <SessionContext.Provider value={{ ...session, chatMemory, programme, hostTipBinding, nearbyHost, enableNearbyForRoom }}>
+    <SessionContext.Provider value={{ ...session, chatMemory, programme, hostTipBinding, nearbyHost, previewHost, enableNearbyForRoom }}>
       {pilotEnabled && <PlaybackLease />}
       {children}
     </SessionContext.Provider>

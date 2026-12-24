@@ -1,4 +1,4 @@
-import { Heart } from 'lucide-react';
+import { Bookmark } from 'lucide-react';
 import { useState } from 'react';
 import { isChosenDisplayName, sanitizeDisplayName } from '../features/identity/walletIdentity';
 import { useSessionContext } from '../app/providers';
@@ -10,7 +10,7 @@ export function ListeningProfile({ onFavorites }: { onFavorites: () => void }) {
   return (
     <div className='listening-profile'>
       <button className='secondary-action' type='button' onClick={onFavorites}>
-        <Heart size={18} />
+        <Bookmark size={18} />
         My favorites
       </button>
       <form
@@ -21,7 +21,7 @@ export function ListeningProfile({ onFavorites }: { onFavorites: () => void }) {
           session.updateDisplayName(name);
         }}
       >
-        <label htmlFor='listener-alias'>{session.roomId ? 'Public name in this room' : 'Name for your next room'}</label>
+        <label htmlFor='listener-alias'>{session.roomId ? 'Your nickname in this room' : 'Your nickname in rooms'}</label>
         <input id='listener-alias' className='field' autoComplete='off' value={name} onChange={e => setDraft(e.target.value)} />
         <button className='secondary-action' disabled={!isChosenDisplayName(name) || sanitizeDisplayName(name) === session.displayName}>
           Save name

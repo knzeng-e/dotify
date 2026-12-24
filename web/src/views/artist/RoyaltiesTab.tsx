@@ -1,3 +1,4 @@
+import { formatEther } from 'viem';
 import { ChevronDown, Disc3, Wallet } from 'lucide-react';
 import { EndpointRow } from '../../shared/ui/EndpointRow';
 import { getBlockscoutAddressUrl, getBlockscoutBlockUrl, getTransactionProofUrl } from '../../shared/utils/explorer';
@@ -81,17 +82,18 @@ export function RoyaltiesTab({
         <NativeRoyaltyRecovery key={artistRuntimeAddress ?? 'collaborations'} onSynced={earnings.onRefresh} />
         <div className='royalty-toolbar'>
           <h2>Payment history</h2>
-          <div className='royalty-toolbar-actions'>
-            <button
-              className='secondary-action compact-action'
-              type='button'
-              onClick={onClaimRoyalties}
-              disabled={isClaimingRoyalties || (claimableRoyaltyWei <= 0n && unavailableBalanceCount === 0)}
-            >
-              {isClaimingRoyalties ? <Disc3 size={16} className='spin' /> : <Wallet size={16} />}
-              {isClaimingRoyalties ? 'Claiming...' : unavailableBalanceCount > 0 ? 'Check and claim' : 'Claim pending'}
-            </button>
-          </div>
+          {(isClaimingRoyalties || claimableRoyaltyWei > 0n || unavailableBalanceCount > 0) && (
+            <div className='royalty-toolbar-actions'>
+              <button className='secondary-action compact-action' type='button' onClick={onClaimRoyalties} disabled={isClaimingRoyalties}>
+                {isClaimingRoyalties ? <Disc3 size={16} className='spin' /> : <Wallet size={16} />}
+                {isClaimingRoyalties
+                  ? 'Claiming…'
+                  : unavailableBalanceCount > 0
+                    ? 'Check and claim'
+                    : `Claim ${formatEther(claimableRoyaltyWei)} ${nativePaymentSymbol}`}
+              </button>
+            </div>
+          )}
         </div>
 
         {royaltyRuntimeSummaries.length > 0 && (
@@ -247,19 +249,19 @@ export function RoyaltiesTab({
       </section>
 
       <details className='studio-technical royalties-context-panel'>
-        <summary>How unsettled support is recovered</summary>
+        <summary>What if a payment fails?</summary>
         <div className='principle-list'>
           <div>
-            <strong>Recipient isolation</strong>
-            <span>A recipient that rejects native transfers cannot block a listener from opening the release.</span>
+            <strong>Listening continues</strong>
+            <span>If a share cannot reach its recipient, the listener keeps access to the release.</span>
           </div>
           <div>
-            <strong>Claimable balance</strong>
-            <span>Failed recipient payouts stay in the runtime until the recipient claims them successfully.</span>
+            <strong>Claim your share</strong>
+            <span>Your share stays available until you successfully claim it with the receiving account.</span>
           </div>
           <div>
-            <strong>Open accounting</strong>
-            <span>Settled and claimable amounts are separate receipts, each linked to its EVM or native proof.</span>
+            <strong>Check the receipt</strong>
+            <span>Open a payment to see its status and verify it on the network.</span>
           </div>
         </div>
       </details>

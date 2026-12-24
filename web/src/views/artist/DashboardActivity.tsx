@@ -8,11 +8,13 @@ export function DashboardActivity({
   activity,
   symbol,
   known,
+  incomplete,
   onDetails
 }: {
   activity: ArtistActivity[];
   symbol: string;
   known: boolean;
+  incomplete: boolean;
   onDetails: () => void;
 }) {
   const days = receiptDays(activity);
@@ -21,45 +23,49 @@ export function DashboardActivity({
   const date = (value: number) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   return (
     <div className='dashboard-activity-column'>
-      <section className='dashboard-rhythm' aria-label='Recent receipts'>
-        <div className='studio-section-head'>
-          <div>
-            <p className='dashboard-eyebrow'>Last 14 days</p>
-            <h2>Your music, supported</h2>
-          </div>
-          <span className='dashboard-rhythm-total'>{known ? `${formatWeiAsDot(total)} ${symbol}` : 'Checking…'}</span>
-        </div>
-        <div
-          className='dashboard-chart'
-          role='img'
-          aria-label={
-            known ? `${formatWeiAsDot(total)} ${symbol} received in the last 14 days. Daily amounts available below.` : 'Receipt activity is being checked.'
-          }
-        >
-          {days.map(day => (
-            <span key={day.start} className='dashboard-chart-column'>
-              <span style={{ height: `${known && maximum > 0n ? Number((day.amount * 10000n) / maximum) / 100 : 0}%` }} data-value={day.amount > 0n} />
+      {known && (
+        <section className='dashboard-rhythm' aria-label='Recent receipts'>
+          <div className='studio-section-head'>
+            <div>
+              <p className='dashboard-eyebrow'>Last 14 days</p>
+              <h2>Your music, supported</h2>
+            </div>
+            <span className='dashboard-rhythm-total'>
+              {formatWeiAsDot(total)} {symbol}
             </span>
-          ))}
-        </div>
-        <div className='dashboard-chart-axis'>
-          <span>{date(days[0].start)}</span>
-          <span>{date(days[13].start)}</span>
-        </div>
-        {known && maximum === 0n && <p className='dashboard-chart-empty'>Your next receipt will light up this view.</p>}
-        <details className='earnings-definition'>
-          <summary>Daily receipt amounts</summary>
-          <ul className='dashboard-daily-values'>
+          </div>
+          <div
+            className='dashboard-chart'
+            role='img'
+            aria-label={`${formatWeiAsDot(total)} ${symbol} received in the last 14 days. Daily amounts available below.`}
+          >
             {days.map(day => (
-              <li key={day.start}>
-                <span>{date(day.start)}</span>
-                <strong>{known ? `${formatWeiAsDot(day.amount)} ${symbol}` : 'Unavailable'}</strong>
-              </li>
+              <span key={day.start} className='dashboard-chart-column'>
+                <span style={{ height: `${maximum > 0n ? Number((day.amount * 10000n) / maximum) / 100 : 0}%` }} data-value={day.amount > 0n} />
+              </span>
             ))}
-          </ul>
-          <p>Verified received shares, dated by their contribution or listening payment. Later claims remain attached to the original payment date.</p>
-        </details>
-      </section>
+          </div>
+          <div className='dashboard-chart-axis'>
+            <span>{date(days[0].start)}</span>
+            <span>{date(days[13].start)}</span>
+          </div>
+          {maximum === 0n && <p className='dashboard-chart-empty'>Your next receipt will light up this view.</p>}
+          <details className='earnings-definition'>
+            <summary>Daily receipt amounts</summary>
+            <ul className='dashboard-daily-values'>
+              {days.map(day => (
+                <li key={day.start}>
+                  <span>{date(day.start)}</span>
+                  <strong>
+                    {formatWeiAsDot(day.amount)} {symbol}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+            <p>Verified received shares, dated by their contribution or listening payment. Later claims remain attached to the original payment date.</p>
+          </details>
+        </section>
+      )}
       <section className='dashboard-recent' aria-label='Recent activity'>
         <div className='studio-section-head'>
           <h2>Recent activity</h2>
@@ -67,7 +73,12 @@ export function DashboardActivity({
             View all <ArrowUpRight size={16} />
           </button>
         </div>
-        {!activity.length && (
+        {incomplete && (
+          <p className='studio-empty'>
+            {activity.length ? 'Only confirmed receipts are shown. Some payments may be missing.' : 'Refresh your earnings to check recent payments.'}
+          </p>
+        )}
+        {!incomplete && !activity.length && (
           <p className='studio-empty'>{known ? 'Your next listening payment, gift or tip will appear here.' : 'Checking your payment records…'}</p>
         )}
         {activity.slice(0, 5).map(row => {

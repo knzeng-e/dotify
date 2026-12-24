@@ -1,5 +1,6 @@
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
-import { useEffect, useRef, useState } from 'react';
+import { directRoomIceServers } from '../features/rooms/roomIce';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RoomRealtimePort, RoomRequests, RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
 import type { RoomTyping, RoomActivity } from '../shared/types';
 import {
@@ -14,10 +15,9 @@ import {
   recordRoomJoinE2eWebAudioMonitorGain,
   roomJoinE2eOfferDelayMs,
   roomJoinE2eOfferSnapshot,
-  shouldUseRoomJoinE2eSyntheticCapture,
-  roomJoinE2eIceServers
+  shouldUseRoomJoinE2eSyntheticCapture
 } from '../e2e/roomJoinMock';
-import { buildSessionLink, getInitialRoomCode, roomHostDisplayName } from '../features/rooms/roomState';
+import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
   summarizeRoomPeerStats,
@@ -35,7 +35,7 @@ import { RoomCreationController } from '../features/rooms/roomCreation';
 import { queuePendingIce } from '../features/rooms/pendingIce';
 import { registerHostAudioOutput, releaseHostAudioOutput, resumeHostAudioOutput, syncHostAudioOutput } from '../features/player/hostAudioOutput';
 import { CHAT_CLIENT_LIMIT, CHAT_TEXT_MAX_LENGTH, REQUEST_QUEUE_CLIENT_LIMIT, REQUEST_TEXT_MAX_LENGTH, ROOM_LINEUP_CLIENT_LIMIT } from '../shared/social';
-import { normalizeRoomCode, normalizeRooms, peerStatusLabel, getPeerStatus } from '../shared/utils/format';
+import { normalizeRoomCode, normalizeRooms, getPeerStatus } from '../shared/utils/format';
 import { getTurnIceServers, hasTurnIceServer } from '../services/turn';
 import type {
   CapturableMediaElement,
@@ -61,7 +61,6 @@ import type { FormEvent } from 'react';
 
 // E2E room-join runs loopback-only ICE (no public STUN) so two browser contexts
 // in the same headless Chromium connect deterministically without internet.
-const stunIceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
 // Hosts must show liveness to the signaling server; rooms with silent hosts
 // are swept server-side to avoid zombie rooms.
@@ -366,7 +365,7 @@ export function useSession(deps: UseSessionDeps) {
 
   async function resolveRoomIceServers(): Promise<RTCIceServer[]> {
     if (isRoomJoinE2e) {
-      const iceServers = roomJoinE2eIceServers();
+      const iceServers = directRoomIceServers();
       turnRelayAvailableRef.current = false;
       publishRoomQuality('ice-servers-resolved', modeRef.current, {
         turnRelayAvailable: false,
@@ -377,7 +376,7 @@ export function useSession(deps: UseSessionDeps) {
 
     const roomCapability = await requestTurnCapability();
     const turnServers = await getTurnIceServers({ roomCapability });
-    const iceServers = [...stunIceServers, ...turnServers];
+    const iceServers = [...directRoomIceServers(), ...turnServers];
     turnRelayAvailableRef.current = hasTurnIceServer(iceServers);
     publishRoomQuality('ice-servers-resolved', modeRef.current, {
       turnRelayAvailable: turnRelayAvailableRef.current,
@@ -560,7 +559,12 @@ export function useSession(deps: UseSessionDeps) {
 
   function cueRemotePlayback(status = 'Live') {
     const remoteAudio = remoteAudioRef.current;
-    if (!remoteAudio?.srcObject) return;
+    const peer = listenerPeerRef.current;
+    // A track can arrive with the offer before either browser has found a
+    // route. Keep the connection timer armed until both signals are present.
+    if (!remoteAudio?.srcObject || !peer || listenerPeerState(peer) !== 'connected') return;
+    clearListenerConnectionTimer();
+    listenerAudioRetryCountRef.current = 0;
     setRemoteReady(true);
     setRemoteStreamVersion(version => version + 1);
     setSessionStatus(status);
@@ -896,8 +900,8 @@ export function useSession(deps: UseSessionDeps) {
     // Discovery is public metadata and does not capture or receive media. Do
     // not gate it on Product WebRTC/Remote permission preflight: Product Web
     // can reject that passive prompt before Socket.IO gets a chance to list a
-    // perfectly live room. Join/create paths still call connectRoomSocket and
-    // request the host permissions at the user action boundary.
+    // perfectly live room. Join/create and preview each request their own
+    // permissions from the user's explicit gesture.
     const socket = connectSocket();
     socket.emit('rooms:list', (rooms: OpenRoom[]) => {
       setSignalRooms(normalizeRooms(rooms));
@@ -1000,6 +1004,34 @@ export function useSession(deps: UseSessionDeps) {
       capturedAudioElementRef.current === audio
     );
   }
+
+  // A preview can only borrow the currently playing capture. Never prepare a
+  // source, create a placeholder or resolve a key for a discovery request.
+  const previewSource = useCallback(
+    (room: string, hash: string) => {
+      const audio = localAudioRef.current;
+      const stream = localStreamRef.current;
+      if (
+        !room ||
+        roomIdRef.current !== room ||
+        modeRef.current !== 'host' ||
+        trackInfoRef.current?.hash !== hash ||
+        !audio ||
+        audio.paused ||
+        audio.ended ||
+        audio.error ||
+        capturedAudioElementRef.current !== audio ||
+        !audioSourceRef.current ||
+        capturedSourceRef.current !== audioSourceRef.current ||
+        captureStartedPausedRef.current ||
+        !stream ||
+        stream === placeholderAudioStreamRef.current?.stream
+      )
+        return null;
+      return stream.getAudioTracks().find(track => track.enabled && track.readyState === 'live' && !track.muted) ?? null;
+    },
+    [localAudioRef]
+  );
 
   function closePlaceholderAudioStream() {
     const placeholder = placeholderAudioStreamRef.current;
@@ -1269,7 +1301,7 @@ export function useSession(deps: UseSessionDeps) {
     listenerConnectionTimerRef.current = window.setTimeout(() => {
       listenerConnectionTimerRef.current = null;
       const peer = listenerPeerRef.current;
-      if (peer?.connectionState === 'connected' || remoteAudioRef.current?.srcObject) return;
+      if (peer && listenerPeerState(peer) === 'connected' && remoteAudioRef.current?.srcObject) return;
 
       if (listenerAudioRetryCountRef.current < WEBRTC_AUTOMATIC_RETRIES && roomIdRef.current && socketRef.current?.connected) {
         listenerAudioRetryCountRef.current += 1;
@@ -1438,10 +1470,10 @@ export function useSession(deps: UseSessionDeps) {
       listenerPeerRef.current = peer;
 
       peer.ontrack = event => {
+        if (!peer || listenerPeerRef.current !== peer) return;
         const [stream] = event.streams;
         if (remoteAudioRef.current && stream) {
           remoteAudioRef.current.srcObject = stream;
-          clearListenerConnectionTimer();
           publishRoomQuality('remote-track', 'listener', {
             peerId: from,
             elapsedMs: elapsedSince(listenerJoinStartedAtRef.current)
@@ -1465,20 +1497,22 @@ export function useSession(deps: UseSessionDeps) {
           peer
         });
       };
-      peer.onconnectionstatechange = () => {
-        if (!peer) return;
-        const status = getPeerStatus(peer.connectionState);
-        setSessionStatus(status === 'connected' ? 'Live' : peerStatusLabel(status));
-        if (status === 'connected') {
-          clearListenerConnectionTimer();
-          listenerAudioRetryCountRef.current = 0;
+      const onConnectionChange = () => {
+        if (!peer || listenerPeerRef.current !== peer) return;
+        const state = listenerPeerState(peer);
+        if (state === 'connected') {
+          cueRemotePlayback();
           setError(null);
           socketRef.current?.emit('peer:connected', { targetId: from });
           void publishPeerRoomQuality('peer-connected', 'listener', peer, {
             peerId: from,
             elapsedMs: elapsedSince(listenerJoinStartedAtRef.current)
           });
-        } else if (peer.connectionState === 'failed') {
+          return;
+        }
+        setRemoteReady(false);
+        if (state === 'failed') {
+          setSessionStatus('Audio connection failed');
           clearListenerConnectionTimer();
           setError(webRtcConnectionFailureMessage(turnRelayAvailableRef.current));
           void publishPeerRoomQuality('peer-failed', 'listener', peer, {
@@ -1486,13 +1520,16 @@ export function useSession(deps: UseSessionDeps) {
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
           emitWebRtcDiagnostic('listener:connection-failed', undefined, { peer });
-        } else if (peer.connectionState === 'disconnected') {
+        } else if (state === 'disconnected') {
+          setSessionStatus('Reconnecting audio');
           void publishPeerRoomQuality('peer-disconnected', 'listener', peer, {
             peerId: from,
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
-        }
+        } else setSessionStatus('Connecting audio');
       };
+      if (peer.connectionState) peer.onconnectionstatechange = onConnectionChange;
+      else peer.oniceconnectionstatechange = onConnectionChange;
 
       phase = 'set-remote-description';
       await peer.setRemoteDescription(offer);
@@ -1880,7 +1917,7 @@ export function useSession(deps: UseSessionDeps) {
     const clean = sanitizeDisplayName(nextDisplayName);
     setDisplayName(clean);
     if (!isChosenDisplayName(clean)) {
-      setError('Choose a room name first.');
+      setError('Enter your name or nickname first.');
       return;
     }
 
@@ -1890,7 +1927,7 @@ export function useSession(deps: UseSessionDeps) {
     const socket = connectSocket();
     socket.request('room:rename', { displayName: clean }, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS }, (error, response) => {
       if (error || !response?.ok) {
-        setError(response?.error ?? 'Unable to update room name.');
+        setError(response?.error ?? 'Your nickname could not be updated. Try again.');
         return;
       }
       setDisplayName(response.displayName ?? clean);
@@ -2098,10 +2135,14 @@ export function useSession(deps: UseSessionDeps) {
     listenerPeerRef,
     hostPeersRef,
     localStreamRef,
+    previewSource,
     remoteAudioRef,
     lastPlayerStateEmitRef,
     // Functions
     connectSocket,
+    // Each direct preview is a new connection. Keep its permission scoped to
+    // signaling and separate from room entry, which may also need relay access.
+    preparePreviewPermissions: (signal: AbortSignal) => ensureProductHostRoomPermissions(signalUrl, undefined, { signal }),
     getSocket,
     requestOpenRooms,
     beginRoomCreation,

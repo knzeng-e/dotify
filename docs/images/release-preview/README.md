@@ -1,37 +1,47 @@
 # Lagon interface captures
 
-The root README and public project page use this gallery. It replaces the old
-README images; historical screenshots referenced by dated design/evidence
-documents are retained at their original paths.
+The root README and public project page use this gallery. Older screenshots
+linked from dated design and evidence documents remain at their original paths.
 
 ## What these images show
 
-These are browser captures of the application UI, not painted mockups. They use
-local, synthetic releases by **Mina**, generated cover artwork and six local
-browser sessions across three concurrently open rooms. Two rooms opt into
-Worldwide discovery; one opts into Nearby. Their connected counts are 2, 3 and 1,
-including hosts. The real local signaling server carries room/chat and presence
-flow. Before taking the room screenshots, the recipe waits for a live,
+These browser captures use synthetic releases by **Mina**, generated cover
+artwork and six local browser sessions across three concurrent rooms.
+Two rooms opt into Worldwide discovery and one opts into Nearby.
+Each host enables **Repeat this track** to keep the same song visible
+while the other sessions connect, even on slower machines.
+Their connected counts are 2, 3 and 1, including hosts. The local
+signaling server handles conversation and presence. Before taking the room screenshots, the recipe waits for a live,
 unmuted audio track on the guest and checks that both views still show
-*Riverlight*. The gallery illustrates a Web build under review. It does
+*Riverlight*. Two other contexts show a visitor browsing public invitations
+and a new artist inspecting their connected test wallet. The profile shows
+Mina’s name on the sleeve and leaves consent unchecked. The wallet fixture
+identifies the account as **Demo wallet**. Neither visitor joins a room.
+The gallery illustrates a Web build under review. It does
 not establish live attendance, payments, audibility or native Product support.
 
 No real wallet, participant, source key, external catalog, location service or
 upload is used. The displayed location is a browser-emulated test fix. The
 documentation server supplies synthetic registry reads for those three releases
 so discovery uses their covers through the normal metadata path. It rejects
-unknown reads and has no signer. The browser fixture answers only the Paseo
-chain ID request locally to exercise the currency label. It blocks all other
-external requests. No artist has announced a verified visit.
+unknown reads and has no signer. The browser fixture provides a Paseo chain
+ID, a fixed finalized block and empty event logs locally. The Studio capture
+waits for royalties and contributions to resolve before showing zero payments
+on the free demo release. External requests are blocked. No artist has
+announced a verified visit.
 
-| File                 | Surface                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `music-desktop.jpg`  | Catalog with three local demonstration releases.                                                             |
-| `rooms-desktop.jpg`  | Three parallel Nearby/Worldwide rooms with covers, orbiting presence and distinct real local session counts. |
-| `room-desktop.jpg`   | Guest's shared player and conversation.                                                                      |
-| `room-mobile.jpg`    | The same guest room at a 390 × 844 browser viewport.                                                         |
-| `artist-desktop.jpg` | Artist studio's Releases view.                                                                               |
-| `rights-desktop.jpg` | The same Free release in Rights & support. No change or payment was submitted.                                |
+| File                   | Surface                                                                                                      |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `music-desktop.jpg`    | Catalog with three local demonstration releases.                                                             |
+| `rooms-desktop.jpg`    | Three parallel Nearby/Worldwide rooms with covers, orbiting presence and distinct real local session counts. |
+| `room-desktop.jpg`     | Guest's shared player and conversation.                                                                      |
+| `room-mobile.jpg`      | The same guest room at a 390 × 844 browser viewport.                                                         |
+| `artist-desktop.jpg`   | Artist studio's Releases view.                                                                               |
+| `rights-desktop.jpg`   | The same Free release in Rights & support. No change or payment was submitted.                               |
+| `live-mobile.jpg`      | Two public invitations in Music. The visitor has yet to start a preview or enter a room.                     |
+| `edit-room-mobile.jpg` | The host editing room text independently of discovery.                                                       |
+| `studio-mobile.jpg`    | First artist profile with the duration of live previews visible before consent.                              |
+| `wallet-mobile.jpg`    | The same artist's connected test account and collection entry.                                               |
 
 `capture.json.source` identifies the committed checkout containing both the
 application and the capture recipe used to produce the gallery.
@@ -40,7 +50,7 @@ profile, time and browser.
 Artworks are served locally at their synthetic content-addressed paths; nothing
 is pinned to a public gateway. JPEG
 quality 85 keeps the gallery small; images have not been manually retouched.
-The mobile image is browser emulation, not a screenshot from a physical phone.
+The mobile images use a 390 × 844 browser viewport. Device acceptance is tracked separately.
 
 ## Reproduce
 

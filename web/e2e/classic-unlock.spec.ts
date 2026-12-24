@@ -174,18 +174,44 @@ test('Classic payment record remains visible when runtime read-back denies playa
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'You' }).first().click();
 
-  const supportedTracks = page.getByLabel('Unlocked tracks');
-  await expect(page.getByRole('heading', { name: 'Unlocked tracks' })).toBeVisible();
-  await expect(page.getByLabel('Music summary')).toContainText(/1\s*unlocked tracks/);
-  await expect(page.getByLabel('Music summary')).toContainText(/1\s*artists in your collection/);
+  const supportedTracks = page.getByLabel('Tracks you paid for');
+  await expect(page.getByRole('heading', { name: 'Tracks you paid for' })).toBeVisible();
+  await expect(page.getByLabel('Music summary').locator('span')).toHaveText([/^1\s*paid track$/, /^1\s*artist$/]);
   await expect(supportedTracks.getByText('Deterministic Classic Unlock')).toBeVisible();
   await expect(supportedTracks.getByText('Dotify Test Artist', { exact: true })).toBeVisible();
-  await expect(supportedTracks.getByText('Unlocked', { exact: true })).toBeVisible();
+  await expect(supportedTracks.getByText('Access not verified', { exact: true })).toBeVisible();
+  await expect(supportedTracks.getByText('Unlocked', { exact: true })).toHaveCount(0);
   await expect(supportedTracks.locator('code')).toHaveCount(0);
+  await expect(page.locator('.player-dock').getByRole('button', { name: 'Check access', exact: true })).toBeVisible();
+  await expect(page.locator('.player-dock').getByRole('button', { name: 'Unlock', exact: true })).toHaveCount(0);
+
+  const artist = page.getByLabel('Artists in your collection').getByRole('button', { name: /Dotify Test Artist/ });
+  await artist.click();
+  await expect(page.getByRole('heading', { name: 'Dotify Test Artist', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to collection' }).click();
+  await expect(artist).toBeFocused();
+  await supportedTracks.getByRole('button', { name: /Deterministic Classic Unlock/ }).click();
+  const options = page.getByRole('dialog', { name: 'Deterministic Classic Unlock' });
+  await expect(options).toContainText('Payment recorded · Access not verified');
+  await options.getByRole('button', { name: 'Open in player' }).click();
+  await expect(page.getByTestId('player-access-price')).toHaveText('Payment recorded');
+  await expect(page.getByRole('button', { name: 'Unlock listening' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check access again' }).click();
+  await expect(page.getByTestId('locked-player-state')).toContainText('Access still unverified. No new payment sent.');
+  await expect(page.getByTestId('full-playback-state')).toHaveCount(0);
+  expect((await readClassicUnlockState(page))?.paymentAttempts).toBe(1);
+  expect((await readClassicUnlockState(page))?.fullKeyRequests).toBe(0);
+
+  await page.getByRole('button', { name: 'You', exact: true }).first().click();
+  await expect(supportedTracks).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('dotify:e2e:change-account')));
+  await expect(page.locator('.status-pill.wallet-pill')).toContainText('E2E other account');
+  await expect(supportedTracks).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Your collection' })).toContainText('Tracks you pay for will appear here');
 });
 
 test.describe('mobile Classic support receipt states', () => {
-  test.use({ viewport: { width: 390, height: 844 }, isMobile: true });
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test('mobile receipt shows confirmed support facts', async ({ page }) => {
     await page.goto('/');
@@ -210,6 +236,15 @@ test.describe('mobile Classic support receipt states', () => {
     await expect(receipt).toContainText('Listening access not verified');
     await expect(receipt).toContainText('Protected audio stays closed');
     await expect(page.getByTestId('locked-player-state')).toContainText('Access needed to play');
+    await receipt.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+    const dock = page.locator('.player-dock');
+    const access = dock.getByRole('button', { name: 'Check access', exact: true });
+    await expect(access).toBeVisible();
+    await expect(dock.getByRole('button', { name: 'Play', exact: true })).toHaveCount(0);
+    await access.tap();
+    await expect(page.getByRole('button', { name: 'Check access again', exact: true })).toBeVisible();
+    expect((await readClassicUnlockState(page))?.paymentAttempts).toBe(1);
   });
 
   test('mobile Product funding failure stays plain and confirms that nothing was sent', async ({ page }) => {

@@ -1,5 +1,39 @@
 import { expect, test } from '@playwright/test';
 
+test('a focused song clears the mobile navigation and the mini-player that appears on return', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?e2eRoom=public&e2eCatalog=wide');
+  await page.getByRole('searchbox', { name: 'Find a track or artist' }).fill('selection');
+  const title = page.getByRole('button', { name: /^Open Session selection 1 by Dotify Room Host,/ });
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  const dock = page.locator('.player-dock');
+  await expect(title).toBeVisible();
+  // Leave room to position the row at the fold even if no live rooms exist.
+  await page.addStyleTag({ content: '.catalogue-section { margin-top: 240px; }' });
+  await page.evaluate(() => document.fonts.ready);
+  const bottom = () => title.evaluate(element => element.getBoundingClientRect().bottom);
+  const navTop = await nav.evaluate(element => element.getBoundingClientRect().top);
+
+  // Keyboard focus must reveal a title even when it is inside the viewport
+  // but covered by the bottom navigation.
+  await title.evaluate(element => window.scrollBy({ top: element.getBoundingClientRect().bottom - innerHeight + 12, behavior: 'instant' }));
+  expect(await bottom()).toBeGreaterThan(navTop);
+  await title.focus();
+  await expect.poll(bottom).toBeLessThan(navTop);
+
+  // Activate just above the nav. On return a previously absent mini-player
+  // occupies that space. Preserve focus and move only enough to clear it.
+  await title.evaluate((element, top) => window.scrollBy({ top: element.getBoundingClientRect().bottom - top + 10, behavior: 'instant' }), navTop);
+  await title.click();
+  await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+  await expect(title).toBeFocused();
+  await expect(dock).toBeVisible();
+  const dockTop = await dock.evaluate(element => element.getBoundingClientRect().top);
+  await expect.poll(bottom).toBeLessThan(dockTop);
+  expect(dockTop - (await bottom())).toBeLessThan(30);
+});
+
 for (const { width, reducedMotion } of [390, 1440].flatMap(width => (['reduce', 'no-preference'] as const).map(reducedMotion => ({ width, reducedMotion })))) {
   test(`catalog journey preserves search, row, grid and focus at ${width}px with ${reducedMotion}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });

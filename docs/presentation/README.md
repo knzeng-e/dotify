@@ -13,6 +13,13 @@ The PowerPoint notes include the sources for each slide. The PDFs show the
 slides alone and preserve the typography on computers without Helvetica Neue.
 Both editions show the actual English interface.
 
+This edition follows the interface prepared for the
+[0.1.108 delivery](../backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md).
+For the newer eighth note, Studio, wallet and player transitions, see the
+[interactive tour](https://knzeng-e.github.io/dotify-dashboard/#flow).
+The [release journal](https://knzeng-e.github.io/dotify-dashboard/#trust)
+records which versions a presenter can open on the Web and in Product.
+
 ## A short demo for two people
 
 1. On the first device, open the [Web app](https://muzinga.netlify.app), play a
@@ -31,9 +38,10 @@ the installed version.
 ## What the slides document
 
 The [two-listener walkthrough](../backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
-and [Studio and discovery gallery](../images/release-preview/README.md) show
-a local Web preview. The people, catalog and prices are examples. No purchase
-was made for the demonstration.
+documents the session used for these slides. The people, catalogue and prices
+are examples. No purchase was made for the demonstration. The
+[Studio and discovery gallery](../images/release-preview/README.md)
+tracks the latest candidate, so its controls can differ from the slides.
 
 Slide 9 separates the artist’s [solo and room listening on Product 0.1.94](../backlog/implementation/listening-and-publication-readiness.md#publication-and-storage-scope--2026-12-06)
 from the [full-length publication and catalog check after 0.1.107](../backlog/implementation/listening-coherence.md#what-failed-on-the-delivered-client).

@@ -63,7 +63,7 @@ export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoo
               </div>
             </div>
             <div className='options-terms'>
-              <strong>{terms.status === 'known' ? 'Solo listening · ' + terms.short : terms.description}</strong>
+              <strong>{terms.status === 'known' && !terms.paymentRecorded ? 'Solo listening · ' + terms.short : terms.description}</strong>
               <button type='button' className='options-about' onClick={onAbout}>
                 <Info size={16} aria-hidden='true' />
                 About this release

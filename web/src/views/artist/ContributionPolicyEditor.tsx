@@ -124,8 +124,8 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
     <section className='contribution-policy'>
       <div className='studio-section-head'>
         <div>
-          <h2>Give your support a destination</h2>
-          <p>Direct contributions to you, your collaborators or a cause you choose.</p>
+          <h2>Who receives gifts and tips?</h2>
+          <p>Keep your share or send part of it to collaborators or a cause you choose.</p>
         </div>
       </div>
       <label>
@@ -154,7 +154,7 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                 maxLength={280}
                 value={policy.description}
                 onChange={event => setPolicy({ ...policy, description: event.target.value })}
-                placeholder='For example: supporting the community music school'
+                placeholder='A local music school'
               />
             </label>
             {scope !== zeroHash && (
@@ -206,7 +206,11 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                 <input className='field' type='datetime-local' value={end} onChange={event => setEnd(event.target.value)} />
               </label>
             </div>
-            <p>Outside this period, your portion returns to you and host sharing stops.</p>
+            <p>
+              {scope === zeroHash
+                ? 'Outside this period, your share returns to you.'
+                : 'Outside this period, your portion returns to you and host sharing stops.'}
+            </p>
             {recipients.map((row, i) => (
               <div className='contribution-recipient-editor' key={i}>
                 <label>

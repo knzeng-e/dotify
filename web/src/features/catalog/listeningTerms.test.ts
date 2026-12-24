@@ -14,6 +14,19 @@ const terms = (track: Partial<CatalogTrack>, granted: boolean, current = true, g
   listeningTerms({ ...record, ...track }, { [record.id]: granted }, 'PAS', current, guest);
 
 describe('listening terms across Music and the artist profile', () => {
+  it('offers a check for a recorded Classic payment without promising access or asking to pay again', () => {
+    for (const guest of [false, true]) {
+      expect(listeningTerms(record, { [record.id]: false }, 'PAS', true, guest, true)).toMatchObject({
+        paymentRecorded: true,
+        canPlay: false,
+        short: 'Payment recorded',
+        description: 'Payment recorded · Access not verified'
+      });
+    }
+    expect(listeningTerms(record, {}, 'PAS', false, false, true)).toMatchObject({ paymentRecorded: true, canPlay: false, status: 'unconfirmed' });
+    expect(listeningTerms(record, { [record.id]: true }, 'PAS', true, false, true)).toMatchObject({ canPlay: true, short: 'Unlocked' });
+  });
+
   it('keeps a guest on inspection even if the same account could play solo', () => {
     expect(terms({}, true, true, true)).toMatchObject({ canPlay: false, description: 'Solo listening, 1.40 PAS' });
     expect(terms({ accessMode: 'free' }, true, true, true)).toMatchObject({ canPlay: false, short: 'Free' });

@@ -246,9 +246,9 @@ html[data-dotify-preview='lagon'] .catalogue-section .catalogue-details-trigger:
 }
 html[data-dotify-preview='lagon'] .listening-profile {
   justify-content: space-between;
-  padding-block: 1rem;
-  margin: 0;
-  border-block: 1px solid var(--line);
+  padding-top: 1rem;
+  margin: 1rem 0 0;
+  border-top: 1px solid var(--line);
   gap: 1rem;
 }
 html[data-dotify-preview='lagon'] .listening-profile form {

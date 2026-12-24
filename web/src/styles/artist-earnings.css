@@ -143,12 +143,27 @@
   border-bottom: 1px solid var(--line);
 }
 .earnings-detail-tabs button {
+  scroll-margin-block-start: 7rem;
   min-height: 48px;
   padding: 0.65rem 0;
   background: transparent;
   color: var(--muted);
   border-bottom: 2px solid transparent;
   font-size: var(--text-sm);
+}
+.earnings-totals .earnings-actions {
+  display: grid;
+  justify-items: start;
+  gap: 0.25rem;
+}
+.earnings-actions .text-action {
+  min-height: 44px;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  text-align: start;
+}
+.earnings-actions .text-action svg {
+  flex-shrink: 0;
 }
 .earnings-detail-tabs button[aria-selected='true'] {
   color: var(--ink);

@@ -8,6 +8,7 @@ import {
   buildReleaseTechnicalFacts,
   buildReleaseValueFlowRows,
   formatRoyaltyPercent,
+  listeningPriceDraft,
   artistStudioLocked,
   canReviewRelease,
   nextReleaseStep,
@@ -21,6 +22,19 @@ import {
   royaltySplitRemaining,
   royaltySplitTotal
 } from './releaseForm';
+
+describe('listening price while preparing or changing access', () => {
+  it('compares equivalent decimal prices exactly and disregards an unrelated paid draft', () => {
+    expect(listeningPriceDraft('classic', '4.210', 'PAS')).toEqual({ amount: 4210000000000000000n, error: '' });
+    expect(listeningPriceDraft('free', '4.21', 'PAS')).toEqual({ amount: null, error: '' });
+    expect(listeningPriceDraft('human-free', '', 'PAS')).toEqual({ amount: null, error: '' });
+  });
+  it.each(['', '0', '-1', '2e3', '0.0000000000000000001', '999999999999999999999'])('keeps %j out of a paid submission', value => {
+    const draft = listeningPriceDraft('classic', value, 'PAS');
+    expect(draft.amount).toBeNull();
+    expect(draft.error).toBeTruthy();
+  });
+});
 
 describe('release step machine', () => {
   it('advances through the steps and clamps at the end', () => {

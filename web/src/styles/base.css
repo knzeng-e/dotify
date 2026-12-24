@@ -11,6 +11,13 @@ html {
   scroll-behavior: smooth;
   scroll-padding-top: calc(var(--header-height) + 1.5rem);
 }
+/* Native focus and anchor navigation must clear the fixed controls too. */
+html:has(.bottom-nav) {
+  scroll-padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + 0.75rem);
+}
+html:has(.player-dock) {
+  scroll-padding-bottom: calc(var(--mobile-nav-height) + var(--safe-bottom) + var(--dock-height) + 0.75rem);
+}
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -201,7 +208,6 @@ code,
 .room-req-veto,
 .artist-text-button,
 .artist-entry-link,
-.wallet-details-link,
 .create-room-cancel {
   display: inline-flex;
   min-height: 2.875rem;
@@ -266,7 +272,6 @@ code,
 }
 .text-action,
 .artist-text-button,
-.wallet-details-link,
 .create-room-cancel {
   min-height: 2.75rem;
   background: transparent;
@@ -275,7 +280,6 @@ code,
 }
 .text-action:hover:not(:disabled),
 .artist-text-button:hover:not(:disabled),
-.wallet-details-link:hover:not(:disabled),
 .create-room-cancel:hover:not(:disabled) {
   color: var(--link-hover);
 }
@@ -433,8 +437,6 @@ select[aria-invalid='true']:focus {
 }
 .muted,
 .helper-text,
-.you-muted,
-.wallet-empty,
 .account-empty {
   color: var(--muted);
 }
@@ -580,7 +582,7 @@ select[aria-invalid='true']:focus {
   .live-dot,
   .brand-mark-core,
   .brand-mark-orbit ellipse,
-  .brand-mark-clef {
+  .brand-mark-note {
     stroke: CanvasText;
   }
 }
@@ -588,3 +590,28 @@ select[aria-invalid='true']:focus {
 .field {
   font-size: var(--text-base);
 }
+
+/* Keep native detail toggles consistent between the wallet and artist workspace. */
+:is(.wallet-technical-details, .artist-console .earnings-definition, .artist-console .studio-technical) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  list-style: none;
+  padding: .6875rem 0;
+  cursor: pointer;
+  font-weight: 700;
+}
+:is(.wallet-technical-details, .artist-console .earnings-definition, .artist-console .studio-technical) > summary::-webkit-details-marker { display: none; }
+:is(.wallet-technical-details, .artist-console .earnings-definition, .artist-console .studio-technical) > summary::after {
+  content: '';
+  width: .4rem;
+  height: .4rem;
+  flex: none;
+  margin-right: 1rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translateY(-.1rem);
+}
+:is(.wallet-technical-details, .artist-console .earnings-definition, .artist-console .studio-technical)[open] > summary::after { transform: rotate(225deg); }
+:is(.wallet-technical-details, .artist-console .earnings-definition, .artist-console .studio-technical)[open] > summary { color: var(--action); }

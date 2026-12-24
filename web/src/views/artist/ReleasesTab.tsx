@@ -1,8 +1,8 @@
-import { parseExactEvmAmount } from '../../features/runtime/nativePrice';
+import { ReleaseAccessEditor } from './ReleaseAccessEditor';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
-import { useEffect, useState, type FormEvent } from 'react';
-import { Library, Play, Power, PowerOff, Save, ShieldCheck, Pencil } from 'lucide-react';
+import { Fragment, useEffect, useState, useRef } from 'react';
+import { Library, Play, Power, PowerOff, ShieldCheck, Pencil } from 'lucide-react';
 import { RightsWorksheet } from './RightsWorksheet';
 import { ReleaseMetadataEditor } from '../../components/ReleaseMetadataEditor';
 import { CoverImage } from '../../components/CoverImage';
@@ -10,7 +10,7 @@ import { EndpointRow } from '../../shared/ui/EndpointRow';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
 import { formatWeiAsDot, shorten } from '../../shared/utils/format';
-import type { ReleaseEarnings } from '../../features/artist-studio/earnings';
+import type { EarningsHistoryState, ReleaseEarnings } from '../../features/artist-studio/earnings';
 import { runtimeAddressFromTrackId } from '../../features/catalog/trackModel';
 import { formatRoyaltyPercent } from '../../features/artist-studio/releaseForm';
 import type { AccessMode, CatalogTrack, PersonhoodLevel } from '../../shared/types';
@@ -28,8 +28,9 @@ type ReleasesTabProps = {
   checkReleaseUpdate?: (trackId: string) => (() => void) | null;
   nativePaymentSymbol: string;
   earnings: ReleaseEarnings[];
-  earningsKnown: boolean;
-  earningsStale: boolean;
+  historyStatus: EarningsHistoryState;
+  refreshing: boolean;
+  onRefreshEarnings: () => void;
   /** Into orbit (Constellation phase C): id of a release that just landed on
    * chain while the console was open; its card plays a one-shot arrival. */
   arrivedReleaseId?: string | null;
@@ -52,8 +53,9 @@ export function ReleasesTab({
   checkReleaseUpdate,
   nativePaymentSymbol,
   earnings,
-  earningsKnown,
-  earningsStale,
+  historyStatus,
+  refreshing,
+  onRefreshEarnings,
   arrivedReleaseId = null
 }: ReleasesTabProps) {
   const [search, setSearch] = useState('');
@@ -63,19 +65,35 @@ export function ReleasesTab({
   const selectedEarnings = earnings.find(row => row.track.id === selectedRelease?.id);
   const runtimeAddress = selectedRelease ? runtimeAddressFromTrackId(selectedRelease) : null;
   const selectedDomId = selectedRelease ? releaseDomId(selectedRelease.id) : 'empty';
-  const [draftAccessMode, setDraftAccessMode] = useState<AccessMode>(selectedRelease?.accessMode ?? 'human-free');
-  const [draftPriceDot, setDraftPriceDot] = useState(selectedRelease?.priceDot ?? '0');
-  const [draftPersonhoodLevel, setDraftPersonhoodLevel] = useState<PersonhoodLevel>(selectedRelease?.personhoodLevel ?? 'DIM1');
-
-  const currentMode = selectedRelease?.accessMode;
-  const currentPrice = selectedRelease?.priceDot;
-  const currentLevel = selectedRelease?.personhoodLevel;
+  const [compact, setCompact] = useState(() => matchMedia('(max-width: 700px)').matches);
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  const detail = useRef<HTMLElement>(null);
+  const focusRights = useRef(false);
   useEffect(() => {
-    if (!currentMode) return;
-    setDraftAccessMode(currentMode);
-    setDraftPriceDot(currentPrice ?? '0');
-    setDraftPersonhoodLevel(currentLevel ?? 'DIM1');
-  }, [selectedRelease?.id, currentMode, currentPrice, currentLevel]);
+    if (mode !== 'rights' || !focusRights.current) return;
+    focusRights.current = false;
+    const panel = detail.current;
+    if (!panel) return;
+    const field = panel.querySelector<HTMLSelectElement>('.release-access-editor select:enabled');
+    (field ?? panel).focus({ preventScroll: true });
+    (field ?? panel).scrollIntoView({ block: 'nearest' });
+  }, [mode]);
+  useEffect(() => {
+    const media = matchMedia('(max-width: 700px)');
+    const resize = () => setCompact(media.matches);
+    media.addEventListener('change', resize);
+    return () => media.removeEventListener('change', resize);
+  }, []);
+  useEffect(() => {
+    if (!compact || !selectedTab.current) return;
+    const button = selectedTab.current;
+    const rail = button.parentElement;
+    if (!rail) return;
+    // Scroll only the release strip. Switching a task must not move the page.
+    const card = button.getBoundingClientRect();
+    const bounds = rail.getBoundingClientRect();
+    if (card.left < bounds.left || card.right > bounds.right) rail.scrollLeft += card.left - bounds.left;
+  }, [compact, selectedRelease?.id, search]);
 
   const selectedReleaseActive = selectedRelease?.active !== false;
   const accessActionId = selectedRelease ? `${selectedRelease.id}:access` : '';
@@ -84,41 +102,20 @@ export function ReleasesTab({
   const isActiveBusy = releaseActionId === activeActionId;
   const retryUpdate = selectedRelease && checkReleaseUpdate?.(selectedRelease.id);
   const isBusy = Boolean(releaseActionId || retryUpdate);
-  let price = 0n;
-  let priceChanged = false;
-  if (draftAccessMode === 'classic') {
-    try {
-      price = parseExactEvmAmount(draftPriceDot);
-      priceChanged = price !== (selectedRelease?.pricePlanck ?? parseExactEvmAmount(currentPrice ?? '0'));
-    } catch {
-      // Invalid or rounded amounts cannot reach the wallet.
-    }
-  }
-  const validPrice = draftAccessMode !== 'classic' || price > 0n;
-  const hasPolicyChanges =
-    Boolean(selectedRelease) &&
-    (draftAccessMode !== selectedRelease.accessMode ||
-      (draftAccessMode === 'classic' && priceChanged) ||
-      (draftAccessMode === 'human-free' && draftPersonhoodLevel !== selectedRelease.personhoodLevel));
-  const canSavePolicy = Boolean(selectedRelease && selectedReleaseActive && validPrice && hasPolicyChanges && !isBusy);
-
-  function handleAccessSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!selectedRelease || !canSavePolicy) return;
-    onUpdateReleaseAccessMode(selectedRelease, draftAccessMode, draftPriceDot.trim() || '0', draftPersonhoodLevel);
-  }
 
   return (
     <section className='content-grid releases-grid release-console-grid' data-task={mode}>
       <aside className='doc-panel releases-panel release-list-panel'>
         {editing && <ReleaseMetadataEditor key={editing.id} track={editing} onClose={() => setEditing(null)} />}
-        <PanelTitle icon={Library} title='My releases' meta={`${artistTracks.length} releases`} />
-        <MusicSearchField label='Search releases' clearLabel='Clear release search' value={search} onChange={setSearch} />
+        <PanelTitle icon={Library} title='My releases' meta={artistTracks.length === 1 ? '1 release' : `${artistTracks.length} releases`} />
+        {(artistTracks.length > 1 || search) && (
+          <MusicSearchField label='Search releases' clearLabel='Clear release search' value={search} onChange={setSearch} />
+        )}
         <div
           className='release-tabs'
           role={visibleTracks.length ? 'tablist' : undefined}
           aria-label={visibleTracks.length ? 'Published releases' : undefined}
-          aria-orientation={visibleTracks.length ? 'vertical' : undefined}
+          aria-orientation={visibleTracks.length ? (compact ? 'horizontal' : 'vertical') : undefined}
         >
           {visibleTracks.length > 0 ? (
             visibleTracks.map(track => {
@@ -128,6 +125,7 @@ export function ReleasesTab({
               return (
                 <button
                   className='release-tab'
+                  ref={selected ? selectedTab : undefined}
                   type='button'
                   role='tab'
                   tabIndex={selected ? 0 : -1}
@@ -139,7 +137,8 @@ export function ReleasesTab({
                   key={track.id}
                   onClick={() => onSelectRelease(track.id)}
                   onKeyDown={event => {
-                    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+                    const forward = compact ? 'ArrowRight' : 'ArrowDown';
+                    if (![compact ? 'ArrowLeft' : 'ArrowUp', forward, 'Home', 'End'].includes(event.key)) return;
                     event.preventDefault();
                     const index = visibleTracks.findIndex(item => item.id === track.id);
                     const next =
@@ -147,7 +146,7 @@ export function ReleasesTab({
                         ? 0
                         : event.key === 'End'
                           ? visibleTracks.length - 1
-                          : (index + (event.key === 'ArrowDown' ? 1 : -1) + visibleTracks.length) % visibleTracks.length;
+                          : (index + (event.key === forward ? 1 : -1) + visibleTracks.length) % visibleTracks.length;
                     const destination = visibleTracks[next];
                     onSelectRelease(destination.id);
                     document.getElementById(`release-tab-${releaseDomId(destination.id)}`)?.focus();
@@ -156,7 +155,6 @@ export function ReleasesTab({
                   <CoverImage src={track.imageRef} alt='' fallbackLabel={track.title} />
                   <span className='release-tab-copy'>
                     <strong>{track.title}</strong>
-                    <small>{track.active === false ? 'Inactive' : 'Published'}</small>
                   </span>
                   <span className='release-tab-access'>
                     {track.active === false
@@ -181,7 +179,14 @@ export function ReleasesTab({
       </aside>
 
       {selectedRelease && (
-        <article className='doc-panel release-focus-panel' id='release-detail-panel' role='tabpanel' aria-labelledby={`release-tab-${selectedDomId}`}>
+        <article
+          ref={detail}
+          tabIndex={-1}
+          className='doc-panel release-focus-panel'
+          id='release-detail-panel'
+          role='tabpanel'
+          aria-labelledby={`release-tab-${selectedDomId}`}
+        >
           <div className='release-focus-hero'>
             <div className='release-focus-cover'>
               <CoverImage src={selectedRelease.imageRef} alt='' fallbackLabel={selectedRelease.title} />
@@ -204,7 +209,9 @@ export function ReleasesTab({
                   {selectedReleaseActive ? 'Active' : 'Inactive'}
                 </span>
               </div>
-              <p className='release-description'>{selectedRelease.description}</p>
+            </div>
+            {mode === 'releases' && selectedRelease.description && <p className='release-description'>{selectedRelease.description}</p>}
+            {mode === 'releases' && (
               <div className='release-actions release-primary-actions'>
                 <button className='secondary-action compact-action' type='button' onClick={() => setEditing(selectedRelease)} disabled={isBusy}>
                   <Pencil size={15} /> Edit details
@@ -218,24 +225,20 @@ export function ReleasesTab({
                   <Play size={15} fill='currentColor' />
                   Open track
                 </button>
-                {mode === 'rights' && (
+                {onManageRights && (
                   <button
                     className='secondary-action compact-action'
                     type='button'
-                    disabled={isBusy}
-                    onClick={() => onSetReleaseActive(selectedRelease, !selectedReleaseActive)}
+                    onClick={() => {
+                      focusRights.current = true;
+                      onManageRights();
+                    }}
                   >
-                    {selectedReleaseActive ? <PowerOff size={15} /> : <Power size={15} />}
-                    {isActiveBusy ? 'Updating' : selectedReleaseActive ? 'Deactivate' : 'Reactivate'}
-                  </button>
-                )}
-                {mode === 'releases' && onManageRights && (
-                  <button className='secondary-action compact-action' type='button' onClick={onManageRights}>
                     <ShieldCheck size={15} /> Manage rights
                   </button>
                 )}
               </div>
-            </div>
+            )}
           </div>
 
           {retryUpdate && (
@@ -246,93 +249,79 @@ export function ReleasesTab({
               </button>
             </div>
           )}
-          {mode === 'rights' && <RightsWorksheet key={selectedRelease.id} track={selectedRelease} />}
 
           {mode === 'releases' && (
             <div>
-              {earningsStale && (
+              {historyStatus === 'stale' && (
                 <p className='earnings-freshness' role='status'>
                   Update delayed. Showing the last complete reading.
                 </p>
               )}
-              <dl className='release-earnings-totals'>
-                <div>
-                  <dt>Generated</dt>
-                  <dd>{earningsKnown && selectedEarnings ? `${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}` : 'Unavailable'}</dd>
+              {selectedEarnings && (historyStatus === 'ready' || historyStatus === 'stale') ? (
+                <dl className='release-earnings-totals'>
+                  <div>
+                    <dt>Generated</dt>
+                    <dd>{`${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}`}</dd>
+                  </div>
+                  <div>
+                    <dt>Received by you</dt>
+                    <dd>{`${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}`}</dd>
+                  </div>
+                  <div>
+                    <dt>Payments</dt>
+                    <dd>{selectedEarnings.payments}</dd>
+                  </div>
+                </dl>
+              ) : (
+                <div className='release-earnings-status'>
+                  {historyStatus === 'loading' ? (
+                    <span role='status'>Checking earnings…</span>
+                  ) : (
+                    <>
+                      <span role='status'>Earnings for this release are unavailable.</span>
+                      <button type='button' className='text-action' onClick={onRefreshEarnings} disabled={refreshing}>
+                        {refreshing ? 'Checking…' : 'Refresh earnings'}
+                      </button>
+                    </>
+                  )}
                 </div>
-                <div>
-                  <dt>Received by you</dt>
-                  <dd>{earningsKnown && selectedEarnings ? `${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}` : 'Unavailable'}</dd>
-                </div>
-                <div>
-                  <dt>Payments</dt>
-                  <dd>{earningsKnown && selectedEarnings ? selectedEarnings.payments : 'Unavailable'}</dd>
-                </div>
-              </dl>
+              )}
             </div>
           )}
 
           {mode === 'rights' && (
-            <p className='release-split-note'>
-              Previous buyers keep access when you change these settings. Deactivating the release stops new listening access; reactivating it restores their
-              paid access.
-            </p>
-          )}
-
-          {mode === 'rights' && (
-            <form className='release-access-editor' onSubmit={handleAccessSubmit}>
-              <label className='release-editor-field'>
-                <span id='release-access-mode-label'>Access mode</span>
-                <select
-                  className='field'
-                  value={draftAccessMode}
-                  onChange={event => setDraftAccessMode(event.target.value as AccessMode)}
-                  disabled={!selectedReleaseActive || isBusy}
-                  aria-labelledby='release-access-mode-label'
-                  aria-describedby='release-access-mode-description'
-                >
-                  <option value='human-free'>Free with human verification</option>
-                  <option value='classic'>Paid listening access</option>
-                  <option value='subscription' disabled>
-                    Artist subscription · rehearsal only
-                  </option>
-                  <option value='free'>Free</option>
-                </select>
-                <small id='release-access-mode-description'>
-                  Anyone who can play this release can host it live. Guests need their own access to replay it alone.
-                </small>
-              </label>
-              <label className='release-editor-field'>
-                <span>Price {nativePaymentSymbol}</span>
-                <input
-                  className='field'
-                  type='number'
-                  min='0'
-                  step='any'
-                  value={draftAccessMode === 'classic' ? draftPriceDot : '0'}
-                  aria-invalid={!validPrice}
-                  onChange={event => setDraftPriceDot(event.target.value)}
-                  disabled={draftAccessMode !== 'classic' || !selectedReleaseActive || isBusy}
+            <Fragment key={selectedRelease.id}>
+              {selectedReleaseActive && (
+                <ReleaseAccessEditor
+                  key={JSON.stringify([
+                    selectedRelease.id,
+                    selectedRelease.accessMode,
+                    selectedRelease.priceDot,
+                    selectedRelease.pricePlanck?.toString(),
+                    selectedRelease.personhoodLevel
+                  ])}
+                  track={selectedRelease}
+                  symbol={nativePaymentSymbol}
+                  busy={isBusy}
+                  saving={isAccessBusy}
+                  onSave={onUpdateReleaseAccessMode}
                 />
-              </label>
-              <label className='release-editor-field'>
-                <span>Human verification level</span>
-                <select
-                  className='field'
-                  value={draftPersonhoodLevel}
-                  onChange={event => setDraftPersonhoodLevel(event.target.value as PersonhoodLevel)}
-                  disabled={draftAccessMode !== 'human-free' || !selectedReleaseActive || isBusy}
+              )}
+              <details className='release-availability' open={!selectedReleaseActive || undefined}>
+                <summary>{selectedReleaseActive ? 'Deactivate this release' : 'Reactivate this release'}</summary>
+                <p>Deactivating stops new listening access. Previous buyers regain access when you reactivate the release.</p>
+                <button
+                  className='secondary-action compact-action'
+                  type='button'
+                  disabled={isBusy}
+                  onClick={() => onSetReleaseActive(selectedRelease, !selectedReleaseActive)}
                 >
-                  <option value='DIM1'>Basic verification</option>
-                  <option value='DIM2'>Extended verification</option>
-                </select>
-              </label>
-              {!validPrice && <small role='status'>Enter a positive price in the network’s supported precision.</small>}
-              <button className='primary-action compact-action' type='submit' disabled={!canSavePolicy}>
-                <Save size={15} />
-                {isAccessBusy ? 'Saving' : 'Save access'}
-              </button>
-            </form>
+                  {selectedReleaseActive ? <PowerOff size={15} /> : <Power size={15} />}
+                  {isActiveBusy ? 'Updating…' : selectedReleaseActive ? 'Deactivate' : 'Reactivate'}
+                </button>
+              </details>
+              <RightsWorksheet track={selectedRelease} />
+            </Fragment>
           )}
 
           <details className='studio-technical'>
@@ -390,16 +379,14 @@ export function ReleasesTab({
           </details>
 
           {mode === 'rights' && (
-            <div className='release-splits'>
-              <strong>Payment splits</strong>
-              <p className='release-split-note'>
-                Existing releases keep their current payment split. Updating it requires a runtime method that is not exposed by the current contracts.
-              </p>
+            <details className='studio-technical release-splits'>
+              <summary>Listening payment split</summary>
+              <p className='release-split-note'>The shares you set at publication are fixed. Changing listening access keeps those shares in place.</p>
               {selectedRelease.royaltySplits.length > 0 ? (
                 selectedRelease.royaltySplits.map(split => (
                   <div className='release-split-row' key={`${selectedRelease.id}-${split.recipient}-${split.bps}`}>
                     <span>
-                      {split.label} / {formatRoyaltyPercent(split.bps)}
+                      {split.label} · {formatRoyaltyPercent(split.bps)}
                     </span>
                     <a className='verify-link' href={getBlockscoutAddressUrl(split.recipient)} target='_blank' rel='noreferrer'>
                       {shorten(split.recipient, 12)}
@@ -407,9 +394,9 @@ export function ReleasesTab({
                   </div>
                 ))
               ) : (
-                <span>No payment splits indexed yet.</span>
+                <span>The shares for this release are currently unavailable.</span>
               )}
-            </div>
+            </details>
           )}
         </article>
       )}

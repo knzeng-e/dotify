@@ -22,10 +22,11 @@
 @import './artist-earnings.css';
 @import './contributions.css';
 
-@import './artist-dashboard.css';
+@import './wallet.css';
 
 @import './about.css';
 
 @import './listening-motion.css';
+@import './track-swipe.css';
 
 @import './listening-focus.css';

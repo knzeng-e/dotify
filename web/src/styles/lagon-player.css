@@ -94,6 +94,25 @@ html[data-dotify-preview='lagon'] .player-dock .player-dock-cta {
 }
 
 /* The sleeve stays clear. Listening terms share the title's reading column. */
+.solo-player-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .55rem;
+}
+:is(.solo-player-caption, .solo-kicker) .sound-bars {
+  position: static;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  background: none;
+  opacity: 1;
+  gap: 2px;
+}
+:is(.solo-player-caption, .solo-kicker) .sound-bars i { background: var(--lagon-mint); }
+@media (prefers-reduced-motion: reduce) {
+  :is(.solo-player-caption, .solo-kicker) .sound-bars i { animation: none; }
+}
 .solo-kicker {
   display: inline-flex;
   align-items: center;

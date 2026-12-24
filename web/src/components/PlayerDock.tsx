@@ -3,6 +3,7 @@
 // draggable seek bar, and mute all act in place and never navigate. Only the
 // artwork/title and the explicit "Player" affordance open the full player view.
 
+import { useTrackSwipe } from '../features/player/useTrackSwipe';
 import { FavoriteButton } from '../features/catalog/Favorites';
 import { PlayerQueueDialog } from './PlayerQueueDialog';
 import { lagonEnabled } from '../app/lagon';
@@ -25,7 +26,7 @@ type PlayerDockProps = {
   mode: Mode;
   roomId: string;
   hostName: string;
-  locked: boolean;
+  accessAction: 'Check access' | 'Unlock' | null;
   listenerCount: number;
   listeners: ListenerRecord[];
   socketStatus: SocketStatus;
@@ -49,7 +50,7 @@ export function PlayerDock({
   mode,
   roomId,
   hostName,
-  locked,
+  accessAction,
   listenerCount,
   listeners,
   socketStatus,
@@ -63,6 +64,7 @@ export function PlayerDock({
   const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
   const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
   const artist = currentTrack?.artist;
+  const swipe = useTrackSwipe(playback, roomId, currentTrack);
   if (!title) return null;
 
   const { transport, status } = playback;
@@ -79,9 +81,13 @@ export function PlayerDock({
   const presence = roomPresencePreview(hostName, listeners, listenerCount);
 
   return (
-    <div className='player-dock' data-source={roomId ? mode : 'solo'}>
+    <div
+      className='player-dock'
+      data-source={roomId ? mode : 'solo'}
+      data-access-required={Boolean(accessAction && !playback.canUseTransport && !isBusy) || undefined}
+    >
       <div className='player-dock-inner'>
-        <div className='player-dock-track'>
+        <div className='player-dock-track' {...swipe.bind}>
           <button
             className='player-dock-art'
             type='button'
@@ -89,7 +95,7 @@ export function PlayerDock({
             aria-label={roomId && lagonEnabled ? 'Return to your room' : `Open ${title} in the player`}
             title={roomId && lagonEnabled ? 'Return to your room' : undefined}
           >
-            <CoverImage src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
+            <CoverImage draggable={false} src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
           </button>
           <button
             className='player-dock-meta'
@@ -121,6 +127,12 @@ export function PlayerDock({
               artist && <span className='player-dock-artist'>{artist}</span>
             )}
           </button>
+          {swipe.scene?.phase === 'pull' && (
+            <span className='dock-swipe-hint' aria-hidden='true'>
+              <CoverImage src={swipe.scene.to.imageRef} fallbackLabel={swipe.scene.to.title} loading='eager' sizes='44px' fetchPriority='low' />
+              {swipe.scene.direction === 'next' ? <SkipForward size={17} /> : <SkipBack size={17} />}
+            </span>
+          )}
           {lagonEnabled && favoriteTrack && <FavoriteButton track={favoriteTrack} compact />}
         </div>
 
@@ -233,13 +245,11 @@ export function PlayerDock({
         </div>
 
         <div className='player-dock-right'>
-          {locked ? (
-            <>
-              <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
-                <LockKeyhole size={15} />
-                Unlock
-              </button>
-            </>
+          {accessAction ? (
+            <button className='player-dock-cta' type='button' onClick={onOpenPlayer} aria-label={accessAction} title={accessAction}>
+              <LockKeyhole size={17} aria-hidden='true' />
+              <span>{accessAction}</span>
+            </button>
           ) : mode === 'listener' ? (
             <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
               <Maximize2 size={15} />

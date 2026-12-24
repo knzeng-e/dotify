@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { ChevronDown, Download, RefreshCw } from 'lucide-react';
 import { formatEther, zeroHash, type Address } from 'viem';
 import { useCatalogContext, useWalletContext } from '../../app/providers';
 import type { ContributionReceipt } from '../../features/donations/contributions';
@@ -73,17 +73,17 @@ export function ContributionLedger({
   return (
     <section className='contribution-history'>
       <div className='studio-section-head'>
-        <h2>{personal ? 'Your contributions and host tips' : 'Gifts & tips'}</h2>
+        <h2>{personal ? 'Your gifts & tips' : 'Gifts & tips'}</h2>
         <div>
           <button className='icon-action' title='Export contribution receipts' aria-label='Export contribution receipts' disabled={!known} onClick={download}>
             <Download size={18} />
           </button>
           <button className='icon-action' title='Refresh contributions' aria-label='Refresh contributions' disabled={busy} onClick={() => void refresh()}>
-            <RefreshCw size={18} />
+            <RefreshCw size={18} className={busy ? 'spin' : undefined} />
           </button>
         </div>
       </div>
-      {!compact && (
+      {!compact && (!personal || rows.length > 0) && (
         <dl className='contribution-totals'>
           {!personal && (
             <>
@@ -140,22 +140,33 @@ export function ContributionLedger({
           </ul>
         </details>
       )}
-      {updatedAt !== null && <p className='contribution-freshness'>Finalized contributions · checked {new Date(updatedAt).toLocaleTimeString()}</p>}
-      {history.coverage === 'verified-receipts' && (
-        <p className='contribution-freshness'>Includes verified Product receipts saved by Dotify. Earlier unsynced payments may be missing.</p>
-      )}
-      {error && <p role='status'>{error}</p>}
+      {error && <p role='status'>{known ? 'Update delayed. Showing the last confirmed receipts.' : 'We couldn’t load your receipts. Refresh to try again.'}</p>}
       {claimError && <p role='alert'>{claimError}</p>}
-      {!rows.length && (
-        <p>
-          {known ? 'No recorded contributions in the known artist runtimes. Earlier direct transfers are not included.' : 'Checking contribution receipts…'}
+      {!rows.length && !error && (
+        <p className='contribution-empty'>
+          {known
+            ? personal
+              ? 'Gifts you send and tips you give or receive as a host will appear here.'
+              : 'No gifts or tips recorded yet.'
+            : 'Checking receipts…'}
+        </p>
+      )}
+      {known && (
+        <p className='contribution-freshness'>
+          {updatedAt !== null && <>Checked {new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · </>}
+          {history.coverage === 'verified-receipts' ? 'Includes verified receipts saved by Dotify. Earlier unsynced payments may be missing. ' : ''}
+          Direct transfers are excluded.
         </p>
       )}
       {[...rows]
         .sort((a, b) => b.timestamp - a.timestamp)
         .map(row => {
           const track = catalog.catalogTracks.find(track => track.id.toLowerCase() === `${row.runtime}:${row.contentHash}`.toLowerCase());
-          const pending = row.shares.some(share => share.recipient.toLowerCase() === wallet.listenerEvmAddress!.toLowerCase() && !share.paid && !share.claimed);
+          const pending = row.shares.reduce(
+            (sum, share) =>
+              share.recipient.toLowerCase() === wallet.listenerEvmAddress!.toLowerCase() && !share.paid && !share.claimed ? sum + share.amount : sum,
+            0n
+          );
           return (
             <details className='contribution-entry' key={`${row.runtime}:${row.id}`}>
               <summary>
@@ -163,10 +174,16 @@ export function ContributionLedger({
                   {row.contentHash === zeroHash ? 'Gift to artist' : `Tip · ${track?.title || 'Release'}`}
                   {row.shares.every(share => share.recipient.toLowerCase() === row.sender.toLowerCase()) && <small>Contribution to yourself</small>}
                   <small>{new Date(row.timestamp).toLocaleString()}</small>
+                  {pending > 0n && (
+                    <small className='contribution-pending'>
+                      Your share · {formatEther(pending)} {symbol} to claim
+                    </small>
+                  )}
                 </span>
                 <strong>
                   {formatEther(row.amount)} {symbol}
                 </strong>
+                <ChevronDown size={16} aria-hidden='true' />
               </summary>
               <p>
                 From <code>{row.sender}</code>
@@ -201,9 +218,9 @@ export function ContributionLedger({
               <a href={getTransactionProofUrl(row.transactionHash, row.proofKind)} target='_blank' rel='noreferrer'>
                 View dated receipt
               </a>
-              {pending && (
-                <button className='secondary-action' disabled={claiming} onClick={() => void claim(row)}>
-                  Claim your contribution
+              {pending > 0n && (
+                <button type='button' className='secondary-action' disabled={claiming} onClick={() => void claim(row)}>
+                  Claim your share · {formatEther(pending)} {symbol}
                 </button>
               )}
             </details>

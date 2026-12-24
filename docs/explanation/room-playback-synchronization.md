@@ -42,6 +42,23 @@ Muting both element and tracks covers normal playback and Web Audio consumers.
 The host's existing capture backend, access checks, and source lifecycle remain
 responsible for obtaining and distributing authorized audio.
 
+## When a guest sees In sync
+
+The browser can announce a remote track as soon as it reads an offer.
+The guest stays on **Connecting audio** until the current peer both has a
+stream attached and reports a connected transport, in either order. Older
+WebViews that lack `connectionState` use the ICE state. A `remote-track`
+event alone leaves the ten-second timer running. A stalled connection can
+request one fresh offer within the same room. If that also times out, the
+guest can choose **Retry audio**. A disconnected peer loses its sync label.
+
+The `remote-audio-cued` event records readiness to play. Actual audio output
+also depends on incoming media, browser playback permission, the shared
+clock and the guest's pause choice. The [join regression](../../web/e2e/room-join.spec.ts)
+checks that the recovered peer receives audio packets. The
+[continuity check](../../web/e2e/room-continuity.spec.ts) measures the
+received signal across song changes.
+
 ## Host pause and source ownership
 
 The Web Audio graph also gates the local speaker. A shared playback gain before
