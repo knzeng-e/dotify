@@ -1,5 +1,18 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.109 room previews candidate
+
+This candidate packages [#561](https://github.com/knzeng-e/dotify/pull/561).
+It includes the Studio and wallet redesign, direct room editing, cover
+transitions and optional live previews in discoverable rooms. The Product
+bundle uses the standard frozen `product-cdm` DevNet profile.
+
+Follow the [room preview rollout](deployment-configuration.md#room-preview-candidate)
+for artist consent, signal-first delivery and physical-device checks. Retain
+[the verified 0.1.108 delivery](../backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md)
+as the client rollback reference. Update the delivery journal after verifying
+the served artifacts.
+
 ## Product 0.1.108 · Le fil candidate
 
 The manifest reserves **0.1.108** for the Web and Product client changes in
