@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildSessionLink, getInitialRoomCode, roomHostDisplayName, roomListenerSyncLabel, roomPresenceCount, roomPresencePreview } from './roomState';
+import {
+  buildSessionLink,
+  getInitialRoomCode,
+  listenerPeerState,
+  roomHostDisplayName,
+  roomListenerSyncLabel,
+  roomPresenceCount,
+  roomPresencePreview
+} from './roomState';
 
 describe('getInitialRoomCode', () => {
   it('reads and uppercases the preferred #/rooms/<id> form', () => {
@@ -77,6 +85,21 @@ describe('roomHostDisplayName', () => {
     expect(roomHostDisplayName('Host')).toBeNull();
     expect(roomHostDisplayName('')).toBeNull();
     expect(roomHostDisplayName(undefined)).toBeNull();
+  });
+});
+
+describe('listenerPeerState', () => {
+  it('keeps waiting for the whole connection even when a network route exists', () => {
+    expect(listenerPeerState({ connectionState: 'connecting', iceConnectionState: 'connected' })).toBe('connecting');
+    expect(listenerPeerState({ connectionState: 'failed', iceConnectionState: 'completed' })).toBe('failed');
+    expect(listenerPeerState({ connectionState: 'connected', iceConnectionState: 'completed' })).toBe('connected');
+  });
+
+  it('uses ICE when the WebView lacks connectionState', () => {
+    expect(listenerPeerState({ iceConnectionState: 'new' })).toBe('new');
+    expect(listenerPeerState({ iceConnectionState: 'checking' })).toBe('connecting');
+    expect(listenerPeerState({ iceConnectionState: 'completed' })).toBe('connected');
+    expect(listenerPeerState({ iceConnectionState: 'disconnected' })).toBe('disconnected');
   });
 });
 

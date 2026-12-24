@@ -349,6 +349,48 @@ async function blockFirstRemoteStreamAutoplay(context: BrowserContext) {
   });
 }
 
+test('a guest with a track but no network route stays connecting and recovers once', async ({ browser }) => {
+  // The first attempt deliberately consumes the real ten-second deadline.
+  test.setTimeout(45_000);
+  const hostContext = await browser.newContext();
+  const listenerContext = await browser.newContext();
+  try {
+    // Receive the real offer and ontrack, but give only the first peer no
+    // possible route. The ordinary retry must use the existing membership.
+    await listenerContext.addInitScript(() => {
+      let first = true;
+      const Peer = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Peer {
+        constructor(config?: RTCConfiguration) {
+          super(first ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : config);
+          first = false;
+          Reflect.set(window, '__receivedRoomAudio', async () => {
+            const stats = await this.getStats();
+            return Array.from(stats.values()).some(row => row.type === 'inbound-rtp' && row.kind === 'audio' && row.packetsReceived > 0);
+          });
+        }
+      };
+    });
+    const host = await hostContext.newPage();
+    const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { autoplay: true, sync: true });
+    const guest = await joinAsListener(listenerContext, roomId, { displayName: 'River' });
+    const status = guest.getByTestId('room-listener-sync');
+    await expect.poll(async () => (await readRoomQuality(guest))?.events.some(event => event.phase === 'remote-track')).toBe(true);
+    await expect(status).toHaveText('Connecting audio');
+    expect((await readRoomQuality(guest))?.latestRemoteAudioMs).toBeNull();
+    await expect(status).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest);
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__receivedRoomAudio')())).toBe(true);
+    const quality = await readRoomQuality(guest);
+    expect(quality?.events.filter(event => event.phase === 'retry-requested')).toHaveLength(1);
+    expect(quality?.events.filter(event => event.phase === 'room-joined')).toHaveLength(1);
+    expect((await readRoomJoinState(host))?.offers).toBe(2);
+    expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+  } finally {
+    await Promise.all([hostContext.close(), listenerContext.close()]);
+  }
+});
+
 test('public room: listener joins via link, hears full playback, no wallet, no content key', async ({ browser }) => {
   const hostContext = await browser.newContext();
   const listenerContext = await browser.newContext();

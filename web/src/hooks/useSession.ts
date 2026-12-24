@@ -17,7 +17,7 @@ import {
   roomJoinE2eOfferSnapshot,
   shouldUseRoomJoinE2eSyntheticCapture
 } from '../e2e/roomJoinMock';
-import { buildSessionLink, getInitialRoomCode, roomHostDisplayName } from '../features/rooms/roomState';
+import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
   summarizeRoomPeerStats,
@@ -35,7 +35,7 @@ import { RoomCreationController } from '../features/rooms/roomCreation';
 import { queuePendingIce } from '../features/rooms/pendingIce';
 import { registerHostAudioOutput, releaseHostAudioOutput, resumeHostAudioOutput, syncHostAudioOutput } from '../features/player/hostAudioOutput';
 import { CHAT_CLIENT_LIMIT, CHAT_TEXT_MAX_LENGTH, REQUEST_QUEUE_CLIENT_LIMIT, REQUEST_TEXT_MAX_LENGTH, ROOM_LINEUP_CLIENT_LIMIT } from '../shared/social';
-import { normalizeRoomCode, normalizeRooms, peerStatusLabel, getPeerStatus } from '../shared/utils/format';
+import { normalizeRoomCode, normalizeRooms, getPeerStatus } from '../shared/utils/format';
 import { getTurnIceServers, hasTurnIceServer } from '../services/turn';
 import type {
   CapturableMediaElement,
@@ -559,7 +559,12 @@ export function useSession(deps: UseSessionDeps) {
 
   function cueRemotePlayback(status = 'Live') {
     const remoteAudio = remoteAudioRef.current;
-    if (!remoteAudio?.srcObject) return;
+    const peer = listenerPeerRef.current;
+    // A track can arrive with the offer before either browser has found a
+    // route. Keep the connection timer armed until both signals are present.
+    if (!remoteAudio?.srcObject || !peer || listenerPeerState(peer) !== 'connected') return;
+    clearListenerConnectionTimer();
+    listenerAudioRetryCountRef.current = 0;
     setRemoteReady(true);
     setRemoteStreamVersion(version => version + 1);
     setSessionStatus(status);
@@ -1296,7 +1301,7 @@ export function useSession(deps: UseSessionDeps) {
     listenerConnectionTimerRef.current = window.setTimeout(() => {
       listenerConnectionTimerRef.current = null;
       const peer = listenerPeerRef.current;
-      if (peer?.connectionState === 'connected' || remoteAudioRef.current?.srcObject) return;
+      if (peer && listenerPeerState(peer) === 'connected' && remoteAudioRef.current?.srcObject) return;
 
       if (listenerAudioRetryCountRef.current < WEBRTC_AUTOMATIC_RETRIES && roomIdRef.current && socketRef.current?.connected) {
         listenerAudioRetryCountRef.current += 1;
@@ -1465,10 +1470,10 @@ export function useSession(deps: UseSessionDeps) {
       listenerPeerRef.current = peer;
 
       peer.ontrack = event => {
+        if (!peer || listenerPeerRef.current !== peer) return;
         const [stream] = event.streams;
         if (remoteAudioRef.current && stream) {
           remoteAudioRef.current.srcObject = stream;
-          clearListenerConnectionTimer();
           publishRoomQuality('remote-track', 'listener', {
             peerId: from,
             elapsedMs: elapsedSince(listenerJoinStartedAtRef.current)
@@ -1492,20 +1497,22 @@ export function useSession(deps: UseSessionDeps) {
           peer
         });
       };
-      peer.onconnectionstatechange = () => {
-        if (!peer) return;
-        const status = getPeerStatus(peer.connectionState);
-        setSessionStatus(status === 'connected' ? 'Live' : peerStatusLabel(status));
-        if (status === 'connected') {
-          clearListenerConnectionTimer();
-          listenerAudioRetryCountRef.current = 0;
+      const onConnectionChange = () => {
+        if (!peer || listenerPeerRef.current !== peer) return;
+        const state = listenerPeerState(peer);
+        if (state === 'connected') {
+          cueRemotePlayback();
           setError(null);
           socketRef.current?.emit('peer:connected', { targetId: from });
           void publishPeerRoomQuality('peer-connected', 'listener', peer, {
             peerId: from,
             elapsedMs: elapsedSince(listenerJoinStartedAtRef.current)
           });
-        } else if (peer.connectionState === 'failed') {
+          return;
+        }
+        setRemoteReady(false);
+        if (state === 'failed') {
+          setSessionStatus('Audio connection failed');
           clearListenerConnectionTimer();
           setError(webRtcConnectionFailureMessage(turnRelayAvailableRef.current));
           void publishPeerRoomQuality('peer-failed', 'listener', peer, {
@@ -1513,13 +1520,16 @@ export function useSession(deps: UseSessionDeps) {
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
           emitWebRtcDiagnostic('listener:connection-failed', undefined, { peer });
-        } else if (peer.connectionState === 'disconnected') {
+        } else if (state === 'disconnected') {
+          setSessionStatus('Reconnecting audio');
           void publishPeerRoomQuality('peer-disconnected', 'listener', peer, {
             peerId: from,
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
-        }
+        } else setSessionStatus('Connecting audio');
       };
+      if (peer.connectionState) peer.onconnectionstatechange = onConnectionChange;
+      else peer.oniceconnectionstatechange = onConnectionChange;
 
       phase = 'set-remote-description';
       await peer.setRemoteDescription(offer);
