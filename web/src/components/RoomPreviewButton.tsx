@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LoaderCircle, Volume2, VolumeX } from 'lucide-react';
 import { PREVIEW_MS } from '../../shared/room-preview.mjs';
 import { useCatalogContext, usePlaybackContext, useSessionContext } from '../app/providers';
 import { listenToPreview, type PreviewResult } from '../features/rooms/listenToPreview';
+import { listeningViewportBottom } from '../shared/ui/listeningViewport';
 
 const feedback = {
   'audio-denied': { title: 'Preview permission needed', message: 'Allow live audio in the Polkadot app, then tap Preview again.' },
@@ -29,11 +30,21 @@ export function RoomPreviewButton({ roomId, previewId, offscreen, pauseSlides }:
   const [issue, setIssue] = useState<Exclude<PreviewResult, 'ended'> | null>(null);
   const [phase, setPhase] = useState<'idle' | 'connecting' | 'playing'>('idle');
   const button = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
   const stop = useRef<((resume: boolean) => void) | null>(null);
   useEffect(() => () => stop.current?.(false), [roomId, previewId]);
   useEffect(() => {
     if (offscreen) stop.current?.(true);
   }, [offscreen]);
+  useLayoutEffect(() => {
+    if (!issue || !button.current || !status.current) return;
+    // A Host answer can arrive after the visitor has scrolled past the room.
+    const anchor = button.current.getBoundingClientRect();
+    const page = getComputedStyle(document.documentElement);
+    if (anchor.bottom <= (Number.parseFloat(page.scrollPaddingTop) || 0) || anchor.top >= innerHeight) return;
+    const hidden = status.current.getBoundingClientRect().bottom - listeningViewportBottom();
+    if (hidden > 0) window.scrollBy({ top: Math.ceil(hidden), behavior: 'instant' });
+  }, [issue]);
 
   function toggle() {
     if (stop.current) return stop.current(true);
@@ -112,7 +123,7 @@ export function RoomPreviewButton({ roomId, previewId, offscreen, pauseSlides }:
         {phase === 'playing' ? 'Stop preview' : phase === 'connecting' ? 'Connecting' : `Preview · ${seconds}s`}
         {phase === 'playing' && <span aria-hidden='true' style={{ animationDuration: PREVIEW_MS + 'ms' }} />}
       </button>
-      <span role='status' aria-atomic='true' className={issue ? 'room-preview-feedback' : 'sr-only'}>
+      <span ref={status} role='status' aria-atomic='true' className={issue ? 'room-preview-feedback' : 'sr-only'}>
         {issue && (
           <>
             <strong>{feedback[issue].title}</strong> {feedback[issue].message}

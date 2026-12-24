@@ -746,6 +746,8 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await expect(hero.locator('.room-sequence [data-state=current]')).toHaveCount(1);
     await host.setViewportSize({ width: 320, height: 800 });
     await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 320);
+    const trackLabel = hero.locator('.lagon-now strong');
+    expect(await trackLabel.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
     await host.screenshot({ path: info.outputPath('switch.png') });
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Stay in room' }).click();
@@ -765,6 +767,7 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.getByRole('button', { name: 'Stay in room' }).click();
     await expect(hero.getByRole('button', { name: 'Next room' })).toHaveCount(0);
     await expect(invitation).toHaveText('Lagoon');
+    expect(await trackLabel.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
     await expect(strip.getByRole('button', { name: /Lagoon/ })).toHaveCount(0);
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Close and join' }).click();
@@ -914,7 +917,7 @@ test('a preview pauses a solo track, restores the same source and never follows 
 
 test('a fresh Product visitor can deny, cancel and retry live preview permissions before any connection', async ({ browser }, info) => {
   const left = await browser.newContext();
-  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const right = await browser.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true });
   try {
     const host = await openPreviewHost(left);
     await host.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
@@ -935,15 +938,26 @@ test('a fresh Product visitor can deny, cancel and retry live preview permission
     const preview = guest.getByRole('button', { name: 'Preview room audio' });
     const requests = () => guest.evaluate(() => window.identityFixture.roomRequests);
     await expect(preview).toBeVisible();
+    // A rejection still needs to be readable when Preview is just above the fixed player.
+    const enlarged = await guest.addStyleTag({ content: 'html { font-size: 125% !important }' });
+    await guest.evaluate(() => document.fonts.ready);
+    expect(await guest.locator('.lagon-now strong').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
+    await preview.evaluate(el => {
+      const dock = document.querySelector('.player-dock')!.getBoundingClientRect();
+      window.scrollBy({ top: el.getBoundingClientRect().bottom - dock.top + 8, behavior: 'instant' });
+    });
     expect(await requests()).toEqual([]);
     await preview.tap();
     await expect.poll(requests).toEqual(['WebRtc']);
     const feedback = guest.locator('.lagon-invite').getByRole('status');
     await expect(feedback).toContainText('Allow live audio');
+    expect(await feedback.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector('.player-dock')!.getBoundingClientRect().top)).toBe(true);
     await expect(solo).toHaveJSProperty('paused', false);
     await expect(solo).toHaveJSProperty('currentSrc', song);
     await expect(guest.getByRole('button', { name: 'Join the room' })).toBeEnabled();
     await guest.screenshot({ path: info.outputPath('preview-audio-denied.png') });
+    await enlarged.evaluate(el => el.remove());
+    await guest.setViewportSize({ width: 390, height: 844 });
 
     await guest.evaluate(() => (window.identityFixture.roomPermission = 'deny-remote'));
     await preview.tap();

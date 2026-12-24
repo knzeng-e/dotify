@@ -411,6 +411,7 @@ html[data-dotify-preview='lagon'] .home-room-join {
 }
 .room-slides button:is(:hover, :focus-visible) { background: #ffffff24; color: var(--lagon-mint); }
 @media (max-width: 768px) {
+  .lagon-hero[data-featured='true'] { container: room-invite / inline-size; }
   .listen-home-focused > .lagon-hero[data-slides='true']:not([data-listening='true']) {
     padding: 1.625rem 1rem 1.125rem;
     gap: 4.25rem;
@@ -456,8 +457,19 @@ html[data-dotify-preview='lagon'] .home-room-join {
   .lagon-hero .lagon-kicker { flex-wrap: wrap; gap: .375rem; }
   .lagon-hero .lagon-current h1 { font-size: 1.875rem; }
 }
+/* Move the controls above the cover when enlarged type would leave only a few letters. */
+@container room-invite (width < 17rem) {
+  .lagon-hero .lagon-choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: .75rem;
+  }
+  .lagon-choice :is(.lagon-all, .room-slides) { position: static; grid-row: 1; justify-self: end; }
+  .lagon-hero[data-featured='true'] .lagon-choice .lagon-now { grid-row: 2; justify-self: start; max-width: 100%; }
+  .lagon-choice .lagon-lead { grid-row: 3; }
+}
 @media (max-width: 374px) {
-  .lagon-hero[data-slides='true'][data-listening='false'] .lagon-now img { display: none; }
   .lagon-hero .lagon-invite { gap: .375rem; }
   .lagon-hero .lagon-invite .primary-action { padding-inline: .75rem; }
   .lagon-invite .join-by-link { gap: .375rem; }

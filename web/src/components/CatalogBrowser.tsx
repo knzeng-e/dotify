@@ -3,6 +3,7 @@ import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { lagonEnabled } from '../app/lagon';
 import { useFavorites } from '../features/catalog/Favorites';
 import { MusicSearchField } from '../shared/ui/MusicSearchField';
+import { listeningViewportBottom } from '../shared/ui/listeningViewport';
 import { searchCatalog } from '../features/catalog/searchCatalog';
 import { ArrowLeft, ArrowRight, ChevronRight, Ellipsis, GalleryHorizontal, Info, LayoutGrid, Library, Search } from 'lucide-react';
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react';
@@ -121,8 +122,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
         // The mini-player may have appeared since departure. Respect the same
         // bottom inset as keyboard navigation without moving the shelf sideways.
         const rect = target.getBoundingClientRect();
-        const inset = Number.parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0;
-        const visibleTop = Math.min(viewportTop, Math.max(0, innerHeight - inset - rect.height));
+        const visibleTop = Math.min(viewportTop, Math.max(0, listeningViewportBottom() - rect.height));
         window.scrollTo({ top: window.scrollY + rect.top - visibleTop, behavior: 'instant' });
       };
       restore();
