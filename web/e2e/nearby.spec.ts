@@ -569,6 +569,8 @@ test('Lagon shows the only Worldwide invitation once and joins without opening t
     await editVisibility(host, 'Everyone', 'Soleil de minuit');
     await expect(hero.locator('h1')).toHaveText('Soleil de minuit');
     await guest.getByRole('dialog', { name: 'Le fil' }).getByRole('button', { name: 'Back' }).click();
+    // The invitation replaced the artwork. Return to its title without joining the room.
+    await expect(hero.getByRole('heading', { name: 'Soleil de minuit' })).toBeFocused();
     await expect(card).toBeVisible();
     await expect(card).toHaveAccessibleDescription('Soleil de minuit');
     await expect(live).toContainText('Radar host');

@@ -289,7 +289,8 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                       aria-label={`Options for ${title}`}
                       title={`Options for ${title}`}
                       data-catalog-target={`options:${track.id}`}
-                      onClick={() => {
+                      onClick={event => {
+                        event.currentTarget.focus({ preventScroll: true });
                         rememberTarget(`options:${track.id}`);
                         onOptions(track);
                       }}

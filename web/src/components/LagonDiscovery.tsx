@@ -58,6 +58,7 @@ function CurrentListening({ room, onResume }: { room: CurrentRoom; onResume: () 
 
 export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, onJoinRoom, onStartRoom, joining }: DiscoveryProps) {
   const section = useRef<HTMLElement>(null);
+  const invitationTitle = useRef<HTMLHeadingElement>(null);
   const slides = useRoomSlides(rooms, section, joining);
   const { featured } = slides;
   const canvas = !featured && !current;
@@ -119,7 +120,12 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
               {featured ? (current ? 'Another room' : 'Live room') : 'Discover'}
               {featured?.scopeLabel && <span>· {featured.scopeLabel}</span>}
             </span>
-            <Heading aria-live={slides.multiple && (slides.paused || slides.reduced) ? 'polite' : 'off'} id={current ? 'invitation-title' : 'now-title'}>
+            <Heading
+              ref={invitationTitle}
+              tabIndex={featured ? -1 : undefined}
+              aria-live={slides.multiple && (slides.paused || slides.reduced) ? 'polite' : 'off'}
+              id={current ? 'invitation-title' : 'now-title'}
+            >
               {featured ? (
                 <RoomTitle name={featured.name} />
               ) : (
@@ -187,7 +193,7 @@ export function LagonDiscovery({ rooms, current, onBrowseRooms, onJoinByLink, on
           )}
         </div>
       )}
-      <ListeningCanvas visible={canvas} />
+      <ListeningCanvas visible={canvas} invitationTitle={invitationTitle} />
     </section>
   );
 }

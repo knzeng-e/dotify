@@ -9,6 +9,8 @@ type DialogProps = {
   dataAttributes?: Record<string, string | number | boolean | undefined>;
   describedBy?: string;
   dismissible?: boolean;
+  /** A stable destination when a live update removes the opening control. */
+  fallbackFocus?: RefObject<HTMLElement>;
   historyDismiss?: boolean;
   labelledBy: string;
   initialFocus?: 'dialog' | 'first' | RefObject<HTMLElement>;
@@ -34,6 +36,7 @@ export function Dialog({
   dataAttributes,
   describedBy,
   dismissible = true,
+  fallbackFocus,
   historyDismiss = false,
   labelledBy,
   initialFocus = 'first',
@@ -126,9 +129,10 @@ export function Dialog({
       } else {
         appRoot?.setAttribute('aria-hidden', previousAriaHidden);
       }
-      previousActive?.focus({ preventScroll: true });
+      const target = previousActive?.isConnected ? previousActive : fallbackFocus?.current;
+      target?.focus({ preventScroll: true });
     };
-  }, [open, dismissible, initialFocus]);
+  }, [open, dismissible, initialFocus, fallbackFocus]);
 
   const modal = (
     <div
