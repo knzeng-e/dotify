@@ -345,6 +345,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
   .room-header .room-exit-trigger { margin-inline: .375rem; }
   .room-chat-panel .room-chat-messages { padding-block: .375rem; }
   .room-chat-empty { margin: auto; text-align: center; }
+  .room-chat-empty > svg { margin-inline: auto; }
   .room-chat-messages:has(.room-chat-empty) { margin: auto; }
 }
 
