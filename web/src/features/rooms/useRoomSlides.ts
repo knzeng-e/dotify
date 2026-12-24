@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject, type PointerEvent, type TouchEvent } from 'react';
 import type { LiveRoom } from './roomDiscoveryPresentation';
+import { revealAbovePlayer } from '../../shared/ui/listeningViewport';
 
 export const ROOM_SLIDE_MS = 8500;
 
@@ -91,7 +92,16 @@ export function useRoomSlides(rooms: LiveRoom[], section: RefObject<HTMLElement>
         if (featured && e.target instanceof Element && !e.target.closest('[data-rotation]')) pause(true);
       },
       onFocusCapture: (e: React.FocusEvent) => {
-        if (featured && (e.target.matches(':focus-visible') || !e.target.closest('[data-rotation]'))) pause(true);
+        const target = e.target;
+        const keyboard = target.matches(':focus-visible');
+        if (featured && (keyboard || !target.closest('[data-rotation]'))) pause(true);
+        // Native Tab scrolling can leave the focused action behind the dock.
+        // Let it finish first, and never follow a focus that moved elsewhere.
+        if (keyboard && target instanceof HTMLButtonElement) {
+          requestAnimationFrame(() => {
+            if (document.activeElement === target) revealAbovePlayer(target);
+          });
+        }
       },
       onTouchStart: (e: TouchEvent) => {
         touch.current = multiple && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, roomId: featured.roomId } : null;

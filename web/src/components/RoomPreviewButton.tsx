@@ -3,7 +3,7 @@ import { LoaderCircle, Volume2, VolumeX } from 'lucide-react';
 import { PREVIEW_MS } from '../../shared/room-preview.mjs';
 import { useCatalogContext, usePlaybackContext, useSessionContext } from '../app/providers';
 import { listenToPreview, type PreviewResult } from '../features/rooms/listenToPreview';
-import { listeningViewportBottom } from '../shared/ui/listeningViewport';
+import { revealAbovePlayer } from '../shared/ui/listeningViewport';
 
 const feedback = {
   'audio-denied': { title: 'Preview permission needed', message: 'Allow live audio in the Polkadot app, then tap Preview again.' },
@@ -42,8 +42,7 @@ export function RoomPreviewButton({ roomId, previewId, offscreen, pauseSlides }:
     const anchor = button.current.getBoundingClientRect();
     const page = getComputedStyle(document.documentElement);
     if (anchor.bottom <= (Number.parseFloat(page.scrollPaddingTop) || 0) || anchor.top >= innerHeight) return;
-    const hidden = status.current.getBoundingClientRect().bottom - listeningViewportBottom();
-    if (hidden > 0) window.scrollBy({ top: Math.ceil(hidden), behavior: 'instant' });
+    revealAbovePlayer(status.current);
   }, [issue]);
 
   function toggle() {

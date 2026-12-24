@@ -7,3 +7,8 @@ export function listeningViewportBottom() {
   const bottom = innerHeight - padding;
   return bounds?.height ? Math.min(bottom, bounds.top - 12) : bottom;
 }
+
+export function revealAbovePlayer(element: Element) {
+  const hidden = element.getBoundingClientRect().bottom - listeningViewportBottom();
+  if (hidden > 0) window.scrollBy({ top: Math.ceil(hidden), behavior: 'instant' });
+}

@@ -753,14 +753,41 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await expect(hero.getByRole('button', { name: 'Pause slideshow' })).toHaveCount(0);
     await expect(progress).toHaveCount(0);
     await expect(hero.locator('.room-sequence [data-state=current]')).toHaveCount(1);
+    // A viewport update can precede the first layout with the new media
+    // queries. Check the rendered title and its actual control, including
+    // when a single remaining invitation replaces the slideshow.
+    const expectTrackSpace = async (control: Locator) => {
+      const label = hero.locator('.lagon-now strong');
+      await expect(label).toHaveText(title);
+      await expect(control).toBeVisible();
+      await expect.poll(() => label.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
+      const music = await hero.locator('.lagon-now').boundingBox();
+      const buttons = await control.boundingBox();
+      if (!music || !buttons) throw new Error('The invitation must show both the track and its controls.');
+      expect(music.y >= buttons.y + buttons.height || music.x + music.width <= buttons.x).toBe(true);
+    };
+    const navigation = hero.getByRole('group', { name: 'Live room slideshow' });
+    const largeType = await host.addStyleTag({ content: 'html { font-size: 125% !important; }' });
+    await host.setViewportSize({ width: 961, height: 800 });
+    await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 961);
+    await expectTrackSpace(navigation);
     await host.setViewportSize({ width: 320, height: 800 });
     await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 320);
+    await expectTrackSpace(navigation);
+    const switchRooms = hero.getByRole('button', { name: 'Switch rooms' });
+    await navigation.getByRole('button', { name: 'Next room' }).focus();
+    await host.keyboard.press('Tab');
+    await expect(switchRooms).toBeFocused();
+    await expect
+      .poll(() => switchRooms.evaluate(el => document.querySelector('.player-dock')!.getBoundingClientRect().top - el.getBoundingClientRect().bottom))
+      .toBeGreaterThanOrEqual(0);
+    await largeType.evaluate(el => el.remove());
     await expect(host.getByRole('button', { name: 'Dismiss Room updated' })).toHaveCount(0);
-    const trackLabel = hero.locator('.lagon-now strong');
-    expect(await trackLabel.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
+    await expectTrackSpace(navigation);
     await host.screenshot({ path: info.outputPath('switch.png') });
-    await hero.getByRole('button', { name: 'Switch rooms' }).click();
+    await host.keyboard.press('Enter');
     await host.getByRole('button', { name: 'Stay in room' }).click();
+    await expect(switchRooms).toBeFocused();
     const resume = host.getByRole('button', { name: 'Resume room view' });
     await expect(resume).toBeVisible();
     await resume.click();
@@ -777,7 +804,7 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.getByRole('button', { name: 'Stay in room' }).click();
     await expect(hero.getByRole('button', { name: 'Next room' })).toHaveCount(0);
     await expect(invitation).toHaveText('Lagoon');
-    expect(await trackLabel.evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
+    await expectTrackSpace(hero.getByRole('button', { name: 'All rooms' }));
     await expect(strip.getByRole('button', { name: /Lagoon/ })).toHaveCount(0);
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Close and join' }).click();

@@ -318,7 +318,10 @@ html[data-dotify-preview='lagon'] .home-room-join {
 }
 .lagon-hero[data-listening='true'] .lagon-choice {
   isolation: isolate;
-  display: grid;
+  display: flex;
+  flex-flow: row-reverse wrap;
+  align-items: center;
+  justify-content: flex-end;
   min-width: 0;
   position: relative;
   background: #080e19e6;
@@ -327,16 +330,22 @@ html[data-dotify-preview='lagon'] .home-room-join {
   gap: .625rem;
 }
 .lagon-hero[data-listening='true'] .lagon-glow { display: none; }
+/* Let the actual controls share a line with the music when both fit.
+   The title keeps room for the cover and its text even during a resize. */
+.lagon-hero[data-listening='true'] :is(.room-slides, .lagon-all) {
+  position: static;
+  flex: none;
+}
 .lagon-hero[data-listening='true'] .lagon-now {
-  grid-row: 1;
-  max-width: min(100%, calc(100% - 7rem));
+  flex: 1 0 min(100%, 11.25rem);
+  max-width: 100%;
+  align-self: center;
   margin: 0;
   padding: 0;
   border: none;
   background: transparent;
-  justify-self: start;
 }
-.lagon-hero[data-listening='true'][data-slides='true'] .lagon-now { max-width: calc(100% - 10.5rem); }
+.lagon-hero[data-listening='true'] .lagon-lead { order: 1; flex: 1 0 100%; }
 .lagon-hero[data-listening='true'] .lagon-now > svg { display: none; }
 .lagon-hero[data-listening='true'] .lagon-lead h2 {
   font: 700 clamp(1.5rem,2.2vw,2.125rem)/1.2 var(--font-interface);
@@ -411,7 +420,7 @@ html[data-dotify-preview='lagon'] .home-room-join {
 }
 .room-slides button:is(:hover, :focus-visible) { background: #ffffff24; color: var(--lagon-mint); }
 @media (max-width: 768px) {
-  .lagon-hero[data-featured='true'] { container: room-invite / inline-size; }
+  .lagon-hero[data-listening='false'][data-featured='true'] { container: room-invite / inline-size; }
   .listen-home-focused > .lagon-hero[data-slides='true']:not([data-listening='true']) {
     padding: 1.625rem 1rem 1.125rem;
     gap: 4.25rem;
@@ -445,13 +454,9 @@ html[data-dotify-preview='lagon'] .home-room-join {
   .lagon-current { width: 100%; }
   .lagon-hero[data-listening='true'] .lagon-choice { padding: 1rem; }
   .lagon-all { right: .75rem; top: .75rem; padding-inline: .625rem; gap: .25rem; }
-  .lagon-hero[data-featured='true']:not([data-slides='true']) .lagon-now { max-width: calc(100% - 6.5rem); }
+  .lagon-hero[data-listening='false']:not([data-slides='true']) .lagon-now { max-width: calc(100% - 6.5rem); }
 }
 @media (max-width: 600px) {
-  .lagon-hero[data-listening='true'][data-slides='true'] .lagon-now { max-width: 100%; }
-  .lagon-hero[data-listening='true'] .room-slides { position: static; grid-row: 1; justify-self: start; }
-  .lagon-hero[data-listening='true'][data-slides='true'] .lagon-now { grid-row: 2; }
-  .lagon-hero[data-listening='true'] .lagon-lead { grid-row: 3; }
   .lagon-hero[data-listening='true'] .lagon-choice { padding: .875rem; }
   .lagon-hero[data-listening='true'] .lagon-lead .lagon-kicker { letter-spacing: .02em; }
   .lagon-hero .lagon-kicker { flex-wrap: wrap; gap: .375rem; }
