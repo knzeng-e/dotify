@@ -28,6 +28,11 @@ function motionAllowed() {
   return !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+function isSleeveAnimation(animation: Animation) {
+  if (!('animationName' in animation) || typeof animation.animationName !== 'string') return false;
+  return animation.animationName === 'dock-arrive' || animation.animationName.startsWith('sleeve-');
+}
+
 // The pointer surface stays still. Only the two sleeves move. Measure once
 // at press, then write compositor inputs without re-rendering the player.
 function pose(element: HTMLElement, dx: number, dy: number, width: number) {
@@ -48,6 +53,7 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
   const gesture = useRef<Gesture | null>(null);
   const blockClick = useRef(false);
   const wheel = useRef({ time: -Infinity, distance: 0, consumed: false });
+  const running = useRef<Animation[]>([]);
   const [motion, setMotion] = useState<TrackSwipeScene | null>(null);
   const enabled = canSkip && !!current;
   const [shown, setShown] = useState(() => ({ roomId, card: current && sleeve(current), lastStep }));
@@ -97,11 +103,28 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
     };
   }, [roomId, current?.id, enabled]);
 
-  // Retire both layers even when the browser suppresses animations. A new
-  // gesture can take over immediately, including during the return spring.
+  // A busy renderer can start the first frame after the nominal CSS duration.
+  // Let the actual sleeves finish. A superseded scene cannot retire its successor.
   useEffect(() => {
+    const previous = running.current;
+    running.current = [];
     if (!motion || scene?.phase === 'pull') return;
-    const timeout = window.setTimeout(() => setMotion(null), scene ? 430 : 0);
+    const retire = () => setMotion(active => (active === motion ? null : active));
+    const animations = scene ? ref.current?.getAnimations?.({ subtree: true }).filter(isSleeveAnimation) : undefined;
+    if (animations?.length) {
+      running.current = animations;
+      // The dock keeps its focusable buttons across songs. Consecutive
+      // commands can therefore reuse a CSS animation still in progress.
+      for (const animation of animations) {
+        if (previous.includes(animation)) {
+          animation.cancel();
+          animation.play();
+        }
+      }
+      void Promise.allSettled(animations.map(animation => animation.finished)).then(retire);
+    }
+    // A hidden or partially supported Host may never report completion.
+    const timeout = window.setTimeout(retire, scene ? 2000 : 0);
     return () => window.clearTimeout(timeout);
   }, [motion, scene]);
 

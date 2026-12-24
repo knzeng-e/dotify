@@ -270,7 +270,7 @@ test.describe('track gestures', () => {
     expect(await turns()).toEqual(['next', 'previous', 'next']);
   });
 
-  test('the mini-player shows a new sleeve for buttons and system commands without leaving Music', async ({ page }) => {
+  test('the mini-player shows a new sleeve for overlapping button and system commands without leaving Music', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await installSystemProbe(page);
@@ -279,23 +279,26 @@ test.describe('track gestures', () => {
     const dock = page.locator('.player-dock-track');
     const title = dock.locator('.player-dock-title');
     await dock.evaluate(element => {
-      const turns: string[] = [];
+      const turns: string[][] = [];
       element.querySelector('.player-dock-art')!.addEventListener('animationstart', event => {
-        if ((event as AnimationEvent).animationName === 'dock-arrive') turns.push(element.dataset.swipeDirection!);
+        if ((event as AnimationEvent).animationName !== 'dock-arrive') return;
+        turns.push([element.dataset.swipeDirection!, element.querySelector('.player-dock-title')!.textContent!]);
+        // Trigger Previous while Next is still moving, independent of driver speed.
+        if (turns.length === 1) {
+          (Reflect.get(window, '__systemHandlers') as Map<string, MediaSessionActionHandler>).get('previoustrack')!({ action: 'previoustrack' });
+        }
       });
       Reflect.set(window, '__dockTurns', turns);
     });
-    const turns = () => page.evaluate(() => Reflect.get(window, '__dockTurns') as string[]);
+    const turns = () => page.evaluate(() => Reflect.get(window, '__dockTurns') as string[][]);
     await page.locator('.player-dock-play').click();
     await page.locator('.player-dock').getByRole('button', { name: 'Next track', exact: true }).click();
-    await expect(title).toHaveText('Second room track');
-    await expect.poll(turns).toEqual(['next']);
+    await expect.poll(turns).toEqual([
+      ['next', 'Second room track'],
+      ['previous', 'E2E Public Room Track']
+    ]);
     await expect(dock).not.toHaveAttribute('data-swipe-phase');
-    await page.evaluate(() => {
-      (Reflect.get(window, '__systemHandlers') as Map<string, MediaSessionActionHandler>).get('previoustrack')!({ action: 'previoustrack' });
-    });
     await expect(title).toHaveText('E2E Public Room Track');
-    await expect.poll(turns).toEqual(['next', 'previous']);
     await expect(page.locator('.player-stage')).toHaveCount(0);
     await expect(source(page)).toHaveJSProperty('paused', true);
   });

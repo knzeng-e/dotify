@@ -166,6 +166,11 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
         ['Next track', 'Second room track', 660]
       ] as const) {
         if (action === 'Previous track') {
+          // Exercise a guest whose first rendered frame is later than the
+          // whole normal animation. The sound must still arrive immediately.
+          if (capture === 'without-native-api') {
+            await guest.addStyleTag({ content: ".player-stage .cover[data-swipe-phase='throw'] > img { animation-delay: 650ms; }" });
+          }
           // Previous intentionally restarts a track after its opening seconds.
           // This scenario checks history navigation, not that restart policy;
           // reset through the real transport so runner speed cannot change it.
