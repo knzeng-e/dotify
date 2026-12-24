@@ -418,6 +418,47 @@ and decoded signal check. On `de6a645a008c55bf57ac4d310d6d758e3885c21a`,
 the full discovery run passed all 17 checks. Production code and network
 permissions were unchanged by the test adjustment.
 
+## Keeping the music visible in a second room, 24 December
+
+The [Linux run on `565fc8f5`](https://github.com/knzeng-e/dotify/actions/runs/51489029619/job/159120738731)
+passed the 386 core checks. In the next discovery profile, the track label
+measured zero pixels immediately after a resize from desktop to 320 pixels.
+A Chromium shell probe reproduced it. A 144-pixel column still reserved
+168 pixels for the slideshow controls during reflow. Even after layout
+settled, the title had only 59 pixels available at a viewport of 961 pixels
+with 125% text.
+
+On `feb3975cdf582e47268336a3501ec01bbc48bf0a`, the
+[invitation layout](../../../../web/src/styles/lagon-discovery.css) uses
+the actual width of the controls. If the artwork and title need a line of
+their own, the buttons wrap above them. At 961 pixels with 125% text, the
+same title had 253 pixels. At 320 pixels it had 174 pixels with standard
+text and 146 pixels with enlarged text.
+
+The [switch scenario](../../../../web/e2e/nearby.spec.ts) waits for the
+rendered label to clear the original 110-pixel threshold and checks that
+the whole track row clears its controls. It covers both the slideshow
+and the single invitation after a room goes private. It also keeps the
+guest stream and an unsent message through a cancelled switch.
+
+A separate WebKit check covered 320, 390, 768, 961, 1,024 and 1,440
+pixels at both 100% and 125% text. With enlarged text at 320 pixels,
+**Tab** initially focused **Switch rooms** 32 pixels under the dock.
+The focused action and preview guidance now use the same
+[visible bottom edge](../../../../web/src/shared/ui/listeningViewport.ts).
+The focus adjustment rechecks the active element at the next frame.
+The button cleared the dock by 12.7 pixels. Pressing **Enter** and then
+**Stay in room** restored focus to the same button.
+
+The final focused profiles passed 17 Web discovery checks, three Product
+discovery simulations and 36 WebKit listening checks. The Chromium-only
+gesture test was skipped on WebKit. Formatting, lint, 1,462 unit tests,
+both builds and the production configuration smoke check passed. The two
+existing lint warnings and large chunk notices remain. The Web entry was
+449,793 B (+2.04%) and Product was 463,199 B (+1.99%). Both packaged builds
+again passed the keyboard, targeted axe and Studio loading checks in
+Chromium and WebKit.
+
 ## What remains
 
 The owner's iPhone, browser and desktop trial preceded this candidate.
