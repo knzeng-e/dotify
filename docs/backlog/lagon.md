@@ -18,12 +18,13 @@ accepting the client on a device.
 
 ## Studio and live room review
 
-The [local review](implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
-covers the next Web and Product candidate. Use the
+The [December 23 review](implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
+records the previous candidate. See the [bilingual review](implementation/evidence/W26.md)
+for the current checks. Use the
 [mobile gallery](../index.html#mobile-preview) to compare the four entry points.
 
 - Open Studio with a new account. Check the approving account, artist name and
-  shared listening consent together. An existing artist can choose a release
+  shared listening consent together. An existing artist can choose a track
   and **Manage rights**. **Listening**, **Agreements** and **Gifts & tips** keep
   unfinished edits while switching between these tasks. Saving access needs
   an actual change. An invalid price cannot reach publication. When publishing
@@ -44,6 +45,60 @@ covers the next Web and Product candidate. Use the
   new cover appears immediately. A track change should leave
   an open library or Studio task in place.
 
+## Language, Studio and received payments
+
+The [French and English candidate](implementation/W26-french-localization.md)
+follows the browser’s first supported language. Open **You → Settings → Language**
+or **Moi → Réglages → Langue** to change it. An explicit choice takes precedence
+across tabs in the same browser profile. With storage blocked the choice lasts
+for this page. Changing language keeps the player, forms and Room connected.
+Artist credits, titles, chat, account labels, network symbols and evidence keep
+their original spelling.
+
+Studio handles one recording at a time. Use **Tracks** and **Publish a track**
+in English, **Titres** and **Publier un titre** in French. The recording can
+belong to an album or EP. Keep **Original release date** and **Date de sortie
+d’origine** for its first appearance. Changing the language never renames a
+recording or changes its registry identifier.
+
+Use **Gifts & tips** or **Dons et pourboires**. A **don** supports an artist
+or their chosen beneficiaries. A **pourboire** follows a particular track’s
+split. Both are voluntary and neither unlocks listening. Compare **Faire un don**
+on the artist profile with **Laisser un pourboire** on a track. A French amount
+such as **0,75 PAS** must retain every digit when viewed in English or sent to
+the wallet. Only the label changes. Keep the exact decimal string in the draft
+and the original integer amount in the payment request.
+
+Check the suggested credit against the connected artist’s profile or
+latest track for the same artist space. A wallet nickname is never a credit.
+A typed or cleared credit wins over a late profile response. Only the audio
+chosen in this draft can be published. A private audition pauses solo playback
+and stays out of live rooms. Check the signed-in artist’s own paid track from
+an open player, then switch accounts. The **Your track** or **Ton titre** cue follows the
+catalog owner. The key service still checks access.
+
+After approval, follow elapsed time and the next check in the publication
+window. You can minimize it and keep browsing. The timer describes when
+Dotify looks again. Catalog visibility has no guaranteed arrival time. After
+28 automatic checks over about ten minutes plus network time, resume the
+check without approving the same track again. Confirmation requires an
+active catalog entry for the same artist, artist space and audio hash.
+
+A rose badge appears only on the visible wallet control. The count covers
+unread incoming listening payments, gifts and tips. The amount is the recipient’s confirmed share.
+Pending, legacy payments without confirmed settlement and self-payments stay
+out of the count. On first use, known receipts start unread. Open a row or its
+Studio receipt to mark it read. Opening the wallet or scrolling leaves the
+count alone. **Mark all as read** covers the current account’s whole inbox,
+including earlier pages. The inbox shows unread items and the ten most
+recent read payments in batches of twenty. Studio keeps the full history.
+
+Read markers are stored locally by account and network. Clearing site data
+resets them. The markers survive logout on this device. With storage blocked
+they last until reload. The app stores fingerprints, which are linkable to
+known public transactions, and keeps receipt details out of this preference.
+The badge never establishes access, requests a signature or changes funds.
+
 ## Live discovery on Music
 
 On Music, a single joinable invitation appears once, beside **All rooms**.
@@ -54,22 +109,24 @@ Hover, leaving the viewport or a hidden page suspends the timer. A press, keyboa
 or manual navigation pauses rotation. Resume with the rotation control.
 Reduced motion keeps navigation manual. A withdrawn target cannot redirect a
 press to its replacement. **All rooms** opens the radar with Hide and Report.
-An empty result leaves the catalogue directly below the listening canvas.
+With no rooms the catalogue follows the listening canvas directly. The empty
+Rooms panel belongs only in Rooms. A rose **Live** cue identifies a live
+invitation. A disconnected session loses its live cue.
 Artist pages show relevant public invitations based on the work being played.
 A verified artist visit requires its own signal.
 
-Hosts can separately offer a [short live preview](../how-to/listen-together.md#sample-a-live-room).
-Preview audio always needs an explicit visitor action. Check the direct
-connection notice, stop, host withdrawal and the normal invitation after
-a failed preview. Use the [room access policy](../product/room-access-policy.md#live-discovery-previews)
-for the exact scope of this permission.
+[Browsing invitations](../how-to/listen-together.md#browse-live-rooms)
+leaves your solo playback and the host alone. The candidate
+[retires pre-join audio](../design/dotify-nearby-discovery-privacy.md#live-audio-previews)
+for both the listener and host.
 
 Only the host name and the available presence count or range are public in
 the people preview. Other avatars are anonymous marks. The Room name and
 invitation are optional. Without them the title and host identify the session.
-Link-only Rooms stay out of discovery. During a session **Resume room view**
-returns to the current Room. Other invitations remain separate. Worldwide
-stays live. Music can show unexpired Nearby results from Rooms without starting
+Link-only Rooms stay out of public discovery. For a participant, the current
+Room and the other invitations share one sequence. **You’re hosting** or
+**Listening here** identifies the current one. **Back to room** keeps the
+session. **Switch rooms** begins a separate confirmation. Worldwide stays live. Music can show unexpired Nearby results from Rooms without starting
 or renewing a location search. See the [location boundary](../design/dotify-nearby-discovery-privacy.md#lagon-listener-search).
 Radar, Cards and List share local filters for All,
 Nearby and Worldwide. Filtering does not publish a location or extend a lease.
@@ -95,7 +152,7 @@ The shelf search filters tracks and artists only. **See all** opens the
 grid with All tracks and My favorites. **You** also leads to favorites
 and lets the listener edit their own nickname.
 
-The three dots beside a track open listening, release details, **Save**,
+The three dots beside a track open listening, track details, **Save**,
 artist support and Room actions. When the catalogue has a unique title
 and artist pair, matching invitations appear below the actions. Beacons
 carry display text, so this is a discovery hint only. The existing player,
@@ -112,11 +169,11 @@ settings still apply to solo playback.
 
 ## Following the artist
 
-Open the artist from the playing credit. A playable release can start
-directly. A locked latest release offers **View listening options** with
+Open the artist from the playing credit. An available track can play
+directly. A locked latest track offers **View listening options** with
 the confirmed terms. An unresolved policy or unit offers a check. Inspecting
 terms leaves a playing or paused source alone. A guest can stay or explicitly
-leave to open the release. Gifts and listening access have separate actions.
+leave to open the track. Gifts and listening access have separate actions.
 
 Within one membership, **Back to listening** restores unsent text, a valid
 reply, reading position and the first unread boundary. Navigation stops the
@@ -137,7 +194,7 @@ Start solo playback and open the signature. Verify that audio continues
 and Escape returns focus to the signature. With the illustration open,
 make a Worldwide Room visible from a second device. The illustration stays
 open until dismissed. **Back** then reveals the live invitation. During an
-active session, **Resume room view** still takes you back to the same Room.
+active session, **Back to room** takes you back to that Room.
 
 ### Future artist canvases
 

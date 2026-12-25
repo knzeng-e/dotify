@@ -559,33 +559,25 @@ signaling machine until shared-state scaling has been implemented and accepted.
 
 ### Room preview candidate
 
-Before enabling previews for an existing catalogue, review the
-[scope of artist consent](../product/room-access-policy.md#live-discovery-previews).
-Earlier registrations have no separate approval for a twelve-second excerpt.
+For the December 25 development candidate, test the
+[signaling service](../reference/socket-events.md#live-preview-signaling),
+Web and Product together. The signal image includes `server/` and `shared/`.
+The existing flags, origins, permissions, endpoints and secrets stay unchanged.
 
-Deploy a reviewed signaling image with [discovery v6](../reference/socket-events.md#live-preview-signaling)
-before the matching Web and Product clients. Keep the existing Nearby flags,
-origins, network settings and single machine. Include both `server/` and
-`shared/` in the image. No change to custody, storage, the API, keys or relay
-credentials is needed. Older clients retain their discovery shapes. An older
-server can show rooms without preview controls. Roll back clients first if
-needed and observe the same room maintenance checks before reverting signaling.
+Run `npm run test:signal` in `web`. Check that the server accepts v5 invitations
+without a media offer, rejects the experimental v6 search and ignores all
+excerpt events. List an opted-in room and a link-only room. Only the listed
+one should appear. Browse the carousel and
+radar. Verify no live-audio permission request, visitor count change,
+outgoing peer connection or pause in solo playback. Explicitly join on a
+second device and check audio. Record build and device only. Omit IP
+addresses, wallet details and participant data.
 
-On two independent devices, verify a link-only room stays absent and a
-discoverable room starts silent. Opt in, tap Preview, hear the current track,
-check that the people count is unchanged, then withdraw consent. Repeat
-through natural expiry, an audience change and a track change. Block the
-direct connection and check the regular invitation still works. Check that
-backgrounding the host stops the excerpt and that a listener can explicitly
-join after sampling. Repeat on the installed Product. Record the device and
-build, without copying network candidates, wallet addresses or listening data.
-
-Start with a fresh visitor on Product. Verify that browsing Music opens no
-room permission prompt. Tap **Preview** and decline live audio. Repeat with
-audio allowed and the room connection denied. Each time check the explanation,
-return to solo playback and absence of a new peer. Cancel during a prompt and
-check that a late grant starts nothing. Retry with both grants, listen and
-stop the excerpt. The visitor must still be outside the room.
+Compare a discreet artist visit to an announced one. Check the
+[artist presence event](../reference/socket-events.md#ephemeral-conversation-and-artist-visits),
+typing and the player. Change the track and disconnect. The artist signal must
+clear. A rollback should preserve the absence of pre-join audio. Reverting
+both the app and server to the experiment would restore direct requests.
 
 After explicitly joining, stall the first audio connection. Confirm the
 [guest status](../explanation/room-playback-synchronization.md#when-a-guest-sees-in-sync)

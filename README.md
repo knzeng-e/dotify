@@ -55,14 +55,14 @@ location. Nearby uses approximate areas, not a public map of people's positions.
 
 ## A look inside
 
-The [Studio and live rooms review](docs/backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
-shows the latest Lagon candidate. These screenshots use local demo
-releases, listeners and rooms. The counts reflect those browser sessions.
+The [bilingual Studio and rooms review](docs/backlog/implementation/evidence/W26.md)
+covers the current candidate. These screenshots use local demo
+tracks, listeners and rooms. The counts reflect those browser sessions.
 [Capture source and reproduction](docs/images/release-preview/README.md).
 
 **Discover music**
 
-![Music catalog with artist releases and listening options](docs/images/release-preview/music-desktop.jpg)
+![Music catalog with the artist’s own tracks](docs/images/release-preview/music-desktop.jpg)
 
 **Find a listening room**
 
@@ -79,12 +79,23 @@ and see the current music and listeners before joining.
 <details>
 <summary>Mobile listening, room controls and Studio</summary>
 
-In this candidate the host can offer a [short live preview](docs/how-to/listen-together.md#sample-a-live-room).
-Sound starts when the visitor taps **Preview**. **Edit** changes the room
-invitation independently of visibility.
+In this candidate [browsing live invitations](docs/how-to/listen-together.md#browse-live-rooms)
+sends no request to the host. Join to hear the room. **Edit** changes the invitation
+independently of visibility. Choose English or French in **You → Settings**
+or **Moi → Réglages**. The [wallet](docs/backlog/lagon.md#language-studio-and-received-payments)
+shows unread payments. Open a receipt to mark it read.
+
+In Studio, **Tracks → Publish a track** opens the editor for one recording.
+In French, choose **Titres → Publier un titre**. The artist can credit it
+as a single or as a track from an album or EP.
+
+[Retrouver sa salle](docs/images/release-preview/current-mobile-fr.jpg) ·
+[Revenir à la discussion](docs/images/release-preview/room-desktop-fr.jpg) ·
+[Le Studio sur téléphone](docs/images/release-preview/artist-mobile-fr.jpg) ·
+[Le Studio sur ordinateur](docs/images/release-preview/artist-desktop-fr.jpg)
 
 <p>
-  <img src="docs/images/release-preview/live-mobile.jpg" alt="Music with live invitations and a separate preview control" width="240" loading="lazy">
+  <img src="docs/images/release-preview/live-mobile.jpg" alt="Music shows live rooms and the invitation to join" width="240" loading="lazy">
   <img src="docs/images/release-preview/room-mobile.jpg" alt="Mobile room with player, chat and bottom navigation" width="240" loading="lazy">
   <img src="docs/images/release-preview/edit-room-mobile.jpg" alt="The host editing the room name and description" width="240" loading="lazy">
 </p>
@@ -97,7 +108,7 @@ listening choice. The wallet keeps network details available on demand.
   <img src="docs/images/release-preview/wallet-mobile.jpg" alt="Wallet and collection shortcut" width="280" loading="lazy">
 </p>
 
-![Artist studio with release management controls](docs/images/release-preview/artist-desktop.jpg)
+![Artist Studio with the artist’s tracks and publishing controls](docs/images/release-preview/artist-desktop.jpg)
 
 ![Mina reviews listening terms for Riverlight in Rights and support](docs/images/release-preview/rights-desktop.jpg)
 

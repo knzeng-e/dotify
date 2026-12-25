@@ -1,8 +1,8 @@
 {
-  "source": "f9aacdbccbaeca91753a32079453da64de66f6d2",
-  "applicationTree": "3ff4c6f86d996ff8b0a92e747ffff6b45ea51beb",
+  "source": "a29e3197a397f54d9ebeb301b22799deb3c9ce26",
+  "applicationTree": "426acf107cb3ad9a235c79f390fa6f32b400decb",
   "profile": "web/playwright.docs.config.ts",
-  "capturedAt": "2026-12-23T23:14:13.872Z",
+  "capturedAt": "2026-12-25T06:16:04.564Z",
   "browser": "149.0.7827.55",
   "surfaces": [
     "music-desktop",
@@ -10,8 +10,12 @@
     "room-desktop",
     "room-mobile",
     "artist-desktop",
+    "artist-desktop-fr",
+    "artist-mobile-fr",
     "rights-desktop",
     "live-mobile",
+    "current-mobile-fr",
+    "room-desktop-fr",
     "edit-room-mobile",
     "studio-mobile",
     "wallet-mobile"

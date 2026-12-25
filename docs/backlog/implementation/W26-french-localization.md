@@ -4,11 +4,11 @@ Copy this entire file into an agent working in the Dotify repository, or use the
 
 ## Agent assignment
 
-Implement **W26** only after the owner moves #181 out of the Later phase. Read `AGENTS.md`, `docs/backlog/implementation/common.md`, and the files below before changing code. Follow the common execution contract, including the evidence/handoff record.
+The owner requested French and English on 2026-12-25, bringing **W26** into the Lagon review. Read `AGENTS.md`, `docs/backlog/implementation/common.md`, and the files below before changing code. Follow the common execution contract, including the evidence/handoff record.
 
-- Branch: `feat/french-localization` created from the latest tested `origin/dev` when work starts.
-- Dependencies: W13, W24.
-- Release stage: Later (owner decision 2026-09-17).
+- Branch: `feat/lagon-room-and-artist-presence` created from the latest tested `origin/dev` when work starts.
+- W24 supplies the layout and type system. W13 remains the public pilot gate.
+- The owner activated this work on 2026-12-25. Device acceptance remains open.
 - Existing issue: #181.
 - Product purpose: effortless shared listening, meaningful artist control, transparent value, and a coherent poetic interface. Product DevNet is a first-class target alongside ordinary web.
 
@@ -26,7 +26,7 @@ French-speaking listeners, hosts and artists can use Dotify in French.
 
 ## Work sequence
 
-1. Confirm the language decision with pilot evidence and the owner before choosing a library; prefer no new dependency if a small typed message catalog is sufficient.
+1. Use typed message catalogs and review the phrasing with French and English speakers. Invitations should sound welcoming. Keep decisions about money and privacy explicit.
 2. Extract user-facing strings, including errors, receipts and accessible names. Keep e2e selectors independent of language.
 3. Provide French and English, default from the browser or Product host language, remember an explicit choice, and set `lang` accordingly.
 4. Localize number, amount and time formatting; never translate artist-provided metadata automatically.
@@ -43,7 +43,7 @@ No machine translation of catalog content, no additional languages without an ow
 
 ## Release condition
 
-Later; not part of the current UX execution batch.
+Review [the language switch, artist workflow and receipts](../lagon.md#language-studio-and-received-payments) alongside #532. Record real Web and Product device results separately from fixture checks.
 
 ## Handoff
 

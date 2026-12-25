@@ -228,10 +228,10 @@ also passed in three engines, including Firefox.
 
 An automated review of [#561](https://github.com/knzeng-e/dotify/pull/561)
 identified a gap for a fresh Product visitor. The first version went directly
-from a tap to peer setup. The new [browser check](../../../../web/e2e/nearby.spec.ts)
+from a tap to peer setup. The new [browser check](https://github.com/knzeng-e/dotify/blob/a0021e05a0c6f492769737915b7c24cb47d6dbae/web/e2e/nearby.spec.ts)
 failed on `85faeb86` because the simulated Host received no permission request.
 
-In `a0021e05a0c6f492769737915b7c24cb47d6dbae`, [Preview](../../../../web/src/features/rooms/listenToPreview.ts)
+In `a0021e05a0c6f492769737915b7c24cb47d6dbae`, [Preview](https://github.com/knzeng-e/dotify/blob/a0021e05a0c6f492769737915b7c24cb47d6dbae/web/src/features/rooms/listenToPreview.ts)
 activates audio on the tap and checks the Host's room permissions before
 requesting a peer. Only the signaling domain needs remote access. The peer
 setup deadline starts after permission. The fixture covers a denied audio

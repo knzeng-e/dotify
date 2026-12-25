@@ -720,8 +720,8 @@
       "kind": "work",
       "priority": "P2",
       "track": "Design record",
-      "phase": "Later",
-      "note": "UX audit 2026-09-17 follow-up: French and English interface; Later by owner decision."
+      "phase": "Now",
+      "note": "The owner requested French and English on 2026-12-25 with Lagon #532. Physical Web and Product checks remain open."
     },
     {
       "id": "W27",

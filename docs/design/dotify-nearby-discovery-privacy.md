@@ -19,43 +19,23 @@ for this candidate. Device acceptance is tracked in [Lagon](../backlog/lagon.md)
 
 ## Live audio previews
 
-The discovery v6 candidate extends the v5 watch and expiry rules below.
-Publishing a room stays off by default. Discoverability and offering live
-sound are two decisions. Editing the room name or description
-changes neither. The host can opt in for this room's current audience. The
-choice covers successive playable songs. A new room, a different audience or
-a changed range needs a fresh choice. A held listing can remain visible in
-the background, but preview publication waits for a foreground visibility
-acknowledgement and a playing capture.
+The December 25 candidate removes listening before joining. A direct excerpt
+could expose network addresses to peers. Relaying the same exchange would
+still tell a host when a visitor requested audio. The product has no
+independent, consented source of public excerpts. It therefore sends neither
+a request to the host nor a media connection while browsing.
 
-An invitation contains an opaque preview identifier only while eligible.
-It conveys no authority by itself. Before matching peers, the service checks
-that it returned that identifier to the requesting socket in a still-valid,
-matching watch. The normal coarse location, expiry and withdrawal rules apply.
-Discovery areas are self-reported. They cannot prove a person's location.
-The new client requests no media on a timer, hover, scroll, room change or
-discovery response. A visitor starts a single excerpt with **Preview**.
+The discovery service still handles ordinary listing and location requests.
+It can see the connection to its server. Public artwork comes from vetted
+catalog references. A listener who chooses to join starts the regular room
+connection and becomes visible to participants. This design makes no claim
+of network anonymity after entry.
 
-On Product, this gesture runs the existing [room permission check](../../web/src/features/productHost/productHost.ts)
-before asking the host for an excerpt. It requests `WebRtc`, then `Remote`
-for the signaling domain alone. The preview needs no grant for the media
-service, wallet, location or microphone. An explicit denial leaves discovery
-available. On an older Host that cannot offer a permission method, the same
-compatibility path as regular room entry applies. The browser may still
-deny the connection. Cancelling discards a late answer and prevents any
-follow-up prompt for that attempt. The Host controls its own permission dialog.
-
-The peers exchange session descriptions and connectivity candidates through
-signaling. The direct route can expose IP addresses to the other peer and
-uses the existing STUN service. No TURN credentials are issued for sampling.
-The host sees a temporary count. Sampling adds no profile, roster entry, chat
-participant or public attendance. Pairing state lives in memory and ends on
-expiry, cancellation or loss of eligibility. The client stops when the
-invitation leaves the screen. Media never passes through the signaling service.
-This offers no anonymity or protection against recording by a peer.
-
-See [preview events and limits](../reference/socket-events.md#live-preview-signaling)
-and [room access](../product/room-access-policy.md#live-discovery-previews).
+The [discovery protocol](../reference/socket-events.md#live-preview-signaling)
+uses v5 for invitations, live counts and consented artist presence. There is
+no audio offer in that schema. The [development check](../operations/deployment-configuration.md#room-preview-candidate)
+uses two isolated sessions to verify that only an explicit entry starts
+room audio.
 
 ## Live invitations and background continuity, 2026-10-18
 

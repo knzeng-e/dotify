@@ -10,7 +10,7 @@ way to reset its budgets. New active paths and the complete 36-store / 1,638,400
 cap are in the deployment runbook. Every old encryption reservation is copied and
 verified, and the new account cursor starts at finalized nonce 1120. The exact
 name-only repair instructions below remain historical procedures, not the current
-artist action. Start an ordinary New release with the supplied eight-second file.
+artist action. Choose **Publish a track** and the supplied eight-second file.
 
 
 Read [ADR 0044](../adr/0044-bulletin-public-release-assets.md). The existing synthetic pilot is now activated in [Product 0.1.69](../backlog/implementation/evidence/product-0.1.69-rollout-2026-11-02.md). The procedure below is a runbook for explicitly approved operations, not permission to add or replace a policy. Keep the existing publisher/queue, nonce history, receipts and installed signer; never reinitialize them to add assets.
@@ -142,8 +142,8 @@ The [2026-11-04 recovery candidate](../backlog/implementation/evidence/prepared-
 addresses a ready audio job whose editor lost its original title, note, cover,
 price or other details. Do not re-admit a wider repair or reset the job to fit the
 new form. With the recovery API and clients deployed, a same-audio conflict offers
-`Review prepared release`. The artist inspects the stored values and chooses
-`Use prepared release` or keeps the current form; publication is a separate action.
+**Review prepared track**. The artist inspects the stored values and chooses
+**Use prepared track** or keeps the current form. Publication is a separate action.
 The existing exact permit and ordinary signed grants remain required. A different
 audio identity, failed canonical checks or malformed snapshot gets no restore offer.
 No grant or network quota is replenished by a conflict. A new cover selected before
