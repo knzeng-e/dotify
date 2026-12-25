@@ -29,6 +29,18 @@ it('keeps the same names, counts and values available in both languages across e
   expect(issues).toEqual([]);
 });
 
+it('localizes only the separator of exact amount labels, preserving every digit and the network symbol', () => {
+  const copy = createCopy({});
+  const fr = copy.forLanguage('fr');
+  const en = copy.forLanguage('en');
+  const amount = '9007199254740993.000000000000000001 T.2';
+  expect(fr.decimal(amount)).toBe('9007199254740993,000000000000000001 T.2');
+  expect(en.decimal(amount)).toBe(amount);
+  expect(fr.decimal('1 TOKEN.2')).toBe('1 TOKEN.2');
+  expect(fr.decimal('0.10')).toBe('0,10');
+  expect(fr.decimal('0,25 PAS')).toBe('0,25 PAS');
+});
+
 it('inserts a name or title once, preserving braces, punctuation and other language keys verbatim', () => {
   const t = createCopy({ 'Meet {name} for {title}': 'Pour {title}, retrouve {name}', Music: 'Musique' }).forLanguage('fr');
   expect(t('Meet {name} for {title}', { name: '{title} & $1', title: 'Music' })).toBe('Pour Music, retrouve {title} & $1');

@@ -45,8 +45,7 @@ function ReceiptItem({ row, expanded, select }: { row: Receipt; expanded: boolea
   const note = t(
     row.kind === 'gift' ? 'A gesture of support for the artist.' : row.kind === 'tip' ? 'A little thanks for this track.' : 'A listener unlocked this track.'
   );
-  const value = formatEther(row.amount);
-  const amount = t.language === 'fr' ? value.replace('.', ',') : value;
+  const amount = t.decimal(formatEther(row.amount));
   function toggle() {
     select(expanded ? null : row.id);
     if (!expanded && unread) review([row.id]);

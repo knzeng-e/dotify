@@ -3,6 +3,7 @@
 // Pure rules pulled out of App.tsx (and de-duplicated with NewReleaseTab's local
 // step list) so the wizard navigation and gating are testable in isolation.
 
+import { currentLanguage, decimalLabel } from '../../i18n/language';
 import { studioLabel, studioText } from '../../i18n/studio';
 import type { AccessMode, PersonhoodLevel, ReleaseRoyaltySplitDraft, ReleaseStep, TransactionFeedback, TransactionFeedbackFact } from '../../shared/types';
 import { releaseDetailsPreflightError, type ReleaseDetails } from './releaseDetails';
@@ -20,7 +21,7 @@ export function listeningPriceDraft(mode: AccessMode, price: string, symbol: str
   try {
     const amount = parseExactEvmAmount(price);
     if (amount <= 0n) return { amount: null, error: studioText('Enter a price above 0 {symbol} or choose free listening.', { symbol }) };
-    if (amount > MAX_REGISTRY_PRICE) return { amount: null, error: 'This price is too high. Enter a smaller amount.' };
+    if (amount > MAX_REGISTRY_PRICE) return { amount: null, error: studioText('This price is too high. Enter a smaller amount.') };
     return { amount, error: '' };
   } catch {
     return { amount: null, error: studioText('Enter a decimal price, such as 0.50 {symbol}, with at most 18 decimal places.', { symbol }) };
@@ -125,7 +126,7 @@ export function formatRoyaltyPercent(bps: number): string {
 
 export function releasePaymentAmountLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string): string {
   if (accessMode === 'subscription') return 'Artist subscription';
-  return accessMode === 'classic' ? `${priceDot.trim() || '0'} ${nativePaymentSymbol}` : 'No listener payment';
+  return accessMode === 'classic' ? `${decimalLabel(priceDot.trim() || '0', currentLanguage())} ${nativePaymentSymbol}` : 'No listener payment';
 }
 
 export function releaseAccessConditionLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string, personhoodLevel: PersonhoodLevel): string {

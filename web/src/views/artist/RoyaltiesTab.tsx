@@ -96,7 +96,7 @@ export function RoyaltiesTab({
                   ? t('Claiming…')
                   : unavailableBalanceCount > 0
                     ? t('Check and claim')
-                    : t('Claim {amount} {symbol}', { amount: formatEther(claimableRoyaltyWei), symbol: nativePaymentSymbol })}
+                    : t('Claim {amount} {symbol}', { amount: t.decimal(formatEther(claimableRoyaltyWei)), symbol: nativePaymentSymbol })}
               </button>
             </div>
           )}
@@ -115,7 +115,7 @@ export function RoyaltiesTab({
                   </span>
                 </div>
                 <a className='verify-link' href={getBlockscoutAddressUrl(summary.runtimeAddress)} target='_blank' rel='noreferrer'>
-                  {summary.claimableWei === null ? t('Balance unavailable') : `${formatWeiAsDot(summary.claimableWei)} ${nativePaymentSymbol}`}
+                  {summary.claimableWei === null ? t('Balance unavailable') : `${t.decimal(formatWeiAsDot(summary.claimableWei))} ${nativePaymentSymbol}`}
                 </a>
               </div>
             ))}
@@ -147,7 +147,7 @@ export function RoyaltiesTab({
                     <div className='royalty-row-side'>
                       <strong>
                         {payment.settlement === 'paid' || payment.settlement === 'claimed' ? '+' : ''}
-                        {payment.amountDot} {nativePaymentSymbol}
+                        {t.decimal(payment.amountDot)} {nativePaymentSymbol}
                       </strong>
                       <span>
                         {t.known(label)}
@@ -177,7 +177,7 @@ export function RoyaltiesTab({
                         }
                       />
                       {payment.settlement === 'claimable' && payment.pendingTotalWei !== undefined && (
-                        <EndpointRow label={t('Pending total')} value={`${formatWeiAsDot(payment.pendingTotalWei)} ${nativePaymentSymbol}`} />
+                        <EndpointRow label={t('Pending total')} value={`${t.decimal(formatWeiAsDot(payment.pendingTotalWei))} ${nativePaymentSymbol}`} />
                       )}
                       {payment.settlement === 'claimed' && payment.claimedAtMs !== undefined && (
                         <EndpointRow label={t('Claimed at')} value={formatPaymentDate(payment.claimedAtMs)} />

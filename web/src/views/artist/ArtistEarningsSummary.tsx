@@ -42,7 +42,8 @@ export function ArtistEarningsSummary({
   const hasListening = access.claimableKnown && access.claimableWei > 0n;
   const hasSupport = history.known && contributions.claimableWei > 0n;
   const checked = access.updatedAt !== null && history.updatedAt !== null ? Math.min(access.updatedAt, history.updatedAt) : null;
-  const amount = (value: bigint | null) => (value === null ? (unavailable ? t('Unavailable') : t('Checking…')) : `${formatWeiAsDot(value)} ${access.symbol}`);
+  const amount = (value: bigint | null) =>
+    value === null ? (unavailable ? t('Unavailable') : t('Checking…')) : `${t.decimal(formatWeiAsDot(value))} ${access.symbol}`;
   const sources = [
     { id: 'listening', label: 'Listening', value: known ? access.receivedWei : null, gross: known ? access.generatedWei : null },
     {

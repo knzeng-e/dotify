@@ -29,7 +29,7 @@ export function EarningsSummary({
   const t = useStudioCopy();
   const known = updatedAt !== null;
   const amount = (value: bigint, available = known) =>
-    available ? `${formatWeiAsDot(value)} ${symbol}` : historyState === 'unavailable' ? t('Unavailable') : t('Checking...');
+    available ? `${t.decimal(formatWeiAsDot(value))} ${symbol}` : historyState === 'unavailable' ? t('Unavailable') : t('Checking...');
   return (
     <section className='studio-earnings' aria-label={t('Track earnings')}>
       <div className='studio-section-head'>

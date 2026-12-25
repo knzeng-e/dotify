@@ -33,17 +33,18 @@ const release: CatalogTrack = {
 };
 const nativePaymentAsset = { symbol: 'PAS' };
 const amount = release.priceDot + ' PAS';
+const frenchAmount = '0,500000000000000001 PAS';
 const access = { [release.id]: false };
 
 describe('catalog language', () => {
   it('adapts the labels without changing the price, room restrictions or independent purchase recovery', () => {
     const denied = listeningTerms(release, access, 'PAS', true, false);
     expect(localizedListeningTerms(en, denied)).toBe(denied);
-    expect(localizedListeningTerms(fr, denied)).toEqual({ ...denied, short: amount, description: 'Accès requis · ' + amount });
+    expect(localizedListeningTerms(fr, denied)).toEqual({ ...denied, short: frenchAmount, description: 'Accès requis · ' + frenchAmount });
     const artist = listeningTerms(release, access, 'PAS', true, false, false, true);
     expect(localizedListeningTerms(fr, artist)).toEqual({ ...artist, short: 'Ton titre', description: 'Ton titre' });
     const guest = listeningTerms(release, access, 'PAS', true, true);
-    expect(localizedListeningTerms(fr, guest)).toMatchObject({ canPlay: false, description: 'Écoute solo, ' + amount });
+    expect(localizedListeningTerms(fr, guest)).toMatchObject({ canPlay: false, description: 'Écoute solo, ' + frenchAmount });
     const recorded = listeningTerms(release, access, 'PAS', true, false, true);
     expect(localizedListeningTerms(fr, recorded)).toEqual({
       ...recorded,
@@ -58,7 +59,7 @@ describe('catalog language', () => {
     for (const connected of [true, false]) {
       const gate = buildAccessGate({ track: release, connected, nativePaymentAsset });
       expect(localizedAccessMessage(en, gate, amount)).toBe(gate.message);
-      expect(localizedAccessMessage(fr, gate, amount)).toContain('« Free {amount} & {title} » coûte ' + amount);
+      expect(localizedAccessMessage(fr, gate, amount)).toContain('« Free {amount} & {title} » coûte ' + frenchAmount);
       expect(gate.actionType).toBe(connected ? 'payment' : 'signin');
     }
     expect(splitLabel(fr, receipt.recipients[0].label, release.artist)).toBe('Primary recipient');

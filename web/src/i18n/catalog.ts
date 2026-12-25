@@ -433,12 +433,12 @@ export type CatalogCopy = ReturnType<typeof useCatalogCopy>;
 // formatter. Preserve amounts, currency symbols and authorization decisions.
 export function localizedListeningTerms(t: CatalogCopy, source: ListeningTerms): ListeningTerms {
   if (t.language === 'en') return source;
-  const short = t.known(source.short);
+  const short = t.decimal(t.known(source.short));
   const { description } = source;
   const phrases = ['Access already available: {terms}', 'Access required: {terms}', 'Access unavailable: {terms}', 'Solo listening, {terms}'] as const;
   for (const text of phrases) {
     const prefix = text.slice(0, -'{terms}'.length);
-    if (description.startsWith(prefix)) return { ...source, short, description: t(text, { terms: t.known(description.slice(prefix.length)) }) };
+    if (description.startsWith(prefix)) return { ...source, short, description: t(text, { terms: t.decimal(t.known(description.slice(prefix.length))) }) };
   }
   return { ...source, short, description: t.known(description) };
 }
@@ -456,7 +456,7 @@ export function localizedAccessMessage(t: CatalogCopy, gate: AccessGate, amount?
       actionType === 'signin'
         ? 'Unlocking "{title}" costs {amount}. See who receives it, then connect the account you want to pay with.'
         : 'Unlocking "{title}" costs {amount}. Full playback opens after payment and access verification.',
-      { title, amount }
+      { title, amount: t.decimal(amount) }
     );
   }
   if (track.accessMode === 'subscription') return t.known(gate.message);

@@ -54,7 +54,7 @@ export function ReleaseDetailsDialog({
         ? pilotEnabled
           ? t('Single purchase · see the artist’s offer')
           : track.priceDot
-            ? nativeRuntimeAmountLabel(track.priceDot, { symbol: nativePaymentSymbol })
+            ? nativeRuntimeAmountLabel(t.decimal(track.priceDot), { symbol: nativePaymentSymbol })
             : t('Listening price unavailable')
         : track.accessMode === 'free'
           ? t('Free for everyone')

@@ -28,6 +28,7 @@ export function ContributionLedger({
   compact?: boolean;
 }) {
   const t = useStudioCopy();
+  const displayAmount = (wei: bigint) => t.decimal(formatEther(wei));
   const receipts = useWalletReceipts();
   const wallet = useWalletContext();
   const catalog = useCatalogContext();
@@ -106,21 +107,21 @@ export function ContributionLedger({
             <>
               <div>
                 <dt>{t('Gifts generated')}</dt>
-                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash === zeroHash)))} ${symbol}` : t('Not available')}</dd>
+                <dd>{known ? `${displayAmount(total(owned.filter(row => row.contentHash === zeroHash)))} ${symbol}` : t('Not available')}</dd>
               </div>
               <div>
                 <dt>{t('Tips generated')}</dt>
-                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash !== zeroHash)))} ${symbol}` : t('Not available')}</dd>
+                <dd>{known ? `${displayAmount(total(owned.filter(row => row.contentHash !== zeroHash)))} ${symbol}` : t('Not available')}</dd>
               </div>
             </>
           )}
           <div>
             <dt>{t('Received by you')}</dt>
-            <dd>{known ? `${formatEther(received)} ${symbol}` : t('Not available')}</dd>
+            <dd>{known ? `${displayAmount(received)} ${symbol}` : t('Not available')}</dd>
           </div>
           <div>
             <dt>{t('Available to claim')}</dt>
-            <dd>{known ? `${formatEther(pendingTotal)} ${symbol}` : t('Not available')}</dd>
+            <dd>{known ? `${displayAmount(pendingTotal)} ${symbol}` : t('Not available')}</dd>
           </div>
         </dl>
       )}
@@ -132,7 +133,7 @@ export function ContributionLedger({
               <li key={key}>
                 <span>{row.title}</span>
                 <strong>
-                  {formatEther(row.amount)} {symbol}
+                  {displayAmount(row.amount)} {symbol}
                 </strong>
               </li>
             ))}
@@ -150,7 +151,7 @@ export function ContributionLedger({
                   <code>{key}</code>
                 </span>
                 <strong>
-                  {formatEther(amount)} {symbol}
+                  {displayAmount(amount)} {symbol}
                 </strong>
               </li>
             ))}
@@ -205,12 +206,12 @@ export function ContributionLedger({
                   <small>{new Date(row.timestamp).toLocaleString(t.locale)}</small>
                   {pending > 0n && (
                     <small className='contribution-pending'>
-                      {t('Your share ·')} {formatEther(pending)} {symbol} {t('to claim')}
+                      {t('Your share ·')} {displayAmount(pending)} {symbol} {t('to claim')}
                     </small>
                   )}
                 </span>
                 <strong>
-                  {formatEther(row.amount)} {symbol}
+                  {displayAmount(row.amount)} {symbol}
                 </strong>
                 <ChevronDown size={16} aria-hidden='true' />
               </summary>
@@ -229,7 +230,7 @@ export function ContributionLedger({
                       )}
                     </span>
                     <strong>
-                      {formatEther(share.amount)} {symbol}
+                      {displayAmount(share.amount)} {symbol}
                     </strong>
                   </li>
                 ))}
@@ -249,7 +250,7 @@ export function ContributionLedger({
               </a>
               {pending > 0n && (
                 <button type='button' className='secondary-action' disabled={claiming} onClick={() => void claim(row)}>
-                  {t('Claim your share ·')} {formatEther(pending)} {symbol}
+                  {t('Claim your share ·')} {displayAmount(pending)} {symbol}
                 </button>
               )}
             </details>

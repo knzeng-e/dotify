@@ -179,7 +179,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const effectivePriceDot = trackDetails.priceDot;
   const nativePaymentAsset = catalog.nativeRuntimePaymentAsset;
   const priceKnown = selectedTrack && terms[selectedTrack.id]?.status === 'known';
-  const effectivePaymentAmount = priceKnown ? nativeRuntimeAmountLabel(effectivePriceDot, nativePaymentAsset) : t('Listening terms not confirmed');
+  const effectivePaymentAmount = priceKnown ? nativeRuntimeAmountLabel(t.decimal(effectivePriceDot), nativePaymentAsset) : t('Listening terms not confirmed');
   const releaseDescription = trackDetails.description;
   const [isQrProjectorOpen, setIsQrProjectorOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);

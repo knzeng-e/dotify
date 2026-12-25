@@ -830,7 +830,7 @@ export function NewReleaseTab({
             </div>
             <div className='access-badges'>
               <span>{t.known(accessModeLabelFromState(accessMode))}</span>
-              {accessMode === 'classic' && <span>{`${priceDot} ${nativePaymentSymbol}`}</span>}
+              {accessMode === 'classic' && <span>{`${t.decimal(priceDot)} ${nativePaymentSymbol}`}</span>}
               {accessMode === 'human-free' && <span>{t(personhoodLevel === 'DIM2' ? 'Extended verification' : 'Basic verification')}</span>}
             </div>
           </div>

@@ -72,6 +72,12 @@ export function useLanguage() {
   return useSyncExternalStore(subscribe, currentLanguage, () => 'en' as const);
 }
 
+// Exact decimal text for the UI only. Never round a quoted or settled amount
+// through Number, reinterpret a token symbol, or change the underlying value.
+export function decimalLabel(value: string, language: Language) {
+  return language === 'fr' ? value.replace(/^(\d*)\.(?=\d|$)/, '$1,') : value;
+}
+
 type Values = Readonly<Record<string, string | number | bigint>>;
 type Dictionary = Readonly<Record<string, string>>;
 
@@ -85,7 +91,12 @@ export function createCopy<const D extends Dictionary>(french: D) {
       const text = known(message);
       return values ? text.replace(/\{(\w+)\}/g, (token, key) => (Object.prototype.hasOwnProperty.call(values, key) ? String(values[key]) : token)) : text;
     }
-    return Object.assign(translate, { language, locale: language === 'fr' ? 'fr-FR' : 'en-US', known });
+    return Object.assign(translate, {
+      language,
+      locale: language === 'fr' ? 'fr-FR' : 'en-US',
+      known,
+      decimal: (value: string) => decimalLabel(value, language)
+    });
   }
   const copies = { en: translator('en'), fr: translator('fr') };
   const forLanguage = (language: Language) => copies[language];

@@ -53,26 +53,26 @@ test.describe('French catalog', () => {
     await expect(options.getByRole('button', { name: /^Payer / })).toHaveCount(0);
     await options.getByRole('button', { name: 'Fiche du titre' }).click();
     await page.getByText('Écoute et soutien', { exact: true }).click();
-    await expect(page.locator('.release-access-summary')).toContainText(/Tarif public.*0\.5 PAS/);
+    await expect(page.locator('.release-access-summary')).toContainText(/Tarif public.*0,5 PAS/);
     await expect(page.getByText('Ton titre · Aucun paiement requis')).toBeVisible();
     expect(await counters(page)).toEqual({ requests: 0, payments: 0, completed: 0 });
   });
 
   test('a listener can review the native quote and beneficiaries without paying', async ({ page }) => {
     await page.goto('/?e2eClassic=bulletin-author');
-    await expect(page.getByTestId('track-card')).toContainText('0.5 PAS');
+    await expect(page.getByTestId('track-card')).toContainText('0,5 PAS');
     await page.getByTestId('track-card-open').click();
     await page.locator('.listening-choice .choice-action').click();
     const gate = page.getByTestId('access-warning');
     await expect(gate).toContainText('Débloquer l’écoute');
     await expect(gate).toContainText('Répartition du paiement');
-    await expect(gate.getByTestId('classic-unlock-button')).toHaveAccessibleName('Payer 0.5 PAS pour débloquer Deterministic Classic Unlock');
+    await expect(gate.getByTestId('classic-unlock-button')).toHaveAccessibleName('Payer 0,5 PAS pour débloquer Deterministic Classic Unlock');
     expect(await counters(page)).toEqual({ requests: 0, payments: 0, completed: 0 });
   });
 
   test('a changed quote explains the interruption in French without submitting', async ({ page }) => {
     await page.goto('/?e2eClassic=changed-price');
-    await expect(page.getByTestId('track-card')).toContainText('0.5 PAS');
+    await expect(page.getByTestId('track-card')).toContainText('0,5 PAS');
     await page.getByTestId('track-card-open').click();
     await page.locator('.listening-choice .choice-action').click();
     await page.getByTestId('classic-unlock-button').click();
@@ -93,6 +93,10 @@ test.describe('French catalog', () => {
     await page.screenshot({ path: info.outputPath('don-fr.png'), animations: 'disabled' });
     await expect(gift.getByRole('button', { name: 'Vérifier le don' })).toBeVisible();
     const field = gift.getByLabel('Montant du don (PAS)');
+    const suggested = gift.getByRole('button', { name: '0,5 PAS', exact: true });
+    await suggested.click();
+    await expect(suggested).toHaveAttribute('aria-pressed', 'true');
+    await expect(field).toHaveValue('0,5');
     await field.fill('0,25');
     await expect(field).toHaveValue('0,25');
     expect(await gift.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

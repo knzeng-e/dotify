@@ -94,9 +94,9 @@ export function AgreementSettlement({ agreement, history, symbol }: { agreement:
               {result.status === 'mismatch'
                 ? t('Receipt needs review. Its amounts differ from the signed split.')
                 : t('{paid} {symbol} received · {amount} {symbol} claimable', {
-                    paid: formatEther(result.received[index]),
+                    paid: t.decimal(formatEther(result.received[index])),
                     symbol,
-                    amount: formatEther(result.totals[index] - result.received[index])
+                    amount: t.decimal(formatEther(result.totals[index] - result.received[index]))
                   })}{' '}
               <a className='verify-link' href={getTransactionProofUrl(row.transactionHash, row.proofKind)} target='_blank' rel='noreferrer'>
                 {t('View receipt')}

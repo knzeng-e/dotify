@@ -66,6 +66,7 @@ type Draft = {
 };
 function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: ContributionButtonProps & { draft: Draft }) {
   const t = useCatalogCopy();
+  const displayAmount = (wei: bigint) => t.decimal(formatEther(wei));
   const wallet = useWalletContext();
   const session = useSessionContext();
   const { openWalletModal, showWalletModal, pushNotice } = useUiFeedback();
@@ -168,8 +169,8 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
         if (balance !== undefined && balance < value)
           throw new Error(
             t('Insufficient funds: {balance} {symbol} available; {amount} {symbol} requested, plus network fees.', {
-              balance: formatEther(balance),
-              amount: formatEther(value),
+              balance: displayAmount(balance),
+              amount: displayAmount(value),
               symbol
             })
           );
@@ -374,12 +375,12 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
           message:
             kind === 'tip'
               ? t('{amount} {symbol} for “{title}”. The finalized receipt is ready.', {
-                  amount: formatEther(result.receipt.amount),
+                  amount: displayAmount(result.receipt.amount),
                   symbol,
                   title: track.title
                 })
               : t('{amount} {symbol} for {artist}. The finalized receipt is ready.', {
-                  amount: formatEther(result.receipt.amount),
+                  amount: displayAmount(result.receipt.amount),
                   symbol,
                   artist: track.artist
                 })
@@ -592,8 +593,8 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
               />
               <div className='gift-amount-options' role='group' aria-label={t('Suggested amounts')}>
                 {['0.1', '0.5', '1'].map(value => (
-                  <button type='button' key={value} aria-pressed={amount === value} onClick={() => setAmount(value)}>
-                    {value} {symbol}
+                  <button type='button' key={value} aria-pressed={amount.replace(',', '.') === value} onClick={() => setAmount(t.decimal(value))}>
+                    {t.decimal(value)} {symbol}
                   </button>
                 ))}
               </div>
@@ -612,7 +613,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                 <div>
                   <dt>{t('Total')}</dt>
                   <dd>
-                    {formatEther(intent.amount)} {symbol}
+                    {displayAmount(intent.amount)} {symbol}
                   </dd>
                 </div>
                 <div>
@@ -626,7 +627,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
               {purpose && <p>{purpose}</p>}
               {available !== undefined && (
                 <p>
-                  {t('Available balance:')} {formatEther(available)} {symbol}
+                  {t('Available balance:')} {displayAmount(available)} {symbol}
                 </p>
               )}
               <ul className='contribution-destinations'>
@@ -639,7 +640,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                           <small>{recipient}</small>
                         </span>
                         <strong>
-                          {formatEther(intent.quote.amounts[i])} {symbol}
+                          {displayAmount(intent.quote.amounts[i])} {symbol}
                         </strong>
                       </li>
                     )
@@ -658,7 +659,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                   {t('Change amount')}
                 </button>
                 <button className='primary-action' disabled={busy} onClick={() => startMonitoring(intent)}>
-                  {t(kind === 'tip' ? 'Confirm tip' : 'Confirm gift')} · {formatEther(intent.amount)} {symbol}
+                  {t(kind === 'tip' ? 'Confirm tip' : 'Confirm gift')} · {displayAmount(intent.amount)} {symbol}
                 </button>
               </div>
             </>
@@ -675,12 +676,12 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     <p>
                       {kind === 'tip'
                         ? t('{amount} {symbol} for “{title}”. Finalized and recorded.', {
-                            amount: formatEther(outcome.receipt.amount),
+                            amount: displayAmount(outcome.receipt.amount),
                             symbol,
                             title: track.title
                           })
                         : t('{amount} {symbol} for {artist}. Finalized and recorded.', {
-                            amount: formatEther(outcome.receipt.amount),
+                            amount: displayAmount(outcome.receipt.amount),
                             symbol,
                             artist: track.artist
                           })}
@@ -701,7 +702,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                           {share.paid || share.claimed ? t('Received') : t('Available to claim')}
                         </span>
                         <strong>
-                          {formatEther(share.amount)} {symbol}
+                          {displayAmount(share.amount)} {symbol}
                         </strong>
                       </li>
                     ))}

@@ -57,6 +57,8 @@ export function AccessGateOverlay({
   const unconfirmed = gate.track.active !== false && gate.track.accessMode === 'classic' && !termsKnown;
   const classicReceipt = classicAction && !unconfirmed ? buildClassicAccessReceipt(gate.track, nativePaymentAsset) : null;
 
+  const displayedPrice = classicReceipt ? t.decimal(classicReceipt.supportAmount) : '';
+
   // The unit can resolve while this dialog is open. Keep the original
   // action and use the receipt amount for every mention of the price.
   const message =
@@ -90,9 +92,9 @@ export function AccessGateOverlay({
       </div>
       {classicReceipt && (
         <section className='access-gate-receipt' aria-label={t('Access payment for {title}', { title: gate.track.title })}>
-          <div className='access-gate-price' aria-label={t('Access price {amount}', { amount: classicReceipt.supportAmount })}>
+          <div className='access-gate-price' aria-label={t('Access price {amount}', { amount: displayedPrice })}>
             <span>{t('Unlock this track')}</span>
-            <strong>{classicReceipt.supportAmount}</strong>
+            <strong>{displayedPrice}</strong>
           </div>
           <p className='access-gate-split-title'>{t('Where your payment goes')}</p>
           <dl>
@@ -142,10 +144,10 @@ export function AccessGateOverlay({
             type='button'
             data-testid='classic-unlock-button'
             onClick={onPay}
-            aria-label={t('Pay {amount} to unlock {title}', { amount: classicReceipt.supportAmount, title: gate.track.title })}
+            aria-label={t('Pay {amount} to unlock {title}', { amount: displayedPrice, title: gate.track.title })}
           >
             <KeyRound size={16} aria-hidden='true' />
-            {t('Pay {amount} to unlock', { amount: classicReceipt.supportAmount })}
+            {t('Pay {amount} to unlock', { amount: displayedPrice })}
           </button>
         )}
         {unconfirmed && (

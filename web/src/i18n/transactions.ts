@@ -159,6 +159,7 @@ function paymentFact(t: TransactionCopy, fact: TransactionFeedbackFact) {
   let { value } = fact;
   if (!fact.code && !fact.href) {
     if (['Access', 'Settlement', 'Confirmation fee', 'Available balance'].includes(label)) value = t.known(value);
+    if (['Amount', 'Known total', 'Network fee', 'Available balance', 'Confirmation fee'].includes(label)) value = t.decimal(value);
     if (label === 'Known total' || label === 'Network fee') {
       if (value.endsWith(' (estimated)')) value = t('{amount} (estimated)', { amount: value.slice(0, -' (estimated)'.length) });
       else if (value.endsWith(' + network fee')) value = t('{amount} + network fee', { amount: value.slice(0, -' + network fee'.length) });
@@ -189,7 +190,7 @@ function paymentMessage(t: TransactionCopy, feedback: TransactionFeedback) {
   const review = 'Review {amount} for “{title}” in the confirmation request.';
   const accepted =
     'Payment confirmed. Full listening for "{title}" is available to this account while the track remains available. Your paid access is kept when access settings change.';
-  if (title && amount && en(review, { title, amount }) === message) return t(review, { title, amount });
+  if (title && amount && en(review, { title, amount }) === message) return t(review, { title, amount: t.decimal(amount) });
   if (title && en(accepted, { title }) === message) return t(accepted, { title });
   const required =
     /^Your available balance is ([\d.]+ \S+)\. This payment needs at least ([\d.]+ \S+)(, plus the network fee| including the estimated network fee)\. Add funds to the paying account\. No payment was sent\.$/.exec(
@@ -200,7 +201,7 @@ function paymentMessage(t: TransactionCopy, feedback: TransactionFeedback) {
       required[3].startsWith(',')
         ? 'Your available balance is {balance}. This payment needs at least {total}, plus the network fee. Add funds to the paying account. No payment was sent.'
         : 'Your available balance is {balance}. This payment needs at least {total} including the estimated network fee. Add funds to the paying account. No payment was sent.',
-      { balance: required[1], total: required[2] }
+      { balance: t.decimal(required[1]), total: t.decimal(required[2]) }
     );
   const missing =
     /^This payment account could not cover the access price and network fee\. Add (\S+) to the paying account, then try again\. No payment was sent\.$/.exec(

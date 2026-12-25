@@ -165,7 +165,7 @@ export function ReleasesTab({
                       : track.accessMode === 'subscription'
                         ? t('Artist subscription')
                         : track.accessMode === 'classic'
-                          ? `${track.priceDot} ${nativePaymentSymbol}`
+                          ? `${t.decimal(track.priceDot)} ${nativePaymentSymbol}`
                           : track.accessMode === 'free'
                             ? t('Free')
                             : t('Verified humans')}
@@ -203,7 +203,7 @@ export function ReleasesTab({
                   {selectedRelease.accessMode === 'subscription'
                     ? t('Artist subscription')
                     : selectedRelease.accessMode === 'classic'
-                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      ? `${t.decimal(selectedRelease.priceDot)} ${nativePaymentSymbol}`
                       : selectedRelease.accessMode === 'free'
                         ? t('Free')
                         : t('Free with human verification')}
@@ -264,11 +264,11 @@ export function ReleasesTab({
                 <dl className='release-earnings-totals'>
                   <div>
                     <dt>{t('Generated')}</dt>
-                    <dd>{`${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}`}</dd>
+                    <dd>{`${t.decimal(formatWeiAsDot(selectedEarnings.generatedWei))} ${nativePaymentSymbol}`}</dd>
                   </div>
                   <div>
                     <dt>{t('Received by you')}</dt>
-                    <dd>{`${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}`}</dd>
+                    <dd>{`${t.decimal(formatWeiAsDot(selectedEarnings.receivedWei))} ${nativePaymentSymbol}`}</dd>
                   </div>
                   <div>
                     <dt>{t('Payments')}</dt>
@@ -336,7 +336,7 @@ export function ReleasesTab({
                   selectedRelease.accessMode === 'subscription'
                     ? t('Artist subscription')
                     : selectedRelease.accessMode === 'classic'
-                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      ? `${t.decimal(selectedRelease.priceDot)} ${nativePaymentSymbol}`
                       : selectedRelease.accessMode === 'free'
                         ? t('Free for everyone')
                         : selectedRelease.personhoodLevel === 'DIM2'

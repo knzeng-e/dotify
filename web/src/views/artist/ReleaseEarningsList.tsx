@@ -43,11 +43,11 @@ export function ReleaseEarningsList({
             <>
               <span className='earnings-release-amount'>
                 <small>{t('Generated')}</small>
-                {`${formatWeiAsDot(row.generatedWei)} ${symbol}`}
+                {`${t.decimal(formatWeiAsDot(row.generatedWei))} ${symbol}`}
               </span>
               <span className='earnings-release-amount'>
                 <small>{t('Your receipts')}</small>
-                {`${formatWeiAsDot(row.receivedWei)} ${symbol}`}
+                {`${t.decimal(formatWeiAsDot(row.receivedWei))} ${symbol}`}
               </span>
             </>
           )}

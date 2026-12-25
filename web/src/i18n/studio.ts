@@ -555,7 +555,7 @@ export const studioMessages = {
   'Copy {label}': 'Copier {label}',
   'Next check in {seconds}s': 'Vérification dans {seconds} s',
   'Enter a price above 0 {symbol} or choose free listening.': 'Indique un prix supérieur à 0 {symbol} ou choisis l’écoute gratuite.',
-  'Enter a decimal price, such as 0.50 {symbol}, with at most 18 decimal places.': 'Indique un prix comme 0.50 {symbol}, avec 18 décimales au maximum.',
+  'Enter a decimal price, such as 0.50 {symbol}, with at most 18 decimal places.': 'Indique un prix comme 0,50 {symbol}, avec 18 décimales au maximum.',
   '{amount} before protected audio opens.': '{amount} pour accéder au son protégé.',
   '{share} of revenue': '{share} des revenus',
   '{name} address': 'Adresse de {name}',

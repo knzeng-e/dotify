@@ -57,15 +57,17 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
           </span>
           <input
             className='field'
-            type='number'
+            // A number field may discard the French decimal comma when
+            // the browser itself is English. Drafts always use a dot.
+            type={t.language === 'fr' ? 'text' : 'number'}
             inputMode='decimal'
             data-testid='release-price-input'
-            min='0'
-            step='any'
-            value={price}
+            min={t.language === 'en' ? '0' : undefined}
+            step={t.language === 'en' ? 'any' : undefined}
+            value={t.decimal(price)}
             aria-invalid={Boolean(priceError)}
             aria-describedby={priceError ? id + '-price-error' : undefined}
-            onChange={event => onPrice(event.target.value)}
+            onChange={event => onPrice(t.language === 'fr' ? event.target.value.replace(',', '.') : event.target.value)}
             disabled={disabled}
           />
         </label>

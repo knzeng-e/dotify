@@ -35,13 +35,16 @@ export function DashboardActivity({
               <h2>{t('Your music, supported')}</h2>
             </div>
             <span className='dashboard-rhythm-total'>
-              {formatWeiAsDot(total)} {symbol}
+              {t.decimal(formatWeiAsDot(total))} {symbol}
             </span>
           </div>
           <div
             className='dashboard-chart'
             role='img'
-            aria-label={t('{amount} {symbol} received in the last 14 days. Daily amounts available below.', { amount: formatWeiAsDot(total), symbol })}
+            aria-label={t('{amount} {symbol} received in the last 14 days. Daily amounts available below.', {
+              amount: t.decimal(formatWeiAsDot(total)),
+              symbol
+            })}
           >
             {days.map(day => (
               <span key={day.start} className='dashboard-chart-column'>
@@ -61,7 +64,7 @@ export function DashboardActivity({
                 <li key={day.start}>
                   <span>{date(day.start)}</span>
                   <strong>
-                    {formatWeiAsDot(day.amount)} {symbol}
+                    {t.decimal(formatWeiAsDot(day.amount))} {symbol}
                   </strong>
                 </li>
               ))}
@@ -114,7 +117,7 @@ export function DashboardActivity({
               </span>
               <span className='dashboard-activity-value'>
                 <strong>
-                  {formatWeiAsDot(row.receivedWei || row.pendingWei || row.grossWei)} {symbol}
+                  {t.decimal(formatWeiAsDot(row.receivedWei || row.pendingWei || row.grossWei))} {symbol}
                 </strong>
                 <small>{row.pendingWei > 0n ? t('To claim') : row.receivedWei > 0n ? t('Received by you') : t('Distributed')}</small>
               </span>
