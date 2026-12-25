@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 
 // These fixture cards use Paseo prices. Keep the chain identity deterministic,
 // so live-RPC latency cannot leave the initial UNIT fallback under a PAS check.
-export async function mockPaseo(page: Page) {
+export async function mockPaseo(page: Page, chainReady?: Promise<void>) {
   await page.route('https://eth-rpc-testnet.polkadot.io/**', async route => {
     const headers = {
       'access-control-allow-origin': '*',
@@ -12,6 +12,7 @@ export async function mockPaseo(page: Page) {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const input = route.request().postDataJSON();
     if (input?.method !== 'eth_chainId') return route.abort();
+    if (chainReady) await chainReady;
     await route.fulfill({ json: { jsonrpc: '2.0', id: input.id, result: `0x${(420420417).toString(16)}` }, headers });
   });
 }

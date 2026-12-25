@@ -175,6 +175,13 @@ test.describe('form keyboard', () => {
   });
 
   test('an initially invalid viewport recovers while an artist field is already focused', async ({ page }) => {
+    // The network may resolve after a visitor has started typing. Hold its
+    // response until the keyboard has opened to reproduce that ordering.
+    let confirmNetwork!: () => void;
+    const chainReady = new Promise<void>(resolve => {
+      confirmNetwork = resolve;
+    });
+    await mockPaseo(page, chainReady);
     await installViewport(page, { height: 0, width: 0, scale: 0 });
     await page.goto('/artists?e2eArtist=missing-wallet');
     const name = page.getByTestId('artist-name-input');
@@ -182,6 +189,13 @@ test.describe('form keyboard', () => {
     // WebViews can publish zero geometry while a native surface opens. The
     // first valid sample must still reveal the active field above the keyboard.
     await viewport(page, { height: 370, width: 390, offsetTop: 30, scale: 1 });
+    await expectFieldAboveKeyboard(name, 30, 400);
+    const confirmed = page.waitForResponse(
+      response => response.url().startsWith('https://eth-rpc-testnet.polkadot.io/') && response.request().method() === 'POST'
+    );
+    confirmNetwork();
+    await (await confirmed).finished();
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expectFieldAboveKeyboard(name, 30, 400);
     await expect(name).toHaveValue('First frame artist');
     await viewport(page, { height: 844, width: 390, offsetTop: 0, scale: 1 });

@@ -91,9 +91,11 @@ export function ArtistOnboarding() {
           )}
           <label className='studio-artist-name'>
             <span>{t('Artist name')}</span>
+            {/* A visitor's credit has no network yet. A late chain lookup
+                must not replace the focused input while they type. */}
             <input
               type='text'
-              key={scope}
+              key={connectedWallet ? scope : undefined}
               className='field'
               data-testid='artist-name-input'
               placeholder={t('The name listeners will see')}
