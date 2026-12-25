@@ -82,15 +82,17 @@ test.describe('French catalog', () => {
     expect(await counters(page)).toEqual({ requests: 0, payments: 0, completed: 0 });
   });
 
-  test('a voluntary gift stays distinct from paid access', async ({ page }) => {
+  test('a voluntary gift stays distinct from paid access', async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await page.goto('/?e2eClassic=bulletin-author');
     await page.getByRole('button', { name: 'Options de Deterministic Classic Unlock' }).click();
-    await page.getByRole('button', { name: 'Offrir un cadeau' }).click();
+    await page.getByRole('button', { name: 'Faire un don' }).click();
     const gift = page.getByRole('dialog');
-    await expect(gift).toContainText('Il ne débloque pas l’écoute.');
-    await expect(gift.getByRole('button', { name: 'Vérifier le cadeau' })).toBeVisible();
-    const field = gift.getByLabel('Montant du cadeau (PAS)');
+    await expect(gift).toContainText('Ton don va à l’artiste ou aux bénéficiaires de son choix. Il ne débloque pas l’écoute.');
+    await expect(gift.getByRole('heading', { name: /^Don pour / })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('don-fr.png'), animations: 'disabled' });
+    await expect(gift.getByRole('button', { name: 'Vérifier le don' })).toBeVisible();
+    const field = gift.getByLabel('Montant du don (PAS)');
     await field.fill('0,25');
     await expect(field).toHaveValue('0,25');
     expect(await gift.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);

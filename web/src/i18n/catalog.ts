@@ -290,11 +290,11 @@ export const useCatalogCopy = createCopy({
   'Retry connection': 'Réessayer la connexion',
   'Connect for host tips': 'Se connecter pour recevoir des pourboires',
   'Tip this track': 'Laisser un pourboire',
-  'Send a gift': 'Offrir un cadeau',
+  'Send a gift': 'Faire un don',
   'Tip sent. View receipt': 'Pourboire envoyé. Voir le reçu',
-  'Gift sent. View receipt': 'Cadeau envoyé. Voir le reçu',
+  'Gift sent. View receipt': 'Don envoyé. Voir le reçu',
   'Tip sent': 'Pourboire envoyé',
-  'Gift sent': 'Cadeau envoyé',
+  'Gift sent': 'Don envoyé',
   'Insufficient funds: {balance} {symbol} available; {amount} {symbol} requested, plus network fees.':
     'Solde insuffisant. Tu disposes de {balance} {symbol} pour un envoi de {amount} {symbol}, hors frais de réseau.',
   '{amount} {symbol} for “{title}”. The finalized receipt is ready.': '{amount} {symbol} pour « {title} ». Le reçu définitif est disponible.',
@@ -307,10 +307,10 @@ export const useCatalogCopy = createCopy({
   'Check receipt block': 'Vérifier le bloc du reçu',
   Sent: 'Envoyé',
   Tip: 'Pourboire',
-  'A personal gift': 'Un cadeau personnel',
-  'Gift to {artist}': 'Cadeau pour {artist}',
-  'Close tip': 'Fermer le pourboire',
-  'Close gift': 'Fermer le cadeau',
+  'A personal gift': 'Un geste de soutien',
+  'Gift to {artist}': 'Don pour {artist}',
+  'Close tip': 'Fermer la fenêtre de pourboire',
+  'Close gift': 'Fermer la fenêtre de don',
   'Confirming your contribution': 'Confirmation de ton soutien',
   'Still waiting for your wallet': 'En attente du portefeuille',
   'Approve in your wallet': 'Confirmer dans ton portefeuille',
@@ -332,17 +332,17 @@ export const useCatalogCopy = createCopy({
   'A voluntary tip for this track and its contributors. Listening access stays unchanged.':
     'Un pourboire facultatif pour les personnes qui ont créé ce titre. Ton accès reste inchangé.',
   'A voluntary gift to the artist or their chosen beneficiaries. It does not unlock listening access.':
-    'Un cadeau facultatif pour l’artiste ou les bénéficiaires de son choix. Il ne débloque pas l’écoute.',
+    'Ton don va à l’artiste ou aux bénéficiaires de son choix. Il ne débloque pas l’écoute.',
   'Suggested amounts': 'Montants suggérés',
-  'Gift amount ({symbol})': 'Montant du cadeau ({symbol})',
+  'Gift amount ({symbol})': 'Montant du don ({symbol})',
   'Tip amount ({symbol})': 'Montant du pourboire ({symbol})',
   'Checking distribution…': 'Vérification de la répartition…',
   'Review tip': 'Vérifier le pourboire',
-  'Review gift': 'Vérifier le cadeau',
+  'Review gift': 'Vérifier le don',
   Total: 'Total',
   'Paying account': 'Compte utilisé',
   'Where your tip goes': 'Répartition du pourboire',
-  'Where your gift goes': 'Répartition du cadeau',
+  'Where your gift goes': 'Répartition du don',
   'Available balance:': 'Solde disponible',
   'Artist / chosen beneficiary': 'Artiste ou bénéficiaire choisi',
   Collaborator: 'Collaborateur',
@@ -358,7 +358,7 @@ export const useCatalogCopy = createCopy({
 
   // Contribution checks
   'Send another tip': 'Envoyer un autre pourboire',
-  'Send another gift': 'Offrir un autre cadeau',
+  'Send another gift': 'Faire un autre don',
 
   // CASH compatibility tests
   'CASH compatibility': 'Compatibilité CASH',
@@ -423,7 +423,7 @@ export const useCatalogCopy = createCopy({
 
   // Notes and checks
   'Confirm tip': 'Confirmer le pourboire',
-  'Confirm gift': 'Confirmer le cadeau',
+  'Confirm gift': 'Confirmer le don',
   'Public listening terms': 'Conditions d’écoute publiques'
 });
 
@@ -491,7 +491,7 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
   'This profile no longer controls the receiving runtime. Refresh the artist profile.':
     'Ce profil ne contrôle plus le compte destinataire. Actualise le profil de l’artiste.',
   'An earlier direct gift is unresolved. Check it in your wallet before starting a new contribution.':
-    'Un cadeau précédent reste à confirmer. Vérifie-le dans ton portefeuille avant tout nouvel envoi.',
+    'Un don précédent reste à confirmer. Vérifie-le dans ton portefeuille avant tout nouvel envoi.',
   'Reconnect to the room before preparing a room tip.': 'Rejoins la salle avant de préparer un pourboire.',
   'The room did not respond.': 'La salle n’a pas répondu.',
   'This Room cannot share a tip without posting wallet details. Turn off the chat announcement to continue.':

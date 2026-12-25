@@ -548,6 +548,7 @@ for (const width of [320, 390, 1280, 1440]) {
       await page.getByRole('tab', { name, exact: true }).click();
       await expect(page.locator('.studio-id h1')).toHaveText('Gift');
       await expect(page.locator('.studio-id-sub')).toHaveText('0 titre');
+      if (name === 'Revenus') await expect(page.getByRole('tab', { name: 'Dons et pourboires', exact: true })).toBeVisible();
       if (name === 'Titres') {
         await expect(page.getByText('0 titre', { exact: true })).toHaveCount(1);
         await expect(page.getByText('Ton premier titre apparaîtra ici.')).toBeVisible();

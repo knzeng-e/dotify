@@ -133,7 +133,7 @@ export const studioMessages = {
   Received: 'Reçu',
   'Saving…': 'Enregistrement…',
   Tip: 'Pourboire',
-  Gift: 'Cadeau',
+  Gift: 'Don',
   'Listening payment': 'Paiement d’écoute',
   'Hashing audio': 'Vérification du fichier audio',
   'Audio ready - saving securely...': 'Son prêt. Enregistrement sécurisé…',
@@ -225,7 +225,7 @@ export const studioMessages = {
   'Your account or network changed. Try joining again.': 'Ton compte ou ton réseau a changé. Réessaie de rejoindre la salle.',
   'Artist verification is temporarily unavailable. Try again, or join without announcing.':
     'Vérification de l’artiste temporairement indisponible. Réessaie ou rejoins la salle sans annonce.',
-  'Gift to your artist space': 'Cadeau à ton profil d’artiste',
+  'Gift to your artist space': 'Don via ton profil d’artiste',
   'Track tip': 'Pourboire pour ce titre',
   Reconnecting: 'Reconnexion',
   'Waiting for audio': 'En attente du son',

@@ -72,7 +72,7 @@ export const useWalletCopy = createCopy({
   'Unread payment': 'Versement non lu',
   '{count} unread payments': '{count} versements non lus',
   'Listening payment': 'Accès à un titre',
-  Gift: 'Cadeau',
+  Gift: 'Don',
   Tip: 'Pourboire',
   'Mark all as read': 'Tout marquer comme lu',
   'Showing the last confirmed receipts.': 'Derniers reçus confirmés. La mise à jour prend du temps.',
