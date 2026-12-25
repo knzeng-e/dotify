@@ -1,3 +1,4 @@
+import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
 import { access, begin, buySingle, cash, reserve, type Offer, type Release, type Terms } from './month';
@@ -7,6 +8,7 @@ import { date, useOperation } from './controls';
 export type Review = { kind: 'month'; terms: Terms } | { kind: 'single' | 'proof'; release: Release; revision: number };
 
 export function ReviewDialog({ offer, state, review, close }: { offer: Offer; state: Pilot; review: Review; close: () => void }) {
+  const copy = useArtistMonthCopy();
   const { run, status } = useOperation();
   const { book } = state;
   const proof = review.kind === 'proof';
@@ -30,48 +32,60 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
   return (
     <Dialog labelledBy='listening-review' size='compact' className='listening-review' initialFocus='dialog' onClose={close}>
       <div className='month-line'>
-        <span className='choice-caption'>{proof ? <ShieldCheck aria-hidden='true' /> : <Disc3 aria-hidden='true' />} Simulation only</span>
-        <button className='library-close' aria-label='Close review' onClick={close}>
+        <span className='choice-caption'>
+          {proof ? <ShieldCheck aria-hidden='true' /> : <Disc3 aria-hidden='true' />} {copy('Simulation only')}
+        </span>
+        <button className='library-close' aria-label={copy('Close review')} onClick={close}>
           <X size={20} aria-hidden='true' />
         </button>
       </div>
-      <h3 id='listening-review'>{review.kind === 'month' ? 'One month with ' + offer.name : proof ? review.release.title : 'Keep ' + review.release.title}</h3>
+      <h3 id='listening-review'>
+        {review.kind === 'month'
+          ? copy('One month with {artist}', { artist: offer.name })
+          : proof
+            ? review.release.title
+            : copy('Keep {title}', { title: review.release.title })}
+      </h3>
       {review.kind === 'month' ? (
         <>
           <p>
-            {date(review.terms.start)} – {date(review.terms.end)} · Starts on activation or after your paid month. Renew manually.
+            {date(review.terms.start)} – {date(review.terms.end)} · {copy('Starts on activation or after your paid month. Renew manually.')}
           </p>
           <p>
-            {offer.releases
-              .filter(r => review.terms.releases.includes(r.id))
-              .map(r => r.title)
-              .join(', ')}{' '}
-            and new additions. Guests hear your live stream only. Withdrawn releases stop playing. If activation fails, check the same request.
+            {copy(
+              '{titles} and new additions. Guests hear your live stream only. Withdrawn releases stop playing. If activation fails, check the same request.',
+              {
+                titles: offer.releases
+                  .filter(r => review.terms.releases.includes(r.id))
+                  .map(r => r.title)
+                  .join(', ')
+              }
+            )}
           </p>
         </>
       ) : proof ? (
         <p>
-          {review.release.level === 2 ? 'Extended' : 'Basic'} proof of personhood. This rehearsal uses a simulated check. No identity data or payment is
-          requested.
+          {copy(review.release.level === 2 ? 'Extended proof of personhood.' : 'Basic proof of personhood.')}{' '}
+          {copy('This rehearsal uses a simulated check. No identity data or payment is requested.')}
         </p>
       ) : (
         <p>
-          {access(book, offer, review.release.id, pilotNow()) && 'You can already listen this month. Your monthly plan stays unchanged. '}
-          Pay once to listen solo or host a room while this release is available. You keep access after a subscription ends.
+          {access(book, offer, review.release.id, pilotNow()) && copy('You can already listen this month. Your monthly plan stays unchanged.') + ' '}
+          {copy('Pay once to listen solo or host a room while this release is available. You keep access after a subscription ends.')}
         </p>
       )}
       {!proof && (
         <dl className='choice-receipt'>
           <div>
-            <dt>Recipient</dt>
+            <dt>{copy('Recipient')}</dt>
             <dd>{review.kind === 'month' ? review.terms.recipient : offer.recipient}</dd>
           </div>
           <div>
-            <dt>Listening credit</dt>
+            <dt>{copy('Listening credit')}</dt>
             <dd>{cash(book.credit)}</dd>
           </div>
           <div>
-            <dt>Total · no platform fee</dt>
+            <dt>{copy('Total · no platform fee')}</dt>
             <dd>{cash(price)}</dd>
           </div>
         </dl>
@@ -80,7 +94,11 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
       {missing > 0 ? (
         <>
           <p>
-            Add {cash(missing)} to listening credit. You have {cash(book.main)} in your main purse. Reserving credit is separate from paying {offer.name}.
+            {copy('Add {amount} to listening credit. You have {balance} in your main purse. Reserving credit is separate from paying {artist}.', {
+              amount: cash(missing),
+              balance: cash(book.main),
+              artist: offer.name
+            })}
           </p>
           {book.main >= missing ? (
             <button
@@ -88,19 +106,21 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
               className='choice-action'
               onClick={() => run(s => reserve(s.book, missing), 'Credit reserved. Review the amount before confirming.')}
             >
-              Reserve {cash(missing)} from main purse
+              {copy('Reserve {amount} from main purse', { amount: cash(missing) })}
             </button>
           ) : (
-            <p>Open You → Listening credit to top up your main purse.</p>
+            <p>{copy('Open You → Listening credit to top up your main purse.')}</p>
           )}
         </>
       ) : (
         <button key='confirm' className='choice-action' onClick={confirm}>
-          {proof ? 'Simulate verification' : review.kind === 'month' ? 'Confirm simulated payment · ' + cash(price) : 'Confirm purchase · ' + cash(price)}
+          {proof
+            ? copy('Simulate verification')
+            : copy(review.kind === 'month' ? 'Confirm simulated payment · {amount}' : 'Confirm purchase · {amount}', { amount: cash(price) })}
         </button>
       )}
       <button className='secondary-action' onClick={close}>
-        Cancel
+        {copy('Cancel')}
       </button>
     </Dialog>
   );

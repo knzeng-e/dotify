@@ -40,10 +40,20 @@ it('restores exact presence and one point per connected person, including the ho
   expect(html).not.toContain('4–9');
   expect(html.match(/<i style=/g)).toHaveLength(5);
   expect(html).toContain('data-own="true"');
-  expect(html).toContain('Your room');
+  expect(html).toContain('You’re hosting');
   expect(html).toContain('radar-room-core');
   expect(html).toContain('cover-image');
   expect(html).not.toContain('Options for Same song');
+});
+
+it('marks the room a guest is hearing without removing its reporting controls', () => {
+  const html = renderToStaticMarkup(<RoomRadar discovery={discovery('active')} onJoin={vi.fn()} joining={false} currentRoomId={room.roomId} />);
+  expect(html).toContain('data-current="true"');
+  expect(html).toContain('data-own="false"');
+  expect(html).toContain('Listening here');
+  expect(html).toContain('Inspect room you’re in: Same song');
+  expect(html).toContain('Options for Same song');
+  expect(html).not.toContain('You’re hosting');
 });
 
 it('keeps discovery live between fast responses and uses the real shared brand mark', () => {
@@ -64,7 +74,7 @@ it('does not invent exact people or orbit points from a legacy presence band', (
   const html = renderToStaticMarkup(<RoomRadar discovery={discovery('active', [legacy])} onJoin={vi.fn()} joining={false} />);
   expect(html).toContain('4-9 here');
   expect(html).not.toContain('<i style=');
-  expect(html).not.toContain('Your room');
+  expect(html).not.toContain('You’re hosting');
   expect(html).toContain('class="discovery-distance">Worldwide');
 });
 

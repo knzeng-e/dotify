@@ -1,3 +1,4 @@
+import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 // ── Player dock (persistent bottom bar) ─────────────────────────────────────
 // Real transport controls over the shared persistent audio: play/pause, a
 // draggable seek bar, and mute all act in place and never navigate. Only the
@@ -14,13 +15,16 @@ import { CoverImage } from './CoverImage';
 import { AvatarStack } from './Presence';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { type PlaybackControls } from '../hooks/usePlayback';
-import { listeningRelease, playbackTrack, roomPlaybackPresentation } from '../features/player/playbackPresentation';
+import { announcedOnTrack, listeningRelease, playbackTrack, roomPlaybackPresentation } from '../features/player/playbackPresentation';
 import { roomHostDisplayName, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
-import type { CatalogTrack, ListenerRecord, Mode, SocketStatus, TrackInfo } from '../shared/types';
+import type { CatalogTrack, ListenerRecord, Mode, RoomArtist, SocketStatus, TrackInfo } from '../shared/types';
 
 type PlayerDockProps = {
   track: CatalogTrack | undefined;
   catalogTracks: CatalogTrack[];
+  artistReleaseIds: ReadonlySet<string>;
+  onStart?: () => void;
+  roomArtist?: RoomArtist | null;
   trackInfo: TrackInfo | null;
   playback: PlaybackControls;
   mode: Mode;
@@ -45,6 +49,9 @@ function formatClock(seconds: number) {
 export function PlayerDock({
   track,
   catalogTracks,
+  artistReleaseIds,
+  onStart,
+  roomArtist,
   trackInfo,
   playback,
   mode,
@@ -59,11 +66,15 @@ export function PlayerDock({
   onStartRoom,
   onClose
 }: PlayerDockProps) {
+  const t = usePlayerCopy();
   const [queue, setQueue] = useState(false);
   const currentTrack = playbackTrack(mode, trackInfo, track);
   const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
-  const title = currentTrack?.title || (roomId ? 'Waiting for the host’s track' : '');
-  const artist = currentTrack?.artist;
+  const visit = roomId ? announcedOnTrack(currentTrack, roomArtist) : null;
+  const title = visit?.title || currentTrack?.title || (roomId ? t('Waiting for the host’s track') : '');
+  const credit = mode === 'listener' ? favoriteTrack : track;
+  const ownRelease = Boolean(credit && artistReleaseIds.has(credit.id));
+  const artist = visit?.name || currentTrack?.artist;
   const swipe = useTrackSwipe(playback, roomId, currentTrack);
   if (!title) return null;
 
@@ -76,6 +87,7 @@ export function PlayerDock({
   const isBusy = status === 'preparing' || status === 'joining' || status === 'buffering' || status === 'recovering' || Boolean(startupDetail);
 
   const roomContext = roomPlaybackPresentation(mode, status, socketStatus);
+  const roomLabel = localizedPlayback(t, roomContext.label);
   const presenceCount = roomPresenceCount(listenerCount, Boolean(roomId));
   const visibleHostName = roomHostDisplayName(hostName);
   const presence = roomPresencePreview(hostName, listeners, listenerCount);
@@ -92,8 +104,8 @@ export function PlayerDock({
             className='player-dock-art'
             type='button'
             onClick={onOpenPlayer}
-            aria-label={roomId && lagonEnabled ? 'Return to your room' : `Open ${title} in the player`}
-            title={roomId && lagonEnabled ? 'Return to your room' : undefined}
+            aria-label={roomId && lagonEnabled ? t('Return to your room') : t('Open {title} in the player', { title })}
+            title={roomId && lagonEnabled ? t('Return to your room') : undefined}
           >
             <CoverImage draggable={false} src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
           </button>
@@ -103,28 +115,42 @@ export function PlayerDock({
             onClick={onOpenPlayer}
             aria-label={
               roomId
-                ? `Return to room · ${roomContext.label}${socketStatus === 'online' ? ` · ${presenceCount} people including you` : ''}`
-                : `Open ${title} in the player`
+                ? socketStatus === 'online'
+                  ? presenceCount === 1
+                    ? t('Return to room · {role} · 1 person including you', { role: roomLabel })
+                    : t('Return to room · {role} · {count} people including you', { role: roomLabel, count: presenceCount })
+                  : t('Return to room · {role}', { role: roomLabel })
+                : t('Open {title} in the player', { title })
             }
-            title={roomId ? 'Return to room' : `Open ${title}`}
+            title={roomId ? t('Return to room') : t('Open {title}', { title })}
           >
             {roomId && (
               <span className='player-dock-room'>
                 <span className='live-dot' data-online={roomContext.live} aria-hidden='true' />
-                <span className='player-dock-room-label'>{roomContext.label}</span>
+                <span className='player-dock-room-label'>{roomLabel}</span>
                 {socketStatus === 'online' && (
                   <span className='player-dock-presence'>
                     <AvatarStack {...presence} max={2} size={20} />
-                    <span className='player-dock-count'>{presenceCount} here</span>
+                    <span className='player-dock-count'>
+                      {presenceCount} {t('here')}
+                    </span>
                   </span>
                 )}
               </span>
             )}
             <span className='player-dock-title'>{title}</span>
-            {roomId ? (
-              <span className='player-dock-artist'>{mode === 'host' ? 'Your room' : visibleHostName ? `With ${visibleHostName}` : 'Listening together'}</span>
-            ) : (
-              artist && <span className='player-dock-artist'>{artist}</span>
+            {(artist || roomId || ownRelease) && (
+              <span className='player-dock-artist'>
+                {ownRelease && (
+                  <span className='dock-own-release'>
+                    {t('Your release')}
+                    {artist && ' · '}
+                  </span>
+                )}
+                {roomId && mode === 'listener' && !ownRelease && visibleHostName
+                  ? t('With {name}', { name: visibleHostName })
+                  : artist || (!ownRelease && t('Listening together'))}
+              </span>
             )}
           </button>
           {swipe.scene?.phase === 'pull' && (
@@ -147,8 +173,8 @@ export function PlayerDock({
                 onPointerDown={() => playback.prefetchSkip('previous')}
                 onFocus={() => playback.prefetchSkip('previous')}
                 disabled={!playback.canSkip}
-                aria-label='Previous track'
-                title={playback.canSkip ? 'Previous track' : 'Add more tracks to skip'}
+                aria-label={t('Previous track')}
+                title={playback.canSkip ? t('Previous track') : t('Add more tracks to skip')}
               >
                 <SkipBack size={16} />
               </button>
@@ -156,10 +182,12 @@ export function PlayerDock({
             <button
               className='player-dock-play'
               type='button'
-              onClick={() => void playback.togglePlay()}
-              disabled={!playback.canUseTransport}
+              onClick={onStart ?? (() => void playback.togglePlay())}
+              disabled={!onStart && !playback.canUseTransport}
               data-busy={isBusy}
-              aria-label={mode === 'listener' && roomId ? (transport.playing ? 'Pause for me' : 'Resume room audio') : transport.playing ? 'Pause' : 'Play'}
+              aria-label={
+                mode === 'listener' && roomId ? (transport.playing ? t('Pause for me') : t('Resume room audio')) : transport.playing ? t('Pause') : t('Play')
+              }
             >
               {isBusy ? (
                 <span className='player-dock-dots' aria-hidden='true'>
@@ -182,8 +210,8 @@ export function PlayerDock({
                 onPointerDown={() => playback.prefetchSkip('next')}
                 onFocus={() => playback.prefetchSkip('next')}
                 disabled={!playback.canSkip}
-                aria-label='Next track'
-                title={playback.canSkip ? (playback.shuffleEnabled ? 'Shuffle next track' : 'Next track') : 'Add more tracks to skip'}
+                aria-label={t('Next track')}
+                title={playback.canSkip ? (playback.shuffleEnabled ? t('Shuffle next track') : t('Next track')) : t('Add more tracks to skip')}
               >
                 <SkipForward size={16} />
               </button>
@@ -193,8 +221,8 @@ export function PlayerDock({
               type='button'
               onClick={playback.toggleMute}
               aria-pressed={playback.muted}
-              aria-label={playback.muted ? 'Unmute' : 'Mute'}
-              title={playback.muted ? 'Unmute' : 'Mute'}
+              aria-label={playback.muted ? t('Unmute') : t('Mute')}
+              title={playback.muted ? t('Unmute') : t('Mute')}
             >
               {playback.muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>
@@ -205,8 +233,8 @@ export function PlayerDock({
                 onClick={playback.toggleShuffle}
                 disabled={!playback.canShuffle}
                 aria-pressed={playback.shuffleEnabled}
-                aria-label='Shuffle'
-                title={playback.canShuffle ? 'Shuffle' : 'Add more tracks to shuffle'}
+                aria-label={t('Shuffle')}
+                title={playback.canShuffle ? t('Shuffle') : t('Add more tracks to shuffle')}
               >
                 <Shuffle size={15} />
               </button>
@@ -218,8 +246,8 @@ export function PlayerDock({
                 onClick={playback.toggleRepeat}
                 disabled={!playback.canRepeat || !playback.canUseTransport}
                 aria-pressed={playback.repeatEnabled}
-                aria-label='Repeat this track'
-                title='Repeat this track'
+                aria-label={t('Repeat this track')}
+                title={t('Repeat this track')}
               >
                 <Repeat1 size={15} />
               </button>
@@ -237,8 +265,8 @@ export function PlayerDock({
               style={{ '--dock-progress': `${progress}%` } as CSSProperties}
               onChange={event => playback.seekToProgress(Number(event.target.value))}
               disabled={!playback.canSeek}
-              aria-label={mode === 'host' ? 'Seek' : 'Room progress'}
-              title={mode === 'host' ? 'Seek' : 'The host controls seeking'}
+              aria-label={mode === 'host' ? t('Seek') : t('Room progress')}
+              title={mode === 'host' ? t('Seek') : t('The host controls seeking')}
             />
             <small>{formatClock(duration)}</small>
           </div>
@@ -246,50 +274,50 @@ export function PlayerDock({
 
         <div className='player-dock-right'>
           {accessAction ? (
-            <button className='player-dock-cta' type='button' onClick={onOpenPlayer} aria-label={accessAction} title={accessAction}>
+            <button className='player-dock-cta' type='button' onClick={onOpenPlayer} aria-label={t(accessAction)} title={t(accessAction)}>
               <LockKeyhole size={17} aria-hidden='true' />
-              <span>{accessAction}</span>
+              <span>{t(accessAction)}</span>
             </button>
           ) : mode === 'listener' ? (
             <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
               <Maximize2 size={15} />
-              Open room
+              {t('Open room')}
             </button>
           ) : roomId ? (
             // Already hosting a live room: open it rather than offering to
             // start a second one.
             <button className='player-dock-cta' type='button' onClick={onOpenPlayer}>
               <Radio size={15} />
-              Room live
+              {t('Room live')}
             </button>
           ) : (
             <>
               {lagonEnabled && onStartRoom && (
                 <>
-                  <button className='player-dock-iconbtn dock-queue' type='button' onClick={() => setQueue(true)} aria-label='Open queue'>
+                  <button className='player-dock-iconbtn dock-queue' type='button' onClick={() => setQueue(true)} aria-label={t('Open queue')}>
                     <ListMusic size={19} />
                   </button>
                   {queue && <PlayerQueueDialog onClose={() => setQueue(false)} />}
                 </>
               )}
-              <button className='player-dock-chip' type='button' onClick={onOpenPlayer} aria-label='Open player'>
+              <button className='player-dock-chip' type='button' onClick={onOpenPlayer} aria-label={t('Open player')}>
                 <Maximize2 size={15} />
-                Player
+                {t('Player')}
               </button>
               {onStartRoom && (
                 <button className='player-dock-cta' type='button' onClick={onStartRoom}>
                   <Radio size={15} />
-                  Listen together
+                  {t('Listen together')}
                 </button>
               )}
             </>
           )}
         </div>
-        <button className='player-dock-close' type='button' onClick={onClose} aria-label='Close mini-player' title='Close mini-player'>
+        <button className='player-dock-close' type='button' onClick={onClose} aria-label={t('Close mini-player')} title={t('Close mini-player')}>
           <X size={18} aria-hidden='true' />
         </button>
       </div>
-      {isBusy && <span className='player-dock-status'>{playbackStatusLabel(status, mode, startupDetail)}</span>}
+      {isBusy && <span className='player-dock-status'>{localizedPlayback(t, playbackStatusLabel(status, mode, startupDetail))}</span>}
     </div>
   );
 }

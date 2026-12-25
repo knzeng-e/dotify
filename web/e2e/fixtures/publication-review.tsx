@@ -7,11 +7,13 @@ import { useArtistConsole, type UseArtistConsoleDeps } from '../../src/hooks/use
 import { createEmptyReleaseMetadata } from '../../src/features/catalog/releaseMetadata';
 import { AudioPreparationError } from '../../src/features/uploads/streamingPreparation';
 import { usePublicationConfirmation } from '../../src/features/artist-studio/usePublicationConfirmation';
+import { usePublicationSession } from '../../src/features/artist-studio/usePublicationSession';
+import { releaseScopeFor } from '../../src/features/artist-studio/releaseDraft';
+import { useArtistCredit } from '../../src/features/artist-studio/artistCredit';
 import type { CatalogTrack } from '../../src/shared/types';
 
 const account = '0x0000000000000000000000000000000000000001';
 const hash = `0x${'11'.repeat(32)}` as const;
-const audio = 'data:audio/wav;base64,AQID';
 
 function mount(harness: React.ReactNode) {
   const container = document.createElement('div');
@@ -20,32 +22,34 @@ function mount(harness: React.ReactNode) {
 }
 
 export function mountPreparationRetry() {
-  const originalFetch = window.fetch;
   let rejectPreparation: (error: Error) => void = () => {
     throw new Error('Preparation has not started');
   };
-  // Hold only this fixture's source read. All services/hooks remain real and
-  // the explicit E2E mode prevents a successful retry from writing on-chain.
-  window.fetch = (input, init) =>
-    String(input) === audio
-      ? new Promise<Response>((_resolve, reject) => {
-          rejectPreparation = reject;
-        })
-      : originalFetch(input, init);
+  // Hold only this fixture's explicit file read. No listening URL is involved.
+  const file = new File([new Uint8Array([1, 2, 3])], 'fixture.wav', { type: 'audio/wav' });
+  const read = file.arrayBuffer.bind(file);
+  file.arrayBuffer = () =>
+    new Promise<ArrayBuffer>((_resolve, reject) => {
+      rejectPreparation = reject;
+    });
   function Harness() {
     const { transactionFeedback, setTransactionFeedback } = useUiFeedback();
     const [connected, setConnected] = useState(true);
     const [royaltyBps, setRoyaltyBps] = useState(10_000);
     const audioUploadRef: UseArtistConsoleDeps['audioUploadRef'] = useRef(null);
     const coverUploadRef: UseArtistConsoleDeps['coverUploadRef'] = useRef(null);
-    const studio = useArtistConsole({
+    const identity: Pick<UseArtistConsoleDeps, 'activeEvmAddress' | 'connectedWallet' | 'ethRpcUrl' | 'currentChainId' | 'directoryAddress'> = {
       activeEvmAddress: account,
       connectedWallet: connected ? { method: 'extension', label: 'Artist', evmAddress: account } : null,
       ethRpcUrl: 'https://eth-rpc-testnet.polkadot.io/',
       currentChainId: 420420417,
+      directoryAddress: undefined
+    };
+    const studio = useArtistConsole({
+      ...identity,
       factoryAddress: undefined,
-      directoryAddress: undefined,
-      fileHash: hash,
+      draftAudio: { scope: releaseScopeFor(identity), file, hash },
+      draftBlocked: false,
       title: 'Review regression',
       artistName: 'Review artist',
       // Valid release text lets this harness reach the preparation/retry boundary.
@@ -57,11 +61,7 @@ export function mountPreparationRetry() {
       personhoodLevel: 'DIM1',
       royaltyBps,
       additionalRoyaltySplits: [],
-      audioSource: audio,
       coverFile: null,
-      audioCID: '',
-      coverCID: '',
-      coverSource: '',
       artistTracks: [],
       setTransactionFeedback,
       transactionFeedback,
@@ -78,7 +78,7 @@ export function mountPreparationRetry() {
         <button onClick={() => setConnected(false)}>Disconnect fixture account</button>
         <button
           onClick={() => {
-            window.fetch = originalFetch;
+            file.arrayBuffer = read;
             rejectPreparation(new AudioPreparationError('Temporary preparation failure'));
           }}
         >
@@ -93,10 +93,19 @@ export function mountPreparationRetry() {
 }
 
 export function mountCatalogConfirmation() {
+  const published = { id: `${account}:${hash}`, hash, artistAddress: account, active: true, source: 'artist' } as CatalogTrack;
   function Harness() {
     const { transactionFeedback, setTransactionFeedback } = useUiFeedback();
-    const [status, setStatus] = useState('');
+    const [scope, setScope] = useState('artist-A');
+    const owner = scope === 'artist-B' ? '0x0000000000000000000000000000000000000002' : account;
+    const credit = useArtistCredit(owner);
+    const { rightsStatus: status, setRightsStatus: setStatus, isRegistering, begin } = usePublicationSession(scope);
+    const resolveApproval = useRef<() => void>(() => {
+      throw new Error('No approval has been submitted');
+    });
+    const [approvals, setApprovals] = useState(0);
     const [reads, setReads] = useState(0);
+    const [finished, setFinished] = useState(0);
     const [navigations, setNavigations] = useState(0);
     const [recoveryClicks, setRecoveryClicks] = useState(0);
     const [tracks, setTracks] = useState<CatalogTrack[]>([]);
@@ -105,8 +114,10 @@ export function mountCatalogConfirmation() {
       throw new Error('Catalog read has not started');
     });
     const confirmation = usePublicationConfirmation({
+      scope,
       tracks,
-      refresh: () => {
+      refresh: (preferred, options) => {
+        if (preferred || !options?.fresh) throw new Error('Expected a fresh background read without a playback selection');
         setReads(value => value + 1);
         if (!holdReads.current) return Promise.resolve([]);
         return new Promise<CatalogTrack[]>(resolve => {
@@ -116,7 +127,11 @@ export function mountCatalogConfirmation() {
       setFeedback: setTransactionFeedback,
       setStatus,
       activeFeedback: transactionFeedback,
-      onPublished: () => setNavigations(value => value + 1)
+      onPublished: (_owner, _hash, canNavigate) => {
+        credit.setReleaseCredit(undefined);
+        setFinished(value => value + 1);
+        if (canNavigate) setNavigations(value => value + 1);
+      }
     });
     function confirm(otherTask?: 'payment' | 'recovery') {
       // Deliberately queue the other dialog in the same event as confirm(),
@@ -129,16 +144,44 @@ export function mountCatalogConfirmation() {
           message: 'This task owns its controls.',
           ...(otherTask === 'recovery' ? { recoveryAction: { label: 'Recover another task', run: () => setRecoveryClicks(value => value + 1) } } : {})
         });
+      setApprovals(value => value + 1);
       confirmation.confirm({
-        runtime: account,
+        runtime: owner,
         hash,
-        account,
-        feedback: { operationId: 'publication:review', operationKind: 'publication', tone: 'pending', title: 'Publishing', message: '' }
+        account: owner,
+        feedback: {
+          operationId: 'publication:review:' + scope,
+          operationKind: 'publication',
+          tone: 'pending',
+          title: 'Publishing',
+          message: '',
+          technicalFacts: [{ label: 'Proof reference', value: 'private-proof-' + scope }]
+        }
       });
     }
     return (
       <>
-        <button onClick={() => confirm()}>Confirm fixture approval</button>
+        <button onClick={() => setScope('artist-A')}>Use artist A</button>
+        <button onClick={() => setScope('artist-B')}>Use artist B</button>
+        <button onClick={() => setScope('artist-A:network-2')}>Switch fixture network</button>
+        <button
+          onClick={() => {
+            const finish = begin();
+            if (!finish) return;
+            setStatus('Waiting for approval');
+            resolveApproval.current = () => {
+              confirm();
+              finish();
+            };
+          }}
+        >
+          Submit deferred approval
+        </button>
+        <button onClick={() => resolveApproval.current()}>Settle deferred approval</button>
+        <input aria-label='Release credit' value={credit.releaseCredit} onChange={event => credit.setReleaseCredit(event.target.value)} />
+        <button disabled={isRegistering || confirmation.pending} onClick={() => confirm()}>
+          Confirm fixture approval
+        </button>
         <button onClick={confirmation.checkVisibility}>Check fixture visibility</button>
         <button
           onClick={() => {
@@ -148,18 +191,48 @@ export function mountCatalogConfirmation() {
         >
           Use empty catalog responses
         </button>
-        <button onClick={() => setTracks([{ id: `${account}:${hash}`, hash, active: true, source: 'artist' } as CatalogTrack])}>
-          Reveal shared catalog track
+        <button onClick={() => setTracks([published])}>Reveal shared catalog track</button>
+        <button onClick={() => setTransactionFeedback({ operationId: 'payment:preview', tone: 'pending', title: 'Another task', message: 'Checking' })}>
+          Open separate payment
         </button>
+        <button onClick={() => setTransactionFeedback(null)}>Dismiss separate payment</button>
         <button onClick={() => confirm('payment')}>Confirm behind payment</button>
         <button onClick={() => confirm('recovery')}>Confirm behind recovery</button>
-        <button onClick={() => resolveRead.current([{ id: `${account}:${hash}`, hash, active: true, source: 'artist' } as CatalogTrack])}>
-          Resolve catalog read
-        </button>
+        <button onClick={() => resolveRead.current([published])}>Resolve catalog read</button>
         <output data-testid='fixture-confirmation'>
-          {JSON.stringify({ pending: confirmation.pending, checking: confirmation.checking, status, reads, navigations, recoveryClicks })}
+          {JSON.stringify({
+            pending: confirmation.pending,
+            checking: confirmation.checking,
+            status,
+            reads,
+            navigations,
+            finished,
+            recoveryClicks,
+            approvals,
+            proof: transactionFeedback?.technicalFacts?.[0]?.value
+          })}
         </output>
         <TransactionModal />
+      </>
+    );
+  }
+  mount(<Harness />);
+}
+
+export function mountArtistCredit() {
+  function Harness() {
+    const [owner, setOwner] = useState<`0x${string}` | null>(account);
+    const credit = useArtistCredit(owner);
+    return (
+      <>
+        <button onClick={() => setOwner(account)}>Switch to Maya</button>
+        <button onClick={() => setOwner('0x0000000000000000000000000000000000000002')}>Switch to Li</button>
+        <button onClick={() => setOwner(null)}>Disconnect artist fixture</button>
+        <button onClick={() => credit.suggestArtistName(owner === account ? 'Maya' : 'Li')}>Receive catalog credit</button>
+        <button onClick={() => credit.setReleaseCredit(undefined)}>Start another draft</button>
+        <input aria-label='Draft credit' value={credit.releaseCredit} onChange={event => credit.setReleaseCredit(event.target.value)} />
+        <input aria-label='Profile name' value={credit.artistName} onChange={event => credit.setArtistName(event.target.value)} />
+        <output data-testid='artist-profile'>{credit.artistName}</output>
       </>
     );
   }

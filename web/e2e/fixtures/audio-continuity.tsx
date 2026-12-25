@@ -65,13 +65,7 @@ function Harness() {
     navigateToView: noop,
     getActiveWalletClient: async () => {
       throw new Error('No wallet allowed');
-    },
-    setAccessMode: noop,
-    setPriceDot: noop,
-    setPersonhoodLevel: noop,
-    setArtistName: noop,
-    setDescription: noop,
-    setTitle: noop
+    }
   });
   const playback = usePlayback({
     mode: 'host',

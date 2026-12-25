@@ -1,11 +1,34 @@
+import { useStudioCopy } from '../i18n/studio';
 import { ExternalLink } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 import { openProductHostExternalUrl, usesProductHostNavigation } from '../features/productHost/productHost';
 import type { TransactionFeedbackFact } from '../shared/types';
 
 export function TransactionFactValue({ fact }: { fact: TransactionFeedbackFact }) {
+  const t = useStudioCopy();
   const [failedHref, setFailedHref] = useState<string>();
-  const value = fact.code ? <code>{fact.value}</code> : fact.value;
+  // Only these system fields carry interface copy. A title, beneficiary or
+  // address can be identical to an English term and must stay verbatim.
+  const isStatus = [
+    'Release storage',
+    'Artist account',
+    'Artist space record',
+    'Signing transport',
+    'Polkadot connection',
+    'Artist release allowance request',
+    'Release slot request',
+    'Bulletin storage'
+  ].includes(fact.label);
+  const expiry = fact.label === 'Authorization expiry' && fact.value.match(/^Block (.+) or later$/);
+  const value = fact.code ? (
+    <code>{fact.value}</code>
+  ) : expiry ? (
+    t('Block {block} or later', { block: expiry[1] })
+  ) : isStatus ? (
+    t.known(fact.value)
+  ) : (
+    fact.value
+  );
   if (!fact.href) return <span className='transaction-fact-value'>{value}</span>;
 
   const href = fact.href;
@@ -26,7 +49,7 @@ export function TransactionFactValue({ fact }: { fact: TransactionFeedbackFact }
       <a className='transaction-fact-link' href={href} target='_blank' rel='noreferrer' onClick={event => void openInHost(event)}>
         {value} <ExternalLink size={12} aria-hidden='true' />
       </a>
-      {failedHref === href && <small role='status'>Polkadot could not open this link. You can copy it from the link menu.</small>}
+      {failedHref === href && <small role='status'>{t('Polkadot could not open this link. You can copy it from the link menu.')}</small>}
     </span>
   );
 }

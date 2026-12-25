@@ -9,17 +9,25 @@ import { PlayerDock } from './PlayerDock';
 export function PlayerDockSurface({ onStartRoom }: { onStartRoom?: () => void }) {
   const catalog = useCatalogContext();
   const session = useSessionContext();
-  const { playback, playerDismissed, closePlayer } = usePlaybackContext();
+  const { playback, openTrack, playerDismissed, closePlayer } = usePlaybackContext();
   const { activeView, isArtistPortal, publicArtistName, navigateToView } = useNavigation();
   if (!isArtistPortal && activeView === 'player' && !publicArtistName) return null;
   if (!catalog.trackInfo && !session.roomId) return null;
   if (playerDismissed && !playback.transport.playing && !session.roomId) return null;
   const track = catalog.catalogTracks.find(item => item.id === catalog.selectedTrackId);
-  const locked = session.mode !== 'listener' && track && track.accessMode === 'classic' && catalog.catalogAccessByTrackId[track.id] !== true;
+  const ownSelection = session.mode !== 'listener' && track && catalog.artistReleaseIds.has(track.id);
+  const onStart =
+    ownSelection && !catalog.audioSource && !catalog.trackSelectionPending && !catalog.audioSourcePending && catalog.playbackFailure?.trackId !== track.id
+      ? () => openTrack(track)
+      : undefined;
+  const locked = !ownSelection && session.mode !== 'listener' && track && track.accessMode === 'classic' && catalog.catalogAccessByTrackId[track.id] !== true;
   return (
     <PlayerDock
       track={track}
+      artistReleaseIds={catalog.artistReleaseIds}
+      onStart={onStart}
       catalogTracks={catalog.catalogTracks}
+      roomArtist={session.roomArtist}
       trackInfo={catalog.trackInfo}
       playback={playback}
       mode={session.mode}
@@ -27,7 +35,7 @@ export function PlayerDockSurface({ onStartRoom }: { onStartRoom?: () => void })
       hostName={session.hostName}
       listenerCount={session.listenerCount}
       listeners={session.listeners}
-      socketStatus={session.socketStatus}
+      socketStatus={session.sessionStatus === 'Host reconnecting' ? 'connecting' : session.socketStatus}
       accessAction={locked ? (catalog.catalogPaidAccessByTrackId[track.id] ? 'Check access' : 'Unlock') : null}
       audioStartupStatus={catalog.audioStartupStatus}
       onOpenPlayer={() => animatePlayerNavigation('open', () => navigateToView('player'))}

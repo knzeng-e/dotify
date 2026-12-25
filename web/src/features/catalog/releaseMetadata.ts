@@ -109,10 +109,10 @@ export function releaseCreditRoleLabel(role: ReleaseCreditRole): string {
   return RELEASE_CREDIT_ROLE_OPTIONS.find(option => option.value === role)?.label ?? 'Contributor';
 }
 
-export function releaseDateLabel(value: string): string {
+export function releaseDateLabel(value: string, locale?: string): string {
   if (/^\d{4}$/.test(value)) return value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const parsed = new Date(`${value}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' }).format(parsed);
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(parsed);
 }

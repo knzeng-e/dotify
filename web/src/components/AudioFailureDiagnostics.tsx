@@ -1,9 +1,11 @@
+import { useAppCopy } from '../i18n/app';
 import type { HostSoftwareObservation } from '../features/productHost/productHostInfo';
 import { useState } from 'react';
 import { getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics } from '../features/catalog/audioStartupTelemetry';
 
 /** Explicit, local support export. The shared serializer omits account/track identifiers and keys. */
 export function AudioFailureDiagnostics({ prominent = false, hostSoftware }: { prominent?: boolean; hostSoftware?: HostSoftwareObservation }) {
+  const t = useAppCopy();
   const [copied, setCopied] = useState(false);
   const [fallback, setFallback] = useState('');
 
@@ -22,12 +24,12 @@ export function AudioFailureDiagnostics({ prominent = false, hostSoftware }: { p
   return (
     <div className='audio-support-report'>
       <button className={prominent ? 'primary-action' : 'text-action'} type='button' onClick={() => void copy()}>
-        Copy support report
+        {t('Copy support report')}
       </button>
-      <span role='status'>{copied ? 'Report copied' : fallback ? 'Select and copy the report below.' : ''}</span>
+      <span role='status'>{copied ? t('Report copied') : fallback ? t('Select and copy the report below.') : ''}</span>
       {fallback && (
         <label className='field'>
-          <span>Audio support report</span>
+          <span>{t('Audio support report')}</span>
           <textarea readOnly value={fallback} rows={4} />
         </label>
       )}

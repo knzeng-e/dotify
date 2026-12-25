@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useState } from 'react';
 import { ArrowRight, Disc3, RefreshCw, Upload, UserRoundPlus } from 'lucide-react';
 import type { CatalogTrack } from '../../shared/types';
@@ -47,6 +48,7 @@ export function OverviewTab({
   onSetArtistTab,
   onOpenRelease
 }: OverviewTabProps) {
+  const t = useStudioCopy();
   const [registrationConsented, setRegistrationConsented] = useState(false);
   const status = earningsHistoryStatus(earnings, history);
   const known = status === 'ready' || status === 'stale';
@@ -59,21 +61,21 @@ export function OverviewTab({
       {needsArtistProfile && (
         <section className='studio-profile-setup' aria-labelledby='studio-profile-setup-title'>
           <div>
-            <span className='studio-next-label'>Your own releases</span>
-            <h2 id='studio-profile-setup-title'>Create your artist space</h2>
-            <p>You can already receive payments for collaborations. Create a profile to publish your own music.</p>
+            <span className='studio-next-label'>{t('Your own releases')}</span>
+            <h2 id='studio-profile-setup-title'>{t('Create your artist space')}</h2>
+            <p>{t('You can already receive payments for collaborations. Create a profile to publish your own music.')}</p>
           </div>
           <div className='studio-profile-setup-form'>
             <label>
-              <span>Artist name</span>
-              <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} placeholder='Your artist name' />
+              <span>{t('Artist name')}</span>
+              <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} placeholder={t('Your artist name')} />
             </label>
             <SharedListeningConsent checked={registrationConsented} disabled={isRegisteringArtist} onChange={setRegistrationConsented} />
             <button className='primary-action compact-action' type='button' onClick={onRegisterArtist} disabled={!canRegisterProfile}>
               {isRegisteringArtist ? <Disc3 size={16} className='spin' /> : <UserRoundPlus size={16} />}
-              {isRegisteringArtist ? 'Creating...' : 'Create artist profile'}
+              {isRegisteringArtist ? t('Creating...') : t('Create artist profile')}
             </button>
-            {!artistRegistrationAvailable && <p className='registration-guidance'>{artistRegistrationStatus}</p>}
+            {!artistRegistrationAvailable && <p className='registration-guidance'>{t.known(artistRegistrationStatus)}</p>}
           </div>
         </section>
       )}
@@ -81,14 +83,14 @@ export function OverviewTab({
         <section className='studio-next-step' data-first-release='true'>
           <StudioSleeve name={artistName} />
           <div>
-            <span className='studio-next-label'>Your next step</span>
+            <span className='studio-next-label'>{t('Your next step')}</span>
             <h2>
-              Bring your first track to <em>life.</em>
+              {t('Bring your first track to')} <em>{t('life.')}</em>
             </h2>
-            <p>Add audio and a cover, then choose who can listen and how earnings are shared.</p>
+            <p>{t('Add audio and a cover, then choose who can listen and how earnings are shared.')}</p>
             <button className='primary-action' type='button' onClick={() => onSetArtistTab('new')} disabled={!artistRegistrationAvailable}>
               <Upload size={18} />
-              Start your first release
+              {t('Start your first release')}
             </button>
           </div>
         </section>
@@ -102,26 +104,27 @@ export function OverviewTab({
           <section className='studio-works'>
             <div className='studio-section-head'>
               <div>
-                <h2>Music you own</h2>
+                <h2>{t('Music you own')}</h2>
               </div>
               {releases.length > 0 && (
                 <button className='text-action' onClick={() => onSetArtistTab('releases')}>
-                  View all <ArrowRight size={16} />
+                  {t('View all')} <ArrowRight size={16} />
                 </button>
               )}
             </div>
             {releases.length === 0 ? (
-              <p className='studio-empty'>Your published music will appear here.</p>
+              <p className='studio-empty'>{t('Your published music will appear here.')}</p>
             ) : (
               <ReleaseEarningsList rows={releases.slice(0, 5)} known={known} symbol={earnings.symbol} onOpen={onOpenRelease} />
             )}
             {releases.length > 0 && (
               <div className='dashboard-catalog-foot'>
                 <span>
-                  {releases.filter(row => row.track.active !== false).length} live · {releases.filter(row => row.track.active === false).length} paused
+                  {releases.filter(row => row.track.active !== false).length} {t('live ·')} {releases.filter(row => row.track.active === false).length}{' '}
+                  {t('paused')}
                 </span>
                 <button className='text-action' onClick={() => onSetArtistTab('rights')}>
-                  Manage listening terms <ArrowRight size={15} />
+                  {t('Manage listening terms')} <ArrowRight size={15} />
                 </button>
               </div>
             )}
@@ -139,15 +142,16 @@ export function OverviewTab({
 
       {!needsArtistProfile && (
         <details className='studio-technical studio-profile-settings'>
-          <summary>Artist name and profile status</summary>
-          <p>This name is saved on this device for future releases. Published credits stay the same.</p>
+          <summary>{t('Artist name and profile status')}</summary>
+          <p>{t('This name is saved on this device for future releases. Published credits stay the same.')}</p>
           <label>
-            <span>Artist name</span>
+            <span>{t('Artist name')}</span>
             <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} />
           </label>
-          <p className='rights-status'>{artistRegistrationStatus}</p>
+          <p className='rights-status'>{t.known(artistRegistrationStatus)}</p>
           <button className='secondary-action' type='button' onClick={onRefreshArtistRuntime} disabled={isRefreshingArtistRuntime}>
-            {isRefreshingArtistRuntime ? <Disc3 size={16} className='spin' /> : <RefreshCw size={16} />}Refresh status
+            {isRefreshingArtistRuntime ? <Disc3 size={16} className='spin' /> : <RefreshCw size={16} />}
+            {t('Refresh status')}
           </button>
         </details>
       )}

@@ -1,10 +1,12 @@
+import { grantFixtureLocation } from './fixtures/nearby-location';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const PUBLIC_TITLE = 'E2E Public Room Track';
 const fix = { latitude: 0.392, longitude: 9.454, accuracy: 100 };
 async function hostRoom(browser: Browser) {
-  const context = await browser.newContext({ permissions: ['geolocation'], geolocation: fix });
+  const context = await browser.newContext({ geolocation: fix });
   const host = await context.newPage();
+  await grantFixtureLocation(host);
   await host.goto('/?e2eRoom=public');
   await host.getByRole('button', { name: 'Open a room' }).click();
   await host.getByRole('button', { name: `Select ${PUBLIC_TITLE}` }).click();
@@ -32,7 +34,7 @@ async function hostRoom(browser: Browser) {
   };
 }
 async function openNearby(page: Page) {
-  await page.context().grantPermissions(['geolocation']);
+  await grantFixtureLocation(page);
   await page.context().setGeolocation(fix);
   await page.goto('/?e2eRoom=listener');
   await page.getByRole('button', { name: 'Rooms', exact: true }).click();

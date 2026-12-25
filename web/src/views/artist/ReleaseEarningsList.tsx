@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { ChevronRight } from 'lucide-react';
 import { CoverImage } from '../../components/CoverImage';
 import type { ReleaseEarnings } from '../../features/artist-studio/earnings';
@@ -15,13 +16,14 @@ export function ReleaseEarningsList({
   symbol: string;
   onOpen: (track: CatalogTrack) => void;
 }) {
+  const t = useStudioCopy();
   return (
     <div className='earnings-release-list' data-known={known}>
       {known && (
         <div className='earnings-release-columns' aria-hidden='true'>
-          <span>Release</span>
-          <span>Generated</span>
-          <span>Your receipts</span>
+          <span>{t('Release')}</span>
+          <span>{t('Generated')}</span>
+          <span>{t('Your receipts')}</span>
           <span />
         </div>
       )}
@@ -32,19 +34,19 @@ export function ReleaseEarningsList({
             <span>
               <strong>{row.track.title}</strong>
               <small>
-                {row.track.active === false ? 'Inactive' : 'Published'}
-                {known ? ` · ${row.payments} payment${row.payments === 1 ? '' : 's'}` : ''}
+                {row.track.active === false ? t('Inactive') : t('Published')}
+                {known ? t(' · {count} payment{plural}', { count: row.payments, plural: row.payments === 1 ? '' : 's' }) : ''}
               </small>
             </span>
           </span>
           {known && (
             <>
               <span className='earnings-release-amount'>
-                <small>Generated</small>
+                <small>{t('Generated')}</small>
                 {`${formatWeiAsDot(row.generatedWei)} ${symbol}`}
               </span>
               <span className='earnings-release-amount'>
-                <small>Your receipts</small>
+                <small>{t('Your receipts')}</small>
                 {`${formatWeiAsDot(row.receivedWei)} ${symbol}`}
               </span>
             </>

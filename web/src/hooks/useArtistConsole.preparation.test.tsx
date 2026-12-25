@@ -1,3 +1,6 @@
+import { act, useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { releaseScopeFor } from '../features/artist-studio/releaseDraft';
 import { deployments } from '../shared/config/deployments';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,14 +42,15 @@ vi.mock('../shared/config/deploymentSafety', () => ({
 afterEach(() => vi.clearAllMocks());
 
 function publicationDeps(overrides: Partial<UseArtistConsoleDeps> = {}): UseArtistConsoleDeps {
-  return {
+  const deps: UseArtistConsoleDeps = {
     activeEvmAddress: '0x0000000000000000000000000000000000000001',
     connectedWallet: { method: 'extension', label: 'Artist', evmAddress: '0x0000000000000000000000000000000000000001' },
     ethRpcUrl: 'https://eth-rpc-testnet.polkadot.io/',
     currentChainId: null,
     factoryAddress: undefined,
     directoryAddress: undefined,
-    fileHash: '0x1111111111111111111111111111111111111111111111111111111111111111',
+    draftAudio: null,
+    draftBlocked: false,
     title: 'Guarded release',
     artistName: 'Guarded artist',
     description: 'A release note.',
@@ -57,11 +61,7 @@ function publicationDeps(overrides: Partial<UseArtistConsoleDeps> = {}): UseArti
     personhoodLevel: 'DIM1',
     royaltyBps: 10_000,
     additionalRoyaltySplits: [],
-    audioSource: 'data:audio/wav;base64,AQID',
     coverFile: new File(['cover'], 'cover.png', { type: 'image/png' }),
-    audioCID: '',
-    coverCID: '',
-    coverSource: '',
     artistTracks: [],
     setTransactionFeedback: vi.fn(),
     refreshCatalogFromRegistry: vi.fn(async () => []),
@@ -71,6 +71,14 @@ function publicationDeps(overrides: Partial<UseArtistConsoleDeps> = {}): UseArti
     coverUploadRef: { current: null },
     ...overrides
   };
+  if (!('draftAudio' in overrides)) {
+    deps.draftAudio = {
+      file: new File([new Uint8Array([1, 2, 3])], 'fixture.wav', { type: 'audio/wav' }),
+      hash: '0x1111111111111111111111111111111111111111111111111111111111111111',
+      scope: releaseScopeFor(deps)
+    };
+  }
+  return deps;
 }
 
 describe('publication preparation ownership', () => {
@@ -330,7 +338,7 @@ describe('publication preparation ownership', () => {
     failure?.recoveryAction?.run();
     await vi.waitFor(() => expect(latestFeedback()).toMatchObject({ title: 'Bulletin storage needs a refill' }));
     expect(uploads.audio).toHaveBeenCalledTimes(2);
-    expect(uploads.audio.mock.calls[1]?.[1]).toBe(deps.fileHash);
+    expect(uploads.audio.mock.calls[1]?.[1]).toBe(deps.draftAudio?.hash);
     expect(runtime.registerTrack).not.toHaveBeenCalled();
   });
 
@@ -560,4 +568,171 @@ it('presents a saved background preparation as pending with an explicit same-dra
   expect(feedback.message).not.toContain('No release was published');
   expect(uploads.metadata).not.toHaveBeenCalled();
   expect(runtime.registerTrack).not.toHaveBeenCalled();
+});
+
+it.each(['missing', 'other-account', 'other-network', 'room', 'wallet-mismatch'])(
+  'rejects an unowned publication source before storage or approval (%s)',
+  async reason => {
+    const deps = publicationDeps({ directoryAddress: deployments.directory, factoryAddress: deployments.factory });
+    const other = '0x0000000000000000000000000000000000000002';
+    if (reason === 'missing') deps.draftAudio = null;
+    if (reason === 'other-network') deps.currentChainId = 42;
+    if (reason === 'other-account') {
+      deps.activeEvmAddress = other;
+      deps.connectedWallet = { method: 'extension', label: 'B', evmAddress: other };
+    }
+    if (reason === 'room') deps.draftBlocked = true;
+    if (reason === 'wallet-mismatch') {
+      deps.connectedWallet = { method: 'extension', label: 'B', evmAddress: other };
+      deps.draftAudio = { ...deps.draftAudio!, scope: releaseScopeFor(deps) };
+    }
+    // A legacy caller might still hold a listener URL and hash, or even the
+    // previous artist's prepared promise. None constitutes an import.
+    Object.assign(deps, { audioSource: 'blob:listener', fileHash: '0x1234' });
+    deps.audioUploadRef.current = Promise.resolve('prepared-by-someone-else');
+    let studio!: ReturnType<typeof useArtistConsole>;
+    function Harness() {
+      studio = useArtistConsole(deps);
+      return null;
+    }
+    renderToStaticMarkup(<Harness />);
+    await studio.registerRights();
+    expect(runtime.resolveArtistRuntime).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+    expect(uploads.audio).not.toHaveBeenCalled();
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+  }
+);
+
+async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promise<ReturnType<typeof useArtistConsole>>) => Promise<void>) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const ownerDocument = new EventTarget();
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { document: ownerDocument, HTMLIFrameElement: class {}, location: { search: '' } }));
+  const root = createRoot(Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument }) as unknown as HTMLElement);
+  let studio!: ReturnType<typeof useArtistConsole>;
+  function Probe({ deps }: { deps: UseArtistConsoleDeps }) {
+    const current = useArtistConsole(deps);
+    useLayoutEffect(() => {
+      studio = current;
+    });
+    return null;
+  }
+  try {
+    await test(async deps => {
+      await act(async () => root.render(<Probe deps={deps} />));
+      return studio;
+    });
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
+  }
+}
+
+it.each(['signing', 'confirming'])('stops profile setup during %s before it can prompt another account', async phase => {
+  const other = '0x0000000000000000000000000000000000000002';
+  let feedback: TransactionFeedback | null = null;
+  const first = publicationDeps({
+    directoryAddress: deployments.directory,
+    factoryAddress: deployments.factory,
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  const second = publicationDeps({
+    activeEvmAddress: other,
+    connectedWallet: { method: 'extension', label: 'B', evmAddress: other },
+    directoryAddress: deployments.directory,
+    factoryAddress: deployments.factory,
+    setTransactionFeedback: first.setTransactionFeedback
+  });
+  let finish!: () => void;
+  const hold = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  runtime.resolveArtistRuntime.mockResolvedValueOnce(null);
+  runtime.pendingRuntimeOf.mockResolvedValueOnce(null);
+  runtime.createRuntime.mockImplementationOnce(async () => {
+    if (phase === 'signing') await hold;
+    return '0x1234';
+  });
+  if (phase === 'confirming') runtime.waitForTransaction.mockImplementationOnce(() => hold);
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerArtist();
+    });
+    expect(runtime.createRuntime).toHaveBeenCalledTimes(1);
+    expect(feedback).toMatchObject({ tone: 'pending' });
+    const next = await visit(second);
+    expect(next.isRegisteringArtist).toBe(false);
+    expect(feedback).toBeNull();
+    // Reconnecting A before the old response arrives must not revive it.
+    await visit(first);
+    const otherTask: TransactionFeedback = { tone: 'pending', title: 'Payment', message: 'Other task' };
+    feedback = otherTask;
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(feedback).toBe(otherTask);
+    expect(runtime.waitForTransaction).toHaveBeenCalledTimes(phase === 'signing' ? 0 : 1);
+    expect(runtime.pendingRuntimeOf).toHaveBeenCalledTimes(1);
+    expect(runtime.installRuntimeStep).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['room', 'account'])('starting a %s transition during protected storage stops all further publication steps', async change => {
+  const other = '0x0000000000000000000000000000000000000002';
+  let feedback: TransactionFeedback | null = null;
+  const first = publicationDeps({
+    directoryAddress: deployments.directory,
+    factoryAddress: deployments.factory,
+    currentChainId: 420420417,
+    connectedWallet: {
+      method: 'extension',
+      label: 'A',
+      evmAddress: '0x0000000000000000000000000000000000000001',
+      keyRequestSigner: { address: '0x0000000000000000000000000000000000000001', signMessage: vi.fn() }
+    },
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  const second =
+    change === 'room'
+      ? { ...first, draftBlocked: true }
+      : publicationDeps({
+          activeEvmAddress: other,
+          connectedWallet: { method: 'extension', label: 'B', evmAddress: other },
+          setTransactionFeedback: first.setTransactionFeedback
+        });
+  let finish!: (value: string) => void;
+  const hold = new Promise<string>(resolve => {
+    finish = resolve;
+  });
+  uploads.backend.mockReturnValueOnce(true);
+  uploads.audio.mockReturnValueOnce(hold);
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerRights();
+    });
+    expect(uploads.audio).toHaveBeenCalledTimes(1);
+    expect(feedback).toMatchObject({ tone: 'pending' });
+    await visit(second);
+    expect(feedback).toBeNull();
+    await visit(first);
+    await act(async () => {
+      finish('audio-a');
+      await pending;
+    });
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+    expect(first.setAudioCID).not.toHaveBeenCalled();
+    expect(feedback).toBeNull();
+  });
 });

@@ -1,13 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { localizedContribution, useConversationCopy } from '../i18n/conversation';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BadgeCheck, HeartHandshake, MoreHorizontal, Pin, Reply } from 'lucide-react';
 import type { RoomChatMessage as Message } from '../shared/types';
 import { formatClockTime } from '../shared/utils/format';
 import { Avatar } from './Presence';
 import { useSwipeReply } from '../features/rooms/useSwipeReply';
 
-export function RoomChatMessage({
+export const RoomChatMessage = memo(function RoomChatMessage({
   message,
-  selfId,
+  continuation,
+  self,
   hostId,
   canPin,
   pinDisabled,
@@ -15,13 +17,15 @@ export function RoomChatMessage({
   onPin
 }: {
   message: Message;
-  selfId?: string;
+  continuation: boolean;
+  self: boolean;
   hostId?: string;
   canPin: boolean;
   pinDisabled?: boolean;
   onReply: (message: Message) => void;
   onPin: (id: string) => void;
 }) {
+  const t = useConversationCopy();
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsId = useId();
   const rowRef = useRef<HTMLDivElement>(null);
@@ -49,22 +53,25 @@ export function RoomChatMessage({
     return (
       <div className='room-chat-activity' data-contribution='true'>
         <HeartHandshake size={15} aria-hidden='true' />
-        <span>{message.text}</span>
+        <span>{localizedContribution(t, message)}</span>
       </div>
     );
+  const name = message.artist?.name ?? message.senderName;
+  const timestamp = new Date(message.ts);
   return (
     <div
       ref={rowRef}
       className='room-chat-row room-chat-interactive'
       data-message-id={message.id}
-      data-self={message.senderId === selfId || undefined}
+      data-self={self || undefined}
+      data-continuation={continuation || undefined}
       data-artist={Boolean(message.artist) || undefined}
       data-actions-open={actionsOpen || undefined}
       data-swiping={offset > 0 || undefined}
       style={{ transform: offset ? `translateX(${offset}px)` : undefined }}
       {...swipe}
       onBlur={event => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActionsOpen(false);
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setActionsOpen(false);
       }}
       onKeyDown={event => {
         if (event.key === 'Escape' && actionsOpen) {
@@ -75,31 +82,45 @@ export function RoomChatMessage({
       }}
     >
       {offset > 0 && <Reply className='room-chat-swipe-cue' size={18} aria-hidden='true' data-ready={offset >= 52} />}
-      <Avatar name={message.artist?.name ?? message.senderName} size={24} you={message.senderId === selfId} />
+      {!self && <Avatar name={name} size={26} />}
       <div className='room-chat-body'>
-        <span className='room-chat-name'>{message.artist?.name ?? message.senderName}</span>
-        {message.artist && (
-          <span className='room-chat-artist' title={`Verified artist of ${message.artist.title} on room entry`}>
-            <BadgeCheck size={13} aria-hidden='true' />
-            Artist
-          </span>
-        )}
-        {message.senderId === hostId && <span className='room-chat-role'>Host</span>}
-        {message.senderId === selfId && <span className='room-chat-you'>You</span>}
+        <div className={continuation || (self && !message.artist) ? 'sr-only' : 'room-chat-heading'}>
+          <bdi className='room-chat-name'>{name}</bdi>
+          {message.artist && (
+            <span className='room-chat-artist' title={t('Verified artist of {title} on room entry', { title: message.artist.title })}>
+              <BadgeCheck size={13} aria-hidden='true' />
+              {t('Artist')}
+            </span>
+          )}
+          {message.senderId === hostId && <span className='room-chat-role'>{t('Host')}</span>}
+          {self && <span className='room-chat-you'>{t('You')}</span>}
+        </div>
         {message.replyTo && (
           <blockquote className='room-chat-quote'>
-            <strong>{message.replyTo.senderName}</strong> {message.replyTo.text}
+            <strong>
+              <bdi>{message.replyTo.senderName}</bdi>
+            </strong>{' '}
+            <bdi>{message.replyTo.text}</bdi>
           </blockquote>
         )}
-        <span className='room-chat-text'>{message.text}</span>
+        <div className='room-chat-content'>
+          <span className='room-chat-text' dir='auto'>
+            {message.text}
+          </span>
+          {Number.isFinite(timestamp.getTime()) && (
+            <time className='room-chat-time' dateTime={timestamp.toISOString()}>
+              {formatClockTime(message.ts, t.locale)}
+            </time>
+          )}
+        </div>
         <button
           ref={actionRef}
           type='button'
           className='room-chat-action-trigger'
-          aria-label={`Message actions for ${message.senderName}`}
+          aria-label={t('Message actions for {name}', { name })}
           aria-expanded={actionsOpen}
           aria-controls={actionsId}
-          title='Message actions'
+          title={t('Message actions')}
           onPointerDown={event => event.stopPropagation()}
           onPointerUp={event => {
             event.stopPropagation();
@@ -110,8 +131,8 @@ export function RoomChatMessage({
             lastTouchActivationAt.current = performance.now();
             setActionsOpen(open => !open);
           }}
-          onClick={() => {
-            if (performance.now() - lastTouchActivationAt.current < 750) return;
+          onClick={event => {
+            if (event.detail !== 0 && lastTouchActivationAt.current && performance.now() - lastTouchActivationAt.current < 750) return;
             setActionsOpen(open => !open);
           }}
         >
@@ -123,33 +144,30 @@ export function RoomChatMessage({
           className='room-chat-message-actions'
           hidden={!actionsOpen}
           role='group'
-          aria-label='Message actions'
+          aria-label={t('Message actions')}
           onPointerDown={event => event.stopPropagation()}
           onPointerUp={event => event.stopPropagation()}
         >
-          <button type='button' onClick={reply} aria-label={`Reply to ${message.senderName}`}>
-            <Reply size={14} aria-hidden='true' /> Reply
+          <button type='button' onClick={reply} aria-label={t('Reply to {name}', { name })}>
+            <Reply size={14} aria-hidden='true' /> {t('Reply')}
           </button>
           {canPin && (
             <button
               type='button'
               disabled={pinDisabled}
-              title={pinDisabled ? 'Reconnect to pin this message' : undefined}
+              title={pinDisabled ? t('Reconnect to pin this message') : undefined}
               onClick={() => {
                 setActionsOpen(false);
                 actionRef.current?.focus();
                 onPin(message.id);
               }}
-              aria-label={`Pin message from ${message.senderName}`}
+              aria-label={t('Pin message from {name}', { name })}
             >
-              <Pin size={14} aria-hidden='true' /> Pin for 10 min
+              <Pin size={14} aria-hidden='true' /> {t('Pin for 10 min')}
             </button>
           )}
         </div>
       </div>
-      <time className='room-chat-time' dateTime={new Date(message.ts).toISOString()}>
-        {formatClockTime(message.ts)}
-      </time>
     </div>
   );
-}
+});

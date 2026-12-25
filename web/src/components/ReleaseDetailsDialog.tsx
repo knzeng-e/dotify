@@ -1,3 +1,4 @@
+import { useCatalogCopy, splitLabel } from '../i18n/catalog';
 import { pilotEnabled } from '../features/artist-month/mode';
 import { ArrowUpRight, Coins, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -21,6 +22,7 @@ export function ReleaseDetailsDialog({
   nativePaymentSymbol,
   onClose,
   termsKnown,
+  ownRelease = false,
   roomContext = false,
   onOpenArtist
 }: {
@@ -28,9 +30,11 @@ export function ReleaseDetailsDialog({
   nativePaymentSymbol: string;
   onClose: () => void;
   termsKnown: boolean;
+  ownRelease?: boolean;
   roomContext?: boolean;
   onOpenArtist?: () => void;
 }) {
+  const t = useCatalogCopy();
   const release = 'id' in track ? track : null;
   const [metadata, setMetadata] = useState<{
     ref: string | undefined;
@@ -43,24 +47,24 @@ export function ReleaseDetailsDialog({
   const story = track.description || manifest?.track.description;
   const duration = durationLabel(manifest?.track.durationSeconds ?? track.duration);
   const access = !termsKnown
-    ? 'Listening terms not confirmed'
+    ? t('Listening terms not confirmed')
     : release?.active === false
-      ? 'Release unavailable'
+      ? t('Release unavailable')
       : track.accessMode === 'classic'
         ? pilotEnabled
-          ? 'Single purchase · see the artist’s offer'
+          ? t('Single purchase · see the artist’s offer')
           : track.priceDot
             ? nativeRuntimeAmountLabel(track.priceDot, { symbol: nativePaymentSymbol })
-            : 'Listening price unavailable'
+            : t('Listening price unavailable')
         : track.accessMode === 'free'
-          ? 'Free for everyone'
+          ? t('Free for everyone')
           : track.accessMode === 'subscription'
-            ? 'Artist subscription'
+            ? t('Artist subscription')
             : track.accessMode !== 'human-free'
-              ? 'Listening terms unavailable'
+              ? t('Listening terms unavailable')
               : track.personhoodLevel === 'DIM2'
-                ? 'Free with extended human verification'
-                : 'Free with basic human verification';
+                ? t('Free with extended human verification')
+                : t('Free with basic human verification');
 
   useEffect(() => {
     if (!track.metadataRef) {
@@ -83,16 +87,16 @@ export function ReleaseDetailsDialog({
 
   const releaseFacts = editorial
     ? ([
-        editorial.projectTitle ? { label: editorial.releaseKind === 'ep-track' ? 'EP' : 'Album / project', value: editorial.projectTitle } : null,
-        editorial.genres.length ? { label: 'Genres', value: editorial.genres.join(' · ') } : null,
-        editorial.languages.length ? { label: 'Languages', value: editorial.languages.join(' · ') } : null,
+        editorial.projectTitle ? { label: editorial.releaseKind === 'ep-track' ? 'EP' : t('Album / project'), value: editorial.projectTitle } : null,
+        editorial.genres.length ? { label: t('Genres'), value: editorial.genres.join(' · ') } : null,
+        editorial.languages.length ? { label: t('Languages'), value: editorial.languages.join(' · ') } : null,
         editorial.version ? { label: 'Version', value: editorial.version } : null,
-        editorial.label ? { label: 'Label', value: editorial.label } : null,
-        editorial.productionLocation ? { label: 'Recorded / produced in', value: editorial.productionLocation } : null,
-        duration ? { label: 'Duration', value: duration } : null
+        editorial.label ? { label: t('Label'), value: editorial.label } : null,
+        editorial.productionLocation ? { label: t('Recorded / produced in'), value: editorial.productionLocation } : null,
+        duration ? { label: t('Duration'), value: duration } : null
       ].filter(Boolean) as Array<{ label: string; value: string }>)
     : duration
-      ? [{ label: 'Duration', value: duration }]
+      ? [{ label: t('Duration'), value: duration }]
       : [];
 
   return (
@@ -101,60 +105,60 @@ export function ReleaseDetailsDialog({
       className='release-details-dialog'
       labelledBy='release-details-title'
       onClose={onClose}
-      handleLabel='Collapse release details'
+      handleLabel={t('Collapse release details')}
     >
       {(close, _closing, dismissThen) => (
         <>
           <div className='modal-header release-details-header'>
             <div>
               <span className='sr-only' id='release-details-title'>
-                About this release
+                {t('About this release')}
               </span>
-              <span className='release-details-kicker'>{roomContext ? 'Discovered together' : 'Behind the music'}</span>
+              <span className='release-details-kicker'>{roomContext ? t('Discovered together') : t('Behind the music')}</span>
               <h2>{track.title}</h2>
             </div>
-            <button className='modal-close' type='button' onClick={close} aria-label='Close release details'>
+            <button className='modal-close' type='button' onClick={close} aria-label={t('Close release details')}>
               <X size={18} />
             </button>
           </div>
 
           <div className='release-details-hero'>
-            <CoverImage src={track.imageRef} alt={`Cover of ${track.title}`} fallbackLabel={track.title} />
+            <CoverImage src={track.imageRef} alt={t('Cover of {title}', { title: track.title })} fallbackLabel={track.title} />
             <div className='release-details-identity'>
               <p className='release-details-artist'>{track.artist}</p>
               {onOpenArtist && track.artist && (
                 <button type='button' className='release-artist-discovery' onClick={() => dismissThen(onOpenArtist)}>
-                  <span>Explore this artist</span>
+                  <span>{t('Explore this artist')}</span>
                   <ArrowUpRight size={18} aria-hidden='true' />
                 </button>
               )}
               <div className='release-details-chips'>
-                {editorial && <span>{releaseKindLabel(editorial.releaseKind)}</span>}
-                {editorial?.releaseDate && <span>{releaseDateLabel(editorial.releaseDate)}</span>}
-                {editorial?.explicitContent && <span>Explicit</span>}
+                {editorial && <span>{t.known(releaseKindLabel(editorial.releaseKind))}</span>}
+                {editorial?.releaseDate && <span>{releaseDateLabel(editorial.releaseDate, t.locale)}</span>}
+                {editorial?.explicitContent && <span>{t('Explicit')}</span>}
               </div>
             </div>
           </div>
 
           {roomContext && (
             <p className='release-metadata-status'>
-              You’re still listening in the room.{' '}
+              {t('You’re still listening in the room.')}{' '}
               {release && termsKnown
-                ? 'Explore without interrupting the music.'
-                : 'The host shared these details. The artist’s solo listening terms could not be confirmed.'}
+                ? t('Explore without interrupting the music.')
+                : t('The host shared these details. The artist’s solo listening terms could not be confirmed.')}
             </p>
           )}
 
           {story && (
             <section className='release-details-section release-story-section'>
-              <h3>About this track</h3>
+              <h3>{t('About this track')}</h3>
               <p className='release-story'>{story}</p>
             </section>
           )}
 
           {releaseFacts.length > 0 && (
             <section className='release-details-section'>
-              <h3>Release details</h3>
+              <h3>{t('Release details')}</h3>
               <dl className='release-editorial-facts'>
                 {releaseFacts.map(fact => (
                   <div key={fact.label}>
@@ -169,14 +173,14 @@ export function ReleaseDetailsDialog({
           {editorial?.credits.length ? (
             <section className='release-details-section'>
               <div className='release-section-heading'>
-                <h3>Credits</h3>
-                <span>Provided by the artist</span>
+                <h3>{t('Credits')}</h3>
+                <span>{t('Provided by the artist')}</span>
               </div>
               <ul className='release-credits-list'>
                 {editorial.credits.map((credit, index) => (
                   <li key={`${credit.name}-${credit.role}-${index}`}>
                     <span>{credit.name}</span>
-                    <small>{releaseCreditRoleLabel(credit.role)}</small>
+                    <small>{t.known(releaseCreditRoleLabel(credit.role))}</small>
                   </li>
                 ))}
               </ul>
@@ -185,7 +189,7 @@ export function ReleaseDetailsDialog({
 
           {editorial && (editorial.copyrightNotice || editorial.masterNotice || editorial.isrc) && (
             <section className='release-details-section release-notices'>
-              <h3>Release notices</h3>
+              <h3>{t('Release notices')}</h3>
               {editorial.copyrightNotice && <p>{editorial.copyrightNotice}</p>}
               {editorial.masterNotice && <p>{editorial.masterNotice}</p>}
               {editorial.isrc && (
@@ -198,13 +202,13 @@ export function ReleaseDetailsDialog({
 
           {metadataState === 'loading' && (
             <p className='release-metadata-status' role='status'>
-              Loading the artist’s release details…
+              {t('Loading the artist’s release details…')}
             </p>
           )}
-          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>Additional release details could not load.</p>}
+          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>{t('Additional release details could not load.')}</p>}
 
           <details className='release-listening-section'>
-            <summary>Listening &amp; support</summary>
+            <summary>{t('Listening & support')}</summary>
             <div className='release-listening-content'>
               <p className='release-access-summary'>
                 {termsKnown && track.accessMode === 'classic' && release?.active !== false ? (
@@ -212,54 +216,61 @@ export function ReleaseDetailsDialog({
                 ) : (
                   <ShieldCheck size={18} aria-hidden='true' />
                 )}
-                <span className='sr-only'>{termsKnown && track.accessMode === 'classic' ? 'Listening price: ' : 'Listening access: '}</span>
+                {ownRelease ? (
+                  <span>{termsKnown && track.accessMode === 'classic' ? t('Public price') : t('Public listening terms')} · </span>
+                ) : (
+                  <span className='sr-only'>
+                    {t(termsKnown && track.accessMode === 'classic' ? 'Listening price' : 'Listening access')}
+                    {': '}
+                  </span>
+                )}
                 <span>{access}</span>
               </p>
               <dl className='transaction-facts'>
                 <div>
-                  <dt>Solo listening</dt>
-                  <dd>{access}</dd>
+                  <dt>{t('Solo listening')}</dt>
+                  <dd>{ownRelease && release?.active ? t('Your release · No payment required') : access}</dd>
                 </div>
                 <div>
-                  <dt>In a room</dt>
-                  <dd>The host unlocks the track. Guests listen without an account.</dd>
+                  <dt>{t('In a room')}</dt>
+                  <dd>{t('The host unlocks the track. Guests listen without an account.')}</dd>
                 </div>
               </dl>
-              <p>Listening access does not transfer copyright or permission to redistribute the recording.</p>
+              <p>{t('Listening access does not transfer copyright or permission to redistribute the recording.')}</p>
               {termsKnown && track.accessMode === 'classic' && (
                 <div>
-                  <h4>Where an access payment goes</h4>
+                  <h4>{t('Where an access payment goes')}</h4>
                   {release && release.royaltySplits.length ? (
                     <ul className='release-payment-splits'>
                       {buildClassicAccessReceipt(release, { symbol: nativePaymentSymbol }).recipients.map((recipient, index) => (
                         <li key={`${recipient.label}-${index}`}>
-                          <span>{recipient.label}</span>
+                          <span>{splitLabel(t, recipient.label, track.artist)}</span>
                           <strong>{recipient.value}</strong>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p>Payment recipients are shown in the confirmed quote before payment.</p>
+                    <p>{t('Payment recipients are shown in the confirmed quote before payment.')}</p>
                   )}
-                  <p>Tips are voluntary and do not unlock listening.</p>
+                  <p>{t('Tips are voluntary and do not unlock listening.')}</p>
                 </div>
               )}
             </div>
           </details>
 
           <details className='release-provenance'>
-            <summary>Release records</summary>
-            <p>Technical catalog references. Artist-entered credits are declarations, not independent proof of copyright ownership.</p>
+            <summary>{t('Release records')}</summary>
+            <p>{t('Technical catalog references. Artist-entered credits are declarations, not independent proof of copyright ownership.')}</p>
             <dl className='transaction-facts'>
               <div>
-                <dt>Content hash</dt>
+                <dt>{t('Content hash')}</dt>
                 <dd>
                   <code>{track.hash}</code>
                 </dd>
               </div>
               {track.metadataRef && (
                 <div>
-                  <dt>Metadata</dt>
+                  <dt>{t('Metadata')}</dt>
                   <dd>
                     <code>{track.metadataRef}</code>
                   </dd>
@@ -267,7 +278,7 @@ export function ReleaseDetailsDialog({
               )}
               {release?.artistAddress && (
                 <div>
-                  <dt>Artist account</dt>
+                  <dt>{t('Artist account')}</dt>
                   <dd>
                     <code>{release.artistAddress}</code>
                   </dd>
@@ -275,7 +286,7 @@ export function ReleaseDetailsDialog({
               )}
               {release?.registeredAtBlock !== undefined && (
                 <div>
-                  <dt>Registered block</dt>
+                  <dt>{t('Registered block')}</dt>
                   <dd>{release.registeredAtBlock}</dd>
                 </div>
               )}
@@ -289,7 +300,7 @@ export function ReleaseDetailsDialog({
               )}
               {release?.royaltySplits.map((split, index) => (
                 <div key={`${split.recipient}-${index}`}>
-                  <dt>{split.label || 'Recipient'}</dt>
+                  <dt>{splitLabel(t, split.label, track.artist) || t('Recipient')}</dt>
                   <dd>
                     <code>{split.recipient}</code>
                   </dd>

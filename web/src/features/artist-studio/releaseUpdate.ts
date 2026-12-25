@@ -1,3 +1,4 @@
+import { studioText } from '../../i18n/studio';
 import type { Dispatch, SetStateAction } from 'react';
 import { dotToPlanck } from '../../shared/utils/format';
 import type { AccessMode, CatalogTrack, PersonhoodLevel, TransactionFeedback } from '../../shared/types';
@@ -89,7 +90,7 @@ export function createReleaseUpdates(
         {
           tone: 'pending',
           title: access ? 'Updating access' : update.active ? 'Reactivating release' : 'Deactivating release',
-          message: `Confirm the change to “${track.title}” in your wallet.`
+          message: studioText('Confirm the change to “{title}” in your wallet.', { title: track.title })
         },
         true
       );
@@ -127,7 +128,7 @@ export function createReleaseUpdates(
         }
         defer(
           'Waiting for confirmation',
-          `The update to “${track.title}” may still complete. Check this transaction before making another change.`,
+          studioText('The update to “{title}” may still complete. Check this transaction before making another change.', { title: track.title }),
           'Check transaction',
           () => confirm(hash, true)
         );
@@ -142,7 +143,7 @@ export function createReleaseUpdates(
         {
           tone: 'pending',
           title: 'Checking release settings',
-          message: `Your update was included. Checking “${track.title}” before showing the new settings.`
+          message: studioText('Your update was included. Checking “{title}” before showing the new settings.', { title: track.title })
         },
         manual
       );
@@ -157,10 +158,10 @@ export function createReleaseUpdates(
             tone: 'success',
             title: access ? 'Access updated' : update.active ? 'Release reactivated' : 'Release deactivated',
             message: access
-              ? `“${track.title}” now uses the selected access policy.`
+              ? studioText('“{title}” now uses the selected access policy.', { title: track.title })
               : update.active
-                ? `“${track.title}” is back in the catalog.`
-                : `“${track.title}” is inactive.`
+                ? studioText('“{title}” is back in the catalog.', { title: track.title })
+                : studioText('“{title}” is inactive.', { title: track.title })
           });
           finish();
           return;
@@ -171,7 +172,9 @@ export function createReleaseUpdates(
       }
       defer(
         'Waiting for the catalog',
-        `The update to “${track.title}” was included. The catalog has not confirmed the new settings yet. No further approval is needed.`,
+        studioText('The update to “{title}” was included. The catalog has not confirmed the new settings yet. No further approval is needed.', {
+          title: track.title
+        }),
         'Check catalog',
         () => check(true)
       );

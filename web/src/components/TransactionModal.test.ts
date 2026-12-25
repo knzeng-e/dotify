@@ -40,7 +40,14 @@ describe('collectTechnicalProofs', () => {
 });
 
 const status = vi.hoisted(() => ({ feedback: null as TransactionFeedback | null }));
-vi.mock('../app/providers/UiFeedbackProvider', () => ({ useUiFeedback: () => ({ transactionFeedback: status.feedback, setTransactionFeedback: vi.fn() }) }));
+vi.mock('../app/providers/UiFeedbackProvider', () => ({
+  useUiFeedback: () => ({
+    transactionFeedback: status.feedback,
+    setTransactionFeedback: vi.fn(),
+    dismissedPublications: new Set<string>(),
+    setPublicationDismissed: vi.fn()
+  })
+}));
 vi.mock('./Dialog', () => ({ Dialog: ({ children }: { children: import('react').ReactNode }) => createElement('div', null, children) }));
 
 it('offers a saved publication check but never a pending payment/registration retry', () => {

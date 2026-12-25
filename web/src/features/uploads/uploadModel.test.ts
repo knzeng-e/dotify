@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TRACK_TITLE, buildDraftTrackInfo, nextTitleFromUpload, uploadStatusMessage, type DraftTrackInput } from './uploadModel';
+import { DEFAULT_TRACK_TITLE, nextTitleFromUpload, uploadStatusMessage } from './uploadModel';
 
 describe('nextTitleFromUpload', () => {
   it('derives the title from the filename while still the placeholder', () => {
@@ -8,40 +8,6 @@ describe('nextTitleFromUpload', () => {
 
   it('keeps an artist-provided title', () => {
     expect(nextTitleFromUpload('Real Title', 'My Song.wav')).toBe('Real Title');
-  });
-});
-
-describe('buildDraftTrackInfo', () => {
-  const input: DraftTrackInput = {
-    title: 'Draft',
-    artist: 'Nova',
-    hash: '0xabc',
-    imageRef: 'data:image/svg+xml,cover',
-    description: 'desc',
-    accessMode: 'classic',
-    priceDot: '0.5',
-    personhoodLevel: 'DIM1'
-  };
-
-  it('builds a local draft TrackInfo with the classic price', () => {
-    expect(buildDraftTrackInfo(input)).toMatchObject({
-      title: 'Draft',
-      artist: 'Nova',
-      hash: '0xabc',
-      bulletinRef: '',
-      duration: 0,
-      audioRef: 'dotify:local:0xabc',
-      accessMode: 'classic',
-      priceDot: '0.5',
-      personhoodLevel: 'DIM1'
-    });
-  });
-
-  it('zeroes the price for non-classic access and applies fallback title/artist', () => {
-    const info = buildDraftTrackInfo({ ...input, title: '   ', artist: '', accessMode: 'human-free' });
-    expect(info.title).toBe('Untitled');
-    expect(info.artist).toBe('Unknown artist');
-    expect(info.priceDot).toBe('0');
   });
 });
 

@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { useAppCopy } from './i18n/app';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { deployments } from './shared/config/deployments';
 import { useTrackAura } from './features/player/useTrackAura';
-import { getStoredArtistName } from './hooks/useArtistConsole';
 import { runtimeIdentityKey } from './features/identity/walletIdentity';
-import { useNavigation, useCatalogContext, useSessionContext, useArtistStudio, useWalletContext, useReleaseForm } from './app/providers';
+import { useNavigation, useCatalogContext, useSessionContext, useArtistStudio, useWalletContext } from './app/providers';
 
 import { ListenerShell } from './views/ListenerShell';
 // Listeners never download the artist studio views; the artist portal loads
@@ -17,20 +17,27 @@ const ArtistShell = lazy(() => import('./views/ArtistShell').then(module => ({ d
 // picks the shell and runs the handful of effects that span both shells.
 
 export default function App() {
+  const t = useAppCopy();
   const { activeView, isArtistPortal, publicArtistName } = useNavigation();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { artistConsole } = useArtistStudio();
-  const { activeEvmAddress, connectedWallet, ethRpcUrl } = useWalletContext();
+  const { activeEvmAddress, connectedWallet, ethRpcUrl, expectedChainId } = useWalletContext();
   const connectedArtistIdentity = runtimeIdentityKey(connectedWallet);
-  const { setArtistName } = useReleaseForm();
   const directoryAddress = deployments.directory;
+
+  // Provider methods close over each render. Refresh on identity and route
+  // transitions only, using the latest committed version of the methods.
+  const actions = useRef({ artistConsole, session, catalog });
+  useLayoutEffect(() => {
+    actions.current = { artistConsole, session, catalog };
+  });
 
   // Tear down the room and revoke object URLs on exit.
   useEffect(() => {
     return () => {
-      session.destroySession();
-      catalog.clearObjectUrls();
+      actions.current.session.destroySession();
+      actions.current.catalog.clearObjectUrls();
     };
   }, []);
 
@@ -44,38 +51,26 @@ export default function App() {
 
   useTrackAura(catalog.trackInfo ?? catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId) ?? null, publicArtistName);
 
-  // Seed the artist identity from storage on wallet change. This runs in both
-  // shells: the listener account view shows the artist name/runtime too.
-  useEffect(() => {
-    const storedName = getStoredArtistName(activeEvmAddress);
-    if (storedName) {
-      setArtistName(storedName);
-      return;
-    }
-    setArtistName(previous => (previous.trim() && previous !== 'Dotify Artist' ? previous : ''));
-  }, [activeEvmAddress, setArtistName]);
-
   useEffect(() => {
     // Runtime identity is needed in the account and artist surfaces. Deferring
     // this authoritative read keeps catalog browsing and shared-room arrival
     // independent from Product CDM availability, even when Product has already
     // supplied an account to the app shell.
     if (!connectedArtistIdentity) {
-      artistConsole.clearArtistRuntime();
+      actions.current.artistConsole.clearArtistRuntime();
       return;
     }
     if (!isArtistPortal && activeView !== 'you') return;
-    // Do not display the previous account's runtime while the authoritative
-    // lookup for the newly active identity is still in flight.
-    artistConsole.clearArtistRuntime();
-    void artistConsole.refreshArtistRuntime();
-  }, [activeEvmAddress, activeView, connectedArtistIdentity, directoryAddress, ethRpcUrl, isArtistPortal]);
+    // useArtistIdentity isolates network and wallet changes synchronously.
+    // Keep the last known runtime visible during a same-account refresh.
+    void actions.current.artistConsole.refreshArtistRuntime();
+  }, [activeEvmAddress, activeView, connectedArtistIdentity, directoryAddress, ethRpcUrl, expectedChainId, isArtistPortal]);
 
   return isArtistPortal ? (
     <Suspense
       fallback={
         <p className='app-loading' role='status'>
-          Opening the artist studio…
+          {t('Opening the artist studio…')}
         </p>
       }
     >

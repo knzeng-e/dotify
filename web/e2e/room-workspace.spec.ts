@@ -215,7 +215,10 @@ test('chat tab counts unread arrivals while viewing suggestions and preserves th
     await expect(guest.locator('.room-header-meta')).not.toContainText(/\d+ here/);
     await expect(guest.getByRole('tab', { name: 'People', exact: true })).toBeVisible();
     await expect(guest.getByRole('textbox', { name: 'Message the room' })).toHaveValue('A thought during reconnect');
+    await expect(ownMessage).toBeVisible();
     await guestContext.setOffline(false);
+    await expect(guest.getByRole('button', { name: 'Send message' })).toBeEnabled({ timeout: 15000 });
+    await expect(ownMessage).toBeVisible();
   } finally {
     await guestContext.close();
     await hostContext.close();
@@ -758,6 +761,15 @@ test('live reactions reach both participants after dismissing Queue and do not r
     await guest.getByRole('textbox', { name: 'Message the room' }).fill('Right here with you.');
     await guest.getByRole('button', { name: 'Send message' }).click();
     await expect(host.getByRole('log')).toContainText('Right here with you.');
+    for (const view of [host, guest]) {
+      const incoming = view.locator('.room-chat-row:not([data-self]) .room-chat-body');
+      const outgoing = view.locator('.room-chat-row[data-self] .room-chat-body');
+      await expect(incoming.locator('time')).toBeVisible();
+      await expect(outgoing.locator('time')).toBeVisible();
+      const left = (await incoming.boundingBox())!;
+      const right = (await outgoing.boundingBox())!;
+      expect(left.x + left.width / 2).toBeLessThan(right.x + right.width / 2);
+    }
     await guest.getByRole('button', { name: 'Queue', exact: true }).click();
     await guest.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await guest.getByRole('button', { name: 'React heart', exact: true }).click();
@@ -773,11 +785,12 @@ test('live reactions reach both participants after dismissing Queue and do not r
     await guest.getByRole('button', { name: 'More reactions' }).click();
     const palette = guest.getByRole('group', { name: 'All reactions', exact: true });
     await expect(palette.getByRole('button', { name: 'React heart', exact: true })).toBeFocused();
-    await palette.getByRole('checkbox', { name: 'Animate reactions' }).uncheck();
+    await expect(palette.getByRole('checkbox')).toHaveCount(0);
     await palette.getByRole('button', { name: 'React sparkle' }).click();
     await expect(guest.getByRole('button', { name: 'More reactions' })).toBeFocused();
     await expect(guest.locator('.room-reaction-activity')).toContainText('reacted sparkle');
-    await expect(guest.locator('.room-reaction-trail')).toBeHidden();
+    await expect(guest.locator('.room-reaction-trail > span')).toHaveText(['✨']);
+    await expect(host.locator('.room-reaction-activity')).toContainText('Mina reacted sparkle');
     await guest.getByRole('button', { name: 'More reactions' }).click();
     await palette.press('Escape');
     await expect(guest.getByRole('button', { name: 'More reactions' })).toBeFocused();
@@ -789,6 +802,55 @@ test('live reactions reach both participants after dismissing Queue and do not r
   } finally {
     await guestContext.close().catch(() => {});
     await hostContext.close().catch(() => {});
+  }
+});
+
+test('a touch guest can send a reaction from the expanded palette while a polling write is in flight', async ({ page: host, browser }, info) => {
+  // Allow two browsers to join with the WebSocket upgrade deliberately disabled.
+  test.setTimeout(60_000);
+  const code = await hostRoom(host);
+  const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const guest = await guestContext.newPage();
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>(resolve => {
+    releaseWrite = resolve;
+  });
+  try {
+    // Product uses fetch polling. Hold the first reaction so the next tap must
+    // survive a busy transport and still only appear once on each device.
+    await guest.routeWebSocket('**/socket.io/**', socket => socket.close());
+    let writes = 0;
+    await guest.route('**/socket.io/**', async route => {
+      if (route.request().postData()?.includes('room:reaction') && ++writes === 1) await pendingWrite;
+      await route.continue();
+    });
+    await guest.goto(`/#/rooms/${code}`);
+    await guest.getByLabel('Your name or nickname').fill('Noé');
+    await guest.getByRole('button', { name: 'Join and listen' }).tap();
+    await expect(host.getByRole('log')).toContainText('Noé joined.');
+    await guest.getByRole('button', { name: 'React heart', exact: true }).tap();
+    await expect.poll(() => writes).toBe(1);
+    await guest.getByRole('button', { name: 'More reactions' }).tap();
+    const palette = guest.getByRole('group', { name: 'All reactions', exact: true });
+    const leaf = palette.getByRole('button', { name: 'React leaf' });
+    // A touch can blur the previously focused button without a relatedTarget
+    // before the new button receives its click (WebKit).
+    await leaf.evaluate(button => button.addEventListener('pointerdown', () => (document.activeElement as HTMLElement | null)?.blur(), { once: true }));
+    await leaf.tap();
+    await expect(palette).toBeHidden();
+    releaseWrite();
+    for (const [view, name] of [
+      [host, 'Noé'],
+      [guest, 'You']
+    ] as const) {
+      await expect(view.locator('.room-reaction-activity')).toContainText(name + ' reacted leaf');
+      await expect(view.locator('.room-reaction-trail > span')).toHaveText(['❤️', '🌿']);
+    }
+    expect(writes).toBe(2);
+    await guest.screenshot({ path: info.outputPath('touch-reaction.png') });
+  } finally {
+    releaseWrite();
+    await guestContext.close();
   }
 });
 

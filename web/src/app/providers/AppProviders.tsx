@@ -9,6 +9,7 @@
 // open-track/preview handlers). With this stack in place App.tsx owns no hooks
 // or business state - it composes providers and renders.
 
+import { WalletReceiptsProvider } from '../../features/wallet/WalletReceiptsProvider';
 import { FavoritesProvider } from '../../features/catalog/Favorites';
 import type { ReactNode } from 'react';
 import { UiFeedbackProvider } from './UiFeedbackProvider';
@@ -34,7 +35,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
                   <SessionProvider>
                     <ArtistStudioProvider>
                       <PlaybackProvider>
-                        <FavoritesProvider>{children}</FavoritesProvider>
+                        <WalletReceiptsProvider>
+                          <FavoritesProvider>{children}</FavoritesProvider>
+                        </WalletReceiptsProvider>
                       </PlaybackProvider>
                     </ArtistStudioProvider>
                   </SessionProvider>

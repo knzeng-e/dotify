@@ -1,3 +1,4 @@
+import { useCatalogCopy, localizedCatalogDiagnostic } from '../i18n/catalog';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { CircleCheckBig, Coins, ExternalLink, HandHeart, LoaderCircle, X } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -64,6 +65,7 @@ type Draft = {
   setResumeReview: (value: boolean) => void;
 };
 function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: ContributionButtonProps & { draft: Draft }) {
+  const t = useCatalogCopy();
   const wallet = useWalletContext();
   const session = useSessionContext();
   const { openWalletModal, showWalletModal, pushNotice } = useUiFeedback();
@@ -102,10 +104,10 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
       account.current = null;
     };
   }, [wallet.listenerEvmAddress]);
-  const label = kind === 'tip' ? 'Tip this track' : 'Send a gift';
+  const label = kind === 'tip' ? t('Tip this track') : t('Send a gift');
   const confirmed = outcome?.status === 'confirmed' && Boolean(outcome.receipt);
-  const actionLabel = confirmed ? (kind === 'tip' ? 'Tip sent. View receipt' : 'Gift sent. View receipt') : label;
-  const visibleActionLabel = confirmed ? (kind === 'tip' ? 'Tip sent' : 'Gift sent') : label;
+  const actionLabel = confirmed ? (kind === 'tip' ? t('Tip sent. View receipt') : t('Gift sent. View receipt')) : label;
+  const visibleActionLabel = confirmed ? (kind === 'tip' ? t('Tip sent') : t('Gift sent')) : label;
   const ContributionIcon = kind === 'tip' ? Coins : HandHeart;
   const ActionIcon = confirmed ? CircleCheckBig : ContributionIcon;
   const symbol = (wallet.expectedChainId ? nativeCurrencyForChain(wallet.expectedChainId, wallet.ethRpcUrl).symbol : '') || 'PAS';
@@ -164,7 +166,13 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
         const balance = await reader.client.getBalance({ address: wallet.listenerEvmAddress }).catch(() => undefined);
         setAvailable(balance);
         if (balance !== undefined && balance < value)
-          throw new Error(`Insufficient funds: ${formatEther(balance)} ${symbol} available; ${formatEther(value)} ${symbol} requested, plus network fees.`);
+          throw new Error(
+            t('Insufficient funds: {balance} {symbol} available; {amount} {symbol} requested, plus network fees.', {
+              balance: formatEther(balance),
+              amount: formatEther(value),
+              symbol
+            })
+          );
       }
       const share = Boolean(kind === 'tip' && session.roomId && shareInChat);
       const entropy = crypto.getRandomValues(new Uint8Array(32));
@@ -362,11 +370,19 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
         }
         pushNotice({
           tone: 'success',
-          title: kind === 'tip' ? 'Tip sent' : 'Gift sent',
+          title: kind === 'tip' ? t('Tip sent') : t('Gift sent'),
           message:
             kind === 'tip'
-              ? `${formatEther(result.receipt.amount)} ${symbol} for “${track.title}”. The finalized receipt is ready.`
-              : `${formatEther(result.receipt.amount)} ${symbol} for ${track.artist}. The finalized receipt is ready.`
+              ? t('{amount} {symbol} for “{title}”. The finalized receipt is ready.', {
+                  amount: formatEther(result.receipt.amount),
+                  symbol,
+                  title: track.title
+                })
+              : t('{amount} {symbol} for {artist}. The finalized receipt is ready.', {
+                  amount: formatEther(result.receipt.amount),
+                  symbol,
+                  artist: track.artist
+                })
         });
         const permission = announcement.current;
         announcement.current = undefined;
@@ -385,8 +401,8 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
               if (error || !reply?.ok)
                 pushNotice({
                   tone: 'error',
-                  title: 'Tip sent; room announcement delayed',
-                  message: 'Your payment is confirmed, but the chat announcement could not be delivered.'
+                  title: t('Tip sent; room announcement delayed'),
+                  message: t('Your payment is confirmed, but the chat announcement could not be delivered.')
                 });
             }
           );
@@ -427,12 +443,12 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
         void checkReceiptBlock();
       }}
     >
-      <p>Product transactions without a saved block reference need their receipt block once. Use the block shown in the network receipt linked above.</p>
+      <p>{t('Product transactions without a saved block reference need their receipt block once. Use the block shown in the network receipt linked above.')}</p>
       <label>
-        Receipt block number
+        {t('Receipt block number')}
         <input className='field' inputMode='numeric' value={receiptBlock} onChange={event => setReceiptBlock(event.target.value)} required />
       </label>
-      <button className='secondary-action'>Check receipt block</button>
+      <button className='secondary-action'>{t('Check receipt block')}</button>
     </form>
   );
   const trigger = (
@@ -463,7 +479,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
       <span className='contribution-action-label'>{visibleActionLabel}</span>
       {kind === 'tip' && (
         <span className='contribution-action-short' aria-hidden='true'>
-          {confirmed ? 'Sent' : 'Tip'}
+          {confirmed ? t('Sent') : t('Tip')}
         </span>
       )}
     </button>
@@ -487,13 +503,13 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
             <div>
               <p className='eyebrow contribution-purpose'>
                 <ContributionIcon size={18} aria-hidden='true' />
-                {kind === 'tip' ? 'Tip this track' : 'A personal gift'}
+                {kind === 'tip' ? t('Tip this track') : t('A personal gift')}
               </p>
-              <h2 id='contribution-title'>{kind === 'tip' ? track.title : `Gift to ${track.artist}`}</h2>
+              <h2 id='contribution-title'>{kind === 'tip' ? track.title : t('Gift to {artist}', { artist: track.artist })}</h2>
             </div>
             <button
               className='modal-close'
-              aria-label={kind === 'tip' ? 'Close tip' : 'Close gift'}
+              aria-label={kind === 'tip' ? t('Close tip') : t('Close gift')}
               onClick={() => {
                 setOpen(false);
                 if (!intent && !pending) setShareInChat(false);
@@ -507,17 +523,19 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
             <div className='contribution-pending' role='status' aria-live='polite'>
               <LoaderCircle className='spin' size={23} aria-hidden='true' />
               <div>
-                <strong>{checkingFinality ? 'Confirming your contribution' : slow ? 'Still waiting for your wallet' : 'Approve in your wallet'}</strong>
+                <strong>
+                  {checkingFinality ? t('Confirming your contribution') : slow ? t('Still waiting for your wallet') : t('Approve in your wallet')}
+                </strong>
                 <p>
                   {checkingFinality
                     ? pendingHash
-                      ? 'Network confirmation can take a little longer. Keep listening; Dotify will let you know when your contribution is confirmed.'
-                      : 'Dotify is checking confirmation with your wallet and the network. You can keep listening while we wait.'
+                      ? t('Network confirmation can take a little longer. Keep listening; Dotify will let you know when your contribution is confirmed.')
+                      : t('Dotify is checking confirmation with your wallet and the network. You can keep listening while we wait.')
                     : slow
-                      ? 'Your wallet has not returned a result yet. Check it for an approval request. Dotify has saved this attempt and will not resend it.'
-                      : 'Approve this contribution in your wallet, then return here. Network confirmation can take a few moments.'}
+                      ? t('Your wallet has not returned a result yet. Check it for an approval request. Dotify has saved this attempt and will not resend it.')
+                      : t('Approve this contribution in your wallet, then return here. Network confirmation can take a few moments.')}
                 </p>
-                <p className='nearby-hint'>You can close this window. Do not send another payment while this one is being checked.</p>
+                <p className='nearby-hint'>{t('You can close this window. Do not send another payment while this one is being checked.')}</p>
                 {pendingHash && (
                   <a
                     href={getTransactionProofUrl(
@@ -527,24 +545,24 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     target='_blank'
                     rel='noreferrer'
                   >
-                    View transaction <ExternalLink size={14} aria-hidden='true' />
+                    {t('View transaction')} <ExternalLink size={14} aria-hidden='true' />
                   </a>
                 )}
                 {pendingDiagnostic && (
                   <details className='transaction-technical contribution-technical'>
-                    <summary>Technical details</summary>
+                    <summary>{t('Technical details')}</summary>
                     {pendingDiagnostic.technicalMessage && <code>{pendingDiagnostic.technicalMessage}</code>}
                     {pendingDiagnostic.latestCheckMessage && (
                       <p>
-                        Latest check: <code>{pendingDiagnostic.latestCheckMessage}</code>
+                        {t('Latest check:')} <code>{pendingDiagnostic.latestCheckMessage}</code>
                       </p>
                     )}
                     <p>
-                      Contribution reference: <code>{pendingDiagnostic.id}</code>
+                      {t('Contribution reference:')} <code>{pendingDiagnostic.id}</code>
                     </p>
                     {pendingHash && (
                       <p>
-                        Wallet transaction reference: <code>{pendingHash}</code>
+                        {t('Wallet transaction reference:')} <code>{pendingHash}</code>
                       </p>
                     )}
                     {nativeRecovery}
@@ -562,8 +580,8 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
             >
               <p>
                 {kind === 'tip'
-                  ? 'A voluntary tip for this track and its contributors. Listening access stays unchanged.'
-                  : 'A voluntary gift to the artist or their chosen beneficiaries. It does not unlock listening access.'}
+                  ? t('A voluntary tip for this track and its contributors. Listening access stays unchanged.')
+                  : t('A voluntary gift to the artist or their chosen beneficiaries. It does not unlock listening access.')}
               </p>
               <ContributionVisibility
                 symbol={symbol}
@@ -572,7 +590,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                 share={shareInChat}
                 onShare={setShareInChat}
               />
-              <div className='gift-amount-options' role='group' aria-label='Suggested amounts'>
+              <div className='gift-amount-options' role='group' aria-label={t('Suggested amounts')}>
                 {['0.1', '0.5', '1'].map(value => (
                   <button type='button' key={value} aria-pressed={amount === value} onClick={() => setAmount(value)}>
                     {value} {symbol}
@@ -580,11 +598,11 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                 ))}
               </div>
               <label>
-                {kind === 'gift' ? 'Gift' : 'Tip'} amount ({symbol})
+                {t(kind === 'gift' ? 'Gift amount ({symbol})' : 'Tip amount ({symbol})', { symbol })}
                 <input className='field' inputMode='decimal' value={amount} onChange={event => setAmount(event.target.value)} required />
               </label>
               <button className='primary-action' disabled={busy}>
-                {busy ? 'Checking distribution…' : kind === 'tip' ? 'Review tip' : 'Review gift'}
+                {busy ? t('Checking distribution…') : kind === 'tip' ? t('Review tip') : t('Review gift')}
               </button>
             </form>
           )}
@@ -592,23 +610,23 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
             <>
               <dl className='transaction-facts'>
                 <div>
-                  <dt>Total</dt>
+                  <dt>{t('Total')}</dt>
                   <dd>
                     {formatEther(intent.amount)} {symbol}
                   </dd>
                 </div>
                 <div>
-                  <dt>Paying account</dt>
+                  <dt>{t('Paying account')}</dt>
                   <dd>
                     <code>{intent.sender}</code>
                   </dd>
                 </div>
               </dl>
-              <h3>{kind === 'tip' ? 'Where your tip goes' : 'Where your gift goes'}</h3>
+              <h3>{kind === 'tip' ? t('Where your tip goes') : t('Where your gift goes')}</h3>
               {purpose && <p>{purpose}</p>}
               {available !== undefined && (
                 <p>
-                  Available balance: {formatEther(available)} {symbol}
+                  {t('Available balance:')} {formatEther(available)} {symbol}
                 </p>
               )}
               <ul className='contribution-destinations'>
@@ -617,7 +635,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     intent.quote.amounts[i] > 0n && (
                       <li key={`${recipient}:${i}`}>
                         <span>
-                          {['Artist / chosen beneficiary', 'Collaborator', 'Room host'][intent.quote.roles[i]]}
+                          {[t('Artist / chosen beneficiary'), t('Collaborator'), t('Room host')][intent.quote.roles[i]]}
                           <small>{recipient}</small>
                         </span>
                         <strong>
@@ -627,20 +645,20 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     )
                 )}
               </ul>
-              <p>Network fees are additional and shown by your wallet.</p>
+              <p>{t('Network fees are additional and shown by your wallet.')}</p>
               <ContributionVisibility symbol={symbol} kind={kind} room={Boolean(session.roomId && kind === 'tip')} share={Boolean(announcement.current)} />
               {intent.quote.campaign !== zeroHash && (
                 <details>
-                  <summary>Campaign reference</summary>
+                  <summary>{t('Campaign reference')}</summary>
                   <code>{intent.quote.campaign}</code>
                 </details>
               )}
               <div className='modal-actions'>
                 <button className='secondary-action' disabled={busy} onClick={() => setIntent(undefined)}>
-                  Change amount
+                  {t('Change amount')}
                 </button>
                 <button className='primary-action' disabled={busy} onClick={() => startMonitoring(intent)}>
-                  Confirm {kind} · {formatEther(intent.amount)} {symbol}
+                  {t(kind === 'tip' ? 'Confirm tip' : 'Confirm gift')} · {formatEther(intent.amount)} {symbol}
                 </button>
               </div>
             </>
@@ -653,24 +671,34 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     <CircleCheckBig size={24} />
                   </span>
                   <div>
-                    <h3>{kind === 'tip' ? 'Tip sent' : 'Gift sent'}</h3>
+                    <h3>{kind === 'tip' ? t('Tip sent') : t('Gift sent')}</h3>
                     <p>
-                      {formatEther(outcome.receipt.amount)} {symbol} {kind === 'tip' ? `for “${track.title}”` : `for ${track.artist}`}. Finalized and recorded.
+                      {kind === 'tip'
+                        ? t('{amount} {symbol} for “{title}”. Finalized and recorded.', {
+                            amount: formatEther(outcome.receipt.amount),
+                            symbol,
+                            title: track.title
+                          })
+                        : t('{amount} {symbol} for {artist}. Finalized and recorded.', {
+                            amount: formatEther(outcome.receipt.amount),
+                            symbol,
+                            artist: track.artist
+                          })}
                     </p>
                   </div>
                 </div>
               ) : (
-                <p>{outcome.message}</p>
+                <p>{localizedCatalogDiagnostic(t, outcome.message)}</p>
               )}
               {outcome.receipt && (
                 <>
-                  <time dateTime={new Date(outcome.receipt.timestamp).toISOString()}>{new Date(outcome.receipt.timestamp).toLocaleString()}</time>
+                  <time dateTime={new Date(outcome.receipt.timestamp).toISOString()}>{new Date(outcome.receipt.timestamp).toLocaleString(t.locale)}</time>
                   <ul className='contribution-destinations'>
                     {outcome.receipt.shares.map((share, i) => (
                       <li key={i}>
                         <span>
                           <small>{share.recipient}</small>
-                          {share.paid || share.claimed ? 'Received' : 'Available to claim'}
+                          {share.paid || share.claimed ? t('Received') : t('Available to claim')}
                         </span>
                         <strong>
                           {formatEther(share.amount)} {symbol}
@@ -682,16 +710,16 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
               )}
               {((outcome.technicalMessage && outcome.technicalMessage !== outcome.message) || outcome.id) && (
                 <details className='transaction-technical contribution-technical'>
-                  <summary>Technical details</summary>
+                  <summary>{t('Technical details')}</summary>
                   {outcome.technicalMessage && <code>{outcome.technicalMessage}</code>}
                   {outcome.latestCheckMessage && (
                     <p>
-                      Latest check: <code>{outcome.latestCheckMessage}</code>
+                      {t('Latest check:')} <code>{outcome.latestCheckMessage}</code>
                     </p>
                   )}
                   {outcome.id && (
                     <p>
-                      Contribution reference: <code>{outcome.id}</code>
+                      {t('Contribution reference:')} <code>{outcome.id}</code>
                     </p>
                   )}
                   {nativeRecovery}
@@ -709,7 +737,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                     rel='noreferrer'
                   >
                     <ExternalLink size={16} aria-hidden='true' />
-                    View transaction
+                    {t('View transaction')}
                   </a>
                 )}
                 {outcome.status === 'uncertain' ? (
@@ -720,7 +748,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                       startMonitoring();
                     }}
                   >
-                    Check status again
+                    {t('Check status again')}
                   </button>
                 ) : (
                   <button
@@ -734,13 +762,13 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                       setPendingHash(undefined);
                     }}
                   >
-                    Send another {kind}
+                    {t(kind === 'tip' ? 'Send another tip' : 'Send another gift')}
                   </button>
                 )}
               </div>
             </div>
           )}
-          {error && <p role='alert'>{error}</p>}
+          {error && <p role='alert'>{localizedCatalogDiagnostic(t, error)}</p>}
         </Dialog>
       )}
     </>

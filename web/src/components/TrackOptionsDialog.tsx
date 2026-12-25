@@ -1,3 +1,5 @@
+import { useCatalogCopy, localizedListeningTerms } from '../i18n/catalog';
+import { useDiscoveryCopy, localizedPresence } from '../i18n/discovery';
 import { useState } from 'react';
 import { ReleaseDetailsDialog } from './ReleaseDetailsDialog';
 import { Headphones, Info, Radio, X } from 'lucide-react';
@@ -27,7 +29,24 @@ type Props = {
   onJoin: (id: string) => void;
 };
 
-export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoom, guest, listening, onRefresh, onClose, onListen, onRoom, onJoin }: Props) {
+export function TrackOptionsDialog({
+  track,
+  catalog,
+  rooms,
+  terms: sourceTerms,
+  symbol,
+  inRoom,
+  guest,
+  listening,
+  onRefresh,
+  onClose,
+  onListen,
+  onRoom,
+  onJoin
+}: Props) {
+  const t = useCatalogCopy();
+  const terms = localizedListeningTerms(t, sourceTerms);
+  const discovery = useDiscoveryCopy();
   const favorites = useFavorites();
   const [details, setDetails] = useState(false);
   const [refresh, setRefresh] = useState<'idle' | 'checking' | 'checked'>('idle');
@@ -39,7 +58,10 @@ export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoo
       setRefresh('checked');
     }
   };
-  if (details) return <ReleaseDetailsDialog track={track} termsKnown={terms.status === 'known'} nativePaymentSymbol={symbol} onClose={onClose} />;
+  if (details)
+    return (
+      <ReleaseDetailsDialog track={track} termsKnown={terms.status === 'known'} ownRelease={terms.ownRelease} nativePaymentSymbol={symbol} onClose={onClose} />
+    );
   const onAbout = () => setDetails(true);
   const title = normalizeDisplayText(track.title);
   const artist = normalizeDisplayText(track.artist);
@@ -51,7 +73,7 @@ export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoo
       track={track}
       renderTrigger={support => (
         <Dialog historyDismiss labelledBy='track-options-title' className='track-options' onClose={onClose}>
-          <button type='button' className='library-close' aria-label='Close options' onClick={onClose}>
+          <button type='button' className='library-close' aria-label={t('Close options')} onClick={onClose}>
             <X size={20} />
           </button>
           <div className='options-content'>
@@ -63,32 +85,40 @@ export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoo
               </div>
             </div>
             <div className='options-terms'>
-              <strong>{terms.status === 'known' && !terms.paymentRecorded ? 'Solo listening · ' + terms.short : terms.description}</strong>
+              <strong>
+                {terms.status === 'known' && !terms.paymentRecorded && !terms.ownRelease ? t('Solo listening') + ' · ' + terms.short : terms.description}
+              </strong>
               <button type='button' className='options-about' onClick={onAbout}>
                 <Info size={16} aria-hidden='true' />
-                About this release
+                {t('About this release')}
               </button>
             </div>
             {guest ? (
               <button type='button' className='primary-action' onClick={onListen}>
-                View solo options
+                {t('View solo options')}
               </button>
             ) : terms.status === 'unconfirmed' ? (
               <>
                 <button type='button' className='primary-action' disabled={refresh === 'checking'} onClick={() => void checkTerms()}>
-                  {refresh === 'checking' ? 'Checking the artist’s terms…' : 'Check current terms'}
+                  {refresh === 'checking' ? t('Checking the artist’s terms…') : t('Check current terms')}
                 </button>
-                {refresh === 'checked' && <p role='status'>Terms are still unavailable. No payment was sent.</p>}
+                {refresh === 'checked' && <p role='status'>{t('Terms are still unavailable. No payment was sent.')}</p>}
               </>
             ) : inRoom && !terms.canPlay ? (
-              <p>You need your own access to play this in your room.</p>
+              <p>{t('You need your own access to play this in your room.')}</p>
             ) : (
               terms.status !== 'unavailable' && (
                 <>
-                  {listening && !terms.canPlay && <p>Opening this release stops your current track. No payment is sent.</p>}
+                  {listening && !terms.canPlay && <p>{t('Opening this release stops your current track. No payment is sent.')}</p>}
                   <button type='button' className='primary-action' onClick={onListen}>
                     <Headphones size={18} aria-hidden='true' />
-                    {terms.canPlay ? (inRoom ? 'Play in your room' : 'Listen solo') : terms.status === 'retry' ? 'Retry in player' : 'Open in player'}
+                    {terms.canPlay
+                      ? inRoom
+                        ? t('Play in your room')
+                        : t('Listen solo')
+                      : terms.status === 'retry'
+                        ? t('Retry in player')
+                        : t('Open in player')}
                   </button>
                 </>
               )
@@ -98,23 +128,23 @@ export function TrackOptionsDialog({ track, catalog, rooms, terms, symbol, inRoo
               {support}
               <button type='button' onClick={onRoom}>
                 <Radio size={18} />
-                {inRoom ? 'My room' : 'Open a room'}
+                {inRoom ? t('My room') : t('Open a room')}
               </button>
             </div>
-            {favorites?.temporary && <small role='status'>Favorites only last until you reload this page.</small>}
+            {favorites?.temporary && <small role='status'>{t('Favorites only last until you reload this page.')}</small>}
             {live.length > 0 && (
               <section>
-                <h3>Rooms playing this title</h3>
+                <h3>{t('Rooms playing this title')}</h3>
                 {live.map(room => (
                   <button type='button' className='library-result' key={room.roomId} onClick={() => onJoin(room.roomId)}>
                     <Headphones size={17} />
                     <span>
                       {room.name}
                       <small>
-                        {room.host} · {room.presenceLabel}
+                        {room.host} · {localizedPresence(discovery, room.presenceLabel)}
                       </small>
                     </span>
-                    {inRoom ? 'Switch' : 'Join'}
+                    {inRoom ? t('Switch') : t('Join')}
                   </button>
                 ))}
               </section>

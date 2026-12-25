@@ -4,7 +4,7 @@ import { usePreparedReleaseRecovery } from '../../features/artist-studio/usePrep
 // Artist-studio provider - wraps the useArtistConsole hook (runtime registration,
 // rights, royalties) and the royalty summary derivations. The hook keeps its
 // dependency-injection signature; the wiring App.tsx used to do (wallet identity,
-// catalog assets, release-form draft, UI feedback) moves here. App reads the
+// private draft assets, UI feedback) moves here. App reads the
 // console and derivations from context and forwards them to the artist views.
 // Fail closed: the accessor throws outside the provider.
 //
@@ -14,13 +14,15 @@ import { usePreparedReleaseRecovery } from '../../features/artist-studio/usePrep
 // follow-up that first needs ArtistConsole to consume this context directly
 // instead of receiving ~50 props from App.
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, type ReactNode } from 'react';
+import { latestArtistCredit } from '../../features/artist-studio/artistCredit';
 import { useArtistConsole } from '../../hooks/useArtistConsole';
 import { deployments } from '../../shared/config/deployments';
 import { useWalletContext } from './WalletProvider';
 import { useUiFeedback } from './UiFeedbackProvider';
 import { useReleaseForm } from './ReleaseFormProvider';
 import { useCatalogContext } from './CatalogProvider';
+import { useSessionContext } from './SessionProvider';
 
 type ArtistStudioValue = {
   artistConsole: ReturnType<typeof useArtistConsole>;
@@ -37,7 +39,9 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
   const releaseForm = useReleaseForm();
   const {
     title,
-    artistName,
+    releaseCredit,
+    setReleaseCredit,
+    suggestArtistName,
     description,
     releaseMetadata,
     durationSeconds,
@@ -47,9 +51,11 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
     royaltyBps,
     additionalRoyaltySplits,
     coverFile,
-    setArtistTab
+    audio
   } = releaseForm;
   const catalog = useCatalogContext();
+  const { roomId } = useSessionContext();
+  const fileHash = audio?.hash ?? '';
 
   const artistConsole = useArtistConsole({
     onReviewPreparedRelease: release => recovery.review(release),
@@ -59,9 +65,10 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
     currentChainId: expectedChainId,
     factoryAddress: deployments.factory,
     directoryAddress: deployments.directory,
-    fileHash: catalog.fileHash,
+    draftAudio: audio,
+    draftBlocked: Boolean(roomId) || releaseForm.assetAction !== 'idle',
     title,
-    artistName,
+    artistName: releaseCredit,
     description,
     releaseMetadata,
     durationSeconds,
@@ -70,39 +77,42 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
     personhoodLevel,
     royaltyBps,
     additionalRoyaltySplits,
-    audioSource: catalog.audioSource,
     coverFile,
-    audioCID: catalog.audioCID,
-    coverCID: catalog.coverCID,
-    coverSource: catalog.coverSource,
     artistTracks: catalog.allCatalogTracks,
     setTransactionFeedback,
     transactionFeedback,
-    onReleasePublished: account => {
+    onReleasePublished: (account, hash, canNavigate) => {
       // Public confirmation can finish after a disconnect or account switch.
       // Only leave this account's editor, never another artist's current task.
-      if (!connectedWallet || account.toLowerCase() !== activeEvmAddress.toLowerCase()) return;
-      setArtistTab(current => (current === 'new' ? 'releases' : current));
+      if (!connectedWallet || account.toLowerCase() !== activeEvmAddress.toLowerCase() || fileHash !== hash) return;
+      setReleaseCredit(undefined);
+      releaseForm.finishDraft(hash, canNavigate);
     },
     refreshCatalogFromRegistry: catalog.refreshCatalogFromRegistry,
-    setAudioCID: catalog.setAudioCID,
-    setCoverCID: catalog.setCoverCID,
-    audioUploadRef: catalog.audioUploadRef,
-    coverUploadRef: catalog.coverUploadRef
+    setAudioCID: releaseForm.setAudioCID,
+    setCoverCID: releaseForm.setCoverCID,
+    audioUploadRef: releaseForm.audioUploadRef,
+    coverUploadRef: releaseForm.coverUploadRef
   });
+
+  useLayoutEffect(() => {
+    if (!connectedWallet) return;
+    const name = latestArtistCredit(catalog.allCatalogTracks, activeEvmAddress, artistConsole.artistRuntimeAddress);
+    if (name) suggestArtistName(name);
+  }, [activeEvmAddress, artistConsole.artistRuntimeAddress, catalog.allCatalogTracks, connectedWallet, suggestArtistName]);
 
   const recovery = usePreparedReleaseRecovery(
     {
       owner: activeEvmAddress,
       runtimeAddress: artistConsole.artistRuntimeAddress,
       chainId: connectedWallet?.chainId ?? expectedChainId,
-      contentHash: catalog.fileHash,
-      connected: Boolean(connectedWallet)
+      contentHash: fileHash,
+      connected: Boolean(connectedWallet && !roomId && audio?.scope === releaseForm.scope)
     },
     release => {
       const saved = preparedReleaseForm(release);
       releaseForm.setTitle(saved.title);
-      releaseForm.setArtistName(saved.artistName);
+      setReleaseCredit(saved.artistName);
       releaseForm.setDescription(saved.description);
       releaseForm.setDurationSeconds(saved.durationSeconds);
       releaseForm.setReleaseMetadata(saved.releaseMetadata);
@@ -111,24 +121,8 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
       releaseForm.setPersonhoodLevel(saved.personhoodLevel);
       releaseForm.setRoyaltyBps(saved.royaltyBps);
       releaseForm.setAdditionalRoyaltySplits(saved.additionalRoyaltySplits);
-      releaseForm.setCoverFile(null);
-      catalog.coverUploadRef.current = Promise.resolve(release.manifest.assets.coverCID);
-      catalog.setCoverCID(release.manifest.assets.coverCID);
-      catalog.setCoverSource(release.manifest.assets.coverCID);
-      catalog.setTrackInfo(previous =>
-        previous
-          ? {
-              ...previous,
-              title: saved.title,
-              artist: saved.artistName,
-              description: saved.description,
-              imageRef: release.manifest.assets.coverCID,
-              priceDot: saved.priceDot,
-              accessMode: saved.accessMode,
-              duration: saved.durationSeconds ?? 0
-            }
-          : previous
-      );
+      const { coverCID } = release.manifest.assets;
+      releaseForm.selectCover(null, Promise.resolve(coverCID), coverCID);
       releaseForm.setArtistTab('new');
       releaseForm.setReleaseStep('review');
       artistConsole.setRightsStatus('Prepared release restored. Review it before publishing.');

@@ -1,3 +1,4 @@
+import { useAppCopy } from '../i18n/app';
 import type { ReactNode } from 'react';
 import { Dialog } from './Dialog';
 import { useListeningSheet } from '../features/player/useListeningSheet';
@@ -10,7 +11,7 @@ export function ListeningSheet({
   className = '',
   onClose,
   open = true,
-  handleLabel = 'Collapse panel',
+  handleLabel,
   initialFocus = 'first',
   listeningAnchor
 }: {
@@ -24,6 +25,7 @@ export function ListeningSheet({
   initialFocus?: 'dialog' | 'first';
   listeningAnchor?: ReactNode;
 }) {
+  const t = useAppCopy();
   const sheet = useListeningSheet(onClose, open);
   return (
     <Dialog
@@ -37,7 +39,13 @@ export function ListeningSheet({
       dataAttributes={{ closing: sheet.closing }}
       onClose={sheet.close}
     >
-      <button className='queue-sheet-handle' type='button' aria-label={handleLabel} title='Pull down or tap to close' {...sheet.handle} />
+      <button
+        className='queue-sheet-handle'
+        type='button'
+        aria-label={handleLabel ?? t('Collapse panel')}
+        title={t('Pull down or tap to close')}
+        {...sheet.handle}
+      />
       {listeningAnchor ? (
         <>
           <div className='listening-sheet-content'>{children(sheet.close, sheet.closing, sheet.dismissThen)}</div>

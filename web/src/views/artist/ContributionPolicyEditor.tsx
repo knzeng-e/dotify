@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { isAddress, zeroHash, zeroAddress, type Address, type Hash } from 'viem';
@@ -17,6 +18,7 @@ export function ContributionPolicyEditor({ runtime, tracks }: { runtime: Address
   return <PolicyEditor key={`${runtime}:${wallet.listenerEvmAddress}:${wallet.ethRpcUrl}:${wallet.expectedChainId}`} runtime={runtime} tracks={tracks} />;
 }
 function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTrack[] }) {
+  const t = useStudioCopy();
   const wallet = useWalletContext();
   const writer = useContributionWriter();
   const [scope, setScope] = useState<Hash>(zeroHash);
@@ -124,17 +126,17 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
     <section className='contribution-policy'>
       <div className='studio-section-head'>
         <div>
-          <h2>Who receives gifts and tips?</h2>
-          <p>Keep your share or send part of it to collaborators or a cause you choose.</p>
+          <h2>{t('Who receives gifts and tips?')}</h2>
+          <p>{t('Keep your share or send part of it to collaborators or a cause you choose.')}</p>
         </div>
       </div>
       <label>
-        Contributions
+        {t('Contributions')}
         <select className='field' disabled={busy} value={scope} onChange={event => setScope(event.target.value as Hash)}>
-          <option value={zeroHash}>Gifts to your artist profile</option>
+          <option value={zeroHash}>{t('Gifts to your artist profile')}</option>
           {tracks.map(track => (
             <option key={track.id} value={track.hash}>
-              Tips · {track.title}
+              {t('Tips ·')} {track.title}
             </option>
           ))}
         </select>
@@ -148,25 +150,25 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
         >
           <fieldset disabled={busy || authorityBusy}>
             <label>
-              Purpose
+              {t('Purpose')}
               <input
                 className='field'
                 maxLength={280}
                 value={policy.description}
                 onChange={event => setPolicy({ ...policy, description: event.target.value })}
-                placeholder='A local music school'
+                placeholder={t('A local music school')}
               />
             </label>
             {scope !== zeroHash && (
               <label className='toggle-row'>
                 <input type='checkbox' checked={policy.hostBps > 0} onChange={event => setPolicy({ ...policy, hostBps: event.target.checked ? 1000 : 0 })} />
-                Share room tips with hosts
+                {t('Share room tips with hosts')}
               </label>
             )}
             {scope !== zeroHash && policy.hostBps > 0 && (
               <>
                 <label className='contribution-host-share'>
-                  Host share of the whole room tip (%)
+                  {t('Host share of the whole room tip (%)')}
                   <input
                     className='field'
                     type='number'
@@ -176,21 +178,21 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                     value={policy.hostBps / 100}
                     onChange={event => setPolicy({ ...policy, hostBps: Math.round(Number(event.target.value) * 100) })}
                   />
-                  <small>The rest follows the work's rights split. Destinations below apply only to your resulting share.</small>
+                  <small>{t("The rest follows the work's rights split. Destinations below apply only to your resulting share.")}</small>
                 </label>
                 <div role='status'>
                   <p>
                     {authorityBusy
-                      ? 'Preparing Dotify room verification…'
+                      ? t('Preparing Dotify room verification…')
                       : roomAuthority === zeroAddress
-                        ? 'Room verification could not be prepared. Retry before saving.'
+                        ? t('Room verification could not be prepared. Retry before saving.')
                         : authorityPrepared
-                          ? 'Dotify will verify connected hosts for shared tips. Save to approve this choice with your signature.'
-                          : 'Your existing room verification is preserved. Save to approve changes to host sharing.'}
+                          ? t('Dotify will verify connected hosts for shared tips. Save to approve this choice with your signature.')
+                          : t('Your existing room verification is preserved. Save to approve changes to host sharing.')}
                   </p>
                   {!authorityBusy && roomAuthority === zeroAddress && (
                     <button type='button' className='secondary-action' onClick={() => setAuthorityRetry(value => value + 1)}>
-                      Retry verification
+                      {t('Retry verification')}
                     </button>
                   )}
                 </div>
@@ -198,23 +200,23 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
             )}
             <div className='contribution-policy-dates'>
               <label>
-                Starts (local time)
+                {t('Starts (local time)')}
                 <input className='field' type='datetime-local' value={start} onChange={event => setStart(event.target.value)} />
               </label>
               <label>
-                Ends (optional)
+                {t('Ends (optional)')}
                 <input className='field' type='datetime-local' value={end} onChange={event => setEnd(event.target.value)} />
               </label>
             </div>
             <p>
               {scope === zeroHash
-                ? 'Outside this period, your share returns to you.'
-                : 'Outside this period, your portion returns to you and host sharing stops.'}
+                ? t('Outside this period, your share returns to you.')
+                : t('Outside this period, your portion returns to you and host sharing stops.')}
             </p>
             {recipients.map((row, i) => (
               <div className='contribution-recipient-editor' key={i}>
                 <label>
-                  Receiving account
+                  {t('Receiving account')}
                   <input
                     className='field'
                     required
@@ -223,7 +225,7 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                   />
                 </label>
                 <label>
-                  Share (%)
+                  {t('Share (%)')}
                   <input
                     className='field'
                     type='number'
@@ -238,8 +240,8 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                 <button
                   type='button'
                   className='icon-action'
-                  title='Remove recipient'
-                  aria-label={`Remove recipient ${i + 1}`}
+                  title={t('Remove recipient')}
+                  aria-label={t('Remove recipient {index}', { index: i + 1 })}
                   onClick={() => setRecipients(recipients.filter((_, index) => index !== i))}
                 >
                   <Trash2 size={18} />
@@ -253,13 +255,16 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
               onClick={() => setRecipients([...recipients, { address: '', percent: '' }])}
             >
               <Plus size={16} />
-              Add recipient
+              {t('Add recipient')}
             </button>
-            <p>{Math.max(0, 100 - assigned)}% of your remaining portion stays with you.</p>
+            <p>
+              {Math.max(0, 100 - assigned)}
+              {t('% of your remaining portion stays with you.')}
+            </p>
             <details className='studio-technical'>
-              <summary>Campaign and room verification</summary>
+              <summary>{t('Campaign and room verification')}</summary>
               <label>
-                Campaign reference
+                {t('Campaign reference')}
                 <input
                   className='field'
                   value={policy.campaign === zeroHash ? '' : policy.campaign}
@@ -267,9 +272,9 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                   onChange={event => setPolicy({ ...policy, campaign: (event.target.value || zeroHash) as Hash })}
                 />
               </label>
-              <p>A shared reference groups contributions; it does not certify the cause or its use of funds.</p>
+              <p>{t('A shared reference groups contributions; it does not certify the cause or its use of funds.')}</p>
               <label>
-                Room authority address
+                {t('Room authority address')}
                 <input
                   className='field'
                   value={policy.roomAttestor === zeroAddress ? '' : policy.roomAttestor}
@@ -280,15 +285,15 @@ function PolicyEditor({ runtime, tracks }: { runtime: Address; tracks: CatalogTr
                   }}
                 />
               </label>
-              <p>This authority verifies the host and room for shared tips. A track can inherit the authority saved for your profile gifts.</p>
+              <p>{t('This authority verifies the host and room for shared tips. A track can inherit the authority saved for your profile gifts.')}</p>
             </details>
             <button className='primary-action' disabled={busy || authorityBusy || assigned > 100}>
-              {busy ? 'Saving…' : 'Save contribution settings'}
+              {busy ? t('Saving…') : t('Save contribution settings')}
             </button>
           </fieldset>
         </form>
       )}
-      {message && <p role='status'>{message}</p>}
+      {message && <p role='status'>{t.known(message)}</p>}
     </section>
   );
 }

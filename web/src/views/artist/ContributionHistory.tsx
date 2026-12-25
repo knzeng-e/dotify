@@ -1,3 +1,6 @@
+import { useWalletReceipts } from '../../features/wallet/walletReceiptsContext';
+import { supportReceiptId } from '../../features/artist-studio/dashboard';
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useState } from 'react';
 import { ChevronDown, Download, RefreshCw } from 'lucide-react';
 import { formatEther, zeroHash, type Address } from 'viem';
@@ -24,6 +27,8 @@ export function ContributionLedger({
   history: ContributionHistoryState;
   compact?: boolean;
 }) {
+  const t = useStudioCopy();
+  const receipts = useWalletReceipts();
   const wallet = useWalletContext();
   const catalog = useCatalogContext();
   const writer = useContributionWriter();
@@ -73,12 +78,24 @@ export function ContributionLedger({
   return (
     <section className='contribution-history'>
       <div className='studio-section-head'>
-        <h2>{personal ? 'Your gifts & tips' : 'Gifts & tips'}</h2>
+        <h2>{personal ? t('Your gifts & tips') : t('Gifts & tips')}</h2>
         <div>
-          <button className='icon-action' title='Export contribution receipts' aria-label='Export contribution receipts' disabled={!known} onClick={download}>
+          <button
+            className='icon-action'
+            title={t('Export contribution receipts')}
+            aria-label={t('Export contribution receipts')}
+            disabled={!known}
+            onClick={download}
+          >
             <Download size={18} />
           </button>
-          <button className='icon-action' title='Refresh contributions' aria-label='Refresh contributions' disabled={busy} onClick={() => void refresh()}>
+          <button
+            className='icon-action'
+            title={t('Refresh contributions')}
+            aria-label={t('Refresh contributions')}
+            disabled={busy}
+            onClick={() => void refresh()}
+          >
             <RefreshCw size={18} className={busy ? 'spin' : undefined} />
           </button>
         </div>
@@ -88,28 +105,28 @@ export function ContributionLedger({
           {!personal && (
             <>
               <div>
-                <dt>Gifts generated</dt>
-                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash === zeroHash)))} ${symbol}` : 'Not available'}</dd>
+                <dt>{t('Gifts generated')}</dt>
+                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash === zeroHash)))} ${symbol}` : t('Not available')}</dd>
               </div>
               <div>
-                <dt>Tips generated</dt>
-                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash !== zeroHash)))} ${symbol}` : 'Not available'}</dd>
+                <dt>{t('Tips generated')}</dt>
+                <dd>{known ? `${formatEther(total(owned.filter(row => row.contentHash !== zeroHash)))} ${symbol}` : t('Not available')}</dd>
               </div>
             </>
           )}
           <div>
-            <dt>Received by you</dt>
-            <dd>{known ? `${formatEther(received)} ${symbol}` : 'Not available'}</dd>
+            <dt>{t('Received by you')}</dt>
+            <dd>{known ? `${formatEther(received)} ${symbol}` : t('Not available')}</dd>
           </div>
           <div>
-            <dt>Available to claim</dt>
-            <dd>{known ? `${formatEther(pendingTotal)} ${symbol}` : 'Not available'}</dd>
+            <dt>{t('Available to claim')}</dt>
+            <dd>{known ? `${formatEther(pendingTotal)} ${symbol}` : t('Not available')}</dd>
           </div>
         </dl>
       )}
       {byWork.size > 0 && (
         <details className='contribution-entry'>
-          <summary>Tips by work</summary>
+          <summary>{t('Tips by work')}</summary>
           <ul className='contribution-destinations'>
             {[...byWork].map(([key, row]) => (
               <li key={key}>
@@ -124,8 +141,8 @@ export function ContributionLedger({
       )}
       {byCampaign.size > 0 && (
         <details className='contribution-entry'>
-          <summary>Contributions linked to campaigns</summary>
-          <p>These amounts include all recipients, including collaborators and hosts. They are not a measure of funds received by a cause.</p>
+          <summary>{t('Contributions linked to campaigns')}</summary>
+          <p>{t('These amounts include all recipients, including collaborators and hosts. They are not a measure of funds received by a cause.')}</p>
           <ul className='contribution-destinations'>
             {[...byCampaign].map(([key, amount]) => (
               <li key={key}>
@@ -140,22 +157,28 @@ export function ContributionLedger({
           </ul>
         </details>
       )}
-      {error && <p role='status'>{known ? 'Update delayed. Showing the last confirmed receipts.' : 'We couldn’t load your receipts. Refresh to try again.'}</p>}
-      {claimError && <p role='alert'>{claimError}</p>}
+      {error && (
+        <p role='status'>{known ? t('Update delayed. Showing the last confirmed receipts.') : t('We couldn’t load your receipts. Refresh to try again.')}</p>
+      )}
+      {claimError && <p role='alert'>{t.known(claimError)}</p>}
       {!rows.length && !error && (
         <p className='contribution-empty'>
           {known
             ? personal
-              ? 'Gifts you send and tips you give or receive as a host will appear here.'
-              : 'No gifts or tips recorded yet.'
-            : 'Checking receipts…'}
+              ? t('Gifts you send and tips you give or receive as a host will appear here.')
+              : t('No gifts or tips recorded yet.')
+            : t('Checking receipts…')}
         </p>
       )}
       {known && (
         <p className='contribution-freshness'>
-          {updatedAt !== null && <>Checked {new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · </>}
-          {history.coverage === 'verified-receipts' ? 'Includes verified receipts saved by Dotify. Earlier unsynced payments may be missing. ' : ''}
-          Direct transfers are excluded.
+          {updatedAt !== null && (
+            <>
+              {t('Checked')} {new Date(updatedAt).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' })} ·{' '}
+            </>
+          )}
+          {history.coverage === 'verified-receipts' ? t('Includes verified receipts saved by Dotify. Earlier unsynced payments may be missing. ') : ''}
+          {t('Direct transfers are excluded.')}
         </p>
       )}
       {[...rows]
@@ -168,15 +191,21 @@ export function ContributionLedger({
             0n
           );
           return (
-            <details className='contribution-entry' key={`${row.runtime}:${row.id}`}>
+            <details
+              className='contribution-entry'
+              key={`${row.runtime}:${row.id}`}
+              onToggle={event => {
+                if (event.currentTarget.open) receipts.review([supportReceiptId(row)]);
+              }}
+            >
               <summary>
                 <span>
-                  {row.contentHash === zeroHash ? 'Gift to artist' : `Tip · ${track?.title || 'Release'}`}
-                  {row.shares.every(share => share.recipient.toLowerCase() === row.sender.toLowerCase()) && <small>Contribution to yourself</small>}
-                  <small>{new Date(row.timestamp).toLocaleString()}</small>
+                  {row.contentHash === zeroHash ? t('Gift to artist') : t('Tip · {title}', { title: track?.title || t('Release') })}
+                  {row.shares.every(share => share.recipient.toLowerCase() === row.sender.toLowerCase()) && <small>{t('Contribution to yourself')}</small>}
+                  <small>{new Date(row.timestamp).toLocaleString(t.locale)}</small>
                   {pending > 0n && (
                     <small className='contribution-pending'>
-                      Your share · {formatEther(pending)} {symbol} to claim
+                      {t('Your share ·')} {formatEther(pending)} {symbol} {t('to claim')}
                     </small>
                   )}
                 </span>
@@ -186,17 +215,17 @@ export function ContributionLedger({
                 <ChevronDown size={16} aria-hidden='true' />
               </summary>
               <p>
-                From <code>{row.sender}</code>
+                {t('From')} <code>{row.sender}</code>
               </p>
               <ul className='contribution-destinations'>
                 {row.shares.map((share, i) => (
                   <li key={i}>
                     <span>
-                      {['Artist / beneficiary', 'Collaborator', 'Room host'][share.role]}
+                      {[t('Artist / beneficiary'), t('Collaborator'), t('Room host')][share.role]}
                       <small>{share.recipient}</small>
-                      {share.paid || share.claimed ? 'Received' : 'Available to claim'}
+                      {share.paid || share.claimed ? t('Received') : t('Available to claim')}
                       {share.recipient.toLowerCase() === row.sender.toLowerCase() && (
-                        <small>Returns to the sender · no added wallet balance · network fees apply</small>
+                        <small>{t('Returns to the sender · no added wallet balance · network fees apply')}</small>
                       )}
                     </span>
                     <strong>
@@ -207,20 +236,20 @@ export function ContributionLedger({
               </ul>
               {row.campaign !== zeroHash && (
                 <p>
-                  Campaign <code>{row.campaign}</code>
+                  {t('Campaign')} <code>{row.campaign}</code>
                 </p>
               )}
               {row.room !== zeroHash && (
                 <p>
-                  Room host <code>{row.host}</code>
+                  {t('Room host')} <code>{row.host}</code>
                 </p>
               )}
               <a href={getTransactionProofUrl(row.transactionHash, row.proofKind)} target='_blank' rel='noreferrer'>
-                View dated receipt
+                {t('View dated receipt')}
               </a>
               {pending > 0n && (
                 <button type='button' className='secondary-action' disabled={claiming} onClick={() => void claim(row)}>
-                  Claim your share · {formatEther(pending)} {symbol}
+                  {t('Claim your share ·')} {formatEther(pending)} {symbol}
                 </button>
               )}
             </details>

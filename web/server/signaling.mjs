@@ -22,9 +22,8 @@ import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
 import { createRoomContributions } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
 import { createArtistRoomActivity } from './artist-room-activity.mjs';
-import { createRoomPreviews } from './room-previews.mjs';
 import { createNearby } from './nearby.mjs';
-import { roomProfile } from './room-profile.mjs';
+import { currentRoomArtist, roomProfile } from './room-profile.mjs';
 import { sameRoomTrack } from './room-track.mjs';
 import { onObjectEvent, boundedDescription, boundedCandidate, SIGNAL_LIMITS } from './signaling-boundaries.mjs';
 import {
@@ -152,13 +151,10 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     rooms,
     trustProxy: config.trustProxy,
     maxListeners: config.maxListenersPerRoom,
-    getPublicTrack: contributions.publicTrack,
-    onListingChange: roomId => previews.checkRoom(roomId)
+    getPublicTrack: contributions.publicTrack
   });
-  const previews = createRoomPreviews({ rooms, nearby, getSocket: id => io.sockets.sockets.get(id), maxListeners: config.maxListenersPerRoom });
   const nearbyExpiryTimer = setInterval(() => {
     nearby.prune();
-    previews.prune();
   }, 1000);
   nearbyExpiryTimer.unref?.();
   const artistRoomActivity = createArtistRoomActivity({
@@ -311,6 +307,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         if (!recoveredTrack) return;
         nearby.changed(roomId);
         io.to(roomId).emit('room:track', recoveredTrack);
+        emitRoomArtist(roomId, room);
         logEvent('room:track-attribution-recovered', {
           roomId,
           hash: recoveredTrack.hash,
@@ -362,15 +359,28 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     emitSoloPresence();
   }
 
+  // Display the verified visit for this socket only. Keep the listener’s
+  // private fallback name separate for an immediate, reversible withdrawal.
+  function listenerName(listener) {
+    return io.sockets.sockets.get(listener.id)?.data.artist?.name ?? listener.displayName;
+  }
+
   function listenerRoster(room) {
     return Array.from(room.listeners.values()).map(listener => ({
       id: listener.id,
-      displayName: listener.displayName
+      displayName: listenerName(listener)
     }));
+  }
+
+  // A chat entry can outlive a visit. Only the server's connected, verified
+  // artist for the current recording can light up the player.
+  function emitRoomArtist(roomId, room) {
+    io.to(roomId).emit('room:artist-presence', { roomId, artist: currentRoomArtist(room) });
   }
 
   function emitListenerRoster(roomId, room) {
     nearby.changed(roomId);
+    emitRoomArtist(roomId, room);
     io.to(roomId).emit('room:listeners', {
       listenerCount: room.listeners.size,
       listeners: listenerRoster(room)
@@ -501,7 +511,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
     }
     nearby.register(socket);
-    previews.register(socket);
     // Transport pongs prove the background Host still has a live connection.
     // No position is requested; only an explicitly held coarse-area lease renews.
     socket.conn.on('packet', packet => {
@@ -706,10 +715,11 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
       nearby.resumed(roomId);
       io.to(roomId).emit('room:host-connection', { status: 'online' });
+      emitRoomArtist(roomId, room);
       for (const listener of room.listeners.values()) {
         socket.emit('listener:ready', {
           listenerId: listener.id,
-          displayName: listener.displayName,
+          displayName: listenerName(listener),
           listenerCount: room.listeners.size
         });
       }
@@ -751,6 +761,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       }
 
       const resumed = life.resumable(room, payload.listenerResumeToken);
+      const consentRevision = socket.data.artistRevision;
       let artist = resumed?.artist;
       if (!resumed && payload.announceArtist === true) {
         let deadline;
@@ -769,6 +780,12 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         }
       }
       if (!socket.connected || socket.data.joinRevision !== joinRevision) return;
+      // A wallet can change while the registry and identity reads are in flight.
+      // Do not admit the old visit, even if those reads eventually succeed.
+      if (artist && socket.data.artistRevision !== consentRevision) {
+        reply({ ok: false, error: 'Your account changed. Review your name and join again.' });
+        return;
+      }
       if (rooms.get(roomId) !== room || !room.hostId || room.listeners.size >= config.maxListenersPerRoom) {
         reply?.({ ok: false, error: 'The room changed or is full. Please try again.' });
         return;
@@ -783,7 +800,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       socket.data.roomId = roomId;
       socket.data.role = 'listener';
       socket.join(roomId);
-      const listenerResumeToken = life.joined(roomId, socket, listener.displayName, artist, payload.listenerResumeToken);
+      const listenerResumeToken = life.joined(roomId, socket, listener.displayName, artist, resumed ? payload.listenerResumeToken : undefined);
 
       const listenerCount = room.listeners.size;
       logEvent('room:joined', { roomId, listenerId: socket.id, listenerCount });
@@ -808,7 +825,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
       io.to(room.hostId).emit('listener:joined', {
         listenerId: socket.id,
-        displayName: listener.displayName,
+        displayName: listenerName(listener),
         listenerCount
       });
       io.to(roomId).emit('room:listener-count', { listenerCount });
@@ -834,10 +851,10 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         room.playerStateReceivedAt = 0;
         socket.to(socket.data.roomId).emit('player:state', null);
       }
-      if (!sameRoomTrack(room.track, nextTrack)) nearby.revokePreview(socket.data.roomId);
       room.track = nextTrack;
       nearby.changed(socket.data.roomId);
       socket.to(socket.data.roomId).emit('room:track', room.track);
+      emitRoomArtist(socket.data.roomId, room);
       recoverRoomContributionTrack(socket.data.roomId, room, nextTrack);
     });
 
@@ -869,8 +886,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       io.to(socket.data.roomId).emit('room:lineup', room.lineup);
     });
 
-    // Host-declared playback mode: 'full' when the host satisfies the track
-    // access policy, 'preview' when streaming the 42% fallback.
+    // 'preview' here is a legacy playback label for joined members only.
     onObject('room:playback-mode', (payload = {}) => {
       const room = getHostedRoom(socket);
       if (!room) return;
@@ -914,7 +930,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
       listener.displayName = displayName;
       life.rename(socket, displayName);
-      io.to(participant.roomId).emit('listener:renamed', { listenerId: socket.id, displayName });
+      io.to(participant.roomId).emit('listener:renamed', { listenerId: socket.id, displayName: listenerName(listener) });
       emitListenerRoster(participant.roomId, participant.room);
       reply?.({ ok: true, displayName });
     });
@@ -950,6 +966,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     // Social layer: reactions and chat are open to every room participant
     // (host and listeners alike). Malformed or over-limit events are dropped
     // silently -- fail closed, no error channel to probe.
+    // Only the server-verified visit can supersede a room nickname. Keep
+    // the event's original attribution in history, replies and pins.
+    const conversationName = participant => socket.data.artist?.name ?? participant.displayName;
     onObject('room:reaction', (payload = {}) => {
       const participant = getParticipant(socket);
       if (!participant) return;
@@ -963,7 +982,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         id: randomUUID(),
         emoji,
         senderId: socket.id,
-        senderName: participant.displayName,
+        senderName: conversationName(participant),
         ts: Date.now()
       });
     });
@@ -971,7 +990,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     onObject('room:typing', (payload = {}) => {
       const participant = getParticipant(socket);
       if (!participant || typeof payload?.active !== 'boolean' || !typingLimiter.allow(socket.id)) return;
-      life.typing(socket, payload.active, participant.displayName);
+      life.typing(socket, payload.active, conversationName(participant));
     });
     onObject('room:pin', (payload = {}, ack) => {
       ack = typeof ack === 'function' ? ack : () => {};
@@ -993,13 +1012,10 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       ack?.({ ok: true });
     });
     socket.on('room:artist-clear', () => {
-      delete socket.data.artist;
+      socket.data.artistRevision = (socket.data.artistRevision ?? 0) + 1;
+      if (!life.clearArtist(socket)) return;
       const participant = getParticipant(socket);
-      const member = participant?.room.lifeMembers?.get(socket.data.lifeToken);
-      if (member) {
-        member.artist = undefined;
-        nearby.changed(participant.roomId);
-      }
+      if (participant) emitListenerRoster(participant.roomId, participant.room);
     });
     onObject('room:chat', (payload = {}, ack) => {
       const reply = result => {
@@ -1026,7 +1042,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         id: randomUUID(),
         text,
         senderId: socket.id,
-        senderName: participant.displayName,
+        senderName: conversationName(participant),
         ts: Date.now()
       };
       if (socket.data.artist) message.artist = socket.data.artist;
@@ -1188,7 +1204,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
       io.to(room.hostId).emit('listener:ready', {
         listenerId: socket.id,
-        displayName: listener?.displayName ?? 'Listener',
+        displayName: listener ? listenerName(listener) : 'Listener',
         listenerCount: room.listeners.size
       });
     });
@@ -1303,7 +1319,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     if (socket.data.role === 'listener') {
       const listener = room.listeners.get(socket.id);
       if (listener) {
-        return { room, roomId, role: 'listener', displayName: listener.displayName };
+        return { room, roomId, role: 'listener', displayName: listenerName(listener) };
       }
     }
 
@@ -1311,7 +1327,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   }
 
   function leaveRoom(socket, disconnected = false) {
-    previews.detach(socket);
     clearSoloPresence(socket);
     const roomId = socket.data.roomId;
     const role = socket.data.role;
@@ -1423,7 +1438,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     },
     async close() {
       clearInterval(nearbyExpiryTimer);
-      previews.close();
       nearby.close();
       clearInterval(sweepTimer);
       clearTimeout(soloPresenceTimer);

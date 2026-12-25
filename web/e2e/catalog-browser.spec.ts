@@ -52,9 +52,11 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('the empty Rooms section leads directly to room discovery', async ({ page }) => {
+test('an empty directory leaves Music uncluttered and Rooms is still one tap away', async ({ page }) => {
   await page.goto('/?e2eRoom=public');
-  await page.getByRole('button', { name: 'Explore rooms' }).click();
+  await expect(page.getByTestId('track-card').first()).toBeVisible();
+  await expect(page.locator('.live-section')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Rooms', exact: true }).click();
   await expect(page.locator('.rooms-landing-focused')).toBeVisible();
 });
 

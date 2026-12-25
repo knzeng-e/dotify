@@ -1,3 +1,4 @@
+import { useCatalogCopy, localizedCatalogDiagnostic } from '../i18n/catalog';
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   openCashTrial,
@@ -33,6 +34,7 @@ const statusDescriptions: Record<CashTrialStatus, string> = {
 };
 
 export function CashDirectTrial({ digest, product }: { digest: string; product: string }) {
+  const t = useCatalogCopy();
   const operation = useRef<AbortController>();
   const [plan, setPlan] = useState<CashTrialPlan>();
   const [busy, setBusy] = useState(false);
@@ -119,12 +121,12 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
     <section className='cash-direct-trial' aria-labelledby='cash-trial-title'>
       <header>
         <span>Devnet</span>
-        <h3 id='cash-trial-title'>Direct CASH trial</h3>
-        <p>Send one approved test payment to a named receiving account and check its status on this device.</p>
+        <h3 id='cash-trial-title'>{t('Direct CASH trial')}</h3>
+        <p>{t('Send one approved test payment to a named receiving account and check its status on this device.')}</p>
       </header>
       {!locked && (
         <label className='cash-trial-upload'>
-          <span>Open your approved trial file</span>
+          <span>{t('Open your approved trial file')}</span>
           <input type='file' accept='.json,application/json' disabled={busy} onChange={event => void importPlan(event)} />
         </label>
       )}
@@ -132,31 +134,31 @@ export function CashDirectTrial({ digest, product }: { digest: string; product: 
         <div className='cash-trial-review'>
           <dl>
             <div>
-              <dt>Expected amount</dt>
+              <dt>{t('Expected amount')}</dt>
               <dd>{plan.expectedCash} CASH (pUSD)</dd>
             </div>
             <div>
-              <dt>Recipient account</dt>
+              <dt>{t('Recipient account')}</dt>
               <dd>
                 <code>{plan.destination}</code>
               </dd>
             </div>
           </dl>
-          <p>Approve in Polkadot only if the amount and receiving account match.</p>
+          <p>{t('Approve in Polkadot only if the amount and receiving account match.')}</p>
           <button type='button' className='primary-action' disabled={busy} onClick={() => void runHostAction('approve')}>
-            Review in Polkadot
+            {t('Review in Polkadot')}
           </button>
         </div>
       )}
       <button type='button' className='secondary-action' disabled={busy} onClick={() => void runHostAction('check')}>
-        Check saved payment
+        {t('Check saved payment')}
       </button>
       <div className='cash-trial-feedback' role='status'>
-        {requestOutcome && <p>{requestDescriptions[requestOutcome]}</p>}
+        {requestOutcome && <p>{t.known(requestDescriptions[requestOutcome])}</p>}
         {(result || message) && (
           <p>
-            {result ? statusDescriptions[result.status] : message}
-            {result?.reportedUnits !== undefined && <> The Host recorded {result.reportedUnits} units received.</>}
+            {result ? t.known(statusDescriptions[result.status]) : localizedCatalogDiagnostic(t, message)}
+            {result?.reportedUnits !== undefined && <> {t('The Host recorded {units} units received.', { units: result.reportedUnits })}</>}
           </p>
         )}
       </div>

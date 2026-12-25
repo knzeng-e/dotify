@@ -15,7 +15,8 @@ test('Product defers location until Rooms, respects denial and requires a purpos
     if (body?.includes('nearby:') && !body.includes('worldwide')) nearbyPackets.push(body);
   });
   await page.goto('/e2e/fixtures/product-host.html?e2eRoom=listener&location=denied');
-  await expect(page.locator('.live-empty')).toContainText('No open rooms right now');
+  await expect(page.getByRole('button', { name: 'Join by link', exact: true })).toBeVisible();
+  await expect(page.locator('.live-section')).toHaveCount(0);
   expect(await page.evaluate(() => window.identityFixture.locationRequests)).toBe(0);
   await page.getByRole('button', { name: 'Join by link', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();

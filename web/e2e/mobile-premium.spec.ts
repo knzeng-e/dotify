@@ -206,7 +206,7 @@ for (const [width, height] of sizes) {
         await browse.tap();
         await expect(guest.locator('.bottom-nav')).toBeVisible();
         await expect(guest.locator('.player-dock')).toHaveAttribute('data-source', 'listener');
-        await expect(guest.getByRole('button', { name: 'Resume room view' })).toBeVisible();
+        await expect(guest.getByRole('button', { name: 'Back to room' })).toBeVisible();
       }
       await nav(guest, 'Music');
       await expect(guest.locator('.player-dock-title')).toHaveText('E2E Public Room Track');

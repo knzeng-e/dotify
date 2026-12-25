@@ -1,9 +1,9 @@
+import { releaseCountLabel, useStudioCopy } from '../../i18n/studioViews';
 import type { ArtistTab, CatalogTrack } from '../../shared/types';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
-import { hashFileWithBytes } from '../../shared/utils/hash';
+import { useEffect, useRef, useState } from 'react';
 import { deployments } from '../../shared/config/deployments';
-import { isBackendConfigured, protectedAudioUploadToCID, uploadFileToPinata, uploadProtectedAudio } from '../../services/pinata';
-import { buildDraftTrackInfo, nextTitleFromUpload, uploadStatusMessage } from '../../features/uploads/uploadModel';
+import { useDraftAssetUrl } from '../../features/artist-studio/releaseDraft';
+import { useDraftImports } from '../../features/artist-studio/useDraftImports';
 import {
   artistStudioLocked as deriveArtistStudioLocked,
   canReviewRelease as deriveCanReviewRelease,
@@ -34,28 +34,6 @@ function nextRoyaltySplitId() {
   return `split-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-function measureAudioDuration(source: string): Promise<number | null> {
-  return new Promise(resolve => {
-    const audio = new Audio();
-    let settled = false;
-    const timeout = window.setTimeout(() => finish(null), 5_000);
-    function finish(value: number | null) {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeout);
-      audio.onloadedmetadata = null;
-      audio.onerror = null;
-      audio.removeAttribute('src');
-      audio.load();
-      resolve(value);
-    }
-    audio.preload = 'metadata';
-    audio.onloadedmetadata = () => finish(Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : null);
-    audio.onerror = () => finish(null);
-    audio.src = source;
-  });
-}
-
 const artistTabs: Array<{ id: ArtistTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
   { id: 'releases', label: 'Releases' },
@@ -67,6 +45,8 @@ const artistTabs: Array<{ id: ArtistTab; label: string }> = [
 // playback from context and owns the upload handlers + studio derivations. Its
 // subtabs stay presentational: the same local names are bound here and passed down.
 export function ArtistConsole() {
+  const t = useStudioCopy();
+  const draft = useReleaseForm();
   const {
     title,
     setTitle,
@@ -74,9 +54,10 @@ export function ArtistConsole() {
     setDescription,
     releaseMetadata,
     setReleaseMetadata,
-    setDurationSeconds,
     artistName,
     setArtistName,
+    releaseCredit,
+    setReleaseCredit,
     priceDot,
     setPriceDot,
     royaltyBps,
@@ -87,14 +68,16 @@ export function ArtistConsole() {
     setAccessMode,
     personhoodLevel,
     setPersonhoodLevel,
-    setCoverFile,
+    audio,
+    coverFile,
+    audioCID,
+    coverCID,
     assetAction,
-    setAssetAction,
     artistTab,
     setArtistTab,
     releaseStep,
     setReleaseStep
-  } = useReleaseForm();
+  } = draft;
   const { activeEvmAddress } = useWalletContext();
   const catalog = useCatalogContext();
   const session = useSessionContext();
@@ -114,18 +97,16 @@ export function ArtistConsole() {
   const artistRuntimeAddress = artistConsole.artistRuntimeAddress;
   const artistRegistrationStatus = artistConsole.artistRegistrationStatus;
   const isRefreshingArtistRuntime = artistConsole.isRefreshingArtistRuntime;
-  const rightsStatus = artistConsole.rightsStatus;
+  const rightsStatus = artistConsole.rightsStatus === 'Release published' && !audio ? 'No audio file selected' : artistConsole.rightsStatus;
   const isRegistering = artistConsole.isRegistering;
   const royaltyPayments = artistConsole.royaltyPayments;
   const royaltyStatus = artistConsole.royaltyStatus;
   const isRefreshingRoyalties = artistConsole.isRefreshingRoyalties;
   const expandedRoyaltyPaymentId = artistConsole.expandedRoyaltyPaymentId;
-  const audioSource = catalog.audioSource;
-  const fileHash = catalog.fileHash;
-  const coverSource = catalog.coverSource;
-  const coverCID = catalog.coverCID;
-  const audioCID = catalog.audioCID;
-  const trackInfo = catalog.trackInfo;
+  const editing = artistTab === 'new' && !session.roomId;
+  const audioSource = useDraftAssetUrl(editing ? (audio?.file ?? null) : null);
+  const fileHash = audio?.hash ?? '';
+  const coverSource = useDraftAssetUrl(editing ? coverFile : null) ?? coverCID;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
 
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));
@@ -150,7 +131,7 @@ export function ArtistConsole() {
   const artistPublicationQuarantined = artistConsole.artistPublicationQuarantined;
   const hasArtistRuntime = Boolean(artistConsole.artistRuntimeAddress);
   const artistStudioLocked = artistPublicationQuarantined || deriveArtistStudioLocked(artistRegistrationAvailable, hasArtistRuntime);
-  const canReviewRelease = deriveCanReviewRelease({ fileHash, title, artistName, description, audioSource });
+  const canReviewRelease = deriveCanReviewRelease({ fileHash, title, artistName: releaseCredit, description, audioSource });
 
   const onOpenTrack = openTrack;
   const onSetReleaseStep = setReleaseStep;
@@ -185,123 +166,11 @@ export function ArtistConsole() {
   const onSetReleaseActive = artistConsole.setReleaseActive;
   const onSetExpandedRoyaltyPaymentId = artistConsole.setExpandedRoyaltyPaymentId;
 
-  async function handleAudioFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    const hosted = isBackendConfigured();
-    if (hosted && file.size > 50 * 1024 * 1024) {
-      artistConsole.setRightsStatus('Choose an audio file up to 50 MiB.');
-      event.target.value = '';
-      return;
-    }
-
-    catalog.cancelPlaybackPreparation();
-    setAssetAction('audio');
-    artistConsole.setRightsStatus(uploadStatusMessage('audio', 'preparing'));
-    catalog.setAudioCID('');
-    catalog.audioUploadRef.current = null;
-
-    try {
-      const result = await hashFileWithBytes(file);
-      const nextTitle = nextTitleFromUpload(title, file.name);
-      const nextUrl = URL.createObjectURL(file);
-      catalog.objectUrlsRef.current.add(nextUrl);
-      setDurationSeconds(await measureAudioDuration(nextUrl));
-
-      catalog.setAudioSource(nextUrl);
-      if (hosted && catalog.fileHash !== result.hash) {
-        catalog.coverUploadRef.current = null;
-        catalog.setCoverCID('');
-      }
-      catalog.setFileHash(result.hash);
-      setTitle(nextTitle);
-      catalog.setSelectedTrackId('draft-upload');
-
-      const trackInfoObj = buildDraftTrackInfo({
-        title: nextTitle,
-        artist: artistName,
-        hash: result.hash,
-        imageRef: catalog.coverSource,
-        description,
-        accessMode,
-        priceDot,
-        personhoodLevel
-      });
-      catalog.setTrackInfo(trackInfoObj);
-      session.socketEmit('room:track', trackInfoObj);
-      if (hosted) {
-        artistConsole.setRightsStatus('Audio added to your draft');
-        return;
-      }
-
-      artistConsole.setRightsStatus(uploadStatusMessage('audio', 'uploading'));
-      const uploadPromise = uploadProtectedAudio({ bytes: result.bytes, name: file.name, mime: file.type }, result.hash)
-        .then(audioUpload => {
-          catalog.setAudioCID(protectedAudioUploadToCID(audioUpload));
-          artistConsole.setRightsStatus(uploadStatusMessage('audio', 'uploaded'));
-          return audioUpload;
-        })
-        .catch(() => {
-          artistConsole.setRightsStatus(uploadStatusMessage('audio', 'failed'));
-          return '';
-        });
-      catalog.audioUploadRef.current = uploadPromise;
-    } catch (audioError) {
-      artistConsole.setRightsStatus(audioError instanceof Error ? audioError.message : 'Audio preparation failed');
-    } finally {
-      setAssetAction('idle');
-      event.target.value = '';
-    }
-  }
-
-  async function handleCoverFile(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const hosted = isBackendConfigured();
-    if (hosted && file.size > 5 * 1024 * 1024) {
-      artistConsole.setRightsStatus('Choose a cover image up to 5 MiB.');
-      event.target.value = '';
-      return;
-    }
-    setAssetAction('cover');
-    artistConsole.setRightsStatus(uploadStatusMessage('cover', 'preparing'));
-    catalog.setCoverCID('');
-    catalog.coverUploadRef.current = null;
-
-    try {
-      const nextUrl = URL.createObjectURL(file);
-      catalog.objectUrlsRef.current.add(nextUrl);
-      catalog.setCoverSource(nextUrl);
-      setCoverFile(file);
-      if (hosted) {
-        artistConsole.setRightsStatus('Cover added to your draft');
-        return;
-      }
-      artistConsole.setRightsStatus(uploadStatusMessage('cover', 'uploading'));
-      const uploadPromise = uploadFileToPinata(file, file.name, { app: 'dotify', type: 'cover' })
-        .then(cid => {
-          if (catalog.coverUploadRef.current !== uploadPromise) return cid;
-          catalog.setCoverCID(cid);
-          artistConsole.setRightsStatus(uploadStatusMessage('cover', 'uploaded'));
-          return cid;
-        })
-        .catch(() => {
-          if (catalog.coverUploadRef.current !== uploadPromise) return '';
-          artistConsole.setRightsStatus(uploadStatusMessage('cover', 'failed'));
-          return '';
-        });
-      catalog.coverUploadRef.current = uploadPromise;
-    } catch (coverError) {
-      artistConsole.setRightsStatus(coverError instanceof Error ? coverError.message : 'Cover preparation failed');
-    } finally {
-      setAssetAction('idle');
-      event.target.value = '';
-    }
-  }
-
-  const onHandleAudioFile = handleAudioFile;
-  const onHandleCoverFile = handleCoverFile;
+  const { onHandleAudioFile, onHandleCoverFile } = useDraftImports(
+    draft,
+    artistConsole.setRightsStatus,
+    Boolean(session.roomId) || !artistRuntimeAddress || isRegistering || Boolean(artistConsole.publicationVisibility)
+  );
   const onGoToPreviousStep = () => setReleaseStep(previousReleaseStep(releaseStep));
   const onGoToNextStep = () => setReleaseStep(nextReleaseStep(releaseStep));
 
@@ -344,21 +213,19 @@ export function ArtistConsole() {
     <section className='artist-console'>
       <header className='studio-head'>
         <div className='studio-portrait' aria-hidden='true'>
-          <CoverImage src={artistTracks[0]?.imageRef ?? ''} alt='' fallbackLabel={artistName || 'Artist'} />
+          <CoverImage src={artistTracks[0]?.imageRef ?? ''} alt='' fallbackLabel={artistName || t('Artist')} />
         </div>
         <div className='studio-id'>
-          <p className='studio-kicker'>Artist studio</p>
-          <h1>{artistName.trim() || 'Your music'}</h1>
+          <p className='studio-kicker'>{t('Artist studio')}</p>
+          <h1>{artistName.trim() || t('Your music')}</h1>
           <div className='studio-id-sub'>
-            <span>
-              {artistTracks.length} release{artistTracks.length === 1 ? '' : 's'}
-            </span>
+            <span>{releaseCountLabel(t, artistTracks.length)}</span>
           </div>
         </div>
         {artistRuntimeAddress && (artistTracks.length > 0 || artistTab !== 'overview') && artistTab !== 'new' && (
           <button className='primary-action studio-publish' type='button' onClick={() => onSetArtistTab('new')} disabled={artistStudioLocked}>
             <Plus size={18} />
-            New release
+            {t('New release')}
           </button>
         )}
       </header>
@@ -366,7 +233,7 @@ export function ArtistConsole() {
       {artistPublicationQuarantined && <PublishingPause reason={artistConsole.artistPublicationQuarantineReason} />}
 
       <div className='console-tabs-shell'>
-        <div className='console-tabs' role='tablist' aria-label='Artist workspace'>
+        <div className='console-tabs' role='tablist' aria-label={t('Artist workspace')}>
           {artistTabs.map(tab => (
             <button
               key={tab.id}
@@ -396,7 +263,7 @@ export function ArtistConsole() {
                 document.getElementById(`artist-tab-${artistTabs[next].id}`)?.focus();
               }}
             >
-              <strong>{tab.label}</strong>
+              <strong>{t.known(tab.label)}</strong>
             </button>
           ))}
         </div>
@@ -425,22 +292,26 @@ export function ArtistConsole() {
 
         {artistTab === 'new' && session.roomId && (
           <section className='doc-panel' role='status'>
-            <h2>Your room is still live</h2>
-            <p>Leave your room before preparing a new release. Your draft will stay here.</p>
+            <h2>{t('Your room is still live')}</h2>
+            <p>{t('Leave your room before preparing a new release. Your draft will stay here.')}</p>
             <button className='secondary-action' type='button' onClick={() => requestRoomExit()}>
-              Leave room
+              {t('Leave room')}
             </button>
           </section>
         )}
         {artistTab === 'new' && !session.roomId && (
           <NewReleaseTab
+            key={draft.scope}
+            onPreviewPlay={() => catalog.localAudioRef.current?.pause()}
             releaseStep={releaseStep}
             artistStudioLocked={artistStudioLocked}
             publicationQuarantined={artistPublicationQuarantined}
             assetAction={assetAction}
             audioSource={audioSource}
+            audioFileName={audio?.file.name}
             fileHash={fileHash}
             coverSource={coverSource}
+            coverFileName={coverFile?.name}
             coverCID={coverCID}
             title={title}
             description={description}
@@ -455,8 +326,8 @@ export function ArtistConsole() {
             isRegistering={isRegistering}
             publicationVisibility={artistConsole.publicationVisibility}
             canReviewRelease={canReviewRelease}
-            artistName={artistName}
-            onUpdateArtistName={onUpdateArtistName}
+            artistName={releaseCredit}
+            onUpdateArtistName={setReleaseCredit}
             activeEvmAddress={activeEvmAddress}
             artistRuntimeAddress={artistRuntimeAddress}
             onSetReleaseStep={onSetReleaseStep}
@@ -531,7 +402,7 @@ export function ArtistConsole() {
 
         {(artistTab === 'advanced' || artistTab === 'rights') && (
           <details className='studio-technical' open={artistTab === 'advanced' || undefined}>
-            <summary>Technical records</summary>
+            <summary>{t('Technical records')}</summary>
             <AdvancedTab
               factoryAddress={factoryAddress}
               directoryAddress={directoryAddress}
@@ -540,7 +411,7 @@ export function ArtistConsole() {
               fileHash={fileHash}
               audioCID={audioCID}
               coverCID={coverCID}
-              trackInfo={trackInfo}
+              trackInfo={null}
             />
           </details>
         )}

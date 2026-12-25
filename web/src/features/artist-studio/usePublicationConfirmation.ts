@@ -1,33 +1,52 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CatalogTrack, TransactionFeedback } from '../../shared/types';
-import { runtimeAddressFromTrackId } from '../catalog/trackModel';
 import { buildReleasePublicationRoadmap } from './releaseForm';
 
 type PendingPublication = { runtime: `0x${string}`; hash: `0x${string}`; account: `0x${string}`; feedback: TransactionFeedback };
-export const publicationIsVisible = (tracks: CatalogTrack[], pending: Pick<PendingPublication, 'runtime' | 'hash'>) =>
-  tracks.some(
-    track =>
-      track.active !== false &&
-      track.hash.toLowerCase() === pending.hash.toLowerCase() &&
-      runtimeAddressFromTrackId(track)?.toLowerCase() === pending.runtime.toLowerCase()
-  );
+type ApprovedPublication = PendingPublication & { approvedAt: number };
+type Schedule = NonNullable<TransactionFeedback['publicationCheck']>;
+type Progress = { reads: number; dueAt: number | null; reading: boolean; resume?: () => void };
 
-export function catalogVisibilityFeedback(base: TransactionFeedback, delayed: boolean, checking: boolean, check: () => void): TransactionFeedback {
+type CatalogEvidence = Pick<CatalogTrack, 'source' | 'active' | 'id' | 'hash' | 'artistAddress'>;
+
+export function publicationIsVisible(tracks: CatalogEvidence[], pending: Pick<PendingPublication, 'runtime' | 'hash' | 'account'>) {
+  const id = `${pending.runtime}:${pending.hash}`.toLowerCase();
+  return tracks.some(
+    track =>
+      track.source === 'artist' &&
+      track.active !== false &&
+      track.id.toLowerCase() === id &&
+      track.hash.toLowerCase() === pending.hash.toLowerCase() &&
+      track.artistAddress?.toLowerCase() === pending.account.toLowerCase()
+  );
+}
+
+// Short intervals through the first minute, then fewer reads as the catalog
+// catches up. The same bounded 28 reads cover almost ten minutes plus latency.
+export function nextVisibilityDelay(reads: number) {
+  if (reads >= 28) return null;
+  if (reads >= 24) return 60_000;
+  if (reads >= 20) return 45_000;
+  if (reads >= 12) return 15_000;
+  return 5_000;
+}
+
+export function catalogVisibilityFeedback(base: TransactionFeedback, delayed: boolean, schedule: Schedule, check: () => void): TransactionFeedback {
   return {
     ...base,
     tone: 'pending',
     publicationVisibility: delayed ? 'delayed' : 'checking',
+    publicationCheck: schedule,
     title: 'Release approved',
-    message: delayed
-      ? 'Your release is registered. It is taking longer to appear in the catalog.'
-      : 'Your release is registered. Dotify is checking its visibility in the catalog.',
-    recoveryAction: { label: 'Check visibility', run: check, disabled: checking },
+    message: delayed ? 'Your release is taking longer to appear in the catalog.' : 'Dotify will let you know when your release appears in the catalog.',
+    recoveryAction: { label: 'Check visibility', run: check, disabled: schedule.next === 'reading' },
     steps: buildReleasePublicationRoadmap('catalog', base.txHash)
   };
 }
 
 // Timers and recovery only read the catalog. Registry approval is never repeated.
 export function usePublicationConfirmation({
+  scope,
   tracks,
   refresh,
   setFeedback,
@@ -35,120 +54,168 @@ export function usePublicationConfirmation({
   activeFeedback,
   onPublished
 }: {
+  scope: string;
   tracks: CatalogTrack[];
   refresh: (hash?: `0x${string}`, options?: { fresh?: boolean }) => Promise<CatalogTrack[]>;
   setFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
   setStatus: (status: string) => void;
   activeFeedback?: TransactionFeedback | null;
-  onPublished?: (account: `0x${string}`) => void;
+  onPublished?: (account: `0x${string}`, hash: `0x${string}`, canNavigate: boolean) => void;
 }) {
-  const [pending, setPending] = useState<PendingPublication | null>(null);
-  const [checking, setChecking] = useState(false);
-  const latest = useRef({ refresh, setFeedback, setStatus, activeFeedback, onPublished });
+  // Keep the approval (including its proof) in this mounted session only.
+  // Account B can publish independently while A's observation is suspended.
+  const [approvals, setApprovals] = useState<ReadonlyMap<string, ApprovedPublication>>(() => new Map());
+  const pending = approvals.get(scope);
+  const [clock, setClock] = useState<{ item: ApprovedPublication; timing: Schedule } | null>(null);
+  const schedule = clock && clock.item === pending ? clock.timing : null;
+  const progressByItem = useRef(new WeakMap<ApprovedPublication, Progress>());
+  const latest = useRef({ scope, refresh, setFeedback, setStatus, activeFeedback, onPublished });
   useLayoutEffect(() => {
-    latest.current = { refresh, setFeedback, setStatus, activeFeedback, onPublished };
+    const changed = latest.current.scope !== scope;
+    // The first render back on A can already contain A's catalog row but
+    // still carry B's outgoing dialog. It must not veto A's completion.
+    const visibleFeedback = changed && activeFeedback?.operationKind === 'publication' ? null : activeFeedback;
+    latest.current = { scope, refresh, setFeedback, setStatus, activeFeedback: visibleFeedback, onPublished };
+    if (changed) {
+      // Hide the outgoing account's proof and controls before paint. Leave
+      // any concurrently opened payment or other task alone.
+      setFeedback(previous => (previous?.operationKind === 'publication' ? null : previous));
+    }
   });
-  const generation = useRef(0);
-  const activeRead = useRef<object | null>(null);
-  const delayedOperation = useRef<string | null>(null);
-  const completedOperation = useRef<string | null>(null);
+  const requestRead = useRef<{ item: ApprovedPublication; run: () => void } | null>(null);
+  const completed = useRef(new WeakSet<ApprovedPublication>());
   const checkVisibility = useCallback(() => {
-    if (activeRead.current) return;
-    setPending(value => (value ? { ...value } : value));
-  }, []);
-  const showVisibility = useCallback(
-    (item: PendingPublication, delayed: boolean, reading: boolean) => {
+    if (pending && requestRead.current?.item === pending && latest.current.scope === scope) requestRead.current.run();
+  }, [pending, scope]);
+  const complete = useCallback(
+    (item: ApprovedPublication) => {
+      if (latest.current.scope !== scope || completed.current.has(item)) return;
+      completed.current.add(item);
+      setClock(null);
+      setApprovals(previous => {
+        if (previous.get(scope) !== item) return previous;
+        const next = new Map(previous);
+        next.delete(scope);
+        return next;
+      });
+      latest.current.setStatus('Release published');
+      // Finalize the reviewed draft even while a different dialog owns
+      // attention. Only navigation and presentation depend on the dialog.
+      const canNavigate = !latest.current.activeFeedback || latest.current.activeFeedback.operationId === item.feedback.operationId;
+      latest.current.onPublished?.(item.account, item.hash, canNavigate);
+      if (!canNavigate) return;
       latest.current.setFeedback(previous =>
-        previous && previous.operationId !== item.feedback.operationId ? previous : catalogVisibilityFeedback(item.feedback, delayed, reading, checkVisibility)
+        previous && previous.operationId !== item.feedback.operationId
+          ? previous
+          : {
+              ...item.feedback,
+              tone: 'success',
+              title: 'Release published',
+              message: 'Your release is now visible in Dotify.',
+              publicationVisibility: undefined,
+              publicationCheck: undefined,
+              recoveryAction: undefined,
+              steps: buildReleasePublicationRoadmap('complete', item.feedback.txHash)
+            }
       );
     },
-    [checkVisibility]
+    [scope]
   );
-  const complete = useCallback((item: PendingPublication) => {
-    if (completedOperation.current === item.feedback.operationId) return;
-    completedOperation.current = item.feedback.operationId ?? null;
-    generation.current += 1;
-    activeRead.current = null;
-    setChecking(false);
-    setPending(null);
-    latest.current.setStatus('Release published');
-    if (latest.current.activeFeedback && latest.current.activeFeedback.operationId !== item.feedback.operationId) return;
-    latest.current.setFeedback(previous =>
-      previous && previous.operationId !== item.feedback.operationId
-        ? previous
-        : {
-            ...item.feedback,
-            tone: 'success',
-            title: 'Release published',
-            message: 'Your release is now visible in Dotify.',
-            publicationVisibility: undefined,
-            recoveryAction: undefined,
-            steps: buildReleasePublicationRoadmap('complete', item.feedback.txHash)
-          }
-    );
-    latest.current.onPublished?.(item.account);
-  }, []);
-  // Music and the artist editor share these tracks. A later catalogue refresh
+  // Music and the artist editor share these tracks. A later catalog refresh
   // completes the operation even after the bounded background checks have ended.
   useEffect(() => {
     if (pending && publicationIsVisible(tracks, pending)) complete(pending);
   }, [tracks, pending, complete]);
+
   useEffect(() => {
-    if (!pending || completedOperation.current === pending.feedback.operationId) return;
-    const current = ++generation.current;
+    if (!pending || completed.current.has(pending)) return;
+    const item = pending;
+    let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    let attempts = 0;
-    async function check() {
-      const token = {};
-      activeRead.current = token;
-      setChecking(true);
-      showVisibility(pending!, delayedOperation.current === pending!.feedback.operationId, true);
+    const progress: Progress = progressByItem.current.get(item) ?? { reads: 0, dueAt: item.approvedAt, reading: false };
+    progressByItem.current.set(item, progress);
+    const current = () => !stopped && latest.current.scope === scope && !completed.current.has(item);
+    function show(next: Schedule['next']) {
+      const timing = { approvedAt: item.approvedAt, next };
+      const delayed = progress.reads >= 12 || Date.now() - item.approvedAt >= 60_000;
+      setClock({ item, timing });
+      latest.current.setFeedback(previous =>
+        previous && previous.operationId !== item.feedback.operationId ? previous : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility)
+      );
+    }
+    async function check(manual = false) {
+      if (!current() || progress.reading || document.hidden) return;
+      clearTimeout(timer);
+      // Manual checks between polls never reset the automatic read budget.
+      // A deliberate check after the pause starts another bounded window.
+      if (manual && progress.dueAt === null) progress.reads = 0;
+      if (!manual || progress.reads === 0) progress.reads += 1;
+      progress.reading = true;
+      show('reading');
       try {
-        const refreshed = await latest.current.refresh(pending!.hash, { fresh: true });
-        if (generation.current !== current) return;
-        if (publicationIsVisible(refreshed, pending!)) {
-          complete(pending!);
+        // A background check must leave any song selected during the wait alone.
+        const refreshed = await latest.current.refresh(undefined, { fresh: true });
+        if (!current()) return;
+        if (publicationIsVisible(refreshed, item)) {
+          complete(item);
           return;
         }
       } catch {
         // A failed read cannot revoke a confirmed registry approval.
       } finally {
-        if (generation.current === current && activeRead.current === token) {
-          activeRead.current = null;
-          setChecking(false);
-        }
+        progress.reading = false;
+        // A → B → A may finish before this old read. Discard its result
+        // and wake the current observer without overlapping catalog calls.
+        if (!current()) progress.resume?.();
       }
-      if (generation.current !== current) return;
-      attempts += 1;
-      const delayed = attempts >= 12 || delayedOperation.current === pending!.feedback.operationId;
-      if (delayed) delayedOperation.current = pending!.feedback.operationId ?? null;
-      latest.current.setStatus(delayed ? 'Release approved; still updating the catalog' : 'Release approved; updating the catalog');
-      showVisibility(pending!, delayed, false);
-      // Keep checking more slowly after the first minute, with a finite request
-      // budget. The observer and explicit read-only action remain available.
-      if (attempts < 28) timer = setTimeout(check, delayed ? 30_000 : 5000);
+      if (!current()) return;
+      const delay = nextVisibilityDelay(progress.reads);
+      progress.dueAt = delay === null ? null : Date.now() + delay;
+      show(progress.dueAt ?? 'paused');
+      latest.current.setStatus(
+        delay === null ? 'Release approved. Check visibility to resume updates.' : 'Release approved. Dotify is checking the catalog automatically.'
+      );
+      if (delay !== null && !document.hidden) timer = setTimeout(check, delay);
     }
-    void check();
-    return () => {
-      generation.current += 1;
-      activeRead.current = null;
+    function resume() {
       clearTimeout(timer);
+      if (!current() || document.hidden) return;
+      if (progress.reading) show('reading');
+      else if (progress.dueAt === null) show('paused');
+      else if (progress.dueAt <= Date.now()) void check();
+      else {
+        show(progress.dueAt);
+        timer = setTimeout(check, progress.dueAt - Date.now());
+      }
+    }
+    progress.resume = resume;
+    requestRead.current = { item, run: () => void check(true) };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    resume();
+    return () => {
+      stopped = true;
+      delete progress.resume;
+      requestRead.current = null;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
     };
-  }, [pending, complete, showVisibility]);
+  }, [pending, complete, checkVisibility, scope]);
+
   return {
     pending: Boolean(pending),
-    checking,
+    checking: Boolean(pending && (!schedule || schedule.next === 'reading')),
+    schedule,
     checkVisibility,
     confirm: (item: PendingPublication) => {
-      item = {
+      const approval: ApprovedPublication = {
         ...item,
+        approvedAt: Date.now(),
         feedback: { ...item.feedback, operationKind: 'publication', operationId: item.feedback.operationId ?? `publication:${item.runtime}:${item.hash}` }
       };
-      completedOperation.current = null;
-      delayedOperation.current = null;
-      setPending(item);
-      setStatus('Release approved; updating the catalog');
-      showVisibility(item, false, true);
+      setApprovals(previous => (previous.has(scope) ? previous : new Map(previous).set(scope, approval)));
+      setStatus('Release approved. Dotify is checking the catalog automatically.');
     }
   };
 }

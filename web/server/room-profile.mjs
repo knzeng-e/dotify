@@ -16,10 +16,10 @@ export function roomProfile(value) {
       .trim();
   return { name: clean(value.name), introduction: clean(value.introduction) };
 }
-export function announcedArtistPresent(room) {
+export function currentRoomArtist(room) {
   const track = room.track;
-  if (!track?.runtimeAddress || !track.hash) return false;
-  return [...(room.lifeMembers?.values() ?? [])].some(
+  if (!track?.runtimeAddress || !track.hash || !room.hostId) return null;
+  const visit = [...(room.lifeMembers?.values() ?? [])].find(
     member =>
       member.socketId &&
       room.listeners.has(member.socketId) &&
@@ -27,4 +27,9 @@ export function announcedArtistPresent(room) {
       member.artist.runtime.toLowerCase() === track.runtimeAddress.toLowerCase() &&
       member.artist.hash.toLowerCase() === track.hash.toLowerCase()
   );
+  return visit?.artist ?? null;
+}
+
+export function announcedArtistPresent(room) {
+  return currentRoomArtist(room) !== null;
 }

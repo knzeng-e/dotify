@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { X } from 'lucide-react';
 import { ListeningNowPlaying } from './ListeningNowPlaying';
 import { ListeningSheet } from './ListeningSheet';
@@ -6,6 +7,7 @@ import { RoomRequests } from './RoomRequests';
 
 // Kept mounted for the room lifetime: dismissing never discards a suggestion draft.
 export function RoomQueueDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useConversationCopy();
   return (
     <ListeningSheet
       listeningAnchor={<ListeningNowPlaying />}
@@ -13,20 +15,20 @@ export function RoomQueueDialog({ open, onClose }: { open: boolean; onClose: () 
       onClose={onClose}
       labelledBy='room-queue-title'
       className='room-queue-sheet'
-      handleLabel='Collapse room queue'
+      handleLabel={t('Collapse room queue')}
     >
       {close => (
         <>
           <div className='modal-header'>
             <div>
-              <span className='modal-eyebrow'>Listening together</span>
-              <h2 id='room-queue-title'>Room queue</h2>
+              <span className='modal-eyebrow'>{t('Listening together')}</span>
+              <h2 id='room-queue-title'>{t('Room queue')}</h2>
             </div>
-            <button className='modal-close' type='button' onClick={close} aria-label='Close room queue'>
+            <button className='modal-close' type='button' onClick={close} aria-label={t('Close room queue')}>
               <X size={18} />
             </button>
           </div>
-          <p className='room-queue-intro'>The host shapes what plays next. Everyone can help discover it.</p>
+          <p className='room-queue-intro'>{t('The host shapes what plays next. Everyone can help discover it.')}</p>
           <HostLineup onPlayNext={onClose} />
           <RoomRequests />
         </>

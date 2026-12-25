@@ -1,3 +1,4 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { ArrowRight, Play, Trash2 } from 'lucide-react';
 import { CoverImage } from './CoverImage';
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
@@ -16,22 +17,31 @@ export function RecentListening({
   onOpen: (track: CatalogTrack) => void;
   onClear: () => void;
 }) {
+  const t = useCatalogCopy();
   if (!tracks.length) return null;
   return (
     <section className='recent-listening' aria-labelledby='recent-listening-title'>
       <div className='section-heading'>
-        <h2 id='recent-listening-title'>Recently played</h2>
-        <button className='icon-action' type='button' onClick={onClear} aria-label='Clear recent listening' title='Clear recent listening'>
+        <h2 id='recent-listening-title'>{t('Recently played')}</h2>
+        <button className='icon-action' type='button' onClick={onClear} aria-label={t('Clear recent listening')} title={t('Clear recent listening')}>
           <Trash2 size={18} />
         </button>
       </div>
-      <div className='recent-listening-rail' role='region' aria-label='Recent listening' tabIndex={0}>
+      <div className='recent-listening-rail' role='region' aria-label={t('Recent listening')} tabIndex={0}>
         {tracks.map(track => (
           <button
             key={track.id}
             className='recent-listening-track'
             type='button'
-            aria-label={`${terms[track.id].canPlay ? 'Replay' : 'View listening options for'} ${track.title} by ${track.artist}`}
+            aria-label={[
+              t(terms[track.id].canPlay ? 'Replay {title} by {artist}' : 'View listening options for {title} by {artist}', {
+                title: track.title,
+                artist: track.artist
+              }),
+              terms[track.id].ownRelease && t('Your release')
+            ]
+              .filter(Boolean)
+              .join(', ')}
             onClick={() => {
               if (terms[track.id].canPlay) onPlay(track);
               else onOpen(track);
@@ -43,6 +53,11 @@ export function RecentListening({
             </span>
             <strong>{track.title}</strong>
             <span>{track.artist}</span>
+            {terms[track.id].ownRelease && (
+              <small className='catalogue-card-access' data-access='open'>
+                {t('Your release')}
+              </small>
+            )}
           </button>
         ))}
       </div>

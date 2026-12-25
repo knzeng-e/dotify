@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatTimeline, typingLabel } from './chatTimeline';
+import { chatTimeline, continuesConversation, typingLabel } from './chatTimeline';
 import { updateChatUnread } from './chatUnread';
 import type { RoomActivity, RoomChatMessage } from '../../shared/types';
 
@@ -31,5 +31,19 @@ describe('room conversation', () => {
     expect(typingLabel(['Ada'])).toBe('Ada is typing…');
     expect(typingLabel(['Ada', 'Bo'])).toBe('Ada and Bo are typing…');
     expect(typingLabel(['Ada', 'Bo', 'Cam'])).toBe('Several people are typing…');
+  });
+  it('keeps a speaker together briefly without extending an artist label across an identity change', () => {
+    const previous = message('first');
+    expect(continuesConversation(previous, message('next'))).toBe(true);
+    expect(continuesConversation(undefined, message('after-an-event'))).toBe(false);
+    expect(continuesConversation(previous, message('later', { ts: previous.ts + 120_000 }))).toBe(false);
+    expect(continuesConversation(previous, message('namesake', { senderId: 'other' }))).toBe(false);
+    expect(continuesConversation(previous, message('renamed', { senderName: 'Mina' }))).toBe(false);
+    expect(continuesConversation(previous, message('reply', { replyTo: { id: 'first' } }))).toBe(false);
+    const artist = { name: 'Ada', title: 'By the sea', runtime: 'one', hash: 'original' };
+    const signed = message('signed', { artist });
+    expect(continuesConversation(signed, message('still-signed', { artist }))).toBe(true);
+    expect(continuesConversation(signed, message('new-release', { artist: { ...artist, hash: 'next' } }))).toBe(false);
+    expect(continuesConversation(signed, message('cleared'))).toBe(false);
   });
 });

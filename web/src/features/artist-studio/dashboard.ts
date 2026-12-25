@@ -4,6 +4,7 @@ import type { CatalogTrack, RoyaltyPayment } from '../../shared/types';
 import type { ReleaseEarnings } from './earnings';
 
 export type ArtistActivity = {
+  missingTrackTitle?: boolean;
   id: string;
   kind: 'listening' | 'gift' | 'tip';
   title: string;
@@ -14,6 +15,13 @@ export type ArtistActivity = {
   hash: `0x${string}`;
   proofKind?: ContributionReceipt['proofKind'];
 };
+export function listeningReceiptId(payment: RoyaltyPayment) {
+  return `listening:${payment.runtimeAddress}:${payment.transactionHash}:${payment.trackHash}`.toLowerCase();
+}
+export function supportReceiptId(contribution: ContributionReceipt) {
+  return `support:${contribution.runtime}:${contribution.id}`.toLowerCase();
+}
+
 export function artistActivity(
   payments: RoyaltyPayment[],
   contributions: ContributionReceipt[],
@@ -27,7 +35,7 @@ export function artistActivity(
     const eventId = `${payment.runtimeAddress}:${payment.transactionHash}:${payment.logIndex}`.toLowerCase();
     if (seen.has(eventId) || payment.recipient.toLowerCase() !== account.toLowerCase()) continue;
     seen.add(eventId);
-    const key = `listening:${payment.runtimeAddress}:${payment.transactionHash}:${payment.trackHash}`.toLowerCase();
+    const key = listeningReceiptId(payment);
     const row = rows.get(key) ?? {
       id: key,
       kind: 'listening' as const,
@@ -36,7 +44,8 @@ export function artistActivity(
       receivedWei: 0n,
       pendingWei: 0n,
       grossWei: 0n,
-      hash: payment.transactionHash
+      hash: payment.transactionHash,
+      proofKind: payment.proofKind
     };
     row.grossWei += payment.amountWei;
     if (payment.settlement === 'paid' || payment.settlement === 'claimed') row.receivedWei += payment.amountWei;
@@ -44,7 +53,7 @@ export function artistActivity(
     rows.set(key, row);
   }
   for (const contribution of contributions) {
-    const key = `support:${contribution.runtime}:${contribution.id}`.toLowerCase();
+    const key = supportReceiptId(contribution);
     if (rows.has(key)) continue;
     const shares = contribution.shares.filter(share => share.recipient.toLowerCase() === account.toLowerCase());
     if (!shares.length && contribution.runtime.toLowerCase() !== runtime?.toLowerCase()) continue;
@@ -53,6 +62,7 @@ export function artistActivity(
       id: key,
       kind: contribution.contentHash === zeroHash ? 'gift' : 'tip',
       title: contribution.contentHash === zeroHash ? 'Gift to your artist space' : (track?.title ?? 'Release tip'),
+      ...(contribution.contentHash !== zeroHash && !track ? { missingTrackTitle: true } : {}),
       timestamp: contribution.timestamp,
       hash: contribution.transactionHash,
       proofKind: contribution.proofKind,

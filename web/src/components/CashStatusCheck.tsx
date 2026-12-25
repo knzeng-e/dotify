@@ -1,8 +1,10 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { useEffect, useRef, useState } from 'react';
 import { cashProbeDescriptions, probeCashStatus } from '../features/productHost/cashStatusProbe';
 import { coinPaymentProbeDescriptions, probeCoinPayment } from '../features/productHost/coinPaymentProbe';
 
 export function CashStatusCheck() {
+  const t = useCatalogCopy();
   const ongoing = useRef<AbortController>();
   const [message, setMessage] = useState('');
   const [merchantMessage, setMerchantMessage] = useState('');
@@ -26,24 +28,25 @@ export function CashStatusCheck() {
     ongoing.current = undefined;
   }
   return (
-    <section className='about-dotify-support' aria-label='CASH compatibility'>
-      <h3>CASH compatibility</h3>
-      <p>Ask this Host to look up an unused payment reference. The check uses no account balance and sends no funds.</p>
+    <section className='about-dotify-support' aria-label={t('CASH compatibility')}>
+      <h3>{t('CASH compatibility')}</h3>
+      <p>{t('Ask this Host to look up an unused payment reference. The check uses no account balance and sends no funds.')}</p>
       <button className='secondary-action' type='button' disabled={Boolean(busy)} onClick={() => void check('status')}>
-        {busy === 'status' ? 'Checking Host…' : 'Check payment status support'}
+        {busy === 'status' ? t('Checking Host…') : t('Check payment status support')}
       </button>
       <p role='status' className='about-dotify-note'>
-        {message}
+        {t.known(message)}
       </p>
       <p>
-        For artist subscriptions, check the merchant payment interface with a high-numbered test purse identifier. Any returned balance or metadata is
-        discarded.
+        {t(
+          'For artist subscriptions, check the merchant payment interface with a high-numbered test purse identifier. Any returned balance or metadata is discarded.'
+        )}
       </p>
       <button className='secondary-action' type='button' disabled={Boolean(busy)} onClick={() => void check('merchant')}>
-        {busy === 'merchant' ? 'Checking Host…' : 'Check merchant payment support'}
+        {busy === 'merchant' ? t('Checking Host…') : t('Check merchant payment support')}
       </button>
       <p role='status' className='about-dotify-note'>
-        {merchantMessage}
+        {t.known(merchantMessage)}
       </p>
     </section>
   );

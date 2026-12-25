@@ -1,3 +1,4 @@
+import { usePlayerCopy } from '../i18n/player';
 import { SkipBack, SkipForward } from 'lucide-react';
 import { useLayoutEffect, type RefObject } from 'react';
 import type { TrackSwipeScene } from '../features/player/useTrackSwipe';
@@ -15,6 +16,7 @@ interface SleeveProps {
 /** Keep each cover keyed to its song. The second sleeve can become the first
  * without a screenshot, an extra player or a second download on release. */
 export function PlayerSleeves({ current, scene, canSkip, light, surface }: SleeveProps) {
+  const t = usePlayerCopy();
   const cards = scene ? [scene.from, scene.to] : [current];
 
   // An image decoded underneath the outgoing one may already have fired
@@ -48,10 +50,10 @@ export function PlayerSleeves({ current, scene, canSkip, light, surface }: Sleev
       {canSkip && (
         <span className='track-swipe-hint' aria-hidden='true'>
           <span>
-            <SkipBack size={18} /> Previous
+            <SkipBack size={18} /> {t('Previous')}
           </span>
           <span>
-            Next <SkipForward size={18} />
+            {t('Next')} <SkipForward size={18} />
           </span>
         </span>
       )}

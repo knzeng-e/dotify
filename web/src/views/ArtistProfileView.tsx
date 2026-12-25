@@ -1,3 +1,5 @@
+import { useDiscoveryCopy, localizedPresence } from '../i18n/discovery';
+import { useCatalogCopy, localizedListeningTerms } from '../i18n/catalog';
 import { FavoriteButton } from '../features/catalog/Favorites';
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
@@ -68,14 +70,15 @@ const ArtistReleases = memo(function ArtistReleases({
   onTrackIntent,
   onDetails
 }: ArtistReleasesProps) {
+  const t = useCatalogCopy();
   return (
     <section className='artist-profile-section artist-releases' aria-labelledby='artist-releases-title'>
-      <h2 id='artist-releases-title'>Releases</h2>
+      <h2 id='artist-releases-title'>{t('Releases')}</h2>
       <div className='artist-release-grid'>
         {artistTracks.length > 0 ? (
           artistTracks.map(track => {
             const title = normalizeDisplayText(track.title);
-            const action = terms[track.id];
+            const action = localizedListeningTerms(t, terms[track.id]);
             return (
               <article className='artist-release-card' key={track.id}>
                 <TrackArtworkButton
@@ -90,7 +93,7 @@ const ArtistReleases = memo(function ArtistReleases({
                     type='button'
                     className='artist-release-title'
                     onClick={() => onOpenTrack(track)}
-                    aria-label={`Open ${title} by ${displayArtistName}, ${action.description}`}
+                    aria-label={t('Open {title} by {artist}, {access}', { title, artist: displayArtistName, access: action.description })}
                   >
                     {title}
                     <small>{action.short}</small>
@@ -101,10 +104,10 @@ const ArtistReleases = memo(function ArtistReleases({
                       className='text-action'
                       type='button'
                       onClick={() => onDetails(track.id)}
-                      aria-label={'About this release, ' + title}
-                      title='About this release'
+                      aria-label={t('About this release, {title}', { title })}
+                      title={t('About this release')}
                     >
-                      <Info size={16} aria-hidden='true' /> <span>About</span>
+                      <Info size={16} aria-hidden='true' /> <span>{t('About')}</span>
                     </button>
                   </div>
                 </div>
@@ -112,7 +115,7 @@ const ArtistReleases = memo(function ArtistReleases({
             );
           })
         ) : (
-          <p className='empty-state'>No releases yet.</p>
+          <p className='empty-state'>{t('No releases yet.')}</p>
         )}
       </div>
     </section>
@@ -137,6 +140,7 @@ export function ArtistProfileView({
   inRoom,
   onJoinRoom
 }: ArtistProfileViewProps) {
+  const t = useCatalogCopy();
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const displayArtistName = normalizeDisplayText(artistName);
   const { artistTracks, source, ambiguous, titles, chronological } = useMemo(() => {
@@ -157,7 +161,8 @@ export function ArtistProfileView({
   // rooms playing an identifiable work. Do not imply the creator is there.
   const liveRooms = ambiguous ? [] : openRooms.filter(room => room.artist === artistName && titles.has(normalizeDisplayText(room.title)));
   const leadTrack = artistTracks[0];
-  const lead = leadTrack && terms[leadTrack.id];
+  const lead = leadTrack && localizedListeningTerms(t, terms[leadTrack.id]);
+  const discovery = useDiscoveryCopy();
   const detailsTrack = detailsId ? artistTracks.find(track => track.id === detailsId) : undefined;
   if (detailsId !== null && !detailsTrack) setDetailsId(null);
 
@@ -166,9 +171,9 @@ export function ArtistProfileView({
       <div className='artist-return'>
         <button className='back-action artist-profile-back' type='button' onClick={onBack}>
           <ArrowLeft size={18} aria-hidden='true' />
-          {backLabel}
+          {t.known(backLabel)}
         </button>
-        {roomHost && <span>In {roomHost}’s room</span>}
+        {roomHost && <span>{t('In {host}’s room', { host: roomHost })}</span>}
       </div>
 
       <header className='artist-profile-hero'>
@@ -180,9 +185,7 @@ export function ArtistProfileView({
           )}
         </div>
         <div className='artist-profile-copy'>
-          <span className='eyebrow'>
-            {artistTracks.length} release{artistTracks.length === 1 ? '' : 's'}
-          </span>
+          <span className='eyebrow'>{t(artistTracks.length === 1 ? '{count} release' : '{count} releases', { count: artistTracks.length })}</span>
           <h1>{displayArtistName}</h1>
           {leadTrack && (
             <div id='artist-featured-release' className='artist-profile-meta'>
@@ -204,11 +207,11 @@ export function ArtistProfileView({
               onClick={() => (lead.canPlay ? onPlayTrack(leadTrack) : onOpenTrack(leadTrack))}
             >
               {lead.canPlay ? <Play size={18} aria-hidden='true' fill='currentColor' /> : <ArrowRight aria-hidden='true' size={18} />}
-              {lead.canPlay ? (chronological ? 'Play latest release' : 'Play release') : 'View listening options'}
+              {lead.canPlay ? (chronological ? t('Play latest release') : t('Play release')) : t('View listening options')}
             </button>
             {!inRoom && (
               <button className='secondary-action' type='button' onClick={() => onOpenArtistRoom(leadTrack)}>
-                <Radio size={18} aria-hidden='true' /> Open a room
+                <Radio size={18} aria-hidden='true' /> {t('Open a room')}
               </button>
             )}
             {source && leadTrack.artistAddress && <ArtistDonationButton track={leadTrack} />}
@@ -216,7 +219,7 @@ export function ArtistProfileView({
         )}
       </header>
 
-      {ambiguous && !leadTrack && <p>Several artists use this name. Open the artist from a specific release.</p>}
+      {ambiguous && !leadTrack && <p>{t('Several artists use this name. Open the artist from a specific release.')}</p>}
       {pilotEnabled && leadTrack?.artistAddress && <ArtistMonth artist={leadTrack.artistAddress} />}
       <div className='artist-music-layout' data-live={liveRooms.length > 0}>
         <ArtistReleases
@@ -231,7 +234,7 @@ export function ArtistProfileView({
 
         {liveRooms.length > 0 && (
           <section className='artist-profile-section artist-live-section' aria-labelledby='artist-live-title'>
-            <h2 id='artist-live-title'>Rooms playing this music</h2>
+            <h2 id='artist-live-title'>{t('Rooms playing this music')}</h2>
             <div className='artist-live-list'>
               {liveRooms.map(room => {
                 const hostDisplayName = roomHostDisplayName(room.host);
@@ -242,14 +245,14 @@ export function ArtistProfileView({
                       {room.name !== room.title && <small>{room.name}</small>}
                       <small>
                         <span className='live-dot' data-online={socketStatus === 'online'} aria-hidden='true' />{' '}
-                        {hostDisplayName ? `${hostDisplayName} hosts` : 'Live listening room'}
+                        {hostDisplayName ? t('{host} hosts', { host: hostDisplayName }) : t('Live listening room')}
                       </small>
                       <span className='home-room-presence'>
                         <DiscoveryAvatars host={room.host} count={room.count} max={4} />
-                        <small>{room.presenceLabel}</small>
+                        <small>{localizedPresence(discovery, room.presenceLabel)}</small>
                       </span>
                     </span>
-                    <span className='artist-live-pill'>{room.unavailable ?? (inRoom ? 'Switch' : 'Join')}</span>
+                    <span className='artist-live-pill'>{room.unavailable ? discovery.known(room.unavailable) : inRoom ? t('Switch') : t('Join')}</span>
                   </button>
                 );
               })}
@@ -261,6 +264,7 @@ export function ArtistProfileView({
         <ReleaseDetailsDialog
           track={detailsTrack}
           termsKnown={terms[detailsTrack.id].status === 'known'}
+          ownRelease={terms[detailsTrack.id].ownRelease}
           nativePaymentSymbol={nativePaymentSymbol}
           onClose={() => setDetailsId(null)}
         />

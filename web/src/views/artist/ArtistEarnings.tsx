@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useId, useState } from 'react';
 import type { ContributionHistoryState } from '../../features/donations/useContributionHistory';
 import { ArtistEarningsSummary, type EarningsDetail } from './ArtistEarningsSummary';
@@ -5,6 +6,7 @@ import { ContributionLedger } from './ContributionHistory';
 import { RoyaltiesTab, type RoyaltiesTabProps } from './RoyaltiesTab';
 
 export function ArtistEarnings(props: RoyaltiesTabProps & { history: ContributionHistoryState }) {
+  const t = useStudioCopy();
   const [detail, setDetail] = useState<EarningsDetail>('listening');
   const id = useId();
   const history = props.history;
@@ -22,7 +24,7 @@ export function ArtistEarnings(props: RoyaltiesTabProps & { history: Contributio
     <div className='artist-earnings-view'>
       <ArtistEarningsSummary earnings={props.earnings} history={history} runtime={props.artistRuntimeAddress} onReview={review} />
       <section className='earnings-detail'>
-        <div className='earnings-detail-tabs' role='tablist' aria-label='Earnings details'>
+        <div className='earnings-detail-tabs' role='tablist' aria-label={t('Earnings details')}>
           {tabs.map(tab => (
             <button
               key={tab.key}
@@ -42,7 +44,7 @@ export function ArtistEarnings(props: RoyaltiesTabProps & { history: Contributio
                 document.getElementById(`${id}-${next}`)?.focus();
               }}
             >
-              {tab.label}
+              {t.known(tab.label)}
             </button>
           ))}
         </div>

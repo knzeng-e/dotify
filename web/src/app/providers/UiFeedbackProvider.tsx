@@ -12,6 +12,8 @@ export type WalletModalReason = 'account' | 'support' | 'artist';
 type UiFeedbackValue = {
   transactionFeedback: TransactionFeedback | null;
   setTransactionFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
+  dismissedPublications: ReadonlySet<string>;
+  setPublicationDismissed: (id: string, dismissed: boolean) => void;
   notices: UiNotice[];
   pushNotice: (notice: Omit<UiNotice, 'id'>) => void;
   dismissNotice: (id: string) => void;
@@ -25,6 +27,17 @@ const UiFeedbackContext = createContext<UiFeedbackValue | null>(null);
 
 export function UiFeedbackProvider({ children }: { children: ReactNode }) {
   const [transactionFeedback, setTransactionFeedback] = useState<TransactionFeedback | null>(null);
+  // Both shells mount their own dialog. Share publication dismissal across them
+  // when the artist browses Music and returns to Studio.
+  const [dismissedPublications, setDismissedPublications] = useState<ReadonlySet<string>>(() => new Set());
+  const setPublicationDismissed = useCallback((id: string, dismissed: boolean) => {
+    setDismissedPublications(previous => {
+      const next = new Set(previous);
+      if (dismissed) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
   const [notices, setNotices] = useState<UiNotice[]>([]);
   const [showWalletModal, setShowWalletModal] = useState(false);
   const [walletModalReason, setWalletModalReason] = useState<WalletModalReason>('account');
@@ -47,6 +60,8 @@ export function UiFeedbackProvider({ children }: { children: ReactNode }) {
     () => ({
       transactionFeedback,
       setTransactionFeedback,
+      dismissedPublications,
+      setPublicationDismissed,
       notices,
       pushNotice,
       dismissNotice,
@@ -55,7 +70,17 @@ export function UiFeedbackProvider({ children }: { children: ReactNode }) {
       walletModalReason,
       openWalletModal
     }),
-    [transactionFeedback, notices, pushNotice, dismissNotice, showWalletModal, walletModalReason, openWalletModal]
+    [
+      transactionFeedback,
+      dismissedPublications,
+      setPublicationDismissed,
+      notices,
+      pushNotice,
+      dismissNotice,
+      showWalletModal,
+      walletModalReason,
+      openWalletModal
+    ]
   );
 
   return <UiFeedbackContext.Provider value={value}>{children}</UiFeedbackContext.Provider>;

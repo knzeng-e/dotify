@@ -1,8 +1,10 @@
+import { currentLanguage } from '../i18n/language';
+import { usePlayerCopy } from '../i18n/player';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { RoomRealtimePort, RoomRequests, RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
-import type { RoomTyping, RoomActivity } from '../shared/types';
+import type { RoomTyping, RoomActivity, RoomArtist } from '../shared/types';
 import {
   createRoomJoinE2eCaptureStream,
   isRoomJoinE2e,
@@ -151,9 +153,9 @@ function hasIceCandidate(description: RTCSessionDescriptionInit | null): boolean
 
 function webRtcConnectionFailureMessage(turnRelayAvailable: boolean) {
   if (!turnRelayAvailable) {
-    return 'Live audio could not cross the host and listener networks. This deployment needs a TURN relay for reliable mobile rooms.';
+    return 'Live audio can’t travel between these two networks. Try another connection or ask the host to reconnect.';
   }
-  return 'Live audio negotiation timed out. Retry audio; if it still fails, verify the configured TURN relay.';
+  return 'Live audio didn’t connect in time. Try the audio again.';
 }
 
 function describeWebRtcError(error: unknown): { errorName: string; message: string } {
@@ -220,6 +222,7 @@ export function useSession(deps: UseSessionDeps) {
   const [displayName, setDisplayName] = useState('Listener');
   const [localStreamReady, setLocalStreamReady] = useState(false);
   const pendingJoinRef = useRef<AbortController | null>(null);
+  const unsentArtistJoin = useRef<AbortController | null>(null);
   const [isRefreshingRooms, setIsRefreshingRooms] = useState(false);
   // `preview` is retained only for backward-compatible signaling payloads.
   // Access model v2 creates and updates current rooms in `full` mode; a host
@@ -229,6 +232,7 @@ export function useSession(deps: UseSessionDeps) {
   // the reaction feed keeps a short sliding window that the player view
   // turns into rising petals.
   const [chatMessages, setChatMessages] = useState<RoomChatMessage[]>([]);
+  const [roomArtist, setRoomArtist] = useState<RoomArtist | null>(null);
   const [roomActivity, setRoomActivity] = useState<RoomActivity[]>([]);
   const [roomTyping, setRoomTyping] = useState<RoomTyping[]>([]);
   const [pinnedMessage, setPinnedMessage] = useState<RoomChatMessage | null>(null);
@@ -533,6 +537,7 @@ export function useSession(deps: UseSessionDeps) {
     hostIdRef.current = '';
     hostResumeTokenRef.current = '';
     setRoomId('');
+    setRoomArtist(null);
     // Outside a room, transport belongs to the local source again. Keeping
     // the guest role here leaves Play/seek targeting a cleared remote stream.
     changeMode('host');
@@ -627,6 +632,7 @@ export function useSession(deps: UseSessionDeps) {
     socket.on('disconnect', () => {
       setRoomTyping([]);
       setSocketStatus('offline');
+      setRoomArtist(null);
       if (modeRef.current === 'host' && roomIdRef.current) {
         setSessionStatus('Reconnecting room');
         setError('The room connection was interrupted. Reconnecting...');
@@ -729,6 +735,7 @@ export function useSession(deps: UseSessionDeps) {
     socket.on('room:host-connection', (payload: { status?: string }) => {
       if (modeRef.current !== 'listener' || !roomIdRef.current) return;
       if (payload?.status === 'reconnecting') {
+        setRoomArtist(null);
         closeListenerPeer({ clearPendingCandidates: false });
         setSessionStatus('Host reconnecting');
         setError('The host connection was interrupted. The room is being restored.');
@@ -766,6 +773,21 @@ export function useSession(deps: UseSessionDeps) {
     socket.on('room:chat', (message: RoomChatMessage) => {
       if (!message || typeof message.text !== 'string' || typeof message.id !== 'string') return;
       setChatMessages(previous => [...previous, message].slice(-CHAT_CLIENT_LIMIT));
+    });
+    socket.on('room:artist-presence', event => {
+      if (!roomIdRef.current || event?.roomId !== roomIdRef.current) return;
+      const artist = event.artist;
+      setRoomArtist(
+        artist &&
+          typeof artist.runtime === 'string' &&
+          typeof artist.hash === 'string' &&
+          typeof artist.name === 'string' &&
+          artist.name.trim() &&
+          typeof artist.title === 'string' &&
+          artist.title.trim()
+          ? artist
+          : null
+      );
     });
     socket.on('room:activity', event => {
       if (!event || typeof event.id !== 'string' || typeof event.text !== 'string') return;
@@ -900,7 +922,7 @@ export function useSession(deps: UseSessionDeps) {
     // Discovery is public metadata and does not capture or receive media. Do
     // not gate it on Product WebRTC/Remote permission preflight: Product Web
     // can reject that passive prompt before Socket.IO gets a chance to list a
-    // perfectly live room. Join/create and preview each request their own
+    // perfectly live room. Join/create request their own
     // permissions from the user's explicit gesture.
     const socket = connectSocket();
     socket.emit('rooms:list', (rooms: OpenRoom[]) => {
@@ -1004,34 +1026,6 @@ export function useSession(deps: UseSessionDeps) {
       capturedAudioElementRef.current === audio
     );
   }
-
-  // A preview can only borrow the currently playing capture. Never prepare a
-  // source, create a placeholder or resolve a key for a discovery request.
-  const previewSource = useCallback(
-    (room: string, hash: string) => {
-      const audio = localAudioRef.current;
-      const stream = localStreamRef.current;
-      if (
-        !room ||
-        roomIdRef.current !== room ||
-        modeRef.current !== 'host' ||
-        trackInfoRef.current?.hash !== hash ||
-        !audio ||
-        audio.paused ||
-        audio.ended ||
-        audio.error ||
-        capturedAudioElementRef.current !== audio ||
-        !audioSourceRef.current ||
-        capturedSourceRef.current !== audioSourceRef.current ||
-        captureStartedPausedRef.current ||
-        !stream ||
-        stream === placeholderAudioStreamRef.current?.stream
-      )
-        return null;
-      return stream.getAudioTracks().find(track => track.enabled && track.readyState === 'live' && !track.muted) ?? null;
-    },
-    [localAudioRef]
-  );
 
   function closePlaceholderAudioStream() {
     const placeholder = placeholderAudioStreamRef.current;
@@ -1737,6 +1731,7 @@ export function useSession(deps: UseSessionDeps) {
     pendingJoinRef.current?.abort();
     const joinController = new AbortController();
     pendingJoinRef.current = joinController;
+    unsentArtistJoin.current = options.announceArtist ? joinController : null;
     const joinDisplayName = options.displayName ?? displayName;
 
     // Persist the chosen name on a real join (not on every keystroke). No-ops
@@ -1804,7 +1799,10 @@ export function useSession(deps: UseSessionDeps) {
       () => {
         clearRoomState('Error', 'Room service unavailable.', { closePeers: false });
       },
-      joinController.signal
+      joinController.signal,
+      () => {
+        unsentArtistJoin.current = null;
+      }
     );
   }
 
@@ -1992,9 +1990,10 @@ export function useSession(deps: UseSessionDeps) {
     }
 
     try {
+      const t = usePlayerCopy.forLanguage(currentLanguage());
       await navigator.share({
-        title: 'Listen together on Dotify',
-        text: 'Join this listening room.',
+        title: t('Listen together on Dotify'),
+        text: t('Join this listening room.'),
         url: link
       });
       setSessionStatus('Invite shared');
@@ -2056,7 +2055,9 @@ export function useSession(deps: UseSessionDeps) {
 
   function sendRoomReaction(emoji: string) {
     if (!roomIdRef.current || !socketRef.current?.connected) return;
-    socketRef.current.emitVolatile('room:reaction', { emoji });
+    // An intentional tap can wait behind a busy Product polling write. Keep
+    // disconnected taps out of the reconnect buffer and render only the echo.
+    socketRef.current.emit('room:reaction', { emoji });
   }
 
   function sendRoomRequest(text: string) {
@@ -2117,9 +2118,29 @@ export function useSession(deps: UseSessionDeps) {
     productHostWebRtcUnavailable,
     chatMessages,
     roomActivity,
+    roomArtist:
+      socketStatus === 'online' &&
+      roomId &&
+      trackInfo?.runtimeAddress &&
+      trackInfo.hash &&
+      roomArtist?.runtime?.toLowerCase() === trackInfo.runtimeAddress.toLowerCase() &&
+      roomArtist?.hash?.toLowerCase() === trackInfo.hash.toLowerCase()
+        ? roomArtist
+        : null,
     roomTyping,
     pinnedMessage,
     clearArtistPresence: () => {
+      // The Product permission prompt can outlast the original wallet. An
+      // unsent join must never carry that wallet's token into the next session.
+      const pending = unsentArtistJoin.current;
+      unsentArtistJoin.current = null;
+      if (pending && pending === pendingJoinRef.current && !pending.signal.aborted) {
+        pending.abort();
+        pendingJoinRef.current = null;
+        setSessionAction('idle');
+        setSessionStatus('Error');
+        setError('Your account changed. Review your name and join again.');
+      }
       listenerResumeTokenRef.current = '';
       socketRef.current?.emit('room:artist-clear');
     },
@@ -2135,14 +2156,10 @@ export function useSession(deps: UseSessionDeps) {
     listenerPeerRef,
     hostPeersRef,
     localStreamRef,
-    previewSource,
     remoteAudioRef,
     lastPlayerStateEmitRef,
     // Functions
     connectSocket,
-    // Each direct preview is a new connection. Keep its permission scoped to
-    // signaling and separate from room entry, which may also need relay access.
-    preparePreviewPermissions: (signal: AbortSignal) => ensureProductHostRoomPermissions(signalUrl, undefined, { signal }),
     getSocket,
     requestOpenRooms,
     beginRoomCreation,

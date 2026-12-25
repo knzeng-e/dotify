@@ -1,5 +1,31 @@
 import { test, expect } from '@playwright/test';
 
+test('French rehearsal keeps following, a single and a month distinct before any approval', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('dotify.language', 'fr'));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    return url.hostname === '127.0.0.1' || url.hostname === 'localhost' ? route.continue() : route.abort();
+  });
+  await page.goto('/');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('Moi').click();
+  await expect(page.getByRole('heading', { name: 'Crédit d’écoute' })).toBeVisible();
+  await expect(button('Réserver du crédit')).toBeVisible();
+  await button('Voir Naya').click();
+  await expect(button('Suivre gratuitement')).toBeVisible();
+  await expect(button('Acheter Plein ciel · 0.50 CASH')).toBeVisible();
+  await button('S’abonner pour un mois').click();
+  const dialog = page.getByRole('dialog', { name: 'Un mois avec Naya' });
+  await expect(dialog).toContainText('Simulation uniquement');
+  await expect(dialog).toContainText('Naya Studio');
+  await expect(dialog).toContainText('Le renouvellement est manuel.');
+  await expect(dialog).toContainText('Réserver ce crédit n’envoie aucun paiement à Naya.');
+  await expect(dialog.getByRole('button', { name: /Réserver 2.00 CASH/ })).toBeEnabled();
+  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
 for (const purchase of [true, false])
   test('host month survives reload, expiry with permanent purchase ' + purchase, async ({ page, browser }) => {
     const button = (name: string) => page.getByRole('button', { name, exact: true });

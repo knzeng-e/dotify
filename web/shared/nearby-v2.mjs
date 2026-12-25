@@ -73,7 +73,7 @@ export function validWorldwideArea(value) {
 // response shape. Publication remains v2 and never reveals the host cell.
 export function validDiscoverySearch(value) {
   if (validNearbyArea(value) || validWorldwideArea(value)) return true;
-  if (!value || ![3, 4, 5, 6].includes(value.schemaVersion)) return false;
+  if (!value || ![3, 4, 5].includes(value.schemaVersion)) return false;
   if (value.schemaVersion >= 5) {
     if (typeof value.watchId !== 'string' || !/^[a-f0-9-]{36}$/.test(value.watchId)) return false;
     const { watchId: _id, ...area } = value;

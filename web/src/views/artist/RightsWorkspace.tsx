@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import type { Address } from 'viem';
 import { ContributionPolicyEditor } from './ContributionPolicyEditor';
@@ -19,6 +20,7 @@ type Props = ComponentProps<typeof SupportAgreements> & {
 };
 
 export function RightsWorkspace({ task: requestedTask, onChange, children, runtime, tracks, history }: Props) {
+  const t = useStudioCopy();
   const group = useId();
   const task = requestedTask === 'gifts' && !runtime ? 'listening' : requestedTask;
   const [visitedGifts, setVisitedGifts] = useState(false);
@@ -29,7 +31,7 @@ export function RightsWorkspace({ task: requestedTask, onChange, children, runti
     <>
       {task && (
         <fieldset className='studio-rights-picker'>
-          <legend className='sr-only'>Rights and support task</legend>
+          <legend className='sr-only'>{t('Rights and support task')}</legend>
           {tasks.map(
             item =>
               (item.id !== 'gifts' || runtime) && (
@@ -44,7 +46,7 @@ export function RightsWorkspace({ task: requestedTask, onChange, children, runti
                       onChange(item.id);
                     }}
                   />
-                  <span>{item.label}</span>
+                  <span>{t.known(item.label)}</span>
                 </label>
               )
           )}

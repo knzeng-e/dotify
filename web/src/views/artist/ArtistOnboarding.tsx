@@ -1,5 +1,6 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { ChevronDown, Disc3, ExternalLink, FileSignature, Music2, RefreshCw, UserRoundPlus, Wallet } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { SupportAgreements } from './SupportAgreements';
 import { StudioSleeve } from './StudioSleeve';
 import { SharedListeningConsent } from './SharedListeningConsent';
@@ -16,7 +17,8 @@ function CollaboratorAgreement() {
 }
 
 export function ArtistOnboarding() {
-  const { artistName, setArtistName } = useReleaseForm();
+  const t = useStudioCopy();
+  const { artistName, setArtistName, scope } = useReleaseForm();
   const { connectedWallet, activeEvmAddress } = useWalletContext();
   const { openWalletModal } = useUiFeedback();
   const catalog = useCatalogContext();
@@ -30,7 +32,10 @@ export function ArtistOnboarding() {
     artistPublicationQuarantined,
     artistPublicationQuarantineReason
   } = artistConsole;
-  const [consented, setConsented] = useState(false);
+  // Returning after an account/network switch also needs a fresh choice.
+  const visit = useMemo(() => ({ scope }), [scope]);
+  const [consent, setConsent] = useState<typeof visit | null>(null);
+  const consented = consent === visit;
   const [openAgreement, setOpenAgreement] = useState(false);
   const releases = connectedWallet ? catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName)).length : 0;
   const canRegister = Boolean(
@@ -44,24 +49,24 @@ export function ArtistOnboarding() {
       <section className='studio-welcome' aria-labelledby='artist-claim-title'>
         <div className='studio-intro'>
           <div className='artist-claim-kicker'>
-            <Music2 size={16} aria-hidden='true' /> Dotify for Artists
+            <Music2 size={16} aria-hidden='true' /> {t('Dotify for Artists')}
           </div>
           <h1 id='artist-claim-title'>
-            Your music,
+            {t('Your music,')}
             <br />
-            <em>your terms.</em>
+            <em>{t('your terms.')}</em>
           </h1>
-          <p>Choose who can listen to each release and how to share the earnings.</p>
+          <p>{t('Choose who can listen to each release and how to share the earnings.')}</p>
           <StudioSleeve name={artistName} />
         </div>
         <div className='studio-enrol' id='claim-profile'>
-          <h2>Create your artist profile</h2>
+          <h2>{t('Create your artist profile')}</h2>
           {artistPublicationQuarantined && <PublishingPause reason={artistPublicationQuarantineReason} />}
           {connectedWallet ? (
             <div className='studio-signing-account'>
               <Wallet size={18} aria-hidden='true' />
               <div>
-                <span>Approves your releases</span>
+                <span>{t('Approves your releases')}</span>
                 <strong dir='auto'>{connectedWallet.label}</strong>
               </div>
               <a
@@ -69,7 +74,7 @@ export function ArtistOnboarding() {
                 href={getBlockscoutAddressUrl(activeEvmAddress)}
                 target='_blank'
                 rel='noreferrer'
-                aria-label={`View publishing address ${shortenAddress(activeEvmAddress)} on the explorer`}
+                aria-label={t('View publishing address {address} on the explorer', { address: shortenAddress(activeEvmAddress) })}
                 title={activeEvmAddress}
               >
                 <ExternalLink size={16} aria-hidden='true' />
@@ -77,19 +82,20 @@ export function ArtistOnboarding() {
             </div>
           ) : (
             <div className='studio-connect'>
-              <p>Choose the account that will approve your releases.</p>
+              <p>{t('Choose the account that will approve your releases.')}</p>
               <button className='primary-action' type='button' onClick={() => openWalletModal('artist')}>
-                <Wallet size={17} aria-hidden='true' /> Use my account
+                <Wallet size={17} aria-hidden='true' /> {t('Use my account')}
               </button>
             </div>
           )}
           <label className='studio-artist-name'>
-            <span>Artist name</span>
+            <span>{t('Artist name')}</span>
             <input
               type='text'
+              key={scope}
               className='field'
               data-testid='artist-name-input'
-              placeholder='The name listeners will see'
+              placeholder={t('The name listeners will see')}
               value={artistName}
               autoComplete='off'
               dir='auto'
@@ -97,26 +103,35 @@ export function ArtistOnboarding() {
               disabled={isRegisteringArtist}
             />
           </label>
-          <SharedListeningConsent checked={consented} disabled={!connectedWallet || isRegisteringArtist} onChange={setConsented} />
+          <SharedListeningConsent
+            checked={consented}
+            disabled={!connectedWallet || isRegisteringArtist}
+            onChange={checked => setConsent(checked ? visit : null)}
+          />
           {releases > 0 && (
             <p className='info-box'>
-              We found {releases} release{releases === 1 ? '' : 's'} for this account. Check for an existing profile before creating one.
+              {t('We found')} {releases} {t('release')}
+              {releases === 1 ? '' : 's'} {t('for this account. Check for an existing profile before creating one.')}
             </p>
           )}
           {showStatus && (
             <p className='registration-status' role='status'>
-              {artistRegistrationStatus}
+              {t.known(artistRegistrationStatus)}
             </p>
           )}
           <button
             className={connectedWallet ? 'primary-action' : 'secondary-action'}
             type='button'
             data-testid='create-artist-profile'
-            onClick={artistConsole.registerArtist}
+            onClick={() => {
+              // The name may have been typed before the wallet connected.
+              artistConsole.updateArtistName(artistName, setArtistName);
+              void artistConsole.registerArtist();
+            }}
             disabled={!canRegister}
           >
             {isRegisteringArtist ? <Disc3 size={17} className='spin' /> : <UserRoundPlus size={17} />}
-            {isRegisteringArtist ? 'Creating profile…' : 'Create artist profile'}
+            {isRegisteringArtist ? t('Creating profile…') : t('Create artist profile')}
           </button>
           {connectedWallet && (
             <div className='studio-returning'>
@@ -127,7 +142,7 @@ export function ArtistOnboarding() {
                 disabled={isRefreshingArtistRuntime || !artistRegistrationConfigured || isRegisteringArtist}
               >
                 <RefreshCw size={15} className={isRefreshingArtistRuntime ? 'spin' : undefined} aria-hidden='true' />
-                {isRefreshingArtistRuntime ? 'Checking…' : 'Check for an existing profile'}
+                {isRefreshingArtistRuntime ? t('Checking…') : t('Check for an existing profile')}
               </button>
               <button
                 type='button'
@@ -137,7 +152,7 @@ export function ArtistOnboarding() {
                 onClick={() => setOpenAgreement(open => !open)}
               >
                 <FileSignature size={16} aria-hidden='true' />
-                {openAgreement ? 'Close collaborator workspace' : 'Review a collaborator agreement'}
+                {openAgreement ? t('Close collaborator workspace') : t('Review a collaborator agreement')}
                 <ChevronDown size={15} aria-hidden='true' />
               </button>
             </div>

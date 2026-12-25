@@ -1,4 +1,4 @@
-import type { AccessMode, CatalogTrack, Mode, SocketStatus, TrackInfo } from '../../shared/types';
+import type { AccessMode, CatalogTrack, Mode, RoomArtist, SocketStatus, TrackInfo } from '../../shared/types';
 import { playbackStatusLabel, type AudioStatus } from './playbackStatus';
 import { runtimeAddressFromTrackId } from '../catalog/trackModel';
 
@@ -53,16 +53,31 @@ export function playbackTrack(mode: Mode, trackInfo: TrackInfo | null, selectedT
   return mode === 'listener' ? trackInfo : (selectedTrack ?? trackInfo);
 }
 
+// The host can select the next song before a room update arrives. Compare
+// both identities before attributing either credit to a verified visitor.
+export function announcedOnTrack(track: CatalogTrack | TrackInfo | null, visit?: RoomArtist | null) {
+  if (!track || !visit || !track.hash || track.hash.toLowerCase() !== visit.hash.toLowerCase()) return null;
+  const runtime = 'id' in track ? runtimeAddressFromTrackId(track) : track.runtimeAddress;
+  return runtime?.toLowerCase() === visit.runtime.toLowerCase() ? visit : null;
+}
+
+/** Change only the displayed credit of this exact recording. Keep the catalog
+ * object (including ownership, payment and bookmark identity) untouched. */
+export function withRoomCredit<T extends CatalogTrack | TrackInfo | null>(track: T, visit?: RoomArtist | null): T {
+  const artist = announcedOnTrack(track, visit);
+  return artist && track ? { ...track, artist: artist.name, title: artist.title } : track;
+}
+
 export function playbackTrackDetails(
   mode: Mode,
   trackInfo: TrackInfo | null,
   selectedTrack: CatalogTrack | undefined,
-  draft: { accessMode: AccessMode; priceDot: string }
+  fallback: { accessMode: AccessMode; priceDot: string } = { accessMode: 'human-free', priceDot: '0' }
 ) {
   const track = playbackTrack(mode, trackInfo, selectedTrack);
   return {
-    accessMode: track?.accessMode ?? draft.accessMode,
-    priceDot: track?.priceDot ?? draft.priceDot,
+    accessMode: track?.accessMode ?? fallback.accessMode,
+    priceDot: track?.priceDot ?? fallback.priceDot,
     description: track?.description
   };
 }

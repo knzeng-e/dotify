@@ -1,3 +1,4 @@
+import { grantFixtureLocation } from './fixtures/nearby-location';
 import { expect, test, type Page, type BrowserContext } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -92,7 +93,6 @@ async function openRoom(page: Page, title: string, nickname: string, name: strin
   await page.getByLabel('Room name', { exact: false }).fill(name);
   await page.getByLabel('A short invitation', { exact: false }).fill('Come share a discovery. Stay for the conversation.');
   await page.getByRole('radio', { name: visibility, exact: true }).check();
-  if (visibility === 'Everyone') await page.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
   await page.getByRole('button', { name: 'Open the room', exact: true }).click();
   await expect(page.getByTestId('room-code')).toHaveText(/[A-Z2-9]{6}/);
   // Each documentation track is only 20 seconds long. Keep the hosts on
@@ -115,13 +115,14 @@ test('capture current documentation surfaces with disclosed local demo data', as
   await mkdir(output, { recursive: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
-    permissions: ['geolocation'],
+
     geolocation: { latitude: 0.392, longitude: 9.454, accuracy: 100 },
     reducedMotion: 'reduce'
   });
   // No external API, chain, gateway, wallet or real participant is contacted.
   await seed(context);
   const host = await context.newPage();
+  await grantFixtureLocation(host);
   const guestContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   const contexts = [context, guestContext];
   await seed(guestContext);
@@ -176,13 +177,14 @@ test('capture current documentation surfaces with disclosed local demo data', as
     ]) {
       const roomContext = await browser.newContext({
         viewport: { width: 1440, height: 1000 },
-        permissions: ['geolocation'],
+
         geolocation: { latitude: 0.395, longitude: 9.454, accuracy: 100 },
         reducedMotion: 'reduce'
       });
       contexts.push(roomContext);
       await seed(roomContext);
       const roomHost = await roomContext.newPage();
+      await grantFixtureLocation(roomHost);
       await roomHost.goto('/?e2eArtist=happy');
       const roomCode = await openRoom(roomHost, room.title, room.nickname, room.name, room.visibility);
       for (const nickname of room.guests) {
@@ -213,8 +215,32 @@ test('capture current documentation surfaces with disclosed local demo data', as
     const song = listen.locator('.lagon-now strong');
     if ((await song.textContent()) !== 'Riverlight') await listen.getByRole('button', { name: 'Next room', exact: true }).click();
     await expect(song).toHaveText('Riverlight');
-    await expect(listen.getByRole('button', { name: 'Preview room audio' })).toBeVisible();
+    await expect(listen.getByRole('button', { name: 'Preview room audio' })).toHaveCount(0);
+    await expect(listen.locator('.live-mark')).toHaveText('Live');
     await capture(listen, 'live-mobile');
+    // Alex chooses French while listening. The invitation, recording and
+    // conversation must still be the ones that Mina and Alex wrote.
+    await guest.bringToFront();
+    await guest.getByRole('button', { name: 'Keep listening and browse' }).click();
+    await guest.getByRole('button', { name: 'You', exact: true }).click();
+    await guest.getByRole('button', { name: 'Settings', exact: true }).click();
+    await guest.getByRole('radio', { name: 'Français' }).check();
+    await guest.getByRole('button', { name: 'Fermer les réglages' }).click();
+    await guest.getByRole('button', { name: 'Musique', exact: true }).click();
+    const hero = guest.locator('.lagon-hero');
+    await expect(hero.locator('.room-sequence > span')).toHaveCount(2);
+    if (!(await hero.locator('.here-mark').count())) await hero.getByRole('button', { name: 'Salle suivante' }).click();
+    await expect(hero.locator('.here-mark')).toHaveText('Tu écoutes ici');
+    await expect(hero.locator('.live-mark')).toHaveText('En direct');
+    await expect(hero.locator('h1')).toHaveText('Riverlight sessions');
+    await capture(guest, 'current-mobile-fr');
+    await hero.getByRole('button', { name: 'Revenir en salle' }).click();
+    await guest.setViewportSize({ width: 1440, height: 1000 });
+    await expect(guest.getByRole('log')).toContainText('At the ferry stop, just before the first boat.');
+    await expect(guest.getByRole('button', { name: 'Mettre en pause pour moi' })).toBeVisible();
+    await expect(guest.getByTestId('room-code')).toHaveText(code);
+    await capture(guest, 'room-desktop-fr');
+    await host.bringToFront();
     await host.setViewportSize({ width: 1440, height: 1000 });
     await host.goto('/artists?e2eArtist=happy');
     await host.getByRole('tab', { name: 'Releases', exact: true }).click();
@@ -259,6 +285,8 @@ test('capture current documentation surfaces with disclosed local demo data', as
             'artist-desktop',
             'rights-desktop',
             'live-mobile',
+            'current-mobile-fr',
+            'room-desktop-fr',
             'edit-room-mobile',
             'studio-mobile',
             'wallet-mobile'

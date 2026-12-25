@@ -1,3 +1,4 @@
+import { useCatalogCopy } from '../../i18n/catalog';
 import { Bookmark } from 'lucide-react';
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useUiFeedback } from '../../app/providers/UiFeedbackProvider';
@@ -24,6 +25,7 @@ const Favorites = createContext<{
 export const useFavorites = () => useContext(Favorites);
 
 export function FavoritesProvider({ children }: { children: ReactNode }) {
+  const t = useCatalogCopy();
   const { pushNotice } = useUiFeedback();
   const [ids, setIds] = useState(readFavorites);
   const [temporary, setTemporary] = useState(false);
@@ -44,7 +46,11 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
       setTemporary(false);
     } catch {
       if (!temporary) {
-        pushNotice({ tone: 'info', title: 'Temporary favorites', message: 'This browser could not save your changes. They last until you reload this page.' });
+        pushNotice({
+          tone: 'info',
+          title: t('Temporary favorites'),
+          message: t('This browser could not save your changes. They last until you reload this page.')
+        });
       }
       setTemporary(true);
     }
@@ -53,6 +59,7 @@ export function FavoritesProvider({ children }: { children: ReactNode }) {
 }
 
 export function FavoriteButton({ track, compact = false }: { track: CatalogTrack; compact?: boolean }) {
+  const t = useCatalogCopy();
   const favorites = useFavorites();
   if (!favorites) return null;
   const saved = favorites.ids.has(track.id);
@@ -60,13 +67,13 @@ export function FavoriteButton({ track, compact = false }: { track: CatalogTrack
     <button
       type='button'
       className='favorite-action'
-      aria-label={`Save ${track.title} on this device`}
+      aria-label={t('Save {title} on this device', { title: track.title })}
       aria-pressed={saved}
-      title={saved ? (favorites.temporary ? 'Remove from this session' : 'Remove from favorites') : 'Save on this device'}
+      title={saved ? (favorites.temporary ? t('Remove from this session') : t('Remove from favorites')) : t('Save on this device')}
       onClick={() => favorites.toggle(track.id)}
     >
       <Bookmark size={18} fill={saved ? 'currentColor' : 'none'} aria-hidden='true' />
-      {!compact && <span>{saved ? (favorites.temporary ? 'In session' : 'Saved') : 'Save'}</span>}
+      {!compact && <span>{saved ? (favorites.temporary ? t('In session') : t('Saved')) : t('Save')}</span>}
     </button>
   );
 }

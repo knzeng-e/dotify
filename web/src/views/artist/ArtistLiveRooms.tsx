@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Headphones, Radio, Users, X } from 'lucide-react';
 import { useSessionContext, useWalletContext, useCatalogContext, useNavigation } from '../../app/providers';
@@ -10,6 +11,7 @@ import { artistVisitSession } from '../../features/artist-studio/artistVisitSess
 import { invalidRoomInvitation, roomInvitationCode } from '../../features/rooms/roomInvitation';
 
 export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; runtime: string | null }) {
+  const t = useStudioCopy();
   const session = useSessionContext();
   const { navigateToView } = useNavigation();
   const wallet = useWalletContext();
@@ -80,12 +82,12 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
       <div className='studio-section-head'>
         <div>
           <h2 id='artist-live-title'>
-            <Radio size={18} aria-hidden='true' /> Your music, live
+            <Radio size={18} aria-hidden='true' /> {t('Your music, live')}
           </h2>
         </div>
         {live && (
           <span className='artist-live-status' data-online={online}>
-            Live updates
+            {t('Live updates')}
           </span>
         )}
       </div>
@@ -95,25 +97,25 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
             <p>
               <strong>{live.roomCount}</strong>
               <span>
-                <Radio size={16} /> rooms with your music
+                <Radio size={16} /> {t('rooms with your music')}
               </span>
             </p>
             <p>
               <strong>{live.connectedCount}</strong>
               <span>
-                <Users size={16} /> connected sessions
+                <Users size={16} /> {t('connected sessions')}
               </span>
             </p>
           </div>
           <p className='artist-live-explanation'>
-            Counts include hosts and listeners across all rooms. One person may connect more than once. Private rooms stay hidden.
+            {t('Counts include hosts and listeners across all rooms. One person may connect more than once. Private rooms stay hidden.')}
           </p>
         </>
       )}
-      {activity.message && <p role='status'>{activity.message}</p>}
+      {activity.message && <p role='status'>{t.known(activity.message)}</p>}
       {activity.needsSession && (
         <button type='button' className='secondary-action compact-action' disabled={activity.connecting} onClick={() => void activity.connect()}>
-          {activity.connecting ? 'Verifying…' : 'Show live activity'}
+          {activity.connecting ? t('Verifying…') : t('Show live activity')}
         </button>
       )}
       <form
@@ -133,7 +135,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
           setName(session.displayName === 'Listener' ? '' : session.displayName);
         }}
       >
-        <label htmlFor='artist-room-invitation'>Have a room invitation?</label>
+        <label htmlFor='artist-room-invitation'>{t('Have a room invitation?')}</label>
         <div className='room-action-row'>
           <input
             id='artist-room-invitation'
@@ -143,34 +145,34 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
               setInvalidInvitation(false);
               setInvitation(event.target.value);
             }}
-            placeholder='Paste a room code or link'
+            placeholder={t('Paste a room code or link')}
             aria-invalid={invalidInvitation}
             aria-describedby={invalidInvitation ? 'artist-room-invitation-error' : undefined}
             spellCheck={false}
             autoComplete='off'
           />
           <button className='secondary-action' type='submit' disabled={!online || !invitation.trim()}>
-            Join
+            {t('Join')}
           </button>
         </div>
         {invalidInvitation && (
           <p id='artist-room-invitation-error' role='alert'>
-            {invalidRoomInvitation}
+            {t.known(invalidRoomInvitation)}
           </p>
         )}
       </form>
       {!online ? (
-        <p role='status'>Live updates are unavailable. Reconnecting…</p>
+        <p role='status'>{t('Live updates are unavailable. Reconnecting…')}</p>
       ) : !catalog.catalogIsAuthoritative ? (
-        <p role='status'>Checking which rooms are playing your releases…</p>
+        <p role='status'>{t('Checking which rooms are playing your releases…')}</p>
       ) : !live ? (
         activity.message ? null : (
-          <p role='status'>Checking live rooms…</p>
+          <p role='status'>{t('Checking live rooms…')}</p>
         )
       ) : !rows.length ? (
         <div className='artist-live-empty'>
           <Headphones size={22} />
-          <p>No public room with your music is open right now. You can still join a private room with an invitation.</p>
+          <p>{t('No public room with your music is open right now. You can still join a private room with an invitation.')}</p>
         </div>
       ) : (
         <div className='artist-live-rooms'>
@@ -179,9 +181,11 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
               <CoverImage src={track.imageRef} alt='' fallbackLabel={track.title} className='artist-live-cover' />
               <div>
                 <strong>{track.title}</strong>
-                <span>With {room.hostName}</span>
+                <span>
+                  {t('With')} {room.hostName}
+                </span>
                 <small>
-                  {liveRoomState(room)} · {room.listenerCount + (room.hostConnected === false ? 0 : 1)} connected
+                  {t.known(liveRoomState(room))} · {room.listenerCount + (room.hostConnected === false ? 0 : 1)} {t('connected')}
                 </small>
               </div>
               <button
@@ -196,7 +200,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
                   setName(session.displayName === 'Listener' ? '' : session.displayName);
                 }}
               >
-                Join <ArrowUpRight size={16} />
+                {t('Join')} <ArrowUpRight size={16} />
               </button>
             </article>
           ))}
@@ -205,21 +209,21 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
       {(visit || invitedRoomId) && session.roomId && (
         <Dialog historyDismiss labelledBy='artist-room-active-title' describedBy='artist-room-active-help' size='compact' onClose={closeVisit}>
           <div className='modal-copy'>
-            <h2 id='artist-room-active-title'>{targetRoomId === session.roomId ? 'You’re already in this room' : 'Your room is still open'}</h2>
+            <h2 id='artist-room-active-title'>{targetRoomId === session.roomId ? t('You’re already in this room') : t('Your room is still open')}</h2>
             <p id='artist-room-active-help'>
               {targetRoomId === session.roomId
-                ? 'Return to the player to continue listening.'
+                ? t('Return to the player to continue listening.')
                 : session.mode === 'host'
-                  ? 'To visit another room, close yours in the player first. Closing ends the room for everyone.'
-                  : 'To visit another room, leave your current one in the player first. Everyone else can keep listening.'}
+                  ? t('To visit another room, close yours in the player first. Closing ends the room for everyone.')
+                  : t('To visit another room, leave your current one in the player first. Everyone else can keep listening.')}
             </p>
           </div>
           <div className='modal-actions'>
             <button type='button' className='secondary-action' onClick={closeVisit}>
-              Stay in Studio
+              {t('Stay in Studio')}
             </button>
             <button type='button' className='primary-action' onClick={() => navigateToView('player')}>
-              Return to my room
+              {t('Return to my room')}
             </button>
           </div>
         </Dialog>
@@ -227,20 +231,20 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
       {(visit || invitedRoomId) && !session.roomId && (
         <Dialog historyDismiss labelledBy='artist-visit-title' size='compact' onClose={closeVisit}>
           <div className='modal-header'>
-            <h2 id='artist-visit-title'>Drop into the room</h2>
-            <button type='button' className='modal-close' aria-label='Close artist visit' onClick={closeVisit}>
+            <h2 id='artist-visit-title'>{t('Drop into the room')}</h2>
+            <button type='button' className='modal-close' aria-label={t('Close artist visit')} onClick={closeVisit}>
               <X size={18} />
             </button>
           </div>
           <p>
             {currentVisit
-              ? `${currentVisit.track.title} · with ${currentVisit.room.hostName}`
+              ? t('{title} · with {host}', { title: currentVisit.track.title, host: currentVisit.room.hostName })
               : invitedRoomId
-                ? `Room ${invitedRoomId}. An announced visit is verified against the music playing there.`
-                : 'This room is no longer playing one of your releases.'}
+                ? t('Room {room}. An announced visit is verified against the music playing there.', { room: invitedRoomId })
+                : t('This room is no longer playing one of your releases.')}
           </p>
           <label className='artist-visit-name'>
-            Your name or nickname
+            {t('Your name or nickname')}
             <input className='field' disabled={joining} value={name} onChange={event => setName(event.target.value)} maxLength={32} autoComplete='off' />
           </label>
           <label className='artist-visit-consent'>
@@ -255,16 +259,16 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
             />
             <span>
               <strong>
-                <BadgeCheck size={16} /> Announce my presence as the artist
+                <BadgeCheck size={16} /> {t('Announce my presence as the artist')}
               </strong>
               <small>
                 {announce
-                  ? 'The room will see a verified artist welcome and an artist badge on your messages. Your departure will also be announced.'
-                  : 'Join with your nickname. People in the room will see you as a listener.'}
+                  ? t('The room will see a verified artist welcome and an artist badge on your messages. Your departure will also be announced.')
+                  : t('Join with your nickname. People in the room will see you as a listener.')}
               </small>
             </span>
           </label>
-          {error && <p role='alert'>{error}</p>}
+          {error && <p role='alert'>{t.known(error)}</p>}
           <button
             type='button'
             className='primary-action'
@@ -279,7 +283,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
             }
             onClick={enter}
           >
-            {joining ? 'Verifying your artist account…' : 'Join'}
+            {joining ? t('Verifying your artist account…') : t('Join')}
           </button>
         </Dialog>
       )}

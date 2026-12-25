@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { ListeningSheet } from './ListeningSheet';
 
 export function RoomCloseDialog({
@@ -13,6 +14,7 @@ export function RoomCloseDialog({
   onStop?: () => void;
   onCancel: () => void;
 }) {
+  const t = useConversationCopy();
   return (
     <ListeningSheet
       initialFocus='dialog'
@@ -20,31 +22,38 @@ export function RoomCloseDialog({
       labelledBy='room-close-title'
       describedBy='room-close-copy'
       onClose={onCancel}
-      handleLabel='Collapse exit confirmation'
+      handleLabel={t('Collapse exit confirmation')}
     >
       {close => (
         <>
           <div className='modal-copy'>
-            <h2 id='room-close-title'>{isHost ? 'Close this room?' : 'Leave this room?'}</h2>
+            <h2 id='room-close-title'>{isHost ? t('Close this room?') : t('Leave this room?')}</h2>
             <p id='room-close-copy'>
-              {isHost
-                ? listenerCount > 0
-                  ? `${listenerCount === 1 ? '1 person is' : `${listenerCount} people are`} listening with you. Closing ends the room for everyone. Your music will continue in solo.`
-                  : 'Your room will close. Your music will continue in solo.'
-                : 'Your audio will stop. Everyone else can keep listening.'}
+              {isHost ? (
+                listenerCount > 0 ? (
+                  <>
+                    {listenerCount === 1 ? t('1 person is listening with you.') : t('{count} people are listening with you.', { count: listenerCount })}{' '}
+                    {t('Closing ends the room for everyone. Your music will continue in solo.')}
+                  </>
+                ) : (
+                  t('Your room will close. Your music will continue in solo.')
+                )
+              ) : (
+                t('Your audio will stop. Everyone else can keep listening.')
+              )}
             </p>
           </div>
           <div className='modal-actions'>
             <button className='primary-action' type='button' onClick={onConfirm}>
-              {isHost ? 'Close room and keep listening' : 'Leave room'}
+              {isHost ? t('Close room and keep listening') : t('Leave room')}
             </button>
             {isHost && onStop && (
               <button className='secondary-action' type='button' onClick={onStop}>
-                Close room and stop
+                {t('Close room and stop')}
               </button>
             )}
             <button className='secondary-action' type='button' onClick={close}>
-              Stay in room
+              {t('Stay in room')}
             </button>
           </div>
         </>

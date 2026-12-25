@@ -47,7 +47,6 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
       member.timer = later(() => {
         if (!member.socketId || rooms.get(roomId) !== room) return;
         member.announced = true;
-        member.announcedArtist = member.artist;
         activity(
           roomId,
           member.artist ? 'artist-joined' : 'joined',
@@ -57,6 +56,19 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
       }, 1200);
     }
     return token;
+  }
+  function clearArtist(socket) {
+    const { roomId, lifeToken } = socket.data;
+    const member = rooms.get(roomId)?.lifeMembers?.get(lifeToken);
+    if (socket.data.artist) typing(socket, false);
+    delete socket.data.artist;
+    if (member?.socketId !== socket.id || !member.artist) return false;
+    const artist = member.artist;
+    delete member.artist;
+    // End the announced visit now. A later departure or reconnect belongs
+    // to the participant's ordinary alias, even if their account changed.
+    if (member.announced) activity(roomId, 'artist-left', `The visit with ${artist.name} has ended.`, artist);
+    return true;
   }
   function leaving(socket, disconnected = false) {
     const roomId = socket.data.roomId;
@@ -73,7 +85,7 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     const finish = () => {
       room.lifeMembers.delete(token);
       if (member.announced && rooms.get(roomId) === room)
-        activity(roomId, member.announcedArtist ? 'artist-left' : 'left', `${member.announcedArtist?.name ?? member.name} left.`, member.announcedArtist);
+        activity(roomId, member.artist ? 'artist-left' : 'left', `${member.artist?.name ?? member.name} left.`, member.artist);
     };
     if (disconnected) member.timer = later(finish, graceMs);
     else finish();
@@ -124,6 +136,7 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     activity,
     joined,
     leaving,
+    clearArtist,
     rename,
     resumable,
     typing,

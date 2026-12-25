@@ -54,25 +54,12 @@
   margin: 0;
   font-size: var(--text-sm);
 }
-.listen-home-focused .live-empty {
-  padding: 1rem;
-  min-height: 0;
-}
-.live-empty-action {
-  margin-inline-start: auto;
-}
 .catalogue-grid .artist-text-button {
   min-height: var(--touch-target);
 }
 @media (max-width: 768px) {
   .listen-home-focused {
     gap: 1rem;
-  }
-  .listen-home-focused .live-empty {
-    flex-wrap: wrap;
-  }
-  .live-empty > div {
-    flex: 1 1 12rem;
   }
   .listen-home-focused .now-intro-copy {
     margin-top: 0.35rem;

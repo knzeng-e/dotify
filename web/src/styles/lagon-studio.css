@@ -197,6 +197,17 @@ html[data-dotify-preview='lagon'] .release-stepper [aria-current='step'] .releas
   }
   html[data-dotify-preview='lagon'] .artist-console .field { font-size: 1rem; }
 }
+@media (max-width: 720px) {
+  html[data-dotify-preview='lagon'] .artist-console .release-stepper {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  }
+  html[data-dotify-preview='lagon'] .release-stepper button {
+    padding-inline: .375rem;
+    gap: .3rem;
+    overflow-wrap: anywhere;
+  }
+  html[data-dotify-preview='lagon'] .release-step-number { flex: none; }
+}
 @container artist-profile (width < 17.5rem) {
   html[data-dotify-preview='lagon'] .artist-profile-hero {
     grid-template-columns: minmax(0, 1fr);
@@ -211,4 +222,98 @@ html[data-dotify-preview='lagon'] .release-stepper [aria-current='step'] .releas
     overflow-wrap: anywhere;
   }
   html[data-dotify-preview='lagon'] .artist-release-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Catalog timing belongs to the approved release, alongside the next check. */
+.publication-clock {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .3rem .8rem;
+  color: var(--ink-soft);
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.publication-clock strong {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  color: var(--lagon-mint, var(--ink));
+  font-weight: 650;
+}
+.publication-clock svg { flex: none; }
+.publication-clock[data-compact='false'] {
+  padding: .8rem .95rem;
+  border-radius: .875rem;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--lagon-mint, var(--ink)) 6%, transparent);
+}
+.publication-clock[data-compact='true'] {
+  margin-top: .18rem;
+  font-size: .8125rem;
+}
+
+/* Keep a minimized approval clear of Studio navigation and editing controls. */
+.artist-portal-shell > .payment-status-resume[data-publication] {
+  position: static;
+  margin: .875rem auto 0;
+  padding: .625rem 1rem;
+  max-width: calc(100% - 2rem);
+  min-height: 44px;
+  border-radius: 1rem;
+  font-size: .875rem;
+}
+.artist-portal-shell > .payment-status-resume[data-publication] svg {
+  color: var(--success);
+}
+.artist-portal-shell > .payment-status-resume[data-publication] > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .125rem .75rem;
+  min-width: 0;
+}
+
+/* Once approval has landed, let the clock and the next action lead. */
+[data-catalog-pending] .modal-eyebrow {
+  flex: 1;
+  color: var(--success);
+}
+[data-catalog-pending] .modal-icon { flex: none; }
+[data-catalog-pending] .transaction-roadmap { margin-top: .8rem; }
+[data-catalog-pending] .transaction-roadmap li {
+  padding-block: .22rem;
+  align-items: center;
+}
+[data-catalog-pending] .transaction-roadmap-marker { align-self: start; }
+[data-catalog-pending] .transaction-roadmap::before { display: none; }
+[data-catalog-pending] .transaction-roadmap li + li::before {
+  content: '';
+  position: absolute;
+  left: 1rem;
+  top: -.22rem;
+  height: .44rem;
+  width: 1px;
+  background: var(--line-strong);
+}
+[data-catalog-pending] .modal-actions {
+  display: flex;
+  justify-content: end;
+}
+[data-catalog-pending] .modal-action {
+  width: auto;
+  min-width: 6rem;
+  min-height: 44px;
+}
+[data-catalog-pending] [data-optional-check] {
+  border-color: var(--line-strong);
+  color: var(--ink-soft);
+  background: transparent;
+}
+[data-catalog-pending] [data-optional-check]:is(:hover, :focus-visible) {
+  border-color: var(--ink);
+  color: var(--ink);
 }

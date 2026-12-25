@@ -1,3 +1,4 @@
+import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, MapPin, Wallet } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
@@ -9,6 +10,7 @@ import './month.css';
 type Visit = (name: string, trackId: string) => void;
 
 export function SceneDirectory({ open }: { open: Visit }) {
+  const copy = useArtistMonthCopy();
   const state = usePilot();
   const [browse, setBrowse] = useState(false);
   const listings = state?.offers.filter(o => o.publicScene === 'Libreville' && o.releases.some(r => r.active)) ?? [];
@@ -17,9 +19,9 @@ export function SceneDirectory({ open }: { open: Visit }) {
       <div className='month-line'>
         <div>
           <h3>
-            <MapPin size={19} aria-hidden='true' /> Explore a scene
+            <MapPin size={19} aria-hidden='true' /> {copy('Explore a scene')}
           </h3>
-          <p>Rehearsal · Artists choose their scene. No location needed.</p>
+          <p>{copy('Rehearsal · Artists choose their scene. No location needed.')}</p>
         </div>
         <button type='button' className='secondary-action' aria-expanded={browse} onClick={() => setBrowse(!browse)}>
           Libreville <ChevronDown size={16} aria-hidden='true' />
@@ -32,61 +34,63 @@ export function SceneDirectory({ open }: { open: Visit }) {
             return (
               <div key={o.artist} className='month-line'>
                 <button className='secondary-action' onClick={() => open(o.name, o.runtime + ':' + tracks[0].id)}>
-                  Discover {o.name}
+                  {copy('Discover {artist}', { artist: o.name })}
                 </button>
                 <span>{tracks.map(r => r.title).join(' · ')}</span>
               </div>
             );
           })
         ) : (
-          <p>No public listings here yet.</p>
+          <p>{copy('No public listings here yet.')}</p>
         ))}
     </section>
   );
 }
 
 function DevelopmentSupport({ state }: { state: Pilot }) {
+  const copy = useArtistMonthCopy();
   const [value, setValue] = useState('1');
   const [review, setReview] = useState(0);
   const { run, status } = useOperation();
   return (
     <details>
-      <summary>Support development</summary>
-      <p>Optional donation to the Dotify maintainer · simulation only. This grants no listening rights.</p>
+      <summary>{copy('Support development')}</summary>
+      <p>{copy('Optional donation to the Dotify maintainer · simulation only. This grants no listening rights.')}</p>
       <label>
-        Amount in CASH
+        {copy('Amount in CASH')}
         <input className='field' inputMode='decimal' value={value} onChange={e => setValue(e.target.value)} />
       </label>
       <button className='secondary-action' disabled={!amount(value)} onClick={() => setReview(amount(value))}>
-        Review donation
+        {copy('Review donation')}
       </button>
       {review > 0 && (
         <Dialog labelledBy='donation-review' size='compact' onClose={() => setReview(0)}>
           <div className='artist-month'>
-            <h3 id='donation-review'>Support development</h3>
-            <p>{cash(review)} from the main purse to the simulated Dotify maintainer. Listening credit stays unchanged.</p>
+            <h3 id='donation-review'>{copy('Support development')}</h3>
+            <p>{copy('{amount} from the main purse to the simulated Dotify maintainer. Listening credit stays unchanged.', { amount: cash(review) })}</p>
             <button
               className='primary-action'
               onClick={() => {
                 if (run(s => supportDevelopment(s.book, review), 'Simulated donation recorded.')) setReview(0);
               }}
             >
-              Confirm simulated donation
+              {copy('Confirm simulated donation')}
             </button>
             <button className='secondary-action' onClick={() => setReview(0)}>
-              Cancel
+              {copy('Cancel')}
             </button>
             {status}
           </div>
         </Dialog>
       )}
       {!review && status}
-      {!!state.book.developmentSupport && <p>Total contributions · {cash(state.book.developmentSupport)}</p>}
+      {!!state.book.developmentSupport && <p>{copy('Total contributions · {amount}', { amount: cash(state.book.developmentSupport) })}</p>}
     </details>
   );
 }
 
 function ListeningCredit({ state }: { state: Pilot }) {
+  const copy = useArtistMonthCopy();
   const { run, status } = useOperation();
   const [value, setValue] = useState('5');
   const { book } = state;
@@ -95,13 +99,13 @@ function ListeningCredit({ state }: { state: Pilot }) {
   return (
     <section className='listening-credit'>
       <h3>
-        <Wallet size={22} aria-hidden='true' /> Listening credit
+        <Wallet size={22} aria-hidden='true' /> {copy('Listening credit')}
       </h3>
       <strong className='available-credit'>{cash(book.credit)}</strong>
-      <p>Main purse · {cash(book.main)}</p>
+      <p>{copy('Main purse · {amount}', { amount: cash(book.main) })}</p>
       <div className='credit-transfer'>
         <label>
-          <span>Amount in CASH</span>
+          <span>{copy('Amount in CASH')}</span>
           <input className='field' autoComplete='off' inputMode='decimal' value={value} onChange={e => setValue(e.target.value)} />
         </label>
         <button
@@ -110,7 +114,7 @@ function ListeningCredit({ state }: { state: Pilot }) {
           onClick={() => run(s => reserve(s.book, units), 'Credit reserved. No artist was paid.')}
         >
           <ArrowDownLeft size={17} aria-hidden='true' />
-          Reserve credit
+          {copy('Reserve credit')}
         </button>
         <button
           className='choice-action choice-alternate'
@@ -118,30 +122,32 @@ function ListeningCredit({ state }: { state: Pilot }) {
           onClick={() => run(s => reserve(s.book, -units), 'Returned to your main purse.')}
         >
           <ArrowUpRight size={17} aria-hidden='true' />
-          Return credit
+          {copy('Return credit')}
         </button>
       </div>
       <p className='credit-hint'>
         {!units
-          ? 'Enter a positive amount with up to two decimals.'
+          ? copy('Enter a positive amount with up to two decimals.')
           : units > Math.max(book.main, book.credit)
-            ? 'Enter an amount within your available balance.'
-            : 'Return unused credit at any time. No automatic transfers.'}
+            ? copy('Enter an amount within your available balance.')
+            : copy('Return unused credit at any time. No automatic transfers.')}
       </p>
       {status}
       <details>
-        <summary>Mobile Money · Gabon simulation</summary>
-        {f?.state === 'quoted' && <p>3,000 XAF + 100 XAF fee · Total 3,100 XAF for 5 CASH. Fictional quote valid until {date(f.expires)}.</p>}
-        {f?.state === 'pending' && <p>Waiting for confirmation. You can reopen this tab to check.</p>}
-        {f?.state === 'credited' && <p>5 CASH received in your main purse.</p>}
+        <summary>{copy('Mobile Money · Gabon simulation')}</summary>
+        {f?.state === 'quoted' && (
+          <p>{copy('3,000 XAF + 100 XAF fee · Total 3,100 XAF for 5 CASH. Fictional quote valid until {date}.', { date: date(f.expires) })}</p>
+        )}
+        {f?.state === 'pending' && <p>{copy('Waiting for confirmation. You can reopen this tab to check.')}</p>}
+        {f?.state === 'credited' && <p>{copy('5 CASH received in your main purse.')}</p>}
         {f?.state !== 'pending' && (
           <button className='secondary-action' onClick={() => run((s, t) => fund(s.book, crypto.randomUUID(), 'quote', t))}>
-            Get quote
+            {copy('Get quote')}
           </button>
         )}
         {f && f.state !== 'credited' && (
           <button className='primary-action' onClick={() => run((s, t) => fund(s.book, f.id, f.state === 'pending' ? 'check' : 'confirm', t))}>
-            {f.state === 'pending' ? 'Check top-up' : 'Confirm simulated top-up'}
+            {f.state === 'pending' ? copy('Check top-up') : copy('Confirm simulated top-up')}
           </button>
         )}
       </details>
@@ -150,6 +156,7 @@ function ListeningCredit({ state }: { state: Pilot }) {
 }
 
 function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
+  const copy = useArtistMonthCopy();
   const { book, offers } = state;
   const { run, status } = useOperation();
   const now = pilotNow();
@@ -161,14 +168,18 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
   const total = renewable.reduce((a, o) => a + o.price, 0);
   return (
     <section className='month-collection'>
-      <h3>My artists</h3>
-      <p>Follow for free or choose how to listen.</p>
+      <h3>{copy('My artists')}</h3>
+      <p>{copy('Follow for free or choose how to listen.')}</p>
       {book.orders
         .filter(o => o.status !== 'refunded')
         .map(o => (
           <p key={o.id}>
             {o.recipient} · {cash(o.price)} ·{' '}
-            {o.status === 'active' ? date(o.start) + ' – ' + date(o.end) : o.status === 'received' ? 'Received · awaiting access' : 'Held · awaiting payment'}
+            {o.status === 'active'
+              ? date(o.start) + ' – ' + date(o.end)
+              : o.status === 'received'
+                ? copy('Received · awaiting access')
+                : copy('Held · awaiting payment')}
           </p>
         ))}
       {book.purchases.map(p => {
@@ -176,15 +187,15 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
         const track = artist?.releases.find(r => r.id === p.release);
         return (
           <p key={p.runtime + p.release}>
-            {artist?.name} · {track?.title} · Purchased for {cash(p.price)}
-            {!track?.active && ' · Currently unavailable'}
+            {artist?.name} · {track?.title} · {copy('Purchased for {amount}', { amount: cash(p.price) })}
+            {!track?.active && ' · ' + copy('Currently unavailable')}
           </p>
         );
       })}
       {renewable.length > 0 && (
         <p>
-          Renew all individually at current prices · {cash(total)}.{' '}
-          {total > book.credit ? 'Choose which artist to renew or add credit.' : 'Each renewal needs your confirmation.'}
+          {copy('Renew all individually at current prices · {total}.', { total: cash(total) })}{' '}
+          {total > book.credit ? copy('Choose which artist to renew or add credit.') : copy('Each renewal needs your confirmation.')}
         </p>
       )}
       {offers.map(o => {
@@ -195,10 +206,16 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
             <img src={artistPortrait(o.artist)} alt='' width='48' height='48' />
             <div>
               <strong>{o.name}</strong>
-              <p>{cash(o.price)} / month</p>
               <p>
-                {state.following.includes(o.artist) ? (last ? 'Following · ' : 'Following') : ''}
-                {!last ? '' : last.status !== 'active' ? 'Payment under review' : (last.end > now ? 'Active until ' : 'Expired ') + date(last.end)}
+                {cash(o.price)} {copy('/ month')}
+              </p>
+              <p>
+                {state.following.includes(o.artist) ? (last ? copy('Following') + ' · ' : copy('Following')) : ''}
+                {!last
+                  ? ''
+                  : last.status !== 'active'
+                    ? copy('Payment under review')
+                    : copy(last.end > now ? 'Active until {date}' : 'Expired {date}', { date: date(last.end) })}
               </p>
             </div>
             {active.includes(o) && (
@@ -211,7 +228,7 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
                   })
                 }
               >
-                {state.reminders.includes(o.artist) ? 'Stop reminder' : 'Remind me here'}
+                {state.reminders.includes(o.artist) ? copy('Stop reminder') : copy('Remind me here')}
               </button>
             )}
             {!release && last && last.status !== 'active' && (
@@ -227,11 +244,11 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
                   )
                 }
               >
-                {last.status === 'pending' ? 'Check payment' : 'Check availability'}
+                {last.status === 'pending' ? copy('Check payment') : copy('Check availability')}
               </button>
             )}
             <button className='secondary-action' disabled={!release} onClick={() => release && open(o.name, o.runtime + ':' + release.id)}>
-              View {o.name} <ChevronRight size={16} aria-hidden='true' />
+              {copy('View {artist}', { artist: o.name })} <ChevronRight size={16} aria-hidden='true' />
             </button>
           </div>
         );
@@ -242,6 +259,7 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
 }
 
 export function MyArtists({ open }: { open: Visit }) {
+  const copy = useArtistMonthCopy();
   const state = usePilot();
   const { run, status } = useOperation();
   if (!state) return null;
@@ -249,7 +267,7 @@ export function MyArtists({ open }: { open: Visit }) {
   const now = pilotNow();
   return (
     <section className='artist-month month-dashboard'>
-      <p className='eyebrow'>Product rehearsal · fictional accounts and funds</p>
+      <p className='eyebrow'>{copy('Product rehearsal · fictional accounts and funds')}</p>
       <div className='month-columns'>
         <ListeningCredit state={state} />
         <ArtistCollection state={state} open={open} />
@@ -259,7 +277,7 @@ export function MyArtists({ open }: { open: Visit }) {
       ))}
       <DevelopmentSupport state={state} />
       <details>
-        <summary>Rehearsal clock · {date(now)}</summary>
+        <summary>{copy('Rehearsal clock · {date}', { date: date(now) })}</summary>
         <button
           className='secondary-action'
           onClick={() =>
@@ -268,7 +286,7 @@ export function MyArtists({ open }: { open: Visit }) {
             })
           }
         >
-          Advance one day
+          {copy('Advance one day')}
         </button>
         <button
           className='secondary-action'
@@ -280,7 +298,7 @@ export function MyArtists({ open }: { open: Visit }) {
             })
           }
         >
-          Jump to 15 seconds before expiry
+          {copy('Jump to 15 seconds before expiry')}
         </button>
         {status}
       </details>

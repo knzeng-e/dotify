@@ -1,3 +1,6 @@
+import { useRadarCopy } from '../i18n/radar';
+import { useDiscoveryCopy } from '../i18n/discovery';
+import { useConversationCopy } from '../i18n/conversation';
 import { invalidRoomInvitation, roomInvitationCode } from '../features/rooms/roomInvitation';
 import { ArrowRight, Link, Radio, X } from 'lucide-react';
 import { useState } from 'react';
@@ -17,6 +20,7 @@ type RoomsViewProps = {
   onJoinSession: (code: string) => void;
   onStartRoom: () => void;
   ownRoomId?: string;
+  currentRoomId?: string;
   onOpenOwnRoom?: () => void;
 };
 
@@ -30,8 +34,12 @@ export function RoomsView({
   onJoinSession,
   onStartRoom,
   ownRoomId,
+  currentRoomId,
   onOpenOwnRoom
 }: RoomsViewProps) {
+  const t = useRadarCopy();
+  const discoveryCopy = useDiscoveryCopy();
+  const conversation = useConversationCopy();
   const [joinLinkOpen, setJoinLinkOpen] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const isJoining = sessionAction === 'joining';
@@ -40,11 +48,11 @@ export function RoomsView({
       <div className='rooms-welcome'>
         <header className='rooms-intro'>
           <div>
-            <h1 id='rooms-title'>Listening rooms.</h1>
-            <p className='rooms-intro-copy'>Somewhere close. Somewhere across the world. Listen together.</p>
+            <h1 id='rooms-title'>{t('Listening rooms.')}</h1>
+            <p className='rooms-intro-copy'>{t('Somewhere close. Somewhere across the world. Listen together.')}</p>
           </div>
         </header>
-        <section className='room-arrival room-arrival-compact' aria-label='Join or host a room'>
+        <section className='room-arrival room-arrival-compact' aria-label={t('Join or host a room')}>
           <button
             className='secondary-action'
             type='button'
@@ -54,18 +62,18 @@ export function RoomsView({
             }}
             disabled={sessionAction !== 'idle'}
           >
-            <Link size={18} aria-hidden='true' /> Join by link
+            <Link size={18} aria-hidden='true' /> {discoveryCopy('Join by link')}
           </button>
           <button className='secondary-action' type='button' onClick={onStartRoom} disabled={sessionAction !== 'idle'}>
-            <Radio size={18} aria-hidden='true' /> {inRoom ? 'My room' : 'Open a room'}
+            <Radio size={18} aria-hidden='true' /> {inRoom ? t('My room') : discoveryCopy('Open a room')}
           </button>
         </section>
       </div>
       {joinLinkOpen && (
         <Dialog className='discovery-sheet' labelledBy='join-link-title' historyDismiss onClose={() => setJoinLinkOpen(false)}>
           <header className='discovery-sheet-heading'>
-            <h2 id='join-link-title'>An invitation for you.</h2>
-            <button className='icon-button' type='button' aria-label='Close room link' onClick={() => setJoinLinkOpen(false)}>
+            <h2 id='join-link-title'>{t('An invitation for you.')}</h2>
+            <button className='icon-button' type='button' aria-label={t('Close room link')} onClick={() => setJoinLinkOpen(false)}>
               <X size={21} />
             </button>
           </header>
@@ -83,7 +91,7 @@ export function RoomsView({
               onJoinSession(code);
             }}
           >
-            <label htmlFor='room-code-input'>Room code or link</label>
+            <label htmlFor='room-code-input'>{conversation('Room code or link')}</label>
             <input
               id='room-code-input'
               name='room-code'
@@ -93,7 +101,7 @@ export function RoomsView({
                 setInvalid(false);
                 onSetJoinCode(event.target.value);
               }}
-              placeholder='ABC234 or a room link'
+              placeholder={conversation('ABC234 or a room link')}
               aria-invalid={invalid}
               aria-describedby={invalid ? 'room-code-error' : undefined}
               autoComplete='off'
@@ -101,17 +109,24 @@ export function RoomsView({
             />
             {invalid && (
               <p id='room-code-error' role='alert'>
-                {invalidRoomInvitation}
+                {conversation(invalidRoomInvitation)}
               </p>
             )}
             <button className='primary-action discovery-done' type='submit' disabled={sessionAction !== 'idle'}>
-              <ArrowRight size={17} aria-hidden='true' /> {isJoining ? 'Joining…' : 'Join'}
+              <ArrowRight size={17} aria-hidden='true' /> {isJoining ? t('Joining…') : discoveryCopy('Join')}
             </button>
           </form>
         </Dialog>
       )}
       {roomExperienceFlags.nearby && (
-        <RoomRadar discovery={discovery} onJoin={onJoinRoom} joining={isJoining} ownRoomId={ownRoomId} onOpenOwnRoom={onOpenOwnRoom} />
+        <RoomRadar
+          discovery={discovery}
+          onJoin={onJoinRoom}
+          joining={isJoining}
+          ownRoomId={ownRoomId}
+          currentRoomId={currentRoomId}
+          onOpenOwnRoom={onOpenOwnRoom}
+        />
       )}
     </section>
   );

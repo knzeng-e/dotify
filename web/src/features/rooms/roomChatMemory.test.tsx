@@ -68,6 +68,19 @@ describe('Room chat memory', () => {
     expect(updateChatUnread(rolled, [recent], 'guest', false)).toEqual(rolled);
   });
 
+  it('keeps echoed messages on the sender side through reconnect, never by matching names', () => {
+    const memory = new RoomChatMemory();
+    const namesake = { ...parent, senderId: 'different', id: 'another-line' };
+    memory.rememberOutgoing([parent, namesake], host.id);
+    expect(memory.isOutgoing(parent, undefined)).toBe(true);
+    memory.rememberOutgoing([parent, namesake], 'new-socket');
+    expect(memory.isOutgoing(parent, 'new-socket')).toBe(true);
+    expect(memory.isOutgoing(namesake, 'new-socket')).toBe(false);
+    expect(new RoomChatMemory().isOutgoing(parent, 'new-socket')).toBe(false);
+    memory.rememberOutgoing([], 'new-socket');
+    expect(memory.isOutgoing(parent, 'new-socket')).toBe(false);
+  });
+
   it('holds one send through unsubscribe and remount and clears a confirmed reply while away', async () => {
     const memory = beginReply();
     const visit = vi.fn();

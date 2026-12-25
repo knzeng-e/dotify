@@ -1,5 +1,5 @@
 import { useSystemMediaSession } from '../../features/player/useSystemMediaSession';
-import { playbackTrack } from '../../features/player/playbackPresentation';
+import { playbackTrack, withRoomCredit } from '../../features/player/playbackPresentation';
 // Playback provider - wraps the usePlayback hook (media elements + transport
 // state that survives tab changes) and owns the three cross-domain handlers it
 // and PersistentAudio need: open a track (catalog select/open + route to the
@@ -77,7 +77,6 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     remoteAudioRef: session.remoteAudioRef,
     audioSource: catalog.audioSource,
     audioSourceGeneration: catalog.audioSourceGeneration,
-    previewOnly: catalog.selectedTrackId === 'draft-upload',
     audioContinuation: catalog.audioContinuation,
     audioRecovery: catalog.audioRecovery,
     audioStartupAttemptId: catalog.audioStartupAttemptId,
@@ -101,7 +100,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
   useSystemMediaSession(
     playback,
-    playbackTrack(session.mode, catalog.trackInfo, selectedTrack),
+    withRoomCredit(playbackTrack(session.mode, catalog.trackInfo, selectedTrack), session.roomArtist),
     (playback.canUseTransport || catalog.trackSelectionPending || catalog.audioSourcePending) &&
       (session.mode === 'listener' || !catalog.playbackFailure) &&
       (!playerDismissed || Boolean(session.roomId))

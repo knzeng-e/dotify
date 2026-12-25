@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../i18n/studio';
 import { X } from 'lucide-react';
 import { Dialog } from './Dialog';
 import { CoverImage } from './CoverImage';
@@ -16,6 +17,7 @@ export function PreparedReleaseReview({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = useStudioCopy();
   const { manifest } = release;
   const form = preparedReleaseForm(release);
   const details = [
@@ -24,10 +26,10 @@ export function PreparedReleaseReview({
     ['Original release', form.releaseMetadata.releaseDate],
     ['Genres', form.releaseMetadata.genres.join(', ')],
     ['Languages', form.releaseMetadata.languages.join(', ')],
-    ['Credits', form.releaseMetadata.credits.map(c => `${c.name} · ${releaseCreditRoleLabel(c.role)}`).join('; ')],
+    ['Credits', form.releaseMetadata.credits.map(c => `${c.name} · ${t.known(releaseCreditRoleLabel(c.role))}`).join('; ')],
     ['Label', form.releaseMetadata.label],
     ['Recorded in', form.releaseMetadata.productionLocation],
-    ['Explicit content', form.releaseMetadata.explicitContent ? 'Yes' : 'No'],
+    ['Explicit content', form.releaseMetadata.explicitContent ? t('Yes') : t('No')],
     ['ISRC', form.releaseMetadata.isrc],
     ['Copyright', form.releaseMetadata.copyrightNotice],
     ['Master recording', form.releaseMetadata.masterNotice]
@@ -42,50 +44,51 @@ export function PreparedReleaseReview({
       initialFocus='dialog'
     >
       <div className='modal-header'>
-        <p className='modal-eyebrow'>Your prepared release</p>
-        <button className='modal-close' type='button' onClick={onCancel} aria-label='Keep current draft'>
+        <p className='modal-eyebrow'>{t('Your prepared release')}</p>
+        <button className='modal-close' type='button' onClick={onCancel} aria-label={t('Keep current draft')}>
           <X size={18} />
         </button>
       </div>
       <div className='modal-copy'>
-        <h2 id='prepared-release-title'>Restore your release details?</h2>
+        <h2 id='prepared-release-title'>{t('Restore your release details?')}</h2>
         <p id='prepared-release-description'>
-          These are the details saved with your prepared music. Using them replaces the current form and cover. Your audio is reused. You will still review and
-          approve publication separately.
+          {t(
+            'These are the details saved with your prepared music. Using them replaces the current form and cover. Your audio is reused. You will still review and approve publication separately.'
+          )}
         </p>
       </div>
       <div className='prepared-release-heading'>
         {manifest.assets.coverCID ? (
-          <CoverImage src={manifest.assets.coverCID} alt={`Saved cover for ${form.title}`} loading='eager' sizes='96px' />
+          <CoverImage src={manifest.assets.coverCID} alt={t('Saved cover for {title}', { title: form.title })} loading='eager' sizes='96px' />
         ) : (
-          <span>No saved cover</span>
+          <span>{t('No saved cover')}</span>
         )}
         <div>
           <p className='modal-eyebrow'>{form.artistName}</p>
           <h3>{form.title}</h3>
           <p>
-            {releaseKindLabel(form.releaseMetadata.releaseKind)} · {form.durationSeconds ?? '—'} seconds
+            {t.known(releaseKindLabel(form.releaseMetadata.releaseKind))} · {form.durationSeconds ?? '—'} {t('seconds')}
           </p>
         </div>
       </div>
       <section className='prepared-release-story'>
-        <h3>About this track</h3>
+        <h3>{t('About this track')}</h3>
         <p>{form.description}</p>
       </section>
       <dl className='transaction-facts'>
         <div>
-          <dt>Listening access</dt>
-          <dd>{releaseAccessConditionLabel(form.accessMode, form.priceDot, symbol, form.personhoodLevel)}</dd>
+          <dt>{t('Listening access')}</dt>
+          <dd>{t.known(releaseAccessConditionLabel(form.accessMode, form.priceDot, symbol, form.personhoodLevel))}</dd>
         </div>
         {remainingBps > 0 && (
           <div>
-            <dt>Remaining share to artist</dt>
+            <dt>{t('Remaining share to artist')}</dt>
             <dd>{formatRoyaltyPercent(remainingBps)}</dd>
           </div>
         )}
         {manifest.royalties.map((share, index) => (
           <div key={`${index}-${share.recipient}`}>
-            <dt>{share.recipient.toLowerCase() === release.owner.toLowerCase() ? 'Artist share' : 'Rights holder'}</dt>
+            <dt>{share.recipient.toLowerCase() === release.owner.toLowerCase() ? t('Artist share') : t('Rights holder')}</dt>
             <dd>
               {formatRoyaltyPercent(share.bps)} <span className='prepared-release-address'>{share.recipient}</span>
             </dd>
@@ -93,11 +96,11 @@ export function PreparedReleaseReview({
         ))}
       </dl>
       <details>
-        <summary>More release details</summary>
+        <summary>{t('More release details')}</summary>
         <dl className='transaction-facts'>
           {details.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
+            <div key={t.known(label)}>
+              <dt>{t.known(label)}</dt>
               <dd>{value}</dd>
             </div>
           ))}
@@ -105,10 +108,10 @@ export function PreparedReleaseReview({
       </details>
       <div className='modal-actions'>
         <button className='modal-action' type='button' onClick={onCancel}>
-          Keep current draft
+          {t('Keep current draft')}
         </button>
         <button className='modal-action prepared-release-confirm' type='button' onClick={onConfirm}>
-          Use prepared release
+          {t('Use prepared release')}
         </button>
       </div>
     </Dialog>

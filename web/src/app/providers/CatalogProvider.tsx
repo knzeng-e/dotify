@@ -1,11 +1,8 @@
 import { catalogAccessAfterRefresh } from '../../features/catalog/releasePolicy';
 import { usePilot } from '../../features/artist-month/pilot';
 // Catalog provider - wraps the useCatalog hook and publishes it to the tree. The
-// hook keeps its dependency-injection signature untouched; the wiring App.tsx used
-// to do (sourcing wallet identity, UI feedback, navigation, and release-form
-// setters) now happens here, and the two catalog-owned effects (load the on-chain
-// catalog, keep per-track access in sync with the wallet) move in with it. Fail
-// closed: the accessor throws outside the provider.
+// catalog owns listening, including access and track selection. It has no
+// access to Studio's unpublished files, metadata, or upload handles.
 
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { deriveSupportSummary, type SupportSummary } from '../../features/wallet/supportSummary';
@@ -14,7 +11,6 @@ import { deployments } from '../../shared/config/deployments';
 import { useWalletContext } from './WalletProvider';
 import { useUiFeedback } from './UiFeedbackProvider';
 import { useNavigation } from './NavigationProvider';
-import { useReleaseForm } from './ReleaseFormProvider';
 
 type CatalogValue = ReturnType<typeof useCatalog> & { collection: SupportSummary };
 
@@ -24,7 +20,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const { ethRpcUrl, listenerEvmAddress, connectedWallet, getActiveWalletClient } = useWalletContext();
   const { openWalletModal, setTransactionFeedback } = useUiFeedback();
   const { activeView, navigateToView } = useNavigation();
-  const { setTitle, setAccessMode, setPriceDot, setPersonhoodLevel, setArtistName, setDescription } = useReleaseForm();
   const directoryAddress = deployments.directory;
   const pilot = usePilot();
 
@@ -35,15 +30,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     directoryAddress,
     openSupportWalletModal: () => openWalletModal('support'),
     setTransactionFeedback,
-    setTitle,
     activeView,
     navigateToView,
-    getActiveWalletClient,
-    setAccessMode,
-    setPriceDot,
-    setPersonhoodLevel,
-    setArtistName,
-    setDescription
+    getActiveWalletClient
   });
 
   // Load the on-chain catalog when the registry/RPC changes. `catalog` is

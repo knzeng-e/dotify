@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../i18n/studioViews';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, Trash2 } from 'lucide-react';
 import { getAbiItem, isAddress, parseAbi, toFunctionSelector, zeroAddress } from 'viem';
@@ -18,6 +19,7 @@ const selector = toFunctionSelector(getAbiItem({ abi: musicMetadataAbi, name: 'm
 const loupe = parseAbi(['function facetAddress(bytes4) view returns (address)']);
 
 export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track: CatalogTrack; onClose: () => void }) {
+  const t = useStudioCopy();
   // Keep the opening reference as the edit's expected version. A background
   // catalog refresh must not rebase a partially edited draft onto newer data.
   const [track] = useState(initialTrack);
@@ -135,12 +137,12 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       size='wide'
     >
       <div className='modal-header'>
-        <h2 id='edit-release-title'>Edit release details</h2>
-        <button type='button' className='modal-close' aria-label='Close release editor' disabled={busy} onClick={onClose}>
+        <h2 id='edit-release-title'>{t('Edit release details')}</h2>
+        <button type='button' className='modal-close' aria-label={t('Close release editor')} disabled={busy} onClick={onClose}>
           <X size={18} />
         </button>
       </div>
-      <p role='status'>{status}</p>
+      <p role='status'>{t.known(status)}</p>
       <form
         onSubmit={event => {
           event.preventDefault();
@@ -149,17 +151,17 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       >
         <fieldset disabled={!ready || busy}>
           <label>
-            Title
+            {t('Title')}
             <input className='field' value={title} maxLength={200} required onChange={event => setTitle(event.target.value)} />
           </label>
           <label>
-            The story behind this track
+            {t('The story behind this track')}
             <textarea className='field' value={story} maxLength={2000} onChange={event => setStory(event.target.value)} />
           </label>
           {metadata && (
             <>
               <label>
-                Release type
+                {t('Release type')}
                 <select
                   className='field'
                   value={metadata.releaseKind}
@@ -167,7 +169,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 >
                   {RELEASE_KIND_OPTIONS.map(option => (
                     <option key={option.value} value={option.value}>
-                      {option.label}
+                      {t.known(option.label)}
                     </option>
                   ))}
                 </select>
@@ -176,14 +178,14 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 <label key={key}>
                   {
                     {
-                      projectTitle: 'Album / project',
-                      version: 'Version',
-                      releaseDate: 'Original release date (YYYY or YYYY-MM-DD)',
-                      label: 'Label',
-                      productionLocation: 'Recorded / produced in',
+                      projectTitle: t('Album / project'),
+                      version: t('Version'),
+                      releaseDate: t('Original release date (YYYY or YYYY-MM-DD)'),
+                      label: t('Label'),
+                      productionLocation: t('Recorded / produced in'),
                       isrc: 'ISRC',
-                      copyrightNotice: 'Copyright notice',
-                      masterNotice: 'Master recording notice'
+                      copyrightNotice: t('Copyright notice'),
+                      masterNotice: t('Master recording notice')
                     }[key]
                   }
                   <input
@@ -195,7 +197,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 </label>
               ))}
               <label>
-                Genres (comma separated)
+                {t('Genres (comma separated)')}
                 <input
                   className='field'
                   value={metadata.genres.join(', ')}
@@ -204,7 +206,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 />
               </label>
               <label>
-                Languages (comma separated)
+                {t('Languages (comma separated)')}
                 <input
                   className='field'
                   value={metadata.languages.join(', ')}
@@ -213,23 +215,23 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 />
               </label>
               <label className='release-explicit-toggle'>
-                <input type='checkbox' checked={metadata.explicitContent} onChange={event => patch({ explicitContent: event.target.checked })} /> Explicit
-                content
+                <input type='checkbox' checked={metadata.explicitContent} onChange={event => patch({ explicitContent: event.target.checked })} />{' '}
+                {t('Explicit content')}
               </label>
               <div className='release-edit-credits'>
-                <h3>Credits</h3>
+                <h3>{t('Credits')}</h3>
                 {metadata.credits.map((credit, index) => (
                   <div key={index}>
                     <input
                       className='field'
-                      aria-label={`Credit ${index + 1} name`}
+                      aria-label={t('Credit {index} name', { index: index + 1 })}
                       value={credit.name}
                       maxLength={200}
                       onChange={event => patch({ credits: metadata.credits.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)) })}
                     />
                     <select
                       className='field'
-                      aria-label={`Credit ${index + 1} role`}
+                      aria-label={t('Credit {index} role', { index: index + 1 })}
                       value={credit.role}
                       onChange={event =>
                         patch({ credits: metadata.credits.map((item, i) => (i === index ? { ...item, role: event.target.value as typeof item.role } : item)) })
@@ -237,14 +239,14 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                     >
                       {RELEASE_CREDIT_ROLE_OPTIONS.map(role => (
                         <option key={role.value} value={role.value}>
-                          {role.label}
+                          {t.known(role.label)}
                         </option>
                       ))}
                     </select>
                     <button
                       type='button'
                       className='secondary-action compact-action'
-                      aria-label={`Remove credit ${index + 1}`}
+                      aria-label={t('Remove credit {index}', { index: index + 1 })}
                       onClick={() => patch({ credits: metadata.credits.filter((_, i) => i !== index) })}
                     >
                       <Trash2 size={16} />
@@ -257,7 +259,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                   disabled={metadata.credits.length >= 20}
                   onClick={() => patch({ credits: [...metadata.credits, { name: '', role: 'performer' }] })}
                 >
-                  <Plus size={16} /> Add credit
+                  <Plus size={16} /> {t('Add credit')}
                 </button>
               </div>
             </>
@@ -265,7 +267,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
         </fieldset>
         <button className='primary-action' type='submit' disabled={!ready || busy}>
           <Save size={16} />
-          {busy ? 'Saving…' : 'Save corrections'}
+          {busy ? t('Saving…') : t('Save corrections')}
         </button>
       </form>
     </Dialog>

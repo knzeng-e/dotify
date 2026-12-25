@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, FileSignature, Upload } from 'lucide-react';
 import { getAddress } from 'viem';
@@ -26,6 +27,7 @@ export function SupportAgreements({ tracks, history }: AgreementProps) {
 }
 
 function AgreementEditor({ tracks, history }: AgreementProps) {
+  const t = useStudioCopy();
   const wallet = useWalletContext();
   const account = wallet.connectedWallet?.evmAddress;
   const chainId = wallet.expectedChainId;
@@ -45,7 +47,7 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
     };
   }, []);
   const [problem, setProblem] = useState('');
-  const nativeSymbol = chainId ? nativeCurrencyForChain(chainId, wallet.ethRpcUrl).symbol : 'native currency';
+  const nativeSymbol = chainId ? nativeCurrencyForChain(chainId, wallet.ethRpcUrl).symbol : t('native currency');
   const ready = Boolean(account && chainId);
   const owned = tracks.filter(track => track.active !== false && account && track.artistAddress?.toLowerCase() === account.toLowerCase());
   const selected = owned.find(track => track.id === releaseId) ?? owned[0];
@@ -118,28 +120,28 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
     );
   }
   return (
-    <section className='rights-worksheet support-agreements' aria-label='Track support agreements'>
+    <section className='rights-worksheet support-agreements' aria-label={t('Track support agreements')}>
       <div className='rights-worksheet-heading'>
         <FileSignature size={24} aria-hidden='true' />
         <div>
-          <h2>{current && record ? record.title : 'Track support agreements'}</h2>
+          <h2>{current && record ? record.title : t('Track support agreements')}</h2>
           <p>
             {current && record
-              ? record.artist + ' · Revision ' + current.terms.revision + ' · ' + (current.terms.asset === 'native' ? nativeSymbol : 'CASH on Devnet')
-              : 'Agree how to divide voluntary support for a recording. Each party keeps a signed copy.'}
+              ? record.artist + t(' · Revision ') + current.terms.revision + ' · ' + (current.terms.asset === 'native' ? nativeSymbol : t('CASH on Devnet'))
+              : t('Agree how to divide voluntary support for a recording. Each party keeps a signed copy.')}
           </p>
         </div>
       </div>
-      {!current && <p>Reviewing a file looks up the recording and artist account on the network. The signed file stays with the parties.</p>}
-      {!ready && <p>Connect your Dotify account to prepare or review an agreement.</p>}
+      {!current && <p>{t('Reviewing a file looks up the recording and artist account on the network. The signed file stays with the parties.')}</p>}
+      {!ready && <p>{t('Connect your Dotify account to prepare or review an agreement.')}</p>}
       {ready && !current && (
         <>
           {selected && (
             <form className='rights-worksheet-form' onSubmit={prepare}>
               <fieldset disabled={busy}>
-                <legend>Propose a split</legend>
+                <legend>{t('Propose a split')}</legend>
                 <label>
-                  Recording
+                  {t('Recording')}
                   <select className='field' value={selected.id} onChange={event => setReleaseId(event.target.value)}>
                     {owned.map(track => (
                       <option key={track.id} value={track.id}>
@@ -149,14 +151,14 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
                   </select>
                 </label>
                 <label>
-                  Payment asset
+                  {t('Payment asset')}
                   <select className='field' value={asset} onChange={event => setAsset(event.target.value as SupportTerms['asset'])}>
                     <option value='native'>{nativeSymbol}</option>
-                    {chainId === 420420417 && <option value='cash-devnet'>CASH · Devnet trial</option>}
+                    {chainId === 420420417 && <option value='cash-devnet'>{t('CASH · Devnet trial')}</option>}
                   </select>
                 </label>
                 <label>
-                  Collaborator account
+                  {t('Collaborator account')}
                   <input
                     required
                     className='field'
@@ -168,17 +170,17 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
                   />
                 </label>
                 <label>
-                  Collaborator share (%)
+                  {t('Collaborator share (%)')}
                   <input className='field' required inputMode='decimal' value={percent} onChange={event => setPercent(event.target.value)} />
                 </label>
               </fieldset>
               <button type='submit' disabled={busy} className='secondary-action'>
-                Review proposal
+                {t('Review proposal')}
               </button>
             </form>
           )}
           <label className='agreement-import'>
-            <Upload size={18} aria-hidden='true' /> Open a private agreement file
+            <Upload size={18} aria-hidden='true' /> {t('Open a private agreement file')}
             <input
               type='file'
               accept='.json,application/json'
@@ -198,7 +200,7 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
       )}
       {current && record && (
         <>
-          <p>These shares apply to voluntary track tips in solo listening and Rooms. The artist receives any rounding remainder.</p>
+          <p>{t('These shares apply to voluntary track tips in solo listening and Rooms. The artist receives any rounding remainder.')}</p>
           <dl className='agreement-shares'>
             {(
               [
@@ -207,51 +209,51 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
               ] as const
             ).map(([role, address, bps]) => (
               <div key={role}>
-                <dt>{role}</dt>
+                <dt>{t.known(role)}</dt>
                 <dd>
                   <strong>{bps / 100}%</strong>
-                  <span>{current.approvals.some(item => item.account === address) ? 'Signed' : 'Awaiting signature'}</span>
+                  <span>{current.approvals.some(item => item.account === address) ? t('Signed') : t('Awaiting signature')}</span>
                   <code>{shortenAddress(address)}</code>
                 </dd>
               </div>
             ))}
           </dl>
           <details>
-            <summary>Accounts and signing reference</summary>
+            <summary>{t('Accounts and signing reference')}</summary>
             <dl className='agreement-identifiers'>
-              <dt>Artist</dt>
+              <dt>{t('Artist')}</dt>
               <dd>
                 <code>{current.terms.artist}</code>
               </dd>
-              <dt>Collaborator</dt>
+              <dt>{t('Collaborator')}</dt>
               <dd>
                 <code>{current.terms.collaborator}</code>
               </dd>
-              <dt>Network ID</dt>
+              <dt>{t('Network ID')}</dt>
               <dd>{current.terms.chainId}</dd>
-              <dt>Reference shown for signing</dt>
+              <dt>{t('Reference shown for signing')}</dt>
               <dd>
                 <code>{agreementDigest(current.terms)}</code>
               </dd>
             </dl>
             {current.terms.revision > 1 && (
               <p>
-                Previous signed version <code>{current.terms.previous}</code>
+                {t('Previous signed version')} <code>{current.terms.previous}</code>
               </p>
             )}
           </details>
           <p>
             {current.approvals.length === 0
-              ? 'The artist signs first. Save the signed copy and send it directly to the collaborator.'
+              ? t('The artist signs first. Save the signed copy and send it directly to the collaborator.')
               : current.approvals.length === 1
-                ? 'The collaborator can now open this file, sign and return a copy to the artist.'
-                : 'Both parties have signed. Save your copy before closing.'}
+                ? t('The collaborator can now open this file, sign and return a copy to the artist.')
+                : t('Both parties have signed. Save your copy before closing.')}
           </p>
-          <p className='agreement-file-note'>The saved file is unencrypted and includes both accounts and shares. Choose who receives it.</p>
+          <p className='agreement-file-note'>{t('The saved file is unencrypted and includes both accounts and shares. Choose who receives it.')}</p>
           <div className='modal-actions'>
             {canSign && (
               <button className='primary-action' disabled={busy} onClick={() => void run(sign)}>
-                Sign this allocation
+                {t('Sign this allocation')}
               </button>
             )}
             <button
@@ -259,7 +261,7 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
               disabled={busy}
               onClick={() => downloadJson('dotify-track-support-v' + current.terms.revision + '.json', JSON.stringify(current, null, 2))}
             >
-              <Download size={16} /> Save agreement
+              <Download size={16} /> {t('Save agreement')}
             </button>
             <button
               className='text-action'
@@ -270,30 +272,30 @@ function AgreementEditor({ tracks, history }: AgreementProps) {
                 setProblem('');
               }}
             >
-              Close agreement
+              {t('Close agreement')}
             </button>
           </div>
           {current.approvals.length === 2 && current.terms.asset === 'native' && (
             <AgreementSettlement key={agreementDigest(current.terms)} agreement={current} history={history} symbol={nativeSymbol} />
           )}
           {current.approvals.length === 2 && current.terms.asset === 'cash-devnet' && (
-            <p>CASH settlement awaits verification on the installed Host. This signed file records the proposed allocation.</p>
+            <p>{t('CASH settlement awaits verification on the installed Host. This signed file records the proposed allocation.')}</p>
           )}
           {current.approvals.length === 2 && account?.toLowerCase() === current.terms.artist.toLowerCase() && (
             <form className='rights-worksheet-form' onSubmit={event => prepare(event, current)}>
               <label>
-                Revised collaborator share (%)
+                {t('Revised collaborator share (%)')}
                 <input required className='field' inputMode='decimal' value={percent} onChange={event => setPercent(event.target.value)} />
               </label>
               <button className='secondary-action' disabled={busy}>
-                Prepare next revision
+                {t('Prepare next revision')}
               </button>
             </form>
           )}
         </>
       )}
       <p role='status' className='agreement-status'>
-        {busy ? 'Checking agreement…' : problem}
+        {busy ? t('Checking agreement…') : t.known(problem)}
       </p>
     </section>
   );

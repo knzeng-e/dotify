@@ -1,11 +1,17 @@
 import type { RoomActivity, RoomChatMessage } from '../../shared/types';
+import { localizedRoomActivity, useConversationCopy } from '../../i18n/conversation';
 
 export type TimelineEntry = { id: string; ts: number; message?: RoomChatMessage; activity?: RoomActivity; text?: string };
-export function chatTimeline(messages: RoomChatMessage[], events: RoomActivity[], showActivity: boolean): TimelineEntry[] {
+export function chatTimeline(
+  messages: RoomChatMessage[],
+  events: RoomActivity[],
+  showActivity: boolean,
+  t = useConversationCopy.forLanguage('en')
+): TimelineEntry[] {
   const rows: TimelineEntry[] = messages
     .filter(message => showActivity || message.senderId !== 'dotify-confirmed-tip')
     .map(message => ({ id: message.id, ts: message.ts, message }));
-  if (showActivity) rows.push(...events.map(activity => ({ id: activity.id, ts: activity.ts, activity, text: activity.text })));
+  if (showActivity) rows.push(...events.map(activity => ({ id: activity.id, ts: activity.ts, activity, text: localizedRoomActivity(t, activity) })));
   rows.sort((a, b) => a.ts - b.ts);
   const grouped: TimelineEntry[] = [];
   for (const row of rows) {
@@ -23,8 +29,24 @@ export function chatTimeline(messages: RoomChatMessage[], events: RoomActivity[]
   return grouped;
 }
 
-export function typingLabel(names: string[]) {
+export function typingLabel(names: string[], t = useConversationCopy.forLanguage('en')) {
   if (!names.length) return '';
-  if (names.length > 2) return 'Several people are typing…';
-  return `${names.join(' and ')} ${names.length === 1 ? 'is' : 'are'} typing…`;
+  if (names.length > 2) return t('Several people are typing…');
+  return names.length === 1 ? t('{name} is typing…', { name: names[0] }) : t('{first} and {second} are typing…', { first: names[0], second: names[1] });
+}
+
+/** Keep a short run from one speaker together. The next speaker, invitation
+ * event, reply or change of artist identity must always get a fresh heading. */
+export function continuesConversation(previous: RoomChatMessage | undefined, message: RoomChatMessage) {
+  return (
+    !!previous &&
+    !message.replyTo &&
+    message.senderId !== 'dotify-confirmed-tip' &&
+    message.senderId === previous.senderId &&
+    message.senderName === previous.senderName &&
+    message.artist?.name === previous.artist?.name &&
+    message.artist?.runtime === previous.artist?.runtime &&
+    message.artist?.hash === previous.artist?.hash &&
+    message.ts - previous.ts < 120_000
+  );
 }
