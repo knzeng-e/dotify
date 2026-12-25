@@ -8,6 +8,7 @@ import { artist, covers, tracks } from './fixtures/documentation-releases.mjs';
 const output = path.resolve('..', 'docs/images/release-preview');
 
 async function capture(page: Page, name: string) {
+  await page.mouse.move(1, 1);
   await page.evaluate(async () => {
     await document.fonts.ready;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -201,7 +202,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
     const radar = host.getByRole('region', { name: 'Room galaxy', exact: true });
     await expect(radar.getByRole('button', { name: /^Inspect / }), await radar.innerText()).toHaveCount(3, { timeout: 20_000 });
     await expect(radar.locator('.radar-invitations').getByText(/3 listening/)).toBeVisible();
-    await expect(radar.locator('.radar-room-sphere img')).toHaveCount(3);
+    await expect(radar.locator('.radar-room-sphere img[data-cover-loaded=true]:not([data-cover-fallback])')).toHaveCount(3);
     await capture(host, 'rooms-desktop');
     // A seventh browser can see both public invitations without entering either one.
     const visitor = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
@@ -217,6 +218,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await expect(song).toHaveText('Riverlight');
     await expect(listen.getByRole('button', { name: 'Preview room audio' })).toHaveCount(0);
     await expect(listen.locator('.live-mark')).toHaveText('Live');
+    await expect(listen.locator('.lagon-now img[data-cover-loaded=true]:not([data-cover-fallback])')).toBeVisible();
     await capture(listen, 'live-mobile');
     // Alex chooses French while listening. The invitation, recording and
     // conversation must still be the ones that Mina and Alex wrote.
