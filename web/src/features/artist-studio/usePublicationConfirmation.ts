@@ -37,8 +37,8 @@ export function catalogVisibilityFeedback(base: TransactionFeedback, delayed: bo
     tone: 'pending',
     publicationVisibility: delayed ? 'delayed' : 'checking',
     publicationCheck: schedule,
-    title: 'Release approved',
-    message: delayed ? 'Your release is taking longer to appear in the catalog.' : 'Dotify will let you know when your release appears in the catalog.',
+    title: 'Publication approved',
+    message: delayed ? 'Your track is taking longer to appear in the catalog.' : 'Dotify will let you know when your track appears in the catalog.',
     recoveryAction: { label: 'Check visibility', run: check, disabled: schedule.next === 'reading' },
     steps: buildReleasePublicationRoadmap('catalog', base.txHash)
   };
@@ -98,7 +98,7 @@ export function usePublicationConfirmation({
         next.delete(scope);
         return next;
       });
-      latest.current.setStatus('Release published');
+      latest.current.setStatus('Track published');
       // Finalize the reviewed draft even while a different dialog owns
       // attention. Only navigation and presentation depend on the dialog.
       const canNavigate = !latest.current.activeFeedback || latest.current.activeFeedback.operationId === item.feedback.operationId;
@@ -110,8 +110,8 @@ export function usePublicationConfirmation({
           : {
               ...item.feedback,
               tone: 'success',
-              title: 'Release published',
-              message: 'Your release is now visible in Dotify.',
+              title: 'Track published',
+              message: 'Your track is now visible in Dotify.',
               publicationVisibility: undefined,
               publicationCheck: undefined,
               recoveryAction: undefined,
@@ -173,7 +173,7 @@ export function usePublicationConfirmation({
       progress.dueAt = delay === null ? null : Date.now() + delay;
       show(progress.dueAt ?? 'paused');
       latest.current.setStatus(
-        delay === null ? 'Release approved. Check visibility to resume updates.' : 'Release approved. Dotify is checking the catalog automatically.'
+        delay === null ? 'Publication approved. Check visibility to resume updates.' : 'Publication approved. Dotify is checking the catalog automatically.'
       );
       if (delay !== null && !document.hidden) timer = setTimeout(check, delay);
     }
@@ -215,7 +215,7 @@ export function usePublicationConfirmation({
         feedback: { ...item.feedback, operationKind: 'publication', operationId: item.feedback.operationId ?? `publication:${item.runtime}:${item.hash}` }
       };
       setApprovals(previous => (previous.has(scope) ? previous : new Map(previous).set(scope, approval)));
-      setStatus('Release approved. Dotify is checking the catalog automatically.');
+      setStatus('Publication approved. Dotify is checking the catalog automatically.');
     }
   };
 }

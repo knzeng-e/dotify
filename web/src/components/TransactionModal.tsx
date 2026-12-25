@@ -79,7 +79,7 @@ export function TransactionModal() {
           </span>
         ) : (
           <span>
-            {t(isReleaseUpdate ? 'View release update status: {title}' : isPublication ? 'View publication status: {title}' : 'View payment status: {title}', {
+            {t(isReleaseUpdate ? 'View track update status: {title}' : isPublication ? 'View publication status: {title}' : 'View payment status: {title}', {
               title: t.known(feedback.title)
             })}
           </span>
@@ -101,7 +101,7 @@ export function TransactionModal() {
         <div className='modal-icon' data-tone={catalogPending ? 'success' : feedback.tone}>
           <Icon size={20} className={feedback.tone === 'pending' && !catalogPending ? 'spin' : undefined} />
         </div>
-        {catalogPending && <p className='modal-eyebrow'>{t('Approval confirmed')}</p>}
+        {catalogPending && <p className='modal-eyebrow'>{t('Final step')}</p>}
         {dismissible && (
           <button className='modal-close' type='button' onClick={onClose} aria-label={t('Close transaction feedback')}>
             <X size={16} />
@@ -119,7 +119,7 @@ export function TransactionModal() {
           <p>
             {isPublication
               ? canCheckPreparation
-                ? t('Your draft is saved. Return to check preparation before approving the release.')
+                ? t('Your draft is saved. Return to check preparation before approving publication.')
                 : catalogPending
                   ? schedule && schedule.next === 'paused'
                     ? t('Choose Check visibility to resume automatic checks. Your approval stays valid.')

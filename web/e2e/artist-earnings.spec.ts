@@ -135,7 +135,7 @@ test('overview loads real event-shaped earnings, refreshes automatically, and pr
   await expect(summary).toContainText('Update delayed');
   await expect(summary).toContainText('8.4 PAS');
   await page.getByRole('tab', { name: 'Earnings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'By release' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'By track' })).toBeVisible();
   await expect(page.locator('.earnings-release-row').first()).toContainText('2 payments');
 });
 
@@ -149,9 +149,9 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   await expect(summary.locator('[data-metric=generated]')).not.toContainText('0 PAS');
   await expect(page.locator('.earnings-release-amount')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Recent receipts' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Releases', exact: true }).click();
+  await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('tab', { name: /Street scriptures/i }).click();
-  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this release are unavailable.');
+  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this track are unavailable.');
   await expect(page.locator('.release-earnings-totals')).toHaveCount(0);
   control.failed = false;
   await page.getByRole('button', { name: 'Refresh earnings', exact: true }).click();
@@ -283,7 +283,7 @@ test('a collaborator without a runtime can create an artist profile without losi
   await createProfile.click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Start your first release' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish a track' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('1.764 PAS');
 });
 
@@ -293,7 +293,7 @@ for (const width of [320, 390, 430, 1440]) {
     await openStudio(page);
     await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('4.2 PAS');
     if (width <= 430) expect((await page.locator('.studio-id h1').boundingBox())!.width).toBeGreaterThan(140);
-    for (const tab of ['Overview', 'Releases', 'Earnings', 'Rights & support']) {
+    for (const tab of ['Overview', 'Tracks', 'Earnings', 'Rights & support']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       if (tab === 'Earnings') await addContributionSources(page);
       await expect(page.locator('.studio-portrait img')).toHaveAttribute('data-cover-loaded', 'true');
@@ -305,9 +305,9 @@ for (const width of [320, 390, 430, 1440]) {
         await page.screenshot({ path: info.outputPath(`studio-contributions-${width}.png`), fullPage: true, animations: 'disabled' });
       }
     }
-    await page.getByRole('tab', { name: 'Releases', exact: true }).click();
-    await page.getByRole('searchbox', { name: 'Search releases' }).fill('cerveau');
-    await expect(page.getByRole('tablist', { name: 'Published releases' }).getByRole('tab')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search tracks' }).fill('cerveau');
+    await expect(page.getByRole('tablist', { name: 'Published tracks' }).getByRole('tab')).toHaveCount(1);
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
     await page.screenshot({ path: info.outputPath(`studio-enlarged-${width}.png`), fullPage: true, animations: 'disabled' });
     const overflow = await page.locator('*').evaluateAll(elements =>

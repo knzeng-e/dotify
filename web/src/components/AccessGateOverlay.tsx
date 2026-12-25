@@ -84,7 +84,7 @@ export function AccessGateOverlay({
       </div>
       <div className='access-gate-copy'>
         <p className='access-gate-message' id='access-gate-message'>
-          {unconfirmed ? t('The price and currency for this release are not confirmed.') : message}
+          {unconfirmed ? t('The price and currency for this track are not confirmed.') : message}
         </p>
         <p className='access-gate-hint'>{unconfirmed ? t('You can check again without sending a payment.') : t.known(gate.hint)}</p>
       </div>

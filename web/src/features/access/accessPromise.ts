@@ -58,11 +58,11 @@ export function buildClassicAccessReceipt(track: CatalogTrack, nativePaymentAsse
       },
       {
         label: 'Access after changes',
-        value: 'Your paid access stays valid through access-setting changes while this release is active'
+        value: 'Your paid access stays valid through access-setting changes while this track is active'
       },
       {
         label: 'Availability',
-        value: 'The access record has no fixed expiry, but the artist may later withdraw the release'
+        value: 'The access record has no fixed expiry, but the artist may later withdraw the track'
       }
     ],
     recipients,
@@ -80,7 +80,7 @@ export function buildClassicSupportFacts(
     receipt.recipients.map(row => `${row.label}: ${row.value}${row.account ? ` to ${row.account}` : ''}`).join('; ') || 'Artist’s published recipient list';
   const accessValue =
     status === 'confirmed'
-      ? 'Listening access is verified for this account while the release remains active, including after access-setting changes.'
+      ? 'Listening access is verified for this account while the track remains active, including after access-setting changes.'
       : status === 'included-unverified'
         ? 'Protected audio stays closed until the access check passes.'
         : 'Full listening opens only after the access check passes.';
@@ -117,8 +117,8 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
   if (track.active === false) {
     return {
       track,
-      title: 'Release unavailable',
-      message: `"${track.title}" is currently unavailable. A previous access payment does not guarantee that a release remains online forever.`,
+      title: 'Track unavailable',
+      message: `"${track.title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.`,
       hint: 'No payment will be sent. If the artist brings it back, Dotify can check your access again.',
       actionType: 'none'
     };
@@ -138,7 +138,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
     return {
       track,
       title: 'Artist subscription',
-      message: 'This release is included in the artist’s monthly selection. Previous buyers keep access while the release is available.',
+      message: 'This track is included in the artist’s monthly selection. Previous buyers keep access while the track is available.',
       hint: 'New subscriptions are in rehearsal only. No payment will be sent.',
       actionType: connected ? 'none' : 'signin'
     };
@@ -167,7 +167,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
     return {
       track,
       title: 'Verification needed',
-      message: `"${track.title}" is free for verified humans while the release remains active.`,
+      message: `"${track.title}" is free for verified humans while the track remains active.`,
       hint: 'Previous buyers can use the account they paid with. No new payment is required.',
       actionType: 'personhood'
     };
@@ -190,7 +190,7 @@ export function buildClassicAccessVerifiedFeedback(
   return {
     tone: 'success',
     title: 'Access verified',
-    message: `Payment confirmed. Full listening for "${track.title}" is available to this account while the release remains available. Your paid access is kept when access settings change.`,
+    message: `Payment confirmed. Full listening for "${track.title}" is available to this account while the track remains available. Your paid access is kept when access settings change.`,
     txHash,
     facts: buildClassicSupportFacts(track, nativePaymentAsset, 'confirmed')
   };

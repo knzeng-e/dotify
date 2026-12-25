@@ -13,7 +13,7 @@ export function StudioRehearsal() {
       <section className='artist-month'>
         <p className='eyebrow'>{t('Studio · rehearsal only')}</p>
         <h3>{t('Choose how people listen')}</h3>
-        <p>{t('These fictional releases are only visible in your rehearsal. No files are uploaded or payments requested.')}</p>
+        <p>{t('These fictional tracks are only visible in your rehearsal. No files are uploaded or payments requested.')}</p>
         {state.offers.map(o => (
           <Studio key={o.artist} offer={o} state={state} />
         ))}
@@ -44,7 +44,7 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
               });
             }}
           />{' '}
-          {t('List my releases in the Libreville scene')}
+          {t('List my tracks in the Libreville scene')}
         </span>
       </label>
       <p>{t('All authorized listeners may host a live room. Guests need their own access for solo replay.')}</p>
@@ -68,7 +68,9 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
         </button>
       </div>
       <p>
-        {t('For a monthly release you can also set a separate purchase price. A buyer keeps access after their month ends, while the release stays active.')}
+        {t(
+          'For a track included in a subscription you can also set a separate purchase price. Buyers keep access after their month ends while the track stays active.'
+        )}
       </p>
       <p>{t('Monthly agreement · 75% recording / 25% composition. No platform fee.')}</p>
       {offer.releases.map(r => (
@@ -172,7 +174,7 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
           }, t('Available in the rehearsal catalog.'))
         }
       >
-        {release.active ? t('Save terms') : t('Publish demo release')}
+        {release.active ? t('Save terms') : t('Publish demo track')}
       </button>
       {release.active && (
         <button className='secondary-action' aria-haspopup='dialog' onClick={() => setWithdrawing(true)}>
@@ -184,7 +186,7 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
           <h3 id='withdraw-title'>
             {t('Withdraw')} {release.title}?
           </h3>
-          <p>{t('Listeners will lose access to this rehearsal release, including in rooms and paid selections.')}</p>
+          <p>{t('Listeners will lose access to this rehearsal track, including in rooms and paid selections.')}</p>
           <button className='secondary-action' onClick={() => setWithdrawing(false)}>
             {t('Cancel')}
           </button>
@@ -194,7 +196,7 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
               if (
                 run(
                   (s, now) => publish(s.book, s.offers.find(item => item.artist === offer.artist)!, { ...release, active: false }, now),
-                  t('Release unavailable.')
+                  t('Track unavailable.')
                 )
               )
                 setWithdrawing(false);

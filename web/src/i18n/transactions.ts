@@ -67,11 +67,11 @@ const useTransactionCopy = createCopy({
     'Ce navigateur a conservé la référence de ton paiement. Reconnecte le compte d’origine et vérifie ton accès avant de payer à nouveau.',
   'Reconnect the account used for this payment before checking its access.': 'Reconnecte le compte utilisé pour ce paiement pour vérifier ton accès.',
   'Review listening access': 'Vérifier les conditions d’écoute',
-  'The current price or access settings could not be confirmed. Reopen this release to check the latest terms. No payment was sent.':
-    'Le prix ou les conditions d’accès restent à confirmer. Rouvre cette sortie pour vérifier les conditions actuelles. Aucun paiement n’a été envoyé.',
+  'The current price or access settings could not be confirmed. Reopen this track to check the latest terms. No payment was sent.':
+    'Le prix ou les conditions d’accès restent à confirmer. Rouvre la fiche pour vérifier les conditions actuelles. Aucun paiement n’a été envoyé.',
   'Access verified': 'Accès confirmé',
-  'Payment confirmed. Full listening for "{title}" is available to this account while the release remains available. Your paid access is kept when access settings change.':
-    'Paiement confirmé. Ce compte peut écouter « {title} » en entier tant que la sortie reste disponible, même si les conditions d’accès changent.',
+  'Payment confirmed. Full listening for "{title}" is available to this account while the track remains available. Your paid access is kept when access settings change.':
+    'Paiement confirmé. Ce compte peut écouter « {title} » en entier tant que le titre reste disponible, même si les conditions d’accès changent.',
   'Listening access available': 'Accès à l’écoute',
   'This account can already listen. No payment was sent.': 'Ce compte a déjà accès au titre. Aucun paiement n’a été envoyé.',
   'Payment recorded, audio unavailable': 'Paiement enregistré, son indisponible',
@@ -88,8 +88,8 @@ const useTransactionCopy = createCopy({
   'Listening is not available yet.': 'L’écoute reste indisponible pour le moment.',
   'Try payment again': 'Réessayer le paiement',
   'Check access again': 'Vérifier à nouveau l’accès',
-  'Your access payment is recorded. Listening is currently unavailable for this release. No new payment was sent.':
-    'Ton paiement est enregistré. Cette sortie est indisponible pour le moment. Aucun nouveau paiement n’a été envoyé.',
+  'Your access payment is recorded. Listening is currently unavailable for this track. No new payment was sent.':
+    'Ton paiement est enregistré. Ce titre est indisponible pour le moment. Aucun nouveau paiement n’a été envoyé.',
   'Your available balance is {balance}. This payment needs at least {total}, plus the network fee. Add funds to the paying account. No payment was sent.':
     'Ton solde disponible est de {balance}. Il faut au moins {total} plus les frais de réseau. Alimente le compte utilisé. Aucun paiement n’a été envoyé.',
   'Your available balance is {balance}. This payment needs at least {total} including the estimated network fee. Add funds to the paying account. No payment was sent.':
@@ -133,8 +133,8 @@ const useTransactionCopy = createCopy({
   Settlement: 'Versement',
   'Confirmation fee': 'Frais de confirmation',
   'Shown before you approve.': 'Affichés avant ta confirmation.',
-  'Listening access is verified for this account while the release remains active, including after access-setting changes.':
-    'Ce compte peut écouter la sortie tant qu’elle reste disponible, même si les conditions d’accès changent.',
+  'Listening access is verified for this account while the track remains active, including after access-setting changes.':
+    'Ce compte peut écouter le titre tant qu’il reste disponible, même si les conditions d’accès changent.',
   'Protected audio stays closed until the access check passes.': 'Le son protégé reste indisponible tant que l’accès n’est pas confirmé.',
   'Full listening opens only after the access check passes.': 'Tu pourras écouter le titre en entier après vérification de ton accès.',
   'Payment was accepted; each share is settled now or available for its recipient to claim.':
@@ -188,7 +188,7 @@ function paymentMessage(t: TransactionCopy, feedback: TransactionFeedback) {
   const en = useTransactionCopy.forLanguage('en');
   const review = 'Review {amount} for “{title}” in the confirmation request.';
   const accepted =
-    'Payment confirmed. Full listening for "{title}" is available to this account while the release remains available. Your paid access is kept when access settings change.';
+    'Payment confirmed. Full listening for "{title}" is available to this account while the track remains available. Your paid access is kept when access settings change.';
   if (title && amount && en(review, { title, amount }) === message) return t(review, { title, amount });
   if (title && en(accepted, { title }) === message) return t(accepted, { title });
   const required =

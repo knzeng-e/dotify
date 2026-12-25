@@ -12,7 +12,7 @@ export class AudioPreparationError extends Error {
 }
 // A pending job or unconfirmed upload is resumable work, not a failed release.
 export class AudioPreparationPending extends Error {
-  constructor(message = 'Your music is still being prepared. You can return and check preparation without starting a new release.') {
+  constructor(message = 'Your music is still being prepared. You can come back here to check on it.') {
     super(message);
     this.name = 'AudioPreparationPending';
   }
@@ -128,7 +128,7 @@ export async function waitForAudioPreparation(input: {
         needsAdmission && canRetry
           ? 'Your prepared audio needs a fresh capacity check. Try publishing again to resume the same draft.'
           : needsAdmission
-            ? 'New release publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.'
+            ? 'Publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.'
             : !canRetry
               ? 'This preparation has reached its retry limit. Your draft is safe. Please contact the Dotify operator to recover it.'
               : job.failure?.stage === 'storage' && job.failure.storageStatus === 403
@@ -158,9 +158,7 @@ export async function waitForAudioPreparation(input: {
     }
     if (failure) {
       if (failure instanceof Error && ['TimeoutError', 'AbortError', 'TypeError'].includes(failure.name))
-        throw new AudioPreparationPending(
-          'Preparation could not be checked over this connection. Your saved job can be checked again without starting a new release.'
-        );
+        throw new AudioPreparationPending('Preparation could not be checked over this connection. You can try again with this draft.');
       throw failure;
     }
   }

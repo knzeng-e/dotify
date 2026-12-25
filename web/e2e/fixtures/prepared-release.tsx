@@ -34,7 +34,7 @@ function Harness() {
       tone: 'error',
       title: 'Publication needs attention',
       message: 'Review the saved title, description and cover.',
-      recoveryAction: { label: 'Review prepared release', run: () => staleReview.current(release) }
+      recoveryAction: { label: 'Review prepared track', run: () => staleReview.current(release) }
     });
   }
   return (

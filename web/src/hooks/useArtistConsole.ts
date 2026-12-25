@@ -90,7 +90,7 @@ const productHostConfig = resolveProductHostConfig(import.meta.env);
 const runtimeBootstrapSteps = [
   {
     label: 'Claim your artist space',
-    detail: 'Create the home where your music and release choices will live.'
+    detail: 'Create a home for your music and choose how to share it.'
   },
   {
     label: 'Make the space findable',
@@ -113,12 +113,12 @@ const runtimeBootstrapSteps = [
     detail: 'Enable free, paid, and human-free access choices for each track.'
   },
   {
-    label: 'Care for your release details',
-    detail: 'Keep the ability to correct titles, stories, and artwork without replacing a release.'
+    label: 'Keep your tracks up to date',
+    detail: 'Correct titles, stories, and artwork without publishing the music again.'
   },
   {
     label: 'Own the artist space',
-    detail: 'Make your artist account responsible for the whole space and its releases.'
+    detail: 'Make your artist account responsible for the whole space and its tracks.'
   }
 ] as const;
 
@@ -174,7 +174,7 @@ function resolveRoyaltySplits(primaryRecipient: `0x${string}`, primaryBps: numbe
     shares.push(bps);
   }
 
-  if (recipients.length > 16) throw new Error('A release can share payments with up to 16 recipients, including the artist.');
+  if (recipients.length > 16) throw new Error('Payments for a track can be shared by up to 16 recipients, including the artist.');
   const totalBps = shares.reduce((total, bps) => total + bps, 0);
   if (totalBps <= 0) {
     throw new Error('Royalty split must reserve at least 0.01%.');
@@ -196,7 +196,7 @@ export function resolveReleaseRoyaltySplits(
 
 function preparedAudioRuntimeMismatchMessage(uploadRuntime: `0x${string}`, publicationRuntime: `0x${string}`): string {
   return studioText(
-    'The prepared audio upload was encrypted for {original}, but this release is being published to {target}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.',
+    'The prepared audio upload was encrypted for {original}, but this track is being published to {target}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.',
     { original: shorten(uploadRuntime, 10), target: shorten(publicationRuntime, 10) }
   );
 }
@@ -413,7 +413,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
   async function getUploadIdentity(): Promise<BackendUploadIdentity | undefined> {
     if (!isBackendConfigured()) return undefined;
-    if (!connectedWallet) throw new Error('Connect your artist account before uploading release assets.');
+    if (!connectedWallet) throw new Error('Connect your artist account before uploading track assets.');
     const chainId = currentChainId ?? connectedWallet.chainId ?? (await resolveEvmChain(ethRpcUrl)).id;
     if (!preparation.ready()) return undefined;
     if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner };
@@ -555,7 +555,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         markArtistPublishRuntimeCreated();
         setArtistRuntimeAddress(E2E_ARTIST_RUNTIME);
         setArtistRegistrationStatus('Artist space ready');
-        setRightsStatus('Artist space ready. Add music to publish your first release.');
+        setRightsStatus('Artist space ready. Add music to publish your first track.');
         showSetup({
           tone: 'success',
           title: 'Artist registered',
@@ -702,7 +702,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         throw new Error('Your artist space was not available after confirmation');
       }
 
-      setRightsStatus('Artist space ready. Add music to publish your first release.');
+      setRightsStatus('Artist space ready. Add music to publish your first track.');
       showSetup({
         tone: 'success',
         title: 'Artist registered',
@@ -782,7 +782,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         const isCurrent = () => artistIdentity.isCurrent() && royaltyAttemptRef.current === attempt;
         setIsRefreshingRoyalties(true);
         if (!royaltyUpdatedAt) setRoyaltyHistoryState('loading');
-        if (earnings && (showBusy || !royaltyUpdatedAt)) setRoyaltyStatus('Checking release earnings...');
+        if (earnings && (showBusy || !royaltyUpdatedAt)) setRoyaltyStatus('Checking track earnings...');
 
         try {
           const candidates = getKnownRoyaltyRuntimeCandidates();
@@ -794,7 +794,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             setRoyaltyRuntimeSummaries([]);
             setRoyaltyHistoryState('ready');
             setRoyaltyUpdatedAt(Date.now());
-            setRoyaltyStatus('No release earnings recorded for this account.');
+            setRoyaltyStatus('No track earnings recorded for this account.');
             return;
           }
 
@@ -887,7 +887,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             );
           } else {
             setRoyaltyStatus(
-              payments.length > 0 || claimableWei > 0n ? 'Release payments checked against on-chain records.' : 'No access payments recorded yet.'
+              payments.length > 0 || claimableWei > 0n ? 'Track payments checked against on-chain records.' : 'No access payments recorded yet.'
             );
           }
         } catch (royaltyError) {
@@ -954,7 +954,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     setTransactionFeedback({
       tone: 'error',
       title: 'Subscription rehearsal only',
-      message: 'Monthly releases need verified payments and access. No change was submitted.'
+      message: 'Subscription tracks need verified payments and access. No change was submitted.'
     });
     return true;
   }
@@ -974,7 +974,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         operationKind: 'publication',
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before publishing a release.'
+        message: 'Connect your artist account before publishing a track.'
       });
       return;
     }
@@ -1000,7 +1000,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setTransactionFeedback({
         operationKind: 'publication',
         tone: 'error',
-        title: 'Complete your release details',
+        title: 'Complete your track details',
         message: studioText('{reason} Open Details to make the change. Your music and cover stay saved.', { reason: studioLabel(detailsError) })
       });
       return;
@@ -1045,7 +1045,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     setPublicationFeedback(
       {
         tone: 'pending',
-        title: 'Preparing your release',
+        title: 'Preparing your track',
         message: 'Dotify is checking your music and the choices you reviewed. Nothing is published yet.',
         technicalFacts: releasePublicationTechnicalFacts(),
         steps: buildReleasePublicationRoadmap(publicationStage)
@@ -1073,7 +1073,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           setPublicationFeedback({
             tone: 'error',
             title: 'Artist space required',
-            message: 'Create your artist space first, then return to publish this release.',
+            message: 'Create your artist space first, then return to publish this track.',
             technicalFacts: releasePublicationTechnicalFacts(null)
           });
           setRightsStatus('Create your artist space before publishing');
@@ -1102,7 +1102,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           steps: buildReleasePublicationRoadmap('assets')
         });
       };
-      showAssetProgress('Preparing your music', 'Dotify is preparing and protecting the audio for this release.');
+      showAssetProgress('Preparing your music', 'Dotify is preparing and protecting the audio for this track.');
       // Raw audio bytes feed the protected (server-encrypted) upload. Access
       // model v2: everything is encrypted at rest, no preview asset exists - the
       // access mode alone decides who gets the key.
@@ -1137,14 +1137,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             onBeforeRetry: () =>
               showAssetProgress(
                 'Refreshing protected audio',
-                'The prepared audio belongs to another artist space. Dotify is preparing it again for this release.'
+                'The prepared audio belongs to another artist space. Dotify is preparing it again for this track.'
               ),
             mismatchMessage: preparedAudioRuntimeMismatchMessage
           });
           // A delayed audio update must leave the cover status in place.
           audioResolved = true;
           if (serial && coverFile && protectedAudioUploadToRef(audio)) {
-            showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this release.');
+            showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this track.');
           }
           return audio;
         },
@@ -1176,12 +1176,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
       const manifest = createRightsManifest(fileHash, royaltyRecipients, royaltyShares, resolvedAudioCID, resolvedCoverCID, resolvedAudioRef);
 
-      setRightsStatus('Saving release details…');
+      setRightsStatus('Saving track details…');
       publicationStage = 'manifest';
       setPublicationFeedback({
         tone: 'pending',
-        title: 'Saving release details',
-        message: 'Dotify is saving the listening and support choices attached to this release.',
+        title: 'Saving track details',
+        message: 'Dotify is saving the listening and support choices attached to this track.',
         technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
@@ -1261,7 +1261,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             operationId,
             operationKind: 'publication',
             tone: 'pending',
-            title: 'Making your release visible',
+            title: 'Adding your track to the catalog',
             message: '',
             technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
             steps: buildReleasePublicationRoadmap('catalog', E2E_ARTIST_RELEASE_TX_HASH),
@@ -1275,8 +1275,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         setRightsStatus('Rights staged');
         setPublicationFeedback({
           tone: 'success',
-          title: 'Release prepared',
-          message: 'The release draft is ready, but the publishing service must be configured before it can become visible.',
+          title: 'Track ready',
+          message: 'The track draft is ready, but the publishing service must be configured before it can become visible.',
           technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
           steps: buildReleasePublicationRoadmap(publicationStage)
         });
@@ -1310,7 +1310,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         setPublicationFeedback({
           tone: 'error',
           title: 'Artist space missing',
-          message: 'Create your artist space before publishing a release.',
+          message: 'Create your artist space before publishing a track.',
           technicalFacts: releasePublicationTechnicalFacts(null),
           steps: buildReleasePublicationRoadmap(publicationStage)
         });
@@ -1327,7 +1327,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setPublicationFeedback({
         tone: 'pending',
         title: 'Approve publication',
-        message: 'Review the publication in your account. Dotify will only call the release published after it appears in the catalog.',
+        message: 'Review the publication in your account. Dotify will confirm it once the track appears in the catalog.',
         technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
@@ -1371,7 +1371,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           operationId,
           operationKind: 'publication',
           tone: 'pending',
-          title: 'Making your release visible',
+          title: 'Adding your track to the catalog',
           message: '',
           txHash,
           proofKind: runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction',
@@ -1434,7 +1434,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
               }
             }
           : registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
-            ? { recoveryAction: { label: 'Review prepared release', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
+            ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
             : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
               ? {
                   recoveryAction: {
@@ -1460,7 +1460,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                             setPublicationFeedback({
                               tone: 'success',
                               title: 'Ready to try again',
-                              message: 'Your release draft is unchanged. Publish again to prepare your music.'
+                              message: 'Your track draft is unchanged. Publish again to prepare your music.'
                             });
                           })
                           .catch((error: unknown) =>
@@ -1505,15 +1505,15 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setTransactionFeedback({
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before updating this release.'
+        message: 'Connect your artist account before updating this track.'
       });
       return;
     }
     if (track.active === false) {
       setTransactionFeedback({
         tone: 'error',
-        title: 'Release inactive',
-        message: 'Reactivate this release before changing its access policy.'
+        title: 'Track inactive',
+        message: 'Reactivate this track before changing its access policy.'
       });
       return;
     }
@@ -1528,7 +1528,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setTransactionFeedback({
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before updating this release.'
+        message: 'Connect your artist account before updating this track.'
       });
       return;
     }

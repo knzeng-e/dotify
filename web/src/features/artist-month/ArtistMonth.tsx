@@ -19,7 +19,7 @@ export function TrackOffer({ track }: { track: CatalogTrack }) {
   const state = usePilot();
   const offer = state?.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
   const release = offer?.releases.find(r => r.id === track.hash && r.active);
-  if (!state || !offer || !release) return <p role='status'>{copy('This release is unavailable.')}</p>;
+  if (!state || !offer || !release) return <p role='status'>{copy('This track is unavailable.')}</p>;
   return <ArtistOffer state={state} offer={offer} track={release} />;
 }
 
@@ -177,7 +177,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                       <strong>{r.title}</strong>
                       <p>
                         {purchased
-                          ? copy('Purchased · yours while the release is available')
+                          ? copy('Purchased · yours while the track is available')
                           : proof
                             ? allowed
                               ? book.level >= r.level

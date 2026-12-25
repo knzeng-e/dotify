@@ -146,7 +146,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
           args: [track.hash as Hash]
         });
         if (!record.active || (track.artistAddress && record.artist.toLowerCase() !== track.artistAddress.toLowerCase()))
-          throw new Error('The receiving artist changed. Refresh the release.');
+          throw new Error('The receiving artist changed. Refresh the track.');
         if (kind === 'gift') {
           const owner = await reader.client.readContract({
             address: runtime,

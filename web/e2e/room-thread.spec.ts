@@ -114,7 +114,7 @@ for (const change of [false, true]) {
       const access = guest.locator('.release-access-summary');
       await expect(access).toContainText(change ? '0.5 PAS' : 'Listening terms not confirmed');
       if (!change) await expect(access).not.toContainText('0.5');
-      await button(guest, 'Close release details').click();
+      await button(guest, 'Close track details').click();
       // Enough history for closing the message actions to shrink a
       // scrolled log just before showing the reply and keyboard.
       await send(host, 'The train is leaving.');

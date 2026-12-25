@@ -102,7 +102,7 @@ export function parseReleaseEditorialMetadata(value: unknown): ReleaseEditorialM
 }
 
 export function releaseKindLabel(kind: ReleaseKind): string {
-  return RELEASE_KIND_OPTIONS.find(option => option.value === kind)?.label ?? 'Release';
+  return RELEASE_KIND_OPTIONS.find(option => option.value === kind)?.label ?? 'Track';
 }
 
 export function releaseCreditRoleLabel(role: ReleaseCreditRole): string {

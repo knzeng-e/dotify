@@ -51,10 +51,10 @@ export const usePlayerCopy = createCopy({
   offline: 'hors ligne',
   'Audio interrupted': 'Son interrompu',
   'Connecting audio': 'Connexion audio',
-  'This track matches more than one release. Tips stay unavailable until the host refreshes it.':
-    'Plusieurs sorties correspondent à ce titre. Les pourboires reviendront après actualisation par l’hôte.',
-  'This track matches more than one release. Tips stay unavailable until the catalog is refreshed.':
-    'Plusieurs sorties correspondent à ce titre. Les pourboires reviendront après actualisation du catalogue.',
+  'This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.':
+    'Plusieurs fiches correspondent à ce morceau. Les pourboires sont suspendus en attendant que l’hôte actualise le titre.',
+  'This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.':
+    'Plusieurs fiches correspondent à ce morceau. Les pourboires sont suspendus en attendant l’actualisation du catalogue.',
   'Large QR code for room {room}': 'QR code agrandi de la salle {room}',
   '{count} here': '{count} ici',
   'with {name}': 'avec {name}',
@@ -117,8 +117,8 @@ export const usePlayerCopy = createCopy({
   'Verifying this track for room tips...': 'Vérification du titre pour les pourboires…',
   'The host needs to refresh this track before a tip can be routed safely.': 'L’hôte doit actualiser le titre pour que le pourboire arrive à bon port.',
   'Checking the complete catalog before this track can receive tips.': 'Vérification du catalogue avant d’ouvrir les pourboires.',
-  'This playback does not match the verified release. Tips stay unavailable.':
-    'Le titre en cours ne correspond pas à la sortie vérifiée. Les pourboires sont suspendus.',
+  'This playback does not match the verified track. Tips stay unavailable.':
+    'Le morceau en cours ne correspond pas au titre vérifié. Les pourboires sont suspendus.',
   'This track has no verified contribution route.': 'Aucun destinataire vérifié pour ce titre.',
   'Waiting for the host’s track': 'En attendant le titre de l’hôte',
   'Listening terms not confirmed': 'Conditions d’écoute à confirmer',
@@ -127,12 +127,12 @@ export const usePlayerCopy = createCopy({
   'Ready to listen': 'Prêt à écouter',
   'Listening with the host': 'En écoute avec l’hôte',
   'Waiting for the host': 'En attente de l’hôte',
-  'Release unavailable': 'Sortie indisponible',
+  'Track unavailable': 'Titre indisponible',
   'Checking listening access': 'Vérification de ton accès',
   'Access needed to play': 'Accès requis pour écouter',
   'Full track opened': 'Titre intégral accessible',
   'Live room stream · Solo replay needs your own access': 'En direct dans la salle · Un accès personnel est requis pour réécouter en solo',
-  'Inactive release': 'Sortie retirée',
+  'Inactive track': 'Titre désactivé',
   'Single purchase': 'Achat à l’unité',
   'Artist subscription': 'Abonnement à l’artiste',
   'Waiting for confirmation': 'En attente de confirmation',
@@ -196,8 +196,8 @@ export const usePlayerCopy = createCopy({
   'Checking your access…': 'Vérification de ton accès…',
   'Listening rehearsal': 'Écoute d’essai',
   'Solo listening': 'Écoute solo',
-  'About this release': 'À propos de cette sortie',
-  'Your release': 'Ta sortie',
+  'Track info': 'Fiche du titre',
+  'Your track': 'Ton titre',
   'Tip this track unavailable': 'Pourboire indisponible pour ce titre',
   'Tip this track': 'Laisser un pourboire',
   Tip: 'Pourboire',

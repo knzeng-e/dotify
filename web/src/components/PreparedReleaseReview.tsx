@@ -23,7 +23,7 @@ export function PreparedReleaseReview({
   const details = [
     ['Album / project', form.releaseMetadata.projectTitle],
     ['Version', form.releaseMetadata.version],
-    ['Original release', form.releaseMetadata.releaseDate],
+    ['First released', form.releaseMetadata.releaseDate],
     ['Genres', form.releaseMetadata.genres.join(', ')],
     ['Languages', form.releaseMetadata.languages.join(', ')],
     ['Credits', form.releaseMetadata.credits.map(c => `${c.name} · ${t.known(releaseCreditRoleLabel(c.role))}`).join('; ')],
@@ -44,13 +44,13 @@ export function PreparedReleaseReview({
       initialFocus='dialog'
     >
       <div className='modal-header'>
-        <p className='modal-eyebrow'>{t('Your prepared release')}</p>
+        <p className='modal-eyebrow'>{t('Your track is ready')}</p>
         <button className='modal-close' type='button' onClick={onCancel} aria-label={t('Keep current draft')}>
           <X size={18} />
         </button>
       </div>
       <div className='modal-copy'>
-        <h2 id='prepared-release-title'>{t('Restore your release details?')}</h2>
+        <h2 id='prepared-release-title'>{t('Restore your track details?')}</h2>
         <p id='prepared-release-description'>
           {t(
             'These are the details saved with your prepared music. Using them replaces the current form and cover. Your audio is reused. You will still review and approve publication separately.'
@@ -96,7 +96,7 @@ export function PreparedReleaseReview({
         ))}
       </dl>
       <details>
-        <summary>{t('More release details')}</summary>
+        <summary>{t('More track details')}</summary>
         <dl className='transaction-facts'>
           {details.map(([label, value]) => (
             <div key={t.known(label)}>
@@ -111,7 +111,7 @@ export function PreparedReleaseReview({
           {t('Keep current draft')}
         </button>
         <button className='modal-action prepared-release-confirm' type='button' onClick={onConfirm}>
-          {t('Use prepared release')}
+          {t('Use prepared track')}
         </button>
       </div>
     </Dialog>

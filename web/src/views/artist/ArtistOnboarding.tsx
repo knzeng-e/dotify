@@ -1,3 +1,4 @@
+import { trackCountLabel } from '../../i18n/trackCount';
 import { useStudioCopy } from '../../i18n/studioViews';
 import { ChevronDown, Disc3, ExternalLink, FileSignature, Music2, RefreshCw, UserRoundPlus, Wallet } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -56,7 +57,7 @@ export function ArtistOnboarding() {
             <br />
             <em>{t('your terms.')}</em>
           </h1>
-          <p>{t('Choose who can listen to each release and how to share the earnings.')}</p>
+          <p>{t('Choose who can listen to each track and how to share the earnings.')}</p>
           <StudioSleeve name={artistName} />
         </div>
         <div className='studio-enrol' id='claim-profile'>
@@ -66,7 +67,7 @@ export function ArtistOnboarding() {
             <div className='studio-signing-account'>
               <Wallet size={18} aria-hidden='true' />
               <div>
-                <span>{t('Approves your releases')}</span>
+                <span>{t('Approves publication')}</span>
                 <strong dir='auto'>{connectedWallet.label}</strong>
               </div>
               <a
@@ -82,7 +83,7 @@ export function ArtistOnboarding() {
             </div>
           ) : (
             <div className='studio-connect'>
-              <p>{t('Choose the account that will approve your releases.')}</p>
+              <p>{t('Choose the account that will approve publication.')}</p>
               <button className='primary-action' type='button' onClick={() => openWalletModal('artist')}>
                 <Wallet size={17} aria-hidden='true' /> {t('Use my account')}
               </button>
@@ -110,8 +111,7 @@ export function ArtistOnboarding() {
           />
           {releases > 0 && (
             <p className='info-box'>
-              {t('We found')} {releases} {t('release')}
-              {releases === 1 ? '' : 's'} {t('for this account. Check for an existing profile before creating one.')}
+              {t('We found {tracks} for this account. Check for an existing profile before creating one.', { tracks: trackCountLabel(t, releases) })}
             </p>
           )}
           {showStatus && (

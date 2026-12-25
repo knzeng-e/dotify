@@ -1,6 +1,7 @@
 import { useWalletReceipts } from '../../features/wallet/walletReceiptsContext';
 import { listeningReceiptId } from '../../features/artist-studio/dashboard';
-import { releaseCountLabel, useStudioCopy } from '../../i18n/studioViews';
+import { trackCountLabel } from '../../i18n/trackCount';
+import { useStudioCopy } from '../../i18n/studioViews';
 import { formatEther } from 'viem';
 import { ChevronDown, Disc3, Wallet } from 'lucide-react';
 import { EndpointRow } from '../../shared/ui/EndpointRow';
@@ -77,8 +78,8 @@ export function RoyaltiesTab({
       {releases.length > 0 && (
         <section>
           <div className='studio-section-head'>
-            <h2>{t('By release')}</h2>
-            <span>{releaseCountLabel(t, releases.length)}</span>
+            <h2>{t('By track')}</h2>
+            <span>{trackCountLabel(t, releases.length)}</span>
           </div>
           <ReleaseEarningsList rows={releases} known={earnings.updatedAt !== null} symbol={nativePaymentSymbol} onOpen={onOpenRelease} />
         </section>
@@ -110,7 +111,7 @@ export function RoyaltiesTab({
                 <div>
                   <strong>{summary.artistName}</strong>
                   <span>
-                    {releaseCountLabel(t, summary.trackCount)} {t('- runtime')} {shorten(summary.runtimeAddress, 10)}
+                    {trackCountLabel(t, summary.trackCount)} {t('- runtime')} {shorten(summary.runtimeAddress, 10)}
                   </span>
                 </div>
                 <a className='verify-link' href={getBlockscoutAddressUrl(summary.runtimeAddress)} target='_blank' rel='noreferrer'>
@@ -261,7 +262,7 @@ export function RoyaltiesTab({
         <div className='principle-list'>
           <div>
             <strong>{t('Listening continues')}</strong>
-            <span>{t('If a share cannot reach its recipient, the listener keeps access to the release.')}</span>
+            <span>{t('If a share cannot reach its recipient, the listener keeps access to the track.')}</span>
           </div>
           <div>
             <strong>{t('Claim your share')}</strong>

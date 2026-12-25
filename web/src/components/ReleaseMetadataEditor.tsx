@@ -30,7 +30,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
   const [story, setStory] = useState(track.description);
   const [manifest, setManifest] = useState<DotifyTrackManifest | null>(null);
   const [metadata, setMetadata] = useState<ReleaseEditorialMetadata | null>(null);
-  const [status, setStatus] = useState('Checking release editing…');
+  const [status, setStatus] = useState('Checking editing permissions…');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const current = useRef({ account: wallet.connectedWallet?.evmAddress, track: track.id });
@@ -44,21 +44,21 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
     void (async () => {
       try {
         if (!runtime || !wallet.connectedWallet || track.artistAddress?.toLowerCase() !== wallet.connectedWallet.evmAddress.toLowerCase())
-          throw new Error('Connect the original artist account to edit this release.');
+          throw new Error('Connect the original artist account to edit this track.');
         const client = getPublicClient(wallet.ethRpcUrl);
         const facet = await client.readContract({ address: runtime, abi: loupe, functionName: 'facetAddress', args: [selector] });
         if (!isAddress(facet) || facet.toLowerCase() === zeroAddress)
           throw new Error('This artist space needs the metadata editing upgrade before you can save corrections.');
         const original = await fetchTrackManifest(track.metadataRef, { signal: abort.signal });
         if (original.track.contentHash.toLowerCase() !== track.hash.toLowerCase())
-          throw new Error('The release record does not match this track. Refresh before editing.');
+          throw new Error('The catalog entry does not match this track. Refresh before editing.');
         if (abort.signal.aborted) return;
         setManifest(original);
         setMetadata(original.editorial);
         setReady(true);
         setStatus('Audio, listening access and revenue splits stay attached to the same work.');
       } catch (error) {
-        if (!abort.signal.aborted) setStatus(error instanceof Error ? error.message : 'Release editing is unavailable.');
+        if (!abort.signal.aborted) setStatus(error instanceof Error ? error.message : 'Track editing is unavailable.');
       }
     })();
     return () => abort.abort();
@@ -73,7 +73,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       const client = getPublicClient(wallet.ethRpcUrl);
       const record = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
       if (record.artist.toLowerCase() !== account.toLowerCase() || record.metadataRef !== track.metadataRef)
-        throw new Error('The artist account or release record changed. Reopen the editor.');
+        throw new Error('The artist account or catalog entry changed. Reopen the editor.');
       if (!title.trim() || title.trim().length > 200 || story.length > 2000)
         throw new Error('Use a title up to 200 characters and a story up to 2000 characters.');
       const next: DotifyTrackManifest = {
@@ -82,7 +82,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
         track: { ...manifest.track, title: title.trim(), description: story.trim() },
         editorial: normalizeReleaseMetadata(metadata)
       };
-      setStatus('Saving the corrected release details…');
+      setStatus('Saving the corrected track details…');
       const signer = wallet.connectedWallet?.keyRequestSigner;
       const identity = signer
         ? { signer, chainId: wallet.expectedChainId }
@@ -101,7 +101,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
             ? { productId: product.productId, evmAddress: account, publicKey: signer && 'productPublicKey' in signer ? signer.productPublicKey : undefined }
             : undefined
       });
-      if (!writer.updateMetadata) throw new Error('This account cannot edit release metadata.');
+      if (!writer.updateMetadata) throw new Error('This account cannot edit track metadata.');
       setStatus('Approve these corrections in your account.');
       const hash = await writer.updateMetadata(runtime, track.hash, next.track.title, next.track.description, `ipfs://${cid}`, record.metadataRef);
       submitted = true;
@@ -109,12 +109,12 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       await writer.waitForTransaction(hash);
       const saved = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
       if (saved.metadataRef !== `ipfs://${cid}` || saved.title !== next.track.title || saved.description !== next.track.description)
-        throw new Error('The approved correction is not visible from the read network yet. Refresh this release before trying again.');
+        throw new Error('The approved correction is not visible from the read network yet. Refresh this track before trying again.');
       await catalog.refreshCatalogFromRegistry(track.hash, { fresh: true });
       onClose();
       setTransactionFeedback({
         tone: 'success',
-        title: 'Release details updated',
+        title: 'Track details updated',
         message: 'Your corrections are confirmed. The catalog will show them as its index catches up.',
         txHash: hash,
         proofKind: writer.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction'
@@ -137,8 +137,8 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       size='wide'
     >
       <div className='modal-header'>
-        <h2 id='edit-release-title'>{t('Edit release details')}</h2>
-        <button type='button' className='modal-close' aria-label={t('Close release editor')} disabled={busy} onClick={onClose}>
+        <h2 id='edit-release-title'>{t('Edit track details')}</h2>
+        <button type='button' className='modal-close' aria-label={t('Close track editor')} disabled={busy} onClick={onClose}>
           <X size={18} />
         </button>
       </div>
@@ -151,7 +151,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       >
         <fieldset disabled={!ready || busy}>
           <label>
-            {t('Title')}
+            {t('Track title')}
             <input className='field' value={title} maxLength={200} required onChange={event => setTitle(event.target.value)} />
           </label>
           <label>
@@ -161,7 +161,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
           {metadata && (
             <>
               <label>
-                {t('Release type')}
+                {t('Release format')}
                 <select
                   className='field'
                   value={metadata.releaseKind}

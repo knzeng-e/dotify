@@ -45,8 +45,8 @@ describe('catalog access labels', () => {
   it('shows inactive releases as unavailable instead of payable', () => {
     const inactive = { ...classicTrack, active: false };
 
-    expect(catalogAccessLabel(inactive, 'PAS')).toBe('Inactive release');
-    expect(catalogAccessAriaLabel(inactive, false, 'PAS')).toBe('Access unavailable: Inactive release');
+    expect(catalogAccessLabel(inactive, 'PAS')).toBe('Inactive track');
+    expect(catalogAccessAriaLabel(inactive, false, 'PAS')).toBe('Access unavailable: Inactive track');
   });
 });
 

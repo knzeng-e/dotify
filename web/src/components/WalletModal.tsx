@@ -26,7 +26,7 @@ export function walletModalCopy(reason: WalletModalReason) {
     return {
       eyebrow: t('Artist tools'),
       title: t('Connect to continue'),
-      description: t('Use the account that manages your artist studio and approves releases.')
+      description: t('Use the account that manages your artist studio and approves tracks.')
     };
   }
   return {

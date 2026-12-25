@@ -17,7 +17,7 @@ const surfaces = [
   'share',
   'gift',
   'Overview',
-  'Releases',
+  'Tracks',
   'Earnings',
   'Rights & support'
 ];
@@ -27,7 +27,7 @@ for (const width of [390, 1440]) {
     test(`accessible ${surface} at ${width}px`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      if (['Overview', 'Releases', 'Earnings', 'Rights & support'].includes(surface)) {
+      if (['Overview', 'Tracks', 'Earnings', 'Rights & support'].includes(surface)) {
         await page.goto('/artists?e2eArtist=happy');
         await page.getByTestId('artist-name-input').fill('E2E Artist');
         await page.getByLabel(/I understand and consent/i).check();
@@ -53,9 +53,7 @@ for (const width of [390, 1440]) {
         } else if (surface !== 'music') {
           await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
           if (['release', 'queue', 'tip'].includes(surface)) {
-            await page
-              .getByRole('button', { name: { release: 'About this release', queue: 'Queue', tip: 'Tip this track' }[surface], exact: true })
-              .click();
+            await page.getByRole('button', { name: { release: 'Track info', queue: 'Queue', tip: 'Tip this track' }[surface], exact: true }).click();
             await expect(page.getByRole('dialog')).toBeVisible();
           } else if (['chat', 'people', 'requests', 'share'].includes(surface)) {
             await page.getByRole('button', { name: 'Open a room', exact: true }).click();

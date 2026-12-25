@@ -245,7 +245,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await host.bringToFront();
     await host.setViewportSize({ width: 1440, height: 1000 });
     await host.goto('/artists?e2eArtist=happy');
-    await host.getByRole('tab', { name: 'Releases', exact: true }).click();
+    await host.getByRole('tab', { name: 'Tracks', exact: true }).click();
     await expect(host.getByText('Riverlight', { exact: true }).first()).toBeVisible();
     await expect(host.locator('.release-earnings-totals dd')).toHaveText(['0 PAS', '0 PAS', '0']);
     await capture(host, 'artist-desktop');

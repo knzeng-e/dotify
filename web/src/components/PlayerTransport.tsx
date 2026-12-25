@@ -125,7 +125,7 @@ export function PlayerTransport({
       </div>
       <div className='transport-actions' role='group' aria-label={t('Secondary playback controls')}>
         {onOpenDetails && (
-          <button type='button' onClick={onOpenDetails} aria-label={t('About this release')} title={t('About this release')}>
+          <button type='button' onClick={onOpenDetails} aria-label={t('Track info')} title={t('Track info')}>
             <Info size={18} />
           </button>
         )}

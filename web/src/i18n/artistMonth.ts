@@ -2,7 +2,7 @@ import { createCopy } from './language';
 
 export const useArtistMonthCopy = createCopy({
   // Artist month
-  'This release is unavailable.': 'Cette sortie est indisponible.',
+  'This track is unavailable.': 'Ce titre est indisponible.',
   'Check payment': 'Vérifier le paiement',
   'Verify access': 'Vérifier l’accès',
   'One month · {price}': 'Un mois · {price}',
@@ -34,7 +34,7 @@ export const useArtistMonthCopy = createCopy({
   'Selection withdrawn before activation · {amount} returned to listening credit.':
     'Sélection retirée avant l’activation · {amount} restitués à ton crédit d’écoute.',
   'By the track': 'À l’unité',
-  'Purchased · yours while the release is available': 'Acheté · accès maintenu tant que la sortie est disponible',
+  'Purchased · yours while the track is available': 'Acheté · accès maintenu tant que le titre est disponible',
   Verified: 'Identité vérifiée',
   'Included this month': 'Inclus ce mois-ci',
   'Included this month · buy to keep listening after expiry': 'Inclus ce mois-ci · achète ce titre pour l’écouter après l’expiration',
@@ -50,15 +50,15 @@ export const useArtistMonthCopy = createCopy({
   'Keep {title}': 'Garder {title}',
   'Starts on activation or after your paid month. Renew manually.':
     'Le mois commence à l’activation ou à la fin du mois déjà payé. Le renouvellement est manuel.',
-  '{titles} and new additions. Guests hear your live stream only. Withdrawn releases stop playing. If activation fails, check the same request.':
-    '{titles} et les prochains ajouts. Les invités entendent uniquement le direct. Toute sortie retirée cesse d’être disponible. Si l’activation échoue, vérifie la demande en cours.',
+  '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.':
+    '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Un titre retiré n’est plus accessible. Si l’activation échoue, vérifie la demande en cours.',
   'Extended proof of personhood.': 'Vérification humaine avancée.',
   'Basic proof of personhood.': 'Vérification humaine de base.',
   'This rehearsal uses a simulated check. No identity data or payment is requested.':
     'La démo simule la vérification. Elle ne demande ni donnée d’identité ni paiement.',
   'You can already listen this month. Your monthly plan stays unchanged.': 'Tu peux déjà écouter ce titre ce mois-ci. Ton abonnement reste inchangé.',
-  'Pay once to listen solo or host a room while this release is available. You keep access after a subscription ends.':
-    'Paie une fois pour écouter en solo ou ouvrir une salle tant que cette sortie reste disponible. Ton accès continue après la fin de l’abonnement.',
+  'Pay once to listen solo or host a room while this track is available. You keep access after a subscription ends.':
+    'Paie une fois pour écouter en solo ou ouvrir une salle. Même après la fin de ton abonnement, tu y as accès tant que le titre reste disponible.',
   Recipient: 'Bénéficiaire',
   'Listening credit': 'Crédit d’écoute',
   'Total · no platform fee': 'Total · sans frais de plateforme',
@@ -130,7 +130,7 @@ export const useArtistMonthCopy = createCopy({
   'Review the current offer again.': 'Vérifie à nouveau l’offre en cours.',
   'Add {amount} to listening credit.': 'Ajoute {amount} à ton crédit d’écoute.',
   'Check settlement first.': 'Vérifie d’abord le versement.',
-  'Check the release terms.': 'Vérifie les conditions de cette sortie.',
+  'Check the listening terms.': 'Vérifie les conditions d’écoute de ce titre.',
   'Check access first.': 'Vérifie d’abord ton accès.',
   'Check your main purse balance.': 'Vérifie le solde de ton portefeuille principal.',
   'Check your latest top-up quote.': 'Vérifie le tarif de ta dernière recharge.',

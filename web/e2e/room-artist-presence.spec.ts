@@ -69,12 +69,12 @@ test('only the artist who speaks up appears on the current recording and while t
     await expect(stage).toHaveText('Artist here');
     await expect(name).toHaveText('Adèle');
     await expect(page.locator('.player-track-heading')).toContainText('Après la pluie');
-    await page.getByRole('button', { name: 'About this release' }).click();
+    await page.getByRole('button', { name: 'Track info' }).click();
     const details = page.locator('.release-details-dialog');
     await expect(details).toContainText('Après la pluie');
     await expect(details).toContainText('Adèle');
     await expect(details).not.toContainText(track.artist);
-    await details.getByRole('button', { name: 'Close release details' }).click();
+    await details.getByRole('button', { name: 'Close track details' }).click();
     await expect(details).toHaveCount(0);
     const composer = page.getByLabel(/Message the room|Écrire à la salle/);
     await composer.click();

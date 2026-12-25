@@ -10,13 +10,13 @@ export function TransactionFactValue({ fact }: { fact: TransactionFeedbackFact }
   // Only these system fields carry interface copy. A title, beneficiary or
   // address can be identical to an English term and must stay verbatim.
   const isStatus = [
-    'Release storage',
+    'Track storage',
     'Artist account',
     'Artist space record',
     'Signing transport',
     'Polkadot connection',
-    'Artist release allowance request',
-    'Release slot request',
+    'Artist track limit request',
+    'Request for another track',
     'Bulletin storage'
   ].includes(fact.label);
   const expiry = fact.label === 'Authorization expiry' && fact.value.match(/^Block (.+) or later$/);

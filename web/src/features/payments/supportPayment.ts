@@ -154,7 +154,7 @@ export function createSupportPaymentFlow(
           status: 'unverified',
           hasPaid: true,
           txHash: attempt?.txHash,
-          message: 'Your access payment is recorded. Listening is currently unavailable for this release. No new payment was sent.'
+          message: 'Your access payment is recorded. Listening is currently unavailable for this track. No new payment was sent.'
         };
       }
       if (!input.currentAccount()) throw new Error('Your connected account changed. Reopen this track with the account you want to use.');

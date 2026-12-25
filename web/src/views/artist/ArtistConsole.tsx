@@ -1,4 +1,5 @@
-import { releaseCountLabel, useStudioCopy } from '../../i18n/studioViews';
+import { trackCountLabel } from '../../i18n/trackCount';
+import { useStudioCopy } from '../../i18n/studioViews';
 import type { ArtistTab, CatalogTrack } from '../../shared/types';
 import { useEffect, useRef, useState } from 'react';
 import { deployments } from '../../shared/config/deployments';
@@ -36,7 +37,7 @@ function nextRoyaltySplitId() {
 
 const artistTabs: Array<{ id: ArtistTab; label: string }> = [
   { id: 'overview', label: 'Overview' },
-  { id: 'releases', label: 'Releases' },
+  { id: 'releases', label: 'Tracks' },
   { id: 'royalties', label: 'Earnings' },
   { id: 'rights', label: 'Rights & support' }
 ];
@@ -97,7 +98,7 @@ export function ArtistConsole() {
   const artistRuntimeAddress = artistConsole.artistRuntimeAddress;
   const artistRegistrationStatus = artistConsole.artistRegistrationStatus;
   const isRefreshingArtistRuntime = artistConsole.isRefreshingArtistRuntime;
-  const rightsStatus = artistConsole.rightsStatus === 'Release published' && !audio ? 'No audio file selected' : artistConsole.rightsStatus;
+  const rightsStatus = artistConsole.rightsStatus === 'Track published' && !audio ? 'No audio file selected' : artistConsole.rightsStatus;
   const isRegistering = artistConsole.isRegistering;
   const royaltyPayments = artistConsole.royaltyPayments;
   const royaltyStatus = artistConsole.royaltyStatus;
@@ -219,13 +220,13 @@ export function ArtistConsole() {
           <p className='studio-kicker'>{t('Artist studio')}</p>
           <h1>{artistName.trim() || t('Your music')}</h1>
           <div className='studio-id-sub'>
-            <span>{releaseCountLabel(t, artistTracks.length)}</span>
+            <span>{trackCountLabel(t, artistTracks.length)}</span>
           </div>
         </div>
         {artistRuntimeAddress && (artistTracks.length > 0 || artistTab !== 'overview') && artistTab !== 'new' && (
           <button className='primary-action studio-publish' type='button' onClick={() => onSetArtistTab('new')} disabled={artistStudioLocked}>
             <Plus size={18} />
-            {t('New release')}
+            {t('Publish a track')}
           </button>
         )}
       </header>
@@ -293,7 +294,7 @@ export function ArtistConsole() {
         {artistTab === 'new' && session.roomId && (
           <section className='doc-panel' role='status'>
             <h2>{t('Your room is still live')}</h2>
-            <p>{t('Leave your room before preparing a new release. Your draft will stay here.')}</p>
+            <p>{t('Leave your room before preparing a new track. Your draft will stay here.')}</p>
             <button className='secondary-action' type='button' onClick={() => requestRoomExit()}>
               {t('Leave room')}
             </button>

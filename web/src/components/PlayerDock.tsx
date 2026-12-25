@@ -143,7 +143,7 @@ export function PlayerDock({
               <span className='player-dock-artist'>
                 {ownRelease && (
                   <span className='dock-own-release'>
-                    {t('Your release')}
+                    {t('Your track')}
                     {artist && ' · '}
                   </span>
                 )}

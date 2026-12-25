@@ -91,7 +91,7 @@ describe('publication preparation ownership', () => {
       'Open your music record',
       'Define how value flows',
       'Choose listening conditions',
-      'Care for your release details',
+      'Keep your tracks up to date',
       'Own the artist space'
     ];
     let stage = initialStage;
@@ -238,7 +238,7 @@ describe('publication preparation ownership', () => {
       const fetchSpy = vi.spyOn(globalThis, 'fetch');
       try {
         await captured.current!.registerRights();
-        expect(deps.setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', title: 'Complete your release details' }));
+        expect(deps.setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', title: 'Complete your track details' }));
         expect(fetchSpy).not.toHaveBeenCalled();
         expect(runtime.ensureContract).not.toHaveBeenCalled();
         expect(runtime.resolveArtistRuntime).not.toHaveBeenCalled();
@@ -412,7 +412,7 @@ describe('publication preparation ownership', () => {
     expect(uploads.audio).toHaveBeenCalledTimes(1);
     expect(uploads.cover).toHaveBeenCalledTimes(2);
     expect(uploads.metadata).toHaveBeenCalledTimes(1);
-    expect(feedbackStates[feedbackStates.length - 1]).toMatchObject({ tone: 'success', title: 'Release prepared' });
+    expect(feedbackStates[feedbackStates.length - 1]).toMatchObject({ tone: 'success', title: 'Track ready' });
     expect(feedbackStates[feedbackStates.length - 1]!.operationId).not.toEqual(failed.operationId);
     expect(archive.checkBulletinAuthorization).not.toHaveBeenCalled();
     expect(archive.encodeBulletinJson).not.toHaveBeenCalled();
@@ -489,7 +489,7 @@ it('shows confirmed audio progress, then keeps the cover step visible until it f
   finishAudio('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
 
   await vi.waitFor(() => expect(uploads.cover).toHaveBeenCalledOnce());
-  expect(feedback).toMatchObject({ title: 'Saving your cover', message: 'Your audio is saved. Dotify is uploading the cover for this release.' });
+  expect(feedback).toMatchObject({ title: 'Saving your cover', message: 'Your audio is saved. Dotify is uploading the cover for this track.' });
   audioProgress?.('publishing', { storedBlocks: 3, totalBlocks: 3 });
   expect(feedback).toMatchObject({ title: 'Saving your cover' });
   expect(uploads.metadata).not.toHaveBeenCalled();
@@ -565,7 +565,7 @@ it('presents a saved background preparation as pending with an explicit same-dra
   const feedback = (typeof setter === 'function' ? setter(null) : setter) as TransactionFeedback;
   expect(feedback).toMatchObject({ tone: 'pending', title: 'Preparation is saved', recoveryAction: { label: 'Check preparation' } });
   expect(feedback.message).toContain('still being prepared');
-  expect(feedback.message).not.toContain('No release was published');
+  expect(feedback.message).not.toContain('No track was published');
   expect(uploads.metadata).not.toHaveBeenCalled();
   expect(runtime.registerTrack).not.toHaveBeenCalled();
 });

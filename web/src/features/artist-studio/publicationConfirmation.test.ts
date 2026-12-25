@@ -30,7 +30,7 @@ it('keeps confirmed approval distinct from catalogue visibility without losing i
   const delayed = catalogVisibilityFeedback(base, true, { approvedAt: 0, next: 75_000 }, check);
   expect(delayed).toMatchObject({
     tone: 'pending',
-    title: 'Release approved',
+    title: 'Publication approved',
     publicationCheck: { approvedAt: 0, next: 75_000 },
     publicationVisibility: 'delayed',
     txHash: hash,

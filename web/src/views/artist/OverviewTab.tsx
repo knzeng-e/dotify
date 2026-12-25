@@ -61,7 +61,7 @@ export function OverviewTab({
       {needsArtistProfile && (
         <section className='studio-profile-setup' aria-labelledby='studio-profile-setup-title'>
           <div>
-            <span className='studio-next-label'>{t('Your own releases')}</span>
+            <span className='studio-next-label'>{t('Your own tracks')}</span>
             <h2 id='studio-profile-setup-title'>{t('Create your artist space')}</h2>
             <p>{t('You can already receive payments for collaborations. Create a profile to publish your own music.')}</p>
           </div>
@@ -90,7 +90,7 @@ export function OverviewTab({
             <p>{t('Add audio and a cover, then choose who can listen and how earnings are shared.')}</p>
             <button className='primary-action' type='button' onClick={() => onSetArtistTab('new')} disabled={!artistRegistrationAvailable}>
               <Upload size={18} />
-              {t('Start your first release')}
+              {t('Publish a track')}
             </button>
           </div>
         </section>
@@ -143,7 +143,7 @@ export function OverviewTab({
       {!needsArtistProfile && (
         <details className='studio-technical studio-profile-settings'>
           <summary>{t('Artist name and profile status')}</summary>
-          <p>{t('This name is saved on this device for future releases. Published credits stay the same.')}</p>
+          <p>{t('This name is saved on this device for future tracks. Published credits stay the same.')}</p>
           <label>
             <span>{t('Artist name')}</span>
             <input className='field' value={artistName} onChange={event => onUpdateArtistName(event.target.value)} />

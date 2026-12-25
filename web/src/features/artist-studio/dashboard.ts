@@ -61,7 +61,7 @@ export function artistActivity(
     rows.set(key, {
       id: key,
       kind: contribution.contentHash === zeroHash ? 'gift' : 'tip',
-      title: contribution.contentHash === zeroHash ? 'Gift to your artist space' : (track?.title ?? 'Release tip'),
+      title: contribution.contentHash === zeroHash ? 'Gift to your artist space' : (track?.title ?? 'Track tip'),
       ...(contribution.contentHash !== zeroHash && !track ? { missingTrackTitle: true } : {}),
       timestamp: contribution.timestamp,
       hash: contribution.transactionHash,

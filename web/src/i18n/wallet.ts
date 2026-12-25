@@ -43,7 +43,7 @@ export const useWalletCopy = createCopy({
     'Connecte le compte de ton choix. Tu pourras vérifier le montant et les destinataires avant l’envoi.',
   'Artist tools': 'Studio artiste',
   'Connect to continue': 'Se connecter pour continuer',
-  'Use the account that manages your artist studio and approves releases.': 'Choisis le compte qui gère ton studio et approuve tes sorties.',
+  'Use the account that manages your artist studio and approves tracks.': 'Choisis le compte qui gère ton studio et approuve tes publications.',
   Connect: 'Connexion',
   'Connect to unlock music, support an artist or publish. You can always join a room as a guest.':
     'Connecte-toi pour accéder aux titres, soutenir un artiste ou publier. Les salles restent ouvertes aux invités.',

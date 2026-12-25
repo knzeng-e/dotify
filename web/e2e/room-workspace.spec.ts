@@ -36,7 +36,7 @@ async function hostRoom(page: Page, fixture = '') {
 }
 
 async function expectConversationFits(page: Page) {
-  for (const name of ['Connect account', 'About this release']) {
+  for (const name of ['Connect account', 'Track info']) {
     const control = page.getByRole('button', { name, exact: true });
     await expect(control).toBeVisible();
     const box = (await control.boundingBox())!;

@@ -53,7 +53,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
           </p>
           <p>
             {copy(
-              '{titles} and new additions. Guests hear your live stream only. Withdrawn releases stop playing. If activation fails, check the same request.',
+              '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.',
               {
                 titles: offer.releases
                   .filter(r => review.terms.releases.includes(r.id))
@@ -71,7 +71,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
       ) : (
         <p>
           {access(book, offer, review.release.id, pilotNow()) && copy('You can already listen this month. Your monthly plan stays unchanged.') + ' '}
-          {copy('Pay once to listen solo or host a room while this release is available. You keep access after a subscription ends.')}
+          {copy('Pay once to listen solo or host a room while this track is available. You keep access after a subscription ends.')}
         </p>
       )}
       {!proof && (

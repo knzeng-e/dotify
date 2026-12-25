@@ -49,7 +49,7 @@ export function ReleaseDetailsDialog({
   const access = !termsKnown
     ? t('Listening terms not confirmed')
     : release?.active === false
-      ? t('Release unavailable')
+      ? t('Track unavailable')
       : track.accessMode === 'classic'
         ? pilotEnabled
           ? t('Single purchase · see the artist’s offer')
@@ -105,19 +105,19 @@ export function ReleaseDetailsDialog({
       className='release-details-dialog'
       labelledBy='release-details-title'
       onClose={onClose}
-      handleLabel={t('Collapse release details')}
+      handleLabel={t('Collapse track details')}
     >
       {(close, _closing, dismissThen) => (
         <>
           <div className='modal-header release-details-header'>
             <div>
               <span className='sr-only' id='release-details-title'>
-                {t('About this release')}
+                {t('Track info')}
               </span>
               <span className='release-details-kicker'>{roomContext ? t('Discovered together') : t('Behind the music')}</span>
               <h2>{track.title}</h2>
             </div>
-            <button className='modal-close' type='button' onClick={close} aria-label={t('Close release details')}>
+            <button className='modal-close' type='button' onClick={close} aria-label={t('Close track details')}>
               <X size={18} />
             </button>
           </div>
@@ -158,7 +158,7 @@ export function ReleaseDetailsDialog({
 
           {releaseFacts.length > 0 && (
             <section className='release-details-section'>
-              <h3>{t('Release details')}</h3>
+              <h3>{t('Track details')}</h3>
               <dl className='release-editorial-facts'>
                 {releaseFacts.map(fact => (
                   <div key={fact.label}>
@@ -189,7 +189,7 @@ export function ReleaseDetailsDialog({
 
           {editorial && (editorial.copyrightNotice || editorial.masterNotice || editorial.isrc) && (
             <section className='release-details-section release-notices'>
-              <h3>{t('Release notices')}</h3>
+              <h3>{t('Credits and notices')}</h3>
               {editorial.copyrightNotice && <p>{editorial.copyrightNotice}</p>}
               {editorial.masterNotice && <p>{editorial.masterNotice}</p>}
               {editorial.isrc && (
@@ -202,10 +202,10 @@ export function ReleaseDetailsDialog({
 
           {metadataState === 'loading' && (
             <p className='release-metadata-status' role='status'>
-              {t('Loading the artist’s release details…')}
+              {t('Loading the artist’s track details…')}
             </p>
           )}
-          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>{t('Additional release details could not load.')}</p>}
+          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>{t('Additional track details could not load.')}</p>}
 
           <details className='release-listening-section'>
             <summary>{t('Listening & support')}</summary>
@@ -229,7 +229,7 @@ export function ReleaseDetailsDialog({
               <dl className='transaction-facts'>
                 <div>
                   <dt>{t('Solo listening')}</dt>
-                  <dd>{ownRelease && release?.active ? t('Your release · No payment required') : access}</dd>
+                  <dd>{ownRelease && release?.active ? t('Your track · No payment required') : access}</dd>
                 </div>
                 <div>
                   <dt>{t('In a room')}</dt>
@@ -259,7 +259,7 @@ export function ReleaseDetailsDialog({
           </details>
 
           <details className='release-provenance'>
-            <summary>{t('Release records')}</summary>
+            <summary>{t('Track references')}</summary>
             <p>{t('Technical catalog references. Artist-entered credits are declarations, not independent proof of copyright ownership.')}</p>
             <dl className='transaction-facts'>
               <div>

@@ -21,7 +21,7 @@ export function ReleaseEarningsList({
     <div className='earnings-release-list' data-known={known}>
       {known && (
         <div className='earnings-release-columns' aria-hidden='true'>
-          <span>{t('Release')}</span>
+          <span>{t('Track')}</span>
           <span>{t('Generated')}</span>
           <span>{t('Your receipts')}</span>
           <span />

@@ -200,7 +200,7 @@ export function publish(book: Book, offer: Offer, release: Release, now: number)
     (release.mode === 'classic' && !release.price) ||
     (release.mode === 'subscription' && (!offer.split.accepted || offer.price <= 0))
   )
-    throw Error('Check the release terms.');
+    throw Error('Check the listening terms.');
   offer.releases = offer.releases.map(r => (r.id === release.id ? release : r));
   offer.revision++;
   if (release.mode === 'subscription' && release.active) {

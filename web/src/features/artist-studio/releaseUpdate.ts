@@ -49,7 +49,7 @@ export function createReleaseUpdates(
     if (active || retries.has(key)) return;
     const runtime = runtimeAddressFromTrackId(track);
     if (!runtime) {
-      feedback({ tone: 'error', title: 'Artist space missing', message: 'This release is not linked to an artist space.' });
+      feedback({ tone: 'error', title: 'Artist space missing', message: 'This track is not linked to an artist space.' });
       return;
     }
     const session = new AbortController();
@@ -89,7 +89,7 @@ export function createReleaseUpdates(
       show(
         {
           tone: 'pending',
-          title: access ? 'Updating access' : update.active ? 'Reactivating release' : 'Deactivating release',
+          title: access ? 'Updating access' : update.active ? 'Reactivating track' : 'Deactivating track',
           message: studioText('Confirm the change to “{title}” in your wallet.', { title: track.title })
         },
         true
@@ -108,7 +108,7 @@ export function createReleaseUpdates(
         txHash = await writer.setReleaseActive(runtime, track.hash, update.active);
       }
     } catch (error) {
-      const title = access ? 'Access update failed' : 'Release update failed';
+      const title = access ? 'Access update failed' : 'Track update failed';
       show({ tone: 'error', title, message: error instanceof Error ? error.message : title });
       finish();
       return;
@@ -116,13 +116,13 @@ export function createReleaseUpdates(
 
     async function confirm(hash: Hash, manual: boolean) {
       if (session.signal.aborted) return;
-      show({ tone: 'pending', title: 'Awaiting confirmation', message: 'Release update submitted.' }, manual);
+      show({ tone: 'pending', title: 'Awaiting confirmation', message: 'Track update submitted.' }, manual);
       try {
         await writer.waitForTransaction(hash);
       } catch (error) {
         if (session.signal.aborted) return;
         if (error instanceof RuntimeTransactionReverted) {
-          show({ tone: 'error', title: 'Release update reverted', message: 'The transaction did not change your release settings.' });
+          show({ tone: 'error', title: 'Track update reverted', message: 'The transaction did not change your track settings.' });
           finish();
           return;
         }
@@ -142,7 +142,7 @@ export function createReleaseUpdates(
       show(
         {
           tone: 'pending',
-          title: 'Checking release settings',
+          title: 'Checking track settings',
           message: studioText('Your update was included. Checking “{title}” before showing the new settings.', { title: track.title })
         },
         manual
@@ -156,7 +156,7 @@ export function createReleaseUpdates(
           if (!matches(track, update, price, tracks)) continue;
           show({
             tone: 'success',
-            title: access ? 'Access updated' : update.active ? 'Release reactivated' : 'Release deactivated',
+            title: access ? 'Access updated' : update.active ? 'Track reactivated' : 'Track deactivated',
             message: access
               ? studioText('“{title}” now uses the selected access policy.', { title: track.title })
               : update.active

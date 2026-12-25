@@ -164,7 +164,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
       {!online ? (
         <p role='status'>{t('Live updates are unavailable. Reconnecting…')}</p>
       ) : !catalog.catalogIsAuthoritative ? (
-        <p role='status'>{t('Checking which rooms are playing your releases…')}</p>
+        <p role='status'>{t('Checking which rooms are playing your tracks…')}</p>
       ) : !live ? (
         activity.message ? null : (
           <p role='status'>{t('Checking live rooms…')}</p>
@@ -241,7 +241,7 @@ export function ArtistLiveRooms({ tracks, runtime }: { tracks: CatalogTrack[]; r
               ? t('{title} · with {host}', { title: currentVisit.track.title, host: currentVisit.room.hostName })
               : invitedRoomId
                 ? t('Room {room}. An announced visit is verified against the music playing there.', { room: invitedRoomId })
-                : t('This room is no longer playing one of your releases.')}
+                : t('This room is no longer playing one of your tracks.')}
           </p>
           <label className='artist-visit-name'>
             {t('Your name or nickname')}

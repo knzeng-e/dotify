@@ -122,7 +122,7 @@ describe('post-write release checks', () => {
     await submitted;
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(writer.setReleaseActive).toHaveBeenCalledExactlyOnceWith(runtime, hash, false);
-    expect(state.feedback).toMatchObject({ tone: 'success', title: 'Release deactivated' });
+    expect(state.feedback).toMatchObject({ tone: 'success', title: 'Track deactivated' });
   });
 
   it('shows denials and confirmed reversions without starting catalog checks', async () => {

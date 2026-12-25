@@ -1,4 +1,5 @@
-import { releaseCountLabel, useStudioCopy } from '../../i18n/studioViews';
+import { trackCountLabel } from '../../i18n/trackCount';
+import { useStudioCopy } from '../../i18n/studioViews';
 import { ReleaseAccessEditor } from './ReleaseAccessEditor';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
@@ -109,14 +110,14 @@ export function ReleasesTab({
     <section className='content-grid releases-grid release-console-grid' data-task={mode}>
       <aside className='doc-panel releases-panel release-list-panel'>
         {editing && <ReleaseMetadataEditor key={editing.id} track={editing} onClose={() => setEditing(null)} />}
-        <PanelTitle icon={Library} title={t('My releases')} meta={releaseCountLabel(t, artistTracks.length)} />
+        <PanelTitle icon={Library} title={t('My tracks')} meta={search.trim() ? trackCountLabel(t, visibleTracks.length) : undefined} />
         {(artistTracks.length > 1 || search) && (
-          <MusicSearchField label={t('Search releases')} clearLabel={t('Clear release search')} value={search} onChange={setSearch} />
+          <MusicSearchField label={t('Search tracks')} clearLabel={t('Clear track search')} value={search} onChange={setSearch} />
         )}
         <div
           className='release-tabs'
           role={visibleTracks.length ? 'tablist' : undefined}
-          aria-label={visibleTracks.length ? t('Published releases') : undefined}
+          aria-label={visibleTracks.length ? t('Published tracks') : undefined}
           aria-orientation={visibleTracks.length ? (compact ? 'horizontal' : 'vertical') : undefined}
         >
           {visibleTracks.length > 0 ? (
@@ -174,7 +175,7 @@ export function ReleasesTab({
             })
           ) : (
             <div className='studio-empty' role='status'>
-              {search ? t('No releases match this search.') : t('No published releases for this artist account yet.')}
+              {search ? t('No tracks match this search.') : t('Your first track will appear here.')}
             </div>
           )}
         </div>
@@ -194,7 +195,7 @@ export function ReleasesTab({
               <CoverImage src={selectedRelease.imageRef} alt='' fallbackLabel={selectedRelease.title} />
             </div>
             <div className='release-focus-copy'>
-              <span className='release-kicker'>{selectedReleaseActive ? t('Published release') : t('Inactive release')}</span>
+              <span className='release-kicker'>{selectedReleaseActive ? t('Published track') : t('Inactive track')}</span>
               <h2>{selectedRelease.title}</h2>
               <p className='release-artist-line'>{selectedRelease.artist}</p>
               <div className='access-badges'>
@@ -280,7 +281,7 @@ export function ReleasesTab({
                     <span role='status'>{t('Checking earnings…')}</span>
                   ) : (
                     <>
-                      <span role='status'>{t('Earnings for this release are unavailable.')}</span>
+                      <span role='status'>{t('Earnings for this track are unavailable.')}</span>
                       <button type='button' className='text-action' onClick={onRefreshEarnings} disabled={refreshing}>
                         {refreshing ? t('Checking…') : t('Refresh earnings')}
                       </button>
@@ -310,8 +311,8 @@ export function ReleasesTab({
                 />
               )}
               <details className='release-availability' open={!selectedReleaseActive || undefined}>
-                <summary>{selectedReleaseActive ? t('Deactivate this release') : t('Reactivate this release')}</summary>
-                <p>{t('Deactivating stops new listening access. Previous buyers regain access when you reactivate the release.')}</p>
+                <summary>{selectedReleaseActive ? t('Deactivate this track') : t('Reactivate this track')}</summary>
+                <p>{t('Deactivating stops new listening access. Previous buyers regain access when you reactivate the track.')}</p>
                 <button
                   className='secondary-action compact-action'
                   type='button'
@@ -327,7 +328,7 @@ export function ReleasesTab({
           )}
 
           <details className='studio-technical'>
-            <summary>{t('Release records')}</summary>
+            <summary>{t('Track references')}</summary>
             <div className='release-detail-grid'>
               <EndpointRow
                 label={t('Access')}
@@ -378,7 +379,7 @@ export function ReleasesTab({
                   )
                 }
               />
-              <EndpointRow label={t('Release record')} value={<code className='release-ref-code'>{selectedRelease.metadataRef || t('not published')}</code>} />
+              <EndpointRow label={t('Catalog entry')} value={<code className='release-ref-code'>{selectedRelease.metadataRef || t('not published')}</code>} />
               <EndpointRow label={t('Audio ref')} value={<code className='release-ref-code'>{selectedRelease.audioRef || t('not published')}</code>} />
             </div>
           </details>
@@ -399,7 +400,7 @@ export function ReleasesTab({
                   </div>
                 ))
               ) : (
-                <span>{t('The shares for this release are currently unavailable.')}</span>
+                <span>{t('The shares for this track are currently unavailable.')}</span>
               )}
             </details>
           )}

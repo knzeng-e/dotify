@@ -30,7 +30,7 @@ describe('collectTechnicalProofs', () => {
   it('retains a top-level proof when no roadmap step owns it', () => {
     const feedback: TransactionFeedback = {
       tone: 'success',
-      title: 'Release published',
+      title: 'Track published',
       message: 'Visible in Dotify.',
       txHash: firstHash
     };
@@ -62,7 +62,7 @@ it('offers a saved publication check but never a pending payment/registration re
   status.feedback = base;
   const html = renderToStaticMarkup(createElement(TransactionModal));
   expect(html).toContain('Check preparation</button>');
-  expect(html).toContain('Return to check preparation before approving the release.');
+  expect(html).toContain('Return to check preparation before approving publication.');
   expect(html).not.toContain('publication checks will continue');
   status.feedback = { ...base, recoveryAction: { label: 'Retry registration', run: vi.fn() } };
   expect(renderToStaticMarkup(createElement(TransactionModal))).not.toContain('Retry registration</button>');

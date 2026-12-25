@@ -76,7 +76,7 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
         </p>
       )}
       <p id={id + '-hint'} className='release-listening-hint'>
-        {t('Anyone who can play this release can host it live. Guests need their own access to replay it alone.')}
+        {t('Anyone who can play this track can host it live. Guests need their own access to replay it alone.')}
       </p>
     </>
   );

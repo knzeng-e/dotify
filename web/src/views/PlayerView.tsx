@@ -138,12 +138,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         : t('The host needs to refresh this track before a tip can be routed safely.')
       : contribution.state === 'unavailable' && contribution.reason === 'ambiguous-release'
         ? roomId
-          ? t('This track matches more than one release. Tips stay unavailable until the host refreshes it.')
-          : t('This track matches more than one release. Tips stay unavailable until the catalog is refreshed.')
+          ? t('This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.')
+          : t('This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.')
         : contribution.state === 'unavailable' && contribution.reason === 'catalog-unverified'
           ? t('Checking the complete catalog before this track can receive tips.')
           : contribution.state === 'unavailable' && contribution.reason === 'runtime-mismatch'
-            ? t('This playback does not match the verified release. Tips stay unavailable.')
+            ? t('This playback does not match the verified track. Tips stay unavailable.')
             : t('This track has no verified contribution route.');
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
@@ -253,7 +253,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       ? t('Listening with the host')
       : t('Waiting for the host')
     : selectedTrackInactive
-      ? t('Release unavailable')
+      ? t('Track unavailable')
       : needsTrackAccess
         ? checkingFreeAccess
           ? t('Checking listening access')
@@ -266,7 +266,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     (isRoomGuest
       ? t('Live room stream · Solo replay needs your own access')
       : selectedTrackInactive
-        ? t('Inactive release')
+        ? t('Inactive track')
         : effectiveAccessMode === 'classic'
           ? needsTrackAccess
             ? pilotEnabled
@@ -760,8 +760,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 <button
                   className='room-release-details-trigger'
                   type='button'
-                  aria-label={t('About this release')}
-                  title={t('About this release')}
+                  aria-label={t('Track info')}
+                  title={t('Track info')}
                   onClick={() => {
                     // Auto-joined invitations can retain the Rooms history entry.
                     // Closing the sheet must return to the visible room player.
@@ -788,7 +788,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               {ownRelease && (
                 <span className='player-artist-credit'>
                   <Music2 size={15} aria-hidden='true' />
-                  {t('Your release')}
+                  {t('Your track')}
                 </span>
               )}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
@@ -1185,7 +1185,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   ? t('Room stream')
                   : t('Waiting for host')
                 : ownRelease
-                  ? t('Your release')
+                  ? t('Your track')
                   : needsTrackAccess
                     ? t('Access needed to play')
                     : t('Ready to play')
@@ -1199,9 +1199,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 isRoomGuest
                   ? t('Streamed by the host')
                   : selectedTrackInactive
-                    ? t('Inactive release')
+                    ? t('Inactive track')
                     : ownRelease
-                      ? t('Your release')
+                      ? t('Your track')
                       : effectiveAccessMode === 'classic'
                         ? needsTrackAccess
                           ? priceKnown

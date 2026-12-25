@@ -43,18 +43,18 @@ const PUBLICATION_ROADMAP_STEPS = [
   },
   {
     id: 'manifest',
-    label: 'Release details',
-    detail: 'The title, listening access, and revenue split are saved with the release.'
+    label: 'Track details',
+    detail: 'The track title, listening access, and revenue split are saved together.'
   },
   {
     id: 'registry',
     label: 'Publication approval',
-    detail: 'Your connected artist account approves the release.'
+    detail: 'Your connected artist account approves publication.'
   },
   {
     id: 'catalog',
     label: 'Visible in Dotify',
-    detail: 'Dotify checks the catalog before showing the release as published.'
+    detail: 'Dotify checks the catalog before showing the track as published.'
   }
 ] as const;
 
@@ -209,7 +209,7 @@ export function buildReleasePublicationFacts(input: {
     },
     {
       label: 'Published when',
-      value: 'Your approval is confirmed and Dotify can see the release in the catalog.'
+      value: 'Your approval is confirmed and Dotify can see the track in the catalog.'
     }
   ];
 }
@@ -233,8 +233,8 @@ export function buildReleaseTechnicalFacts(input: {
     buildArtistAddressFact('Artist account', input.artistRecipient, 'Connect the artist account'),
     buildArtistAddressFact('Artist space record', input.runtimeAddress, 'Required before publication'),
     {
-      label: 'Release storage',
-      value: 'Encrypted audio, cover art and release details are stored separately. Your artist space records their references.'
+      label: 'Track storage',
+      value: 'Encrypted audio, cover art and track details are stored separately. Your artist space records their references.'
     }
   ];
 
@@ -268,17 +268,17 @@ export function buildReleasePublicationRoadmap(stage: ReleasePublicationStage, t
 export function buildReleaseRegistrationFailureMessage(input: { error: string; submittedTxHash?: `0x${string}`; registrationConfirmed?: boolean }): string {
   if (input.submittedTxHash && input.registrationConfirmed) {
     return studioText(
-      'Your publication approval was confirmed, but Dotify cannot see the release in the catalog yet: {reason} Keep the proof reference and refresh before retrying. Dotify will not call the release published until it appears in the catalog.',
+      'Your publication approval was confirmed, but Dotify cannot see the track in the catalog yet: {reason} Keep the proof reference and refresh before retrying. Dotify will not call the track published until it appears in the catalog.',
       { reason: studioLabel(input.error) }
     );
   }
   if (input.submittedTxHash) {
     return studioText(
-      'Your publication approval was submitted, but confirmation did not finish: {reason} Keep the proof reference and check your account activity before retrying. Dotify will not submit another release automatically.',
+      'Your publication approval was submitted, but confirmation did not finish: {reason} Keep the proof reference and check your account activity before retrying. Dotify will not submit another track automatically.',
       { reason: studioLabel(input.error) }
     );
   }
-  return studioText('No release was published. Your music and draft are still here. {reason}', { reason: studioLabel(input.error) });
+  return studioText('No track was published. Your music and draft are still here. {reason}', { reason: studioLabel(input.error) });
 }
 
 export type ArtistSetupState = 'Ready' | 'Registration needed' | 'Wallet needed';

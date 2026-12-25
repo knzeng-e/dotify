@@ -121,7 +121,7 @@ export function accessModeLabelFromState(mode: AccessMode) {
 }
 
 export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'native token') {
-  if (track.active === false) return 'Inactive release';
+  if (track.active === false) return 'Inactive track';
   if (pilotEnabled && track.accessMode === 'classic') return 'Single purchase';
   if (track.accessMode === 'subscription') return 'Artist subscription';
   if (track.accessMode === 'free') return 'Free for everyone';

@@ -22,13 +22,13 @@ describe('listening terms across Music and the artist profile', () => {
         status: 'known',
         canPlay: true,
         ownRelease: true,
-        short: 'Your release',
-        description: 'Your release'
+        short: 'Your track',
+        description: 'Your track'
       });
-      expect(listeningTerms(track, denied, 'PAS', true, true, false, true)).toMatchObject({ canPlay: false, short: 'Your release' });
+      expect(listeningTerms(track, denied, 'PAS', true, true, false, true)).toMatchObject({ canPlay: false, short: 'Your track' });
       expect(denied[record.id]).toBe(false);
     }
-    expect(listeningTerms(record, {}, '', false, false, false, true)).toMatchObject({ canPlay: true, short: 'Your release', status: 'retry' });
+    expect(listeningTerms(record, {}, '', false, false, false, true)).toMatchObject({ canPlay: true, short: 'Your track', status: 'retry' });
     expect(listeningTerms({ ...record, active: false }, {}, 'PAS', true, false, false, true)).toMatchObject({ canPlay: false, status: 'unavailable' });
   });
 

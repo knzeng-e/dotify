@@ -1467,7 +1467,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       showPaymentFeedback({
         tone: 'error',
         title: 'Review listening access',
-        message: 'The current price or access settings could not be confirmed. Reopen this release to check the latest terms. No payment was sent.'
+        message: 'The current price or access settings could not be confirmed. Reopen this track to check the latest terms. No payment was sent.'
       });
       return;
     }

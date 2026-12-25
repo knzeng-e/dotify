@@ -1,3 +1,4 @@
+import { trackCountLabel } from '../i18n/trackCount';
 import { MyArtists } from '../features/artist-month/MyArtists';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { useNavigation } from '../app/providers/NavigationProvider';
@@ -86,13 +87,7 @@ export function YouView({
               <span className='you-panel-icon lime'>{isArtist ? <Mic2 size={18} /> : <Sparkles size={18} />}</span>
               <span className='you-destination'>
                 <strong>{isArtist ? artistName : t('Artist studio')}</strong>
-                <span>
-                  {isArtist
-                    ? artistReleaseCount === 1
-                      ? t('Open Studio · 1 release')
-                      : t('Open Studio · {count} releases', { count: artistReleaseCount })
-                    : t('Share your first release')}
-                </span>
+                <span>{isArtist ? t('Open Studio · {tracks}', { tracks: trackCountLabel(t, artistReleaseCount) }) : t('Publish a track')}</span>
               </span>
               <ArrowRight className='you-card-arrow' size={18} />
             </span>

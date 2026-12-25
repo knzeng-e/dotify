@@ -177,8 +177,8 @@ test('Lagon track options keep favorites local and search across artists and tra
   await expect(page.getByTestId('track-card')).toHaveCount(1);
   await menu.click();
   await expect(dialog.getByRole('button', { name: /Save .* on this device/ })).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('button', { name: /About this release/ }).click();
-  await expect(page.getByRole('dialog', { name: 'About this release' })).toBeVisible();
+  await dialog.getByRole('button', { name: /Track info/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Track info' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('/');

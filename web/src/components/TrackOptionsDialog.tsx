@@ -90,7 +90,7 @@ export function TrackOptionsDialog({
               </strong>
               <button type='button' className='options-about' onClick={onAbout}>
                 <Info size={16} aria-hidden='true' />
-                {t('About this release')}
+                {t('Track info')}
               </button>
             </div>
             {guest ? (
@@ -109,7 +109,7 @@ export function TrackOptionsDialog({
             ) : (
               terms.status !== 'unavailable' && (
                 <>
-                  {listening && !terms.canPlay && <p>{t('Opening this release stops your current track. No payment is sent.')}</p>}
+                  {listening && !terms.canPlay && <p>{t('Opening this track stops the music playing now. No payment is sent.')}</p>}
                   <button type='button' className='primary-action' onClick={onListen}>
                     <Headphones size={18} aria-hidden='true' />
                     {terms.canPlay

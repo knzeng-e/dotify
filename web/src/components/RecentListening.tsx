@@ -38,7 +38,7 @@ export function RecentListening({
                 title: track.title,
                 artist: track.artist
               }),
-              terms[track.id].ownRelease && t('Your release')
+              terms[track.id].ownRelease && t('Your track')
             ]
               .filter(Boolean)
               .join(', ')}
@@ -55,7 +55,7 @@ export function RecentListening({
             <span>{track.artist}</span>
             {terms[track.id].ownRelease && (
               <small className='catalogue-card-access' data-access='open'>
-                {t('Your release')}
+                {t('Your track')}
               </small>
             )}
           </button>

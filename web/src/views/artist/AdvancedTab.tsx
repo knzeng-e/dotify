@@ -82,7 +82,7 @@ export function AdvancedTab({
           />
           <EndpointRow label={t('Content hash')} value={fileHash ? shorten(fileHash, 18) : '0x'} />
           <EndpointRow label={t('Audio CID')} value={audioCID ? shorten(audioCID, 18) : t('pending…')} />
-          <EndpointRow label={t('Release record')} value={trackInfo?.metadataRef || t('not published')} />
+          <EndpointRow label={t('Catalog entry')} value={trackInfo?.metadataRef || t('not published')} />
           <EndpointRow label={t('Cover CID')} value={coverCID ? shorten(coverCID, 18) : t('pending…')} />
         </div>
       </div>
@@ -90,8 +90,8 @@ export function AdvancedTab({
       <div className='doc-panel'>
         <PanelTitle icon={BadgeCheck} title={t('Capabilities')} meta={t('culture layer')} />
         <div className='stack-list'>
-          <EndpointRow label={t('Artist identity')} value='Wallet address' />
-          <EndpointRow label={t('Portable release record')} value='Open release record' />
+          <EndpointRow label={t('Artist identity')} value={t('Wallet address')} />
+          <EndpointRow label={t('Portable catalog entry')} value={t('Open metadata format')} />
         </div>
       </div>
     </section>

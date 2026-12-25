@@ -320,7 +320,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                         className='catalogue-details-trigger'
                         type='button'
                         aria-label={t('About {title}', { title })}
-                        title={t('About this release')}
+                        title={t('Track info')}
                         onClick={() => setDetailsId(track.id)}
                       >
                         <Info size={18} />

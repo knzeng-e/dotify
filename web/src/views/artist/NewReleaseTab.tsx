@@ -215,11 +215,11 @@ export function NewReleaseTab({
       <div className='doc-panel studio-panel release-wizard'>
         <PanelTitle
           icon={FileAudio}
-          title={t('New release')}
+          title={t('Publish a track')}
           meta={publicationQuarantined ? t('publishing paused') : artistStudioLocked ? t('create profile first') : stepLabel(RELEASE_STEPS[releaseStepIndex])}
         />
 
-        <div className='release-stepper' aria-label={t('Release steps')}>
+        <div className='release-stepper' aria-label={t('Publishing steps')}>
           {RELEASE_STEPS.map((step, index) => (
             <button
               key={step.id}
@@ -269,7 +269,7 @@ export function NewReleaseTab({
                 {hosted ? (
                   <span id='artist-audio-formats'>{t('MP3, WAV, FLAC, M4A, AAC, Ogg or WebM · up to 50 MiB and 15 minutes')}</span>
                 ) : (
-                  !fileHash && <span>{t('Add an audio file to start your release.')}</span>
+                  !fileHash && <span>{t('Add an audio file to start your track.')}</span>
                 )}
               </div>
               <div>
@@ -290,7 +290,7 @@ export function NewReleaseTab({
           <div className='wizard-panel release-metadata-editor'>
             <div className='fields-grid'>
               <label>
-                <span>{t('Title (required)')}</span>
+                <span>{t('Track title (required)')}</span>
                 <input
                   className='field'
                   data-testid='release-title-input'
@@ -322,7 +322,7 @@ export function NewReleaseTab({
                 {creditError ? (
                   <small id='release-artist-name-error'>{t.known(creditError)}</small>
                 ) : (
-                  <small id='release-artist-name-hint'>{t('You can change the credit for this release alone.')}</small>
+                  <small id='release-artist-name-hint'>{t('You can change the credit for this track alone.')}</small>
                 )}
               </label>
               <label>
@@ -346,12 +346,12 @@ export function NewReleaseTab({
 
             <details className='release-editorial-details'>
               <summary>
-                <span>{t('More release details')}</span>
+                <span>{t('More track details')}</span>
                 <small>{t('Album, date, genres, languages and credits')}</small>
               </summary>
               <div className='fields-grid release-editorial-fields'>
                 <label>
-                  <span>{t('Release type')}</span>
+                  <span>{t('Release format')}</span>
                   <select
                     className='field'
                     data-testid='release-kind-input'
@@ -694,7 +694,7 @@ export function NewReleaseTab({
                     onSetReleaseStep('metadata');
                   }}
                 >
-                  {t('Complete release details')}
+                  {t('Complete track details')}
                 </button>
               </div>
             )}
@@ -706,7 +706,7 @@ export function NewReleaseTab({
                 </button>
               </div>
             )}
-            <section className='release-review-summary' data-testid='release-preflight-panel' aria-label={t('Release review')}>
+            <section className='release-review-summary' data-testid='release-preflight-panel' aria-label={t('Review before publishing')}>
               <div className='release-review-heading'>
                 <span>{t('Final review')}</span>
                 <h3>{title.trim() || t('Untitled')}</h3>
@@ -734,7 +734,7 @@ export function NewReleaseTab({
                 </dl>
               </div>
               <div className='release-review-editorial' data-testid='release-editorial-review'>
-                <h4>{t('Release details')}</h4>
+                <h4>{t('Track details')}</h4>
                 <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>
                 {releaseMetadata.projectTitle && <span>{releaseMetadata.projectTitle}</span>}
                 {releaseMetadata.releaseDate && <span>{releaseMetadata.releaseDate}</span>}
@@ -760,7 +760,7 @@ export function NewReleaseTab({
             {publicationVisibility?.schedule ? (
               <PublicationClock schedule={publicationVisibility.schedule} />
             ) : (
-              <p className='rights-status'>{t('Nothing is published until you approve it and Dotify confirms the release is visible in the catalog.')}</p>
+              <p className='rights-status'>{t('Nothing is published until you approve it and Dotify confirms the track is visible in the catalog.')}</p>
             )}
             {royaltySplitError && <p className='error-box'>{t.known(royaltySplitError)}</p>}
           </div>
@@ -803,7 +803,7 @@ export function NewReleaseTab({
                     ? t('Publishing paused')
                     : artistStudioLocked
                       ? t('Create profile first')
-                      : t('Publish release')}
+                      : t('Publish this track')}
             </button>
           ) : (
             <button className='primary-action compact-action' type='button' onClick={onGoToNextStep} disabled={releaseStep === 'access' && Boolean(priceError)}>
@@ -814,7 +814,7 @@ export function NewReleaseTab({
       </div>
 
       <div className='doc-panel release-preview-panel'>
-        <PanelTitle icon={Library} title={t('Release preview')} />
+        <PanelTitle icon={Library} title={t('Track preview')} />
         <div className='release-preview-card'>
           <div className='release-preview-cover'>
             <CoverImage src={coverSource} alt='' fallbackLabel={title || t('Untitled')} />
@@ -822,7 +822,7 @@ export function NewReleaseTab({
           <div className='release-preview-copy'>
             <span className='release-preview-artist'>{artistName || t('Artist')}</span>
             <h2>{title || t('Untitled')}</h2>
-            <p>{description || t('Add a short release note to help listeners understand the world behind this track.')}</p>
+            <p>{description || t('Add a short note to help listeners discover the world behind this track.')}</p>
             <div className='release-preview-meta'>
               <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>
               {releaseMetadata.projectTitle && <span>{releaseMetadata.projectTitle}</span>}
@@ -835,7 +835,7 @@ export function NewReleaseTab({
             </div>
           </div>
         </div>
-        <div className='rights-status'>{t('This is how the release will appear to listeners. Storage and proof details remain available under Advanced.')}</div>
+        <div className='rights-status'>{t('This is how the track will appear to listeners. Storage and proof details remain available under Advanced.')}</div>
       </div>
     </section>
   );

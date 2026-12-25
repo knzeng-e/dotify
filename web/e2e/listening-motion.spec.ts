@@ -194,8 +194,8 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     const artist = page.locator('.track-copy').getByRole('button', { name: 'Dotify Room Host', exact: true });
     await artist.scrollIntoViewIfNeeded();
     const top = await page.evaluate(() => scrollY);
-    await page.getByRole('button', { name: 'About this release', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'About this release', exact: true });
+    await page.getByRole('button', { name: 'Track info', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Track info', exact: true });
     await expect(sheet).toContainText('Behind the music');
     await expect(sheet.getByRole('button', { name: 'Explore this artist' })).toBeVisible();
     await sheet.getByText('Listening & support', { exact: true }).click();
@@ -300,8 +300,8 @@ test('discovery and queue keep a fixed listening anchor while their content scro
   await expect(page.locator('audio').first()).toHaveJSProperty('paused', true);
   await anchor.getByRole('button', { name: 'Play current track' }).click();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'About this release', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'About this release', exact: true });
+  await page.getByRole('button', { name: 'Track info', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Track info', exact: true });
   await details.evaluate(async element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => undefined))));
   expect((await details.getByRole('complementary', { name: 'Current listening' }).boundingBox())!.y).toBeCloseTo(position.y, 0);
   await expectSource(page);

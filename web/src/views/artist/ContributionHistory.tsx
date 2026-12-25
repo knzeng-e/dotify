@@ -200,7 +200,7 @@ export function ContributionLedger({
             >
               <summary>
                 <span>
-                  {row.contentHash === zeroHash ? t('Gift to artist') : t('Tip · {title}', { title: track?.title || t('Release') })}
+                  {row.contentHash === zeroHash ? t('Gift to artist') : t('Tip · {title}', { title: track?.title || t('Track') })}
                   {row.shares.every(share => share.recipient.toLowerCase() === row.sender.toLowerCase()) && <small>{t('Contribution to yourself')}</small>}
                   <small>{new Date(row.timestamp).toLocaleString(t.locale)}</small>
                   {pending > 0n && (

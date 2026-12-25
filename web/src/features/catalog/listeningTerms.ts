@@ -41,7 +41,7 @@ export function listeningTerms(
   paid = false,
   ownRelease = false
 ): ListeningTerms {
-  if (track.active === false) return { canPlay: false, status: 'unavailable', short: 'Unavailable', description: 'Inactive release' };
+  if (track.active === false) return { canPlay: false, status: 'unavailable', short: 'Unavailable', description: 'Inactive track' };
   const managed = isPolicyManagedTrack(track);
   if (!['classic', 'free', 'human-free', 'subscription'].includes(track.accessMode)) return unconfirmed;
   if (!managed && (track.accessMode === 'classic' || track.accessMode === 'subscription')) return unconfirmed;
@@ -52,8 +52,8 @@ export function listeningTerms(
       canPlay: !guest,
       ownRelease: true,
       status: current && (track.accessMode !== 'classic' || hasExactPrice(track, symbol)) ? 'known' : 'retry',
-      short: 'Your release',
-      description: 'Your release'
+      short: 'Your track',
+      description: 'Your track'
     };
   }
   const granted = trackHasAccess(track, access);

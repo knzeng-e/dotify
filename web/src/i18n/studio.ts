@@ -5,7 +5,7 @@ import { createCopy, currentLanguage } from './language';
 // These messages can surface while listening, including publication progress
 // and receipt feedback after leaving the Studio.
 export const studioMessages = {
-  'View release update status: {title}': 'Suivre la modification · {title}',
+  'View track update status: {title}': 'Suivre la modification · {title}',
   'View payment status: {title}': 'Suivre le paiement · {title}',
   'Single purchase': 'Achat à l’unité',
   generated: 'générés',
@@ -20,7 +20,6 @@ export const studioMessages = {
   'Content hash': 'Empreinte du contenu',
   'View receipt': 'Voir le reçu',
   'Artist studio': 'Studio d’artiste',
-  release: 'sortie',
   'Leave room': 'Quitter la salle',
   'Available to claim': 'À retirer',
   Listening: 'Écoutes',
@@ -34,7 +33,7 @@ export const studioMessages = {
   'Who can listen': 'Qui peut écouter',
   'Everyone · free': 'Tout le monde · gratuit',
   'Paid listening access': 'Écoute payante',
-  'More release details': 'Autres détails',
+  'More track details': 'Autres détails',
   Version: 'Version',
   Genres: 'Genres',
   Languages: 'Langues',
@@ -42,19 +41,18 @@ export const studioMessages = {
   'Recorded / produced in': 'Lieu d’enregistrement ou de production',
   Credits: 'Crédits',
   'You receive': 'Tu reçois',
-  'Release details': 'Détails de la sortie',
+  'Track details': 'Détails du titre',
   'credited contributor(s)': 'personnes créditées',
   Back: 'Retour',
-  'Prepared release restored. Review it before publishing.': 'Brouillon restauré. Vérifie-le avant de le publier.',
+  'Prepared track restored. Review it before publishing.': 'Brouillon restauré. Vérifie-le avant de le publier.',
   paused: 'en pause',
-  Release: 'Sortie',
-  'Release records': 'Données de la sortie',
+  Track: 'Titre',
+  'Track references': 'Références du titre',
   Access: 'Accès',
   'Payment split': 'Répartition du paiement',
   'Registered block': 'Bloc d’enregistrement',
   Status: 'État',
   Composition: 'Composition',
-  releases: 'sorties',
   'Payment history': 'Historique des paiements',
   Settlement: 'Règlement',
   Recording: 'Enregistrement',
@@ -62,9 +60,9 @@ export const studioMessages = {
   Collaborator: 'Collaborateur',
   'Network ID': 'Identifiant du réseau',
   'Explicit content': 'Contenu explicite',
-  'Your prepared release': 'Ta sortie préparée',
+  'Your track is ready': 'Ton titre est prêt',
   'Keep current draft': 'Garder le brouillon actuel',
-  'Restore your release details?': 'Restaurer les détails de ta sortie ?',
+  'Restore your track details?': 'Restaurer les détails de ton titre ?',
   'These are the details saved with your prepared music. Using them replaces the current form and cover. Your audio is reused. You will still review and approve publication separately.':
     'Ces informations ont été enregistrées avec le son préparé. Les restaurer remplace le formulaire et la pochette actuels. Le son est réutilisé. Tu pourras vérifier et approuver la publication séparément.',
   'No saved cover': 'Aucune pochette enregistrée',
@@ -72,11 +70,11 @@ export const studioMessages = {
   'About this track': 'À propos du titre',
   'Listening access': 'Accès à l’écoute',
   'Remaining share to artist': 'Part restante pour l’artiste',
-  'Use prepared release': 'Reprendre cette sortie',
+  'Use prepared track': 'Reprendre ce titre',
   'Polkadot could not open this link. You can copy it from the link menu.': 'Polkadot n’a pas pu ouvrir ce lien. Tu peux le copier depuis son menu.',
   View: 'Voir',
   'status:': 'état',
-  'Approval confirmed': 'Approbation confirmée',
+  'Final step': 'Dernière étape',
   'Close transaction feedback': 'Fermer le suivi',
   'Transaction facts': 'Détails de la transaction',
   Copy: 'Copier',
@@ -88,16 +86,16 @@ export const studioMessages = {
   Close: 'Fermer',
   'Studio · rehearsal only': 'Studio · essai',
   'Choose how people listen': 'Choisir qui peut écouter',
-  'These fictional releases are only visible in your rehearsal. No files are uploaded or payments requested.':
-    'Ces sorties fictives restent dans cet essai. Aucun fichier envoyé, aucun paiement demandé.',
+  'These fictional tracks are only visible in your rehearsal. No files are uploaded or payments requested.':
+    'Ces titres fictifs restent dans cet essai. Aucun fichier envoyé, aucun paiement demandé.',
   'Studio ·': 'Studio ·',
-  'List my releases in the Libreville scene': 'Afficher mes sorties dans la scène de Libreville',
+  'List my tracks in the Libreville scene': 'Afficher mes titres sur la scène de Libreville',
   'All authorized listeners may host a live room. Guests need their own access for solo replay.':
     'Toute personne ayant accès peut diffuser le titre en direct. Les invités ont besoin de leur propre accès pour réécouter en solo.',
   'Monthly price in CASH': 'Prix mensuel en CASH',
   'Set monthly price': 'Définir le prix mensuel',
-  'For a monthly release you can also set a separate purchase price. A buyer keeps access after their month ends, while the release stays active.':
-    'Pour une sortie par abonnement, tu peux aussi fixer un prix d’achat. Après leur mois d’abonnement, les acheteurs gardent leur accès tant que la sortie reste active.',
+  'For a track included in a subscription you can also set a separate purchase price. Buyers keep access after their month ends while the track stays active.':
+    'Tu peux aussi proposer ce titre à l’achat. Les acheteurs y auront toujours accès après la fin de leur abonnement tant qu’il reste en ligne.',
   'Monthly agreement · 75% recording / 25% composition. No platform fee.':
     'Accord mensuel · 75 % enregistrement / 25 % composition. Aucune commission de plateforme.',
   'Single purchases': 'Achats à l’unité',
@@ -115,13 +113,13 @@ export const studioMessages = {
   Basic: 'De base',
   Extended: 'Renforcée',
   Withdraw: 'Retirer',
-  'Listeners will lose access to this rehearsal release, including in rooms and paid selections.':
-    'Les auditeurs perdront l’accès à cette sortie d’essai, y compris en salle et dans les sélections payantes.',
+  'Listeners will lose access to this rehearsal track, including in rooms and paid selections.':
+    'Les auditeurs perdront l’accès à ce titre d’essai, y compris en salle et dans les sélections payantes.',
   Cancel: 'Annuler',
   'Confirm withdrawal': 'Confirmer le retrait',
   'since approval': 'depuis l’approbation',
   'not deployed': 'non déployé',
-  Releases: 'Sorties',
+  Tracks: 'Titres',
   'Choose an audio file up to 50 MiB.': 'Choisis un fichier audio de 50 Mio maximum.',
   'Audio added to your draft': 'Son ajouté au brouillon',
   'Audio preparation failed': 'Échec de la préparation du son',
@@ -153,13 +151,12 @@ export const studioMessages = {
   'Audio preparation needs another try': 'Relance la préparation du titre.',
   '{percent}% of audio blocks confirmed': '{percent} % du fichier audio confirmé',
   'Preparation could not resume.': 'La préparation n’a pas pu reprendre.',
-  'Preparation could not be checked over this connection. Your saved job can be checked again without starting a new release.':
-    'La connexion ne permet pas de vérifier la préparation. Tu peux réessayer sans créer une autre sortie.',
-  'Your music is still being prepared. You can return and check preparation without starting a new release.':
-    'La préparation continue. Tu peux revenir suivre sa progression sans créer une autre sortie.',
+  'Preparation could not be checked over this connection. You can try again with this draft.':
+    'La connexion ne permet pas de vérifier la préparation. Tu peux réessayer avec ce brouillon.',
+  'Your music is still being prepared. You can come back here to check on it.': 'La préparation continue. Tu peux revenir ici suivre sa progression.',
   'Your prepared audio needs a fresh capacity check. Try publishing again to resume the same draft.':
     'Dotify doit revérifier l’espace disponible. Relance la publication avec ce brouillon.',
-  'New release publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.':
+  'Publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.':
     'La publication n’est pas encore disponible pour ce fichier audio. Ton brouillon est conservé. Contacte l’équipe Dotify avant de réessayer.',
   'This preparation has reached its retry limit. Your draft is safe. Please contact the Dotify operator to recover it.':
     'La préparation a atteint le nombre maximal de tentatives. Ton brouillon est conservé. Contacte l’équipe Dotify pour le récupérer.',
@@ -171,7 +168,7 @@ export const studioMessages = {
     'La préparation du titre s’est interrompue. Ton fichier est conservé. Relance la publication pour reprendre.',
   'Enter a six-character room code or an invitation link.': 'Entre un code de salle de six caractères ou un lien d’invitation.',
   'Artist publishing is temporarily paused because the configured Paseo deployment is not covered by the checked-in owner-guard attestation. Existing listening, rooms, and release controls remain available.':
-    'La publication est en pause. La protection du compte artiste n’a pas été vérifiée pour cette version de Paseo. L’écoute, les salles et la gestion des sorties restent disponibles.',
+    'La publication est en pause. La protection du compte artiste n’a pas été vérifiée pour cette version de Paseo. L’écoute, les salles et la gestion des titres restent disponibles.',
   'Audio ready': 'Son prêt',
   'Import interrupted. Check your draft before continuing.': 'Import interrompu. Vérifie ton brouillon avant de continuer.',
   'Preparation paused. Review your draft before publishing.': 'Préparation en pause. Vérifie ton brouillon avant de publier.',
@@ -180,13 +177,13 @@ export const studioMessages = {
   Free: 'Gratuit',
   'Artist subscription': 'Abonnement à l’artiste',
   'Verified humans': 'Personnes vérifiées',
-  'Inactive release': 'Sortie désactivée',
+  'Inactive track': 'Titre désactivé',
   'Free for everyone': 'Gratuit pour tous',
   'Free with extended human verification': 'Gratuit avec vérification humaine renforcée',
   'Free with basic human verification': 'Gratuit avec vérification humaine de base',
   'Payment history is unavailable. Refresh to try again.': 'Historique des paiements indisponible. Actualise pour réessayer.',
   'Album / project': 'Album ou projet',
-  'Original release': 'Sortie d’origine',
+  'First released': 'Première parution',
   'Recorded in': 'Enregistré à',
   Yes: 'Oui',
   No: 'Non',
@@ -195,16 +192,16 @@ export const studioMessages = {
   'Artist share': 'Part de l’artiste',
   'Rights holder': 'Ayant droit',
   'Copy failed. The browser blocked clipboard access.': 'Copie impossible. Le navigateur a bloqué l’accès au presse-papiers.',
-  'release update': 'modification de la sortie',
+  'release update': 'modification du titre',
   'In progress': 'En cours',
   Confirmed: 'Confirmé',
   Attention: 'Attention',
-  'Your draft is saved. Return to check preparation before approving the release.':
-    'Ton brouillon est enregistré. Reviens vérifier la préparation avant d’approuver la sortie.',
+  'Your draft is saved. Return to check preparation before approving publication.':
+    'Ton brouillon est enregistré. Reviens vérifier la préparation avant d’approuver la publication.',
   'Choose Check visibility to resume automatic checks. Your approval stays valid.':
     'Choisis « Vérifier la visibilité » pour relancer le suivi. Ton approbation reste valable.',
   'Keep browsing. Checks run automatically and no further approval is needed.':
-    'Tu peux continuer à écouter. Dotify vérifie la sortie sans te redemander ton accord.',
+    'Tu peux continuer à écouter. Dotify vérifie le catalogue sans te redemander ton accord.',
   'You can close this window and keep the app open. Preparation and publication checks will continue.':
     'Tu peux fermer cette fenêtre et garder l’application ouverte. La préparation et le suivi continueront.',
   'Closing this window does not cancel the payment. You can return to check access without paying again.':
@@ -217,8 +214,8 @@ export const studioMessages = {
   'Enter a single purchase price.': 'Indique un prix d’achat à l’unité.',
   'Available in the rehearsal catalog.': 'Disponible dans le catalogue d’essai.',
   'Save terms': 'Enregistrer les conditions',
-  'Publish demo release': 'Publier l’essai',
-  'Release unavailable.': 'Sortie indisponible.',
+  'Publish demo track': 'Publier l’essai',
+  'Track unavailable.': 'Titre indisponible.',
   'Automatic checks paused': 'Suivi automatique en pause',
   'Checking the catalog…': 'Vérification du catalogue…',
   'Unknown artist': 'Artiste inconnu',
@@ -229,7 +226,7 @@ export const studioMessages = {
   'Artist verification is temporarily unavailable. Try again, or join without announcing.':
     'Vérification de l’artiste temporairement indisponible. Réessaie ou rejoins la salle sans annonce.',
   'Gift to your artist space': 'Cadeau à ton profil d’artiste',
-  'Release tip': 'Pourboire pour la sortie',
+  'Track tip': 'Pourboire pour ce titre',
   Reconnecting: 'Reconnexion',
   'Waiting for audio': 'En attente du son',
   Playing: 'Lecture',
@@ -251,13 +248,13 @@ export const studioMessages = {
   Review: 'Vérification',
   'Music ready': 'Musique prête',
   'Audio and cover are protected and ready.': 'Le son et la pochette sont protégés et prêts.',
-  'The title, listening access, and revenue split are saved with the release.':
-    'Le titre, les conditions d’écoute et le partage des revenus sont enregistrés avec la sortie.',
+  'The track title, listening access, and revenue split are saved together.':
+    'Le nom du morceau, les conditions d’écoute et le partage des revenus sont enregistrés ensemble.',
   'Publication approval': 'Approbation',
-  'Your connected artist account approves the release.': 'Ton compte artiste connecté approuve la sortie.',
+  'Your connected artist account approves publication.': 'Ton compte artiste connecté approuve la publication.',
   'Visible in Dotify': 'Visibilité dans Dotify',
-  'Dotify checks the catalog before showing the release as published.':
-    'Dotify vérifie que la sortie figure dans le catalogue avant d’annoncer sa publication.',
+  'Dotify checks the catalog before showing the track as published.':
+    'Dotify vérifie que ton titre figure dans le catalogue avant de confirmer sa publication.',
   'Add at least 0.01% to the artist or another rights holder before publishing.':
     'Attribue au moins 0,01 % à l’artiste ou à un autre ayant droit avant de publier.',
   'Reduce the payment split to 100% or less before publishing.': 'Ramène le total des parts à 100 % ou moins avant de publier.',
@@ -274,13 +271,13 @@ export const studioMessages = {
   'Network fee': 'Frais de réseau',
   'Shown on your confirmation screen before approval.': 'Affichés avant confirmation.',
   'Published when': 'Publication',
-  'Your approval is confirmed and Dotify can see the release in the catalog.': 'Quand ton accord est confirmé et que Dotify voit la sortie dans le catalogue.',
+  'Your approval is confirmed and Dotify can see the track in the catalog.': 'Dès que ton accord est confirmé et que le titre apparaît dans le catalogue.',
   'Artist account': 'Compte artiste',
   'Connect the artist account': 'Connecter le compte artiste',
   'Artist space record': 'Espace artiste',
   'Required before publication': 'Requis avant publication',
-  'Release storage': 'Stockage de la sortie',
-  'Encrypted audio, cover art and release details are stored separately. Your artist space records their references.':
+  'Track storage': 'Stockage du titre',
+  'Encrypted audio, cover art and track details are stored separately. Your artist space records their references.':
     'Le son chiffré, la pochette et les informations sont stockés séparément. Ton espace artiste conserve leurs références.',
   'Save your music': 'Préparer ta musique',
   'Protect the audio and save the cover before publication.': 'Protéger le son et enregistrer la pochette avant de publier.',
@@ -288,22 +285,22 @@ export const studioMessages = {
   'Registration needed': 'Inscription nécessaire',
   'Wallet needed': 'Portefeuille nécessaire',
   'Artist space missing': 'Espace artiste manquant',
-  'This release is not linked to an artist space.': 'Cette sortie n’est liée à aucun espace artiste.',
+  'This track is not linked to an artist space.': 'Ce titre n’est lié à aucun espace artiste.',
   'Updating access': 'Mise à jour de l’accès',
-  'Reactivating release': 'Réactivation de la sortie',
-  'Deactivating release': 'Désactivation de la sortie',
+  'Reactivating track': 'Réactivation du titre',
+  'Deactivating track': 'Désactivation du titre',
   'Access update failed': 'Échec de la mise à jour de l’accès',
-  'Release update failed': 'Échec de la modification',
+  'Track update failed': 'Échec de la modification',
   'Awaiting confirmation': 'Confirmation en attente',
-  'Release update submitted.': 'Modification envoyée.',
-  'Release update reverted': 'Modification annulée',
-  'The transaction did not change your release settings.': 'La transaction n’a pas changé les réglages de ta sortie.',
+  'Track update submitted.': 'Modification envoyée.',
+  'Track update reverted': 'Modification annulée',
+  'The transaction did not change your track settings.': 'La transaction n’a pas changé les réglages de ton titre.',
   'Waiting for confirmation': 'En attente de confirmation',
   'Check transaction': 'Vérifier la transaction',
-  'Checking release settings': 'Vérification des réglages',
+  'Checking track settings': 'Vérification des réglages',
   'Access updated': 'Accès mis à jour',
-  'Release reactivated': 'Sortie réactivée',
-  'Release deactivated': 'Sortie désactivée',
+  'Track reactivated': 'Titre réactivé',
+  'Track deactivated': 'Titre désactivé',
   'Waiting for the catalog': 'En attente du catalogue',
   'Check catalog': 'Vérifier le catalogue',
   'Verify your artist account to see live room activity.': 'Vérifie ton compte artiste pour voir les salles en direct.',
@@ -312,15 +309,15 @@ export const studioMessages = {
   'Reconnect your artist account': 'Reconnecte ton compte artiste',
   'Live room activity is temporarily unavailable. Retrying…': 'Suivi en direct temporairement indisponible. Nouvelle tentative…',
   'Could not verify your artist account.': 'Impossible de vérifier ton compte artiste.',
-  'Release approved': 'Sortie approuvée',
-  'Your release is taking longer to appear in the catalog.': 'Ta sortie met plus de temps à apparaître dans le catalogue.',
-  'Dotify will let you know when your release appears in the catalog.': 'Dotify te préviendra ici dès que ta sortie figurera dans le catalogue.',
-  'Release published': 'Sortie publiée',
-  'Your release is now visible in Dotify.': 'Ta sortie est visible dans Dotify.',
-  'Release approved. Check visibility to resume updates.': 'Sortie approuvée. Vérifie la visibilité pour relancer le suivi.',
-  'Release approved. Dotify is checking the catalog automatically.': 'Sortie approuvée. Dotify vérifie automatiquement le catalogue.',
+  'Publication approved': 'Publication approuvée',
+  'Your track is taking longer to appear in the catalog.': 'Ton titre met plus de temps à apparaître dans le catalogue.',
+  'Dotify will let you know when your track appears in the catalog.': 'Dotify te préviendra ici dès que ton titre figurera dans le catalogue.',
+  'Track published': 'Titre publié',
+  'Your track is now visible in Dotify.': 'Ton titre est visible dans Dotify.',
+  'Publication approved. Check visibility to resume updates.': 'Publication approuvée. Vérifie la visibilité pour relancer le suivi.',
+  'Publication approved. Dotify is checking the catalog automatically.': 'Publication approuvée. Dotify vérifie le catalogue automatiquement.',
   'Claim your artist space': 'Créer ton espace artiste',
-  'Create the home where your music and release choices will live.': 'Crée l’espace qui réunira ta musique et tes choix de diffusion.',
+  'Create a home for your music and choose how to share it.': 'Crée l’espace qui réunira ta musique et tes choix de diffusion.',
   'Make the space findable': 'Rendre ton espace visible',
   'Let Dotify connect your account to the artist space listeners will discover.': 'Associe ton compte à l’espace artiste que découvrira ton public.',
   'Keep creative control': 'Garder la main',
@@ -334,13 +331,13 @@ export const studioMessages = {
   'Choose listening conditions': 'Choisir les conditions d’écoute',
   'Enable free, paid, and human-free access choices for each track.':
     'Active pour chaque titre l’écoute gratuite, payante ou gratuite avec vérification humaine.',
-  'Care for your release details': 'Faire vivre tes sorties',
-  'Keep the ability to correct titles, stories, and artwork without replacing a release.':
-    'Garde la possibilité de corriger titres, récits et pochettes sans remplacer la sortie.',
+  'Keep your tracks up to date': 'Faire vivre tes titres',
+  'Correct titles, stories, and artwork without publishing the music again.':
+    'Tu gardes la main sur le nom, le récit et la pochette de chaque titre sans avoir à le republier.',
   'Own the artist space': 'Prendre la main sur ton espace',
-  'Make your artist account responsible for the whole space and its releases.': 'Confie à ton compte artiste la gestion de l’espace et de toutes ses sorties.',
-  'A release can share payments with up to 16 recipients, including the artist.':
-    'Chaque sortie peut partager ses paiements entre 16 bénéficiaires au maximum, artiste compris.',
+  'Make your artist account responsible for the whole space and its tracks.': 'Confie à ton compte artiste la gestion de l’espace et de tous ses titres.',
+  'Payments for a track can be shared by up to 16 recipients, including the artist.':
+    'Les revenus d’un titre peuvent être répartis entre 16 bénéficiaires au maximum, artiste compris.',
   'Royalty split must reserve at least 0.01%.': 'La répartition doit réserver au moins 0,01 %.',
   'Royalty split cannot exceed 100%.': 'La répartition ne peut pas dépasser 100 %.',
   'Checking artist registration': 'Vérification de l’inscription',
@@ -349,7 +346,7 @@ export const studioMessages = {
   'Connect a wallet before signing this transaction.': 'Connecte un portefeuille avant de signer cette transaction.',
   'Artist publishing still requires an EVM wallet while Dotify contracts are being ported to the Product DevNet host signer.':
     'La publication nécessite encore un portefeuille EVM pendant l’adaptation de Dotify à la signature de l’application hôte sur Product DevNet.',
-  'Connect your artist account before uploading release assets.': 'Connecte ton compte artiste avant d’envoyer les fichiers de la sortie.',
+  'Connect your artist account before uploading track assets.': 'Connecte ton compte artiste avant d’envoyer les fichiers du titre.',
   'Created after the approvals finish': 'Créé après les approbations',
   'Checking your artist space': 'Vérification de ton espace artiste',
   'Artist space ready': 'Espace artiste prêt',
@@ -362,7 +359,7 @@ export const studioMessages = {
   'Connect your account to create an artist space.': 'Connecte ton compte pour créer ton espace artiste.',
   'Network mismatch': 'Réseau incompatible',
   'Creating your artist space': 'Création de ton espace artiste',
-  'Artist space ready. Add music to publish your first release.': 'Ton espace artiste est prêt. Ajoute ta musique pour préparer ta première sortie.',
+  'Artist space ready. Add music to publish your first track.': 'Ton espace artiste est prêt. Ajoute ta musique pour publier ton premier titre.',
   'Artist registered': 'Profil créé',
   'Your artist space is ready. You can now prepare and publish music.': 'Ton espace artiste est prêt. Tu peux préparer et publier ta musique.',
   'Artist registration unavailable': 'Inscription d’artiste indisponible',
@@ -389,51 +386,51 @@ export const studioMessages = {
   'Copy artist funding address': 'Copier l’adresse de dépôt',
   'Get test PAS': 'Obtenir des PAS de test',
   'Artist registration failed': 'Échec de l’inscription',
-  'Checking release earnings...': 'Vérification des revenus des sorties…',
-  'No release earnings recorded for this account.': 'Aucun revenu de sortie enregistré pour ce compte.',
+  'Checking track earnings...': 'Vérification des revenus de tes titres…',
+  'No track earnings recorded for this account.': 'Aucun revenu lié aux titres de ce compte.',
   'The earnings source could not be matched to your network.': 'Impossible d’associer la source de revenus à ton réseau.',
   'Earnings could not be refreshed. Showing the last complete reading.': 'Impossible d’actualiser les revenus. Voici le dernier relevé complet.',
-  'Release payments checked against on-chain records.': 'Paiements vérifiés dans le registre du réseau.',
+  'Track payments checked against on-chain records.': 'Paiements vérifiés dans le registre du réseau.',
   'No access payments recorded yet.': 'Aucun paiement d’accès pour le moment.',
   'Unable to load royalty payments': 'Impossible de charger les versements de droits',
   'Subscription rehearsal only': 'Abonnement en mode essai',
-  'Monthly releases need verified payments and access. No change was submitted.':
-    'Les sorties mensuelles nécessitent des paiements et des accès vérifiés. Aucune modification envoyée.',
+  'Subscription tracks need verified payments and access. No change was submitted.':
+    'Les titres sur abonnement nécessitent des paiements et des accès vérifiés. Aucune modification envoyée.',
   'Artist publishing temporarily paused': 'Publication temporairement en pause',
   'Connect your account before publishing': 'Connecte ton compte avant de publier',
-  'Connect your artist account before publishing a release.': 'Connecte ton compte artiste avant de publier une sortie.',
+  'Connect your artist account before publishing a track.': 'Connecte ton compte artiste avant de publier un titre.',
   'Select an audio file': 'Choisir un fichier audio',
-  'Complete your release details': 'Compléter les détails de ta sortie',
+  'Complete your track details': 'Compléter la fiche du titre',
   'Payment split incomplete': 'Répartition du paiement incomplète',
-  'Preparing your release': 'Préparation de ta sortie',
+  'Preparing your track': 'Préparation de ton titre',
   'Dotify is checking your music and the choices you reviewed. Nothing is published yet.': 'Dotify vérifie ta musique et tes choix. Rien n’est encore publié.',
   'Artist space required': 'Espace artiste requis',
-  'Create your artist space first, then return to publish this release.': 'Crée ton espace artiste, puis reviens publier cette sortie.',
+  'Create your artist space first, then return to publish this track.': 'Crée ton espace artiste, puis reviens publier ce titre.',
   'Create your artist space before publishing': 'Crée ton espace artiste avant de publier',
   'Preparing your music': 'Préparation de ta musique',
-  'Dotify is preparing and protecting the audio for this release.': 'Dotify prépare et protège le son de cette sortie.',
+  'Dotify is preparing and protecting the audio for this track.': 'Dotify prépare et protège ton fichier audio.',
   'Saving your audio': 'Enregistrement du son',
   'Refreshing protected audio': 'Mise à jour du son protégé',
-  'The prepared audio belongs to another artist space. Dotify is preparing it again for this release.':
-    'Ce son a été préparé pour un autre espace artiste. Dotify le prépare à nouveau pour cette sortie.',
+  'The prepared audio belongs to another artist space. Dotify is preparing it again for this track.':
+    'Ce fichier a été préparé pour un autre espace artiste. Dotify le prépare à nouveau pour ce titre.',
   'Saving your cover': 'Enregistrement de la pochette',
-  'Your audio is saved. Dotify is uploading the cover for this release.': 'Le son est enregistré. Dotify envoie la pochette de ta sortie.',
+  'Your audio is saved. Dotify is uploading the cover for this track.': 'Le son est enregistré. Dotify envoie la pochette de ton titre.',
   'Audio upload did not complete. Select the audio file again and retry.': 'Envoi du son interrompu. Sélectionne à nouveau le fichier et réessaie.',
-  'Saving release details…': 'Enregistrement des détails…',
-  'Saving release details': 'Enregistrement des détails',
-  'Dotify is saving the listening and support choices attached to this release.': 'Dotify enregistre les conditions d’écoute et de soutien de cette sortie.',
+  'Saving track details…': 'Enregistrement des détails…',
+  'Saving track details': 'Enregistrement des détails',
+  'Dotify is saving the listening and support choices attached to this track.': 'Dotify enregistre les conditions d’écoute et de soutien de ce titre.',
   'E2E registration transaction rejected.': 'Transaction d’inscription de test refusée.',
   'Waiting for your approval to confirm': 'En attente de confirmation de ton accord',
   'Your approval was submitted. Dotify is waiting for confirmation.': 'Ton accord a été envoyé. Dotify attend la confirmation.',
   'E2E registration transaction timed out.': 'Délai de la transaction de test dépassé.',
-  'Checking that the release is visible': 'Vérification de la visibilité',
-  'Checking your release': 'Vérification de ta sortie',
-  'Your approval is confirmed. Dotify is checking the catalog before calling the release published.':
-    'Ton accord est confirmé. Dotify vérifie que la sortie apparaît dans le catalogue.',
-  'Making your release visible': 'Ajout au catalogue',
+  'Checking that the track is visible': 'Vérification de la visibilité',
+  'Checking your track': 'Vérification de ton titre',
+  'Your approval is confirmed. Dotify is checking that the track appears in the catalog.':
+    'Ton accord est confirmé. Dotify vérifie que ton titre apparaît dans le catalogue.',
+  'Adding your track to the catalog': 'Ajout au catalogue',
   'Rights staged': 'Droits préparés',
-  'Release prepared': 'Sortie préparée',
-  'The release draft is ready, but the publishing service must be configured before it can become visible.':
+  'Track ready': 'Titre prêt',
+  'The track draft is ready, but the publishing service must be configured before it can become visible.':
     'Ton brouillon est prêt. Le service de publication doit être configuré avant sa mise en ligne.',
   'Checking the publishing service': 'Vérification du service de publication',
   'Checking publishing service': 'Vérification du service de publication',
@@ -441,11 +438,11 @@ export const studioMessages = {
     'Dotify vérifie que la publication est disponible avant de demander ton accord.',
   'Dotify cannot reach the publishing service. Try again later or ask the host operator to check Advanced.':
     'Dotify ne peut pas joindre le service de publication. Réessaie plus tard ou demande à l’équipe de vérifier les options avancées.',
-  'Create your artist space before publishing a release.': 'Crée ton espace artiste avant de publier une sortie.',
+  'Create your artist space before publishing a track.': 'Crée ton espace artiste avant de publier un titre.',
   'Waiting for publication approval': 'En attente de ton accord',
   'Approve publication': 'Approuver la publication',
-  'Review the publication in your account. Dotify will only call the release published after it appears in the catalog.':
-    'Vérifie la sortie dans ton compte. Dotify confirmera la publication dès son apparition dans le catalogue.',
+  'Review the publication in your account. Dotify will confirm it once the track appears in the catalog.':
+    'Vérifie la publication dans ton compte. Dotify te préviendra dès que le titre apparaîtra dans le catalogue.',
   'Registration failed': 'Échec de l’enregistrement',
   'Polkadot could not send the sign-in request. If you are on Desktop or Web, check the connection to your Polkadot app, then retry here with the same draft.':
     'Polkadot n’a pas pu envoyer la demande de connexion. Sur ordinateur ou dans le navigateur, vérifie la liaison avec Polkadot App puis réessaie avec ce brouillon.',
@@ -456,28 +453,28 @@ export const studioMessages = {
   'Retry with this draft': 'Réessayer avec ce brouillon',
   'Check capacity and retry': 'Vérifier la capacité et réessayer',
   'Bulletin storage needs a refill': 'Stockage Bulletin à recharger',
-  'Your artist release allowance is full': 'Limite de sorties atteinte pour ton compte artiste',
-  'New release slots are full': 'Aucune place disponible pour une nouvelle sortie',
+  'Your artist account has reached its track limit': 'Limite de titres atteinte pour ton compte artiste',
+  'No space for new tracks': 'Aucune place disponible pour un nouveau titre',
   'The upload limit has been reached': 'Limite d’envoi atteinte',
   'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.':
     'Cette limite est temporaire. Garde ce brouillon ouvert et réessaie plus tard. Si le problème persiste, contacte l’équipe Dotify.',
-  'Ask the Dotify operator to review the release allowance for your artist account. Keep this draft to retry after capacity is granted.':
+  'Ask the Dotify operator to review the track limit for your artist account. Keep this draft to retry after capacity is granted.':
     'Demande à l’équipe Dotify de revoir la limite de ton compte artiste. Garde ce brouillon pour réessayer dès que ce sera possible.',
-  'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.':
+  'Ask the Dotify operator to make room for another track in your artist space, then retry with this draft.':
     'Demande à l’équipe Dotify de libérer une place pour ton espace artiste, puis réessaie avec ce brouillon.',
   'The publishing account needs a valid Bulletin storage authorization. Share the refill details with the account operator, then retry.':
     'Le compte de publication doit avoir une autorisation de stockage Bulletin valide. Partage les détails de la recharge avec la personne qui gère le compte, puis réessaie.',
-  'These amounts restore the storage reserved for earlier releases. Share the details with the publishing account operator, then check what your release needs.':
-    'Ces quantités couvrent le stockage réservé aux sorties précédentes. Partage les détails avec la personne qui gère le compte de publication, puis vérifie les besoins de ta sortie.',
+  'These amounts restore the storage reserved for earlier tracks. Share the details with the publishing account operator, then check what your track needs.':
+    'Ces quantités couvrent le stockage réservé aux titres précédents. Partage les détails avec la personne qui gère le compte de publication, puis vérifie les besoins de ton titre.',
   'Share these minimum amounts with the publishing account operator to refill Bulletin storage. You can retry with the same draft after the refill.':
     'Pour recharger le stockage Bulletin, partage ces minimums avec la personne qui gère le compte de publication. Tu pourras ensuite réessayer avec le même brouillon.',
-  'Artist release allowance request': 'Demande de sorties supplémentaires',
-  'Release slot request': 'Demande de place pour une sortie',
+  'Artist track limit request': 'Demande de places pour d’autres titres',
+  'Request for another track': 'Demande de place pour un titre',
   'Artist space and audio fingerprint': 'Espace artiste et empreinte audio',
   'Artist space': 'Espace artiste',
   'Audio fingerprint': 'Empreinte audio',
-  'Copy artist release allowance request': 'Copier la demande de sorties supplémentaires',
-  'Copy release slot request': 'Copier la demande de place',
+  'Copy track limit request': 'Copier la demande de places pour d’autres titres',
+  'Copy request for another track': 'Copier la demande de place',
   'Authorization expiry': 'Expiration de l’autorisation',
   'Block {block} or later': 'Bloc {block} ou ultérieur',
   'Extra transactions': 'Transactions supplémentaires',
@@ -491,20 +488,20 @@ export const studioMessages = {
   'Preparation is saved': 'Préparation enregistrée',
   'Publication needs attention': 'Publication à vérifier',
   'Check preparation': 'Vérifier la préparation',
-  'Review prepared release': 'Revoir la sortie préparée',
+  'Review prepared track': 'Revoir le titre préparé',
   'Retry preparation': 'Relancer la préparation',
   'Discard failed preparation': 'Supprimer la préparation incomplète',
   'Ready to prepare your music again': 'Tout est prêt pour préparer ta musique à nouveau',
   'Ready to try again': 'Tu peux réessayer',
-  'Your release draft is unchanged. Publish again to prepare your music.': 'Ton brouillon est intact. Relance la publication pour préparer ta musique.',
+  'Your track draft is unchanged. Publish again to prepare your music.': 'Ton brouillon est intact. Relance la publication pour préparer ta musique.',
   'Preparation is still saved': 'Préparation conservée',
   'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.':
     'Ta musique préparée est enregistrée. Une opération de stockage reste à vérifier. Contacte l’équipe Dotify pour la récupérer.',
   'The failed preparation could not be removed. Reconnect your artist account and try again.':
     'Impossible de supprimer la préparation incomplète. Reconnecte ton compte artiste et réessaie.',
-  'Connect your artist account before updating this release.': 'Connecte ton compte artiste avant de modifier cette sortie.',
-  'Release inactive': 'Sortie désactivée',
-  'Reactivate this release before changing its access policy.': 'Réactive la sortie avant de modifier ses conditions d’accès.',
+  'Connect your artist account before updating this track.': 'Connecte ton compte artiste avant de modifier ce titre.',
+  'Track inactive': 'Titre désactivé',
+  'Reactivate this track before changing its access policy.': 'Réactive le titre avant de modifier ses conditions d’accès.',
   'Connect the recipient account before collecting pending support.': 'Connecte le compte bénéficiaire pour retirer les soutiens en attente.',
   'No support record found': 'Aucun soutien trouvé',
   'Dotify found no support balance for this account.': 'Dotify n’a trouvé aucun solde de soutien pour ce compte.',
@@ -549,7 +546,7 @@ export const studioMessages = {
   'Date unavailable': 'Date indisponible',
   publication: 'publication',
   payment: 'paiement',
-  'Your release': 'Ta sortie',
+  'Your track': 'Ton titre',
   untitled: 'sans titre',
   'Artist name (optional)': 'Nom d’artiste (facultatif)',
   'Saved cover for {title}': 'Pochette enregistrée pour {title}',
@@ -562,11 +559,11 @@ export const studioMessages = {
   '{amount} before protected audio opens.': '{amount} pour accéder au son protégé.',
   '{share} of revenue': '{share} des revenus',
   '{name} address': 'Adresse de {name}',
-  'Your publication approval was confirmed, but Dotify cannot see the release in the catalog yet: {reason} Keep the proof reference and refresh before retrying. Dotify will not call the release published until it appears in the catalog.':
-    'Ton accord est confirmé. La sortie reste invisible dans le catalogue. {reason} Garde le justificatif et actualise avant de réessayer. Dotify confirmera la publication dès que la sortie sera visible.',
-  'Your publication approval was submitted, but confirmation did not finish: {reason} Keep the proof reference and check your account activity before retrying. Dotify will not submit another release automatically.':
+  'Your publication approval was confirmed, but Dotify cannot see the track in the catalog yet: {reason} Keep the proof reference and refresh before retrying. Dotify will not call the track published until it appears in the catalog.':
+    'Ton accord est confirmé. Le titre n’apparaît pas encore dans le catalogue. {reason} Garde le justificatif et actualise avant de réessayer. Dotify confirmera la publication dès que le titre sera visible.',
+  'Your publication approval was submitted, but confirmation did not finish: {reason} Keep the proof reference and check your account activity before retrying. Dotify will not submit another track automatically.':
     'Ton accord a été envoyé, la confirmation reste en attente. {reason} Garde le justificatif et vérifie ton compte avant de réessayer. Dotify ne relancera pas la publication automatiquement.',
-  'No release was published. Your music and draft are still here. {reason}': 'Aucune publication. Ta musique et ton brouillon sont conservés. {reason}',
+  'No track was published. Your music and draft are still here. {reason}': 'Aucun titre publié. Ta musique et ton brouillon sont conservés. {reason}',
   'Confirm the change to “{title}” in your wallet.': 'Confirme la modification de « {title} » dans ton portefeuille.',
   'The update to “{title}” may still complete. Check this transaction before making another change.':
     'La modification de « {title} » peut encore aboutir. Vérifie la transaction avant un nouveau changement.',
@@ -582,8 +579,8 @@ export const studioMessages = {
   '{label} needs an EVM address.': 'Indique une adresse EVM pour {label}.',
   '{label} has an invalid EVM address.': 'L’adresse EVM pour {label} est invalide.',
   '{label} needs a royalty share above 0%, or remove the row.': 'Indique une part positive pour {label} ou retire cette ligne.',
-  'The prepared audio upload was encrypted for {original}, but this release is being published to {target}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.':
-    'Le son a été chiffré pour {original}, mais cette sortie appartient à {target}. Le registre doit correspondre à celui de la clé de contenu. Sélectionne à nouveau le fichier et réessaie.',
+  'The prepared audio upload was encrypted for {original}, but this track is being published to {target}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.':
+    'Le son a été chiffré pour {original}, mais ce titre appartient à {target}. Le registre doit correspondre à celui de la clé de contenu. Sélectionne à nouveau le fichier et réessaie.',
   'Your artist space is created through {count} clear approvals. Each one adds a precise commitment you can review before continuing.':
     'La création de ton espace passe par {count} confirmations. Vérifie chaque étape avant de continuer.',
   'Continuing setup for {address}. The next commitment is shown below.': 'Reprise de la création pour {address}. Voici la prochaine étape.',
@@ -604,10 +601,6 @@ export const useStudioCopy = createCopy(studioMessages);
 
 // For action feedback composed outside React, read the choice at the time of the action.
 type StudioCopy = ReturnType<typeof useStudioCopy>;
-export function releaseCountLabel(t: StudioCopy, count: number) {
-  const singular = count === 1 || (count === 0 && t.language === 'fr');
-  return `${count} ${singular ? t('release') : t('releases')}`;
-}
 
 export function studioText(...args: Parameters<StudioCopy>) {
   return useStudioCopy.forLanguage(currentLanguage())(...args);

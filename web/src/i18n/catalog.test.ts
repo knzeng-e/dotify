@@ -41,7 +41,7 @@ describe('catalog language', () => {
     expect(localizedListeningTerms(en, denied)).toBe(denied);
     expect(localizedListeningTerms(fr, denied)).toEqual({ ...denied, short: amount, description: 'Accès requis · ' + amount });
     const artist = listeningTerms(release, access, 'PAS', true, false, false, true);
-    expect(localizedListeningTerms(fr, artist)).toEqual({ ...artist, short: 'Ta sortie', description: 'Ta sortie' });
+    expect(localizedListeningTerms(fr, artist)).toEqual({ ...artist, short: 'Ton titre', description: 'Ton titre' });
     const guest = listeningTerms(release, access, 'PAS', true, true);
     expect(localizedListeningTerms(fr, guest)).toMatchObject({ canPlay: false, description: 'Écoute solo, ' + amount });
     const recorded = listeningTerms(release, access, 'PAS', true, false, true);
@@ -83,7 +83,7 @@ describe('catalog language', () => {
   it('translates only recognized internal diagnostics on channels shared with external wallets', () => {
     expect(localizedCatalogDiagnostic(fr, 'The network changed.')).toBe('Le réseau a changé.');
     expect(localizedCatalogDiagnostic(en, 'The network changed.')).toBe('The network changed.');
-    for (const external of ['Free', 'Your release', 'The network changed. 0x10', 'constructor', '__proto__']) {
+    for (const external of ['Free', 'Your track', 'The network changed. 0x10', 'constructor', '__proto__']) {
       expect(localizedCatalogDiagnostic(fr, external)).toBe(external);
     }
   });

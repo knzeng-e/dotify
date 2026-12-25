@@ -9,10 +9,10 @@ describe('release allowance feedback', () => {
     const global = parsePublicationCapacity({ kind: 'release-slots' })!;
     const feedback = publicationCapacityFeedback(artist, release);
 
-    expect(feedback.title).toBe('Your artist release allowance is full');
+    expect(feedback.title).toBe('Your artist account has reached its track limit');
     expect(feedback.message).toContain('Keep this draft');
     expect(feedback.facts?.[0]?.copyValue).toContain('Dotify artist release allowance request');
     expect(feedback.facts?.[0]?.copyValue).toContain('Audio fingerprint: 0xaudio');
-    expect(publicationCapacityFeedback(global, release).title).toBe('New release slots are full');
+    expect(publicationCapacityFeedback(global, release).title).toBe('No space for new tracks');
   });
 });

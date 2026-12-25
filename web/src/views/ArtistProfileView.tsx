@@ -1,3 +1,4 @@
+import { trackCountLabel } from '../i18n/trackCount';
 import { useDiscoveryCopy, localizedPresence } from '../i18n/discovery';
 import { useCatalogCopy, localizedListeningTerms } from '../i18n/catalog';
 import { FavoriteButton } from '../features/catalog/Favorites';
@@ -73,7 +74,7 @@ const ArtistReleases = memo(function ArtistReleases({
   const t = useCatalogCopy();
   return (
     <section className='artist-profile-section artist-releases' aria-labelledby='artist-releases-title'>
-      <h2 id='artist-releases-title'>{t('Releases')}</h2>
+      <h2 id='artist-releases-title'>{t('Tracks')}</h2>
       <div className='artist-release-grid'>
         {artistTracks.length > 0 ? (
           artistTracks.map(track => {
@@ -104,8 +105,8 @@ const ArtistReleases = memo(function ArtistReleases({
                       className='text-action'
                       type='button'
                       onClick={() => onDetails(track.id)}
-                      aria-label={t('About this release, {title}', { title })}
-                      title={t('About this release')}
+                      aria-label={t('Track info, {title}', { title })}
+                      title={t('Track info')}
                     >
                       <Info size={16} aria-hidden='true' /> <span>{t('About')}</span>
                     </button>
@@ -115,7 +116,7 @@ const ArtistReleases = memo(function ArtistReleases({
             );
           })
         ) : (
-          <p className='empty-state'>{t('No releases yet.')}</p>
+          <p className='empty-state'>{t('No tracks yet.')}</p>
         )}
       </div>
     </section>
@@ -185,7 +186,7 @@ export function ArtistProfileView({
           )}
         </div>
         <div className='artist-profile-copy'>
-          <span className='eyebrow'>{t(artistTracks.length === 1 ? '{count} release' : '{count} releases', { count: artistTracks.length })}</span>
+          <span className='eyebrow'>{trackCountLabel(t, artistTracks.length)}</span>
           <h1>{displayArtistName}</h1>
           {leadTrack && (
             <div id='artist-featured-release' className='artist-profile-meta'>
@@ -207,7 +208,7 @@ export function ArtistProfileView({
               onClick={() => (lead.canPlay ? onPlayTrack(leadTrack) : onOpenTrack(leadTrack))}
             >
               {lead.canPlay ? <Play size={18} aria-hidden='true' fill='currentColor' /> : <ArrowRight aria-hidden='true' size={18} />}
-              {lead.canPlay ? (chronological ? t('Play latest release') : t('Play release')) : t('View listening options')}
+              {lead.canPlay ? (chronological ? t('Play latest track') : t('Play track')) : t('View listening options')}
             </button>
             {!inRoom && (
               <button className='secondary-action' type='button' onClick={() => onOpenArtistRoom(leadTrack)}>
@@ -219,7 +220,7 @@ export function ArtistProfileView({
         )}
       </header>
 
-      {ambiguous && !leadTrack && <p>{t('Several artists use this name. Open the artist from a specific release.')}</p>}
+      {ambiguous && !leadTrack && <p>{t('Several artists use this name. Open the artist from one of their tracks.')}</p>}
       {pilotEnabled && leadTrack?.artistAddress && <ArtistMonth artist={leadTrack.artistAddress} />}
       <div className='artist-music-layout' data-live={liveRooms.length > 0}>
         <ArtistReleases

@@ -4,10 +4,10 @@ import { createCopy } from './language';
 
 export const useCatalogCopy = createCopy({
   // Listening terms
-  'Your release': 'Ta sortie',
+  'Your track': 'Ton titre',
   Music: 'Musique',
   Unavailable: 'Indisponible',
-  'Inactive release': 'Sortie inactive',
+  'Inactive track': 'Titre désactivé',
   'Check terms': 'Vérifier les conditions',
   'Listening terms not confirmed': 'Conditions d’écoute à confirmer',
   'Payment recorded': 'Paiement enregistré',
@@ -34,18 +34,18 @@ export const useCatalogCopy = createCopy({
   'Check access again': 'Vérifier à nouveau l’accès',
   'Access verified': 'Accès confirmé',
   'Access not verified': 'Accès à confirmer',
-  'Release unavailable': 'Sortie indisponible',
+  'Track unavailable': 'Titre indisponible',
   'Checking listening access': 'Vérification de l’accès',
   'Verification needed': 'Vérification requise',
   'Unlock listening': 'Débloquer l’écoute',
   'Check listening terms': 'Vérifier les conditions d’écoute',
-  'The price and currency for this release are not confirmed.': 'Le prix et la devise de cette sortie restent à confirmer.',
+  'The price and currency for this track are not confirmed.': 'Le prix et la devise de ce titre restent à confirmer.',
   'You can check again without sending a payment.': 'Tu peux vérifier à nouveau sans payer.',
   'No payment will be sent. If the artist brings it back, Dotify can check your access again.':
     'Aucun paiement ne sera envoyé. Si l’artiste remet ce titre en ligne, Dotify pourra vérifier ton accès à nouveau.',
   'Try opening the track again. No payment is needed for this check.': 'Essaie de rouvrir le titre. Cette vérification est gratuite.',
-  'This release is included in the artist’s monthly selection. Previous buyers keep access while the release is available.':
-    'Cette sortie fait partie de la sélection mensuelle de l’artiste. Si tu l’as achetée, tu y as accès tant qu’elle reste disponible.',
+  'This track is included in the artist’s monthly selection. Previous buyers keep access while the track is available.':
+    'Ce titre fait partie de la sélection mensuelle de l’artiste. Si tu l’as acheté, tu y as accès tant qu’il reste disponible.',
   'New subscriptions are in rehearsal only. No payment will be sent.': 'Les nouveaux abonnements sont en phase de test. Aucun paiement ne sera envoyé.',
   'Nothing is sent until you confirm.': 'Rien ne sera envoyé sans ta confirmation.',
   'No payment is required for this check.': 'Cette vérification est gratuite.',
@@ -55,12 +55,12 @@ export const useCatalogCopy = createCopy({
   'Open {artist} in You → My artists to review this title.': 'Dans Moi → Mes artistes, ouvre la page de {artist} pour retrouver ce titre.',
   'Simulation only. Your guests can listen live once you have access.':
     'Simulation uniquement. Tes invités pourront écouter en direct dès que tu auras accès au titre.',
-  '"{title}" is currently unavailable. A previous access payment does not guarantee that a release remains online forever.':
+  '"{title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.':
     '« {title} » est indisponible pour le moment. Un achat ne garantit pas que le titre restera en ligne indéfiniment.',
   'The current listening conditions for “{title}” could not be confirmed.': 'Impossible de confirmer les conditions d’écoute de « {title} ».',
   '"{title}" is free for verified humans. Connect to check your access, including any previous purchase.':
     '« {title} » est gratuit après vérification humaine. Connecte-toi pour vérifier ton accès et tes éventuels achats.',
-  '"{title}" is free for verified humans while the release remains active.': '« {title} » est gratuit après vérification humaine tant qu’il reste en ligne.',
+  '"{title}" is free for verified humans while the track remains active.': '« {title} » est gratuit après vérification humaine tant qu’il reste en ligne.',
   'Unlocking "{title}" costs {amount}. See who receives it, then connect the account you want to pay with.':
     'L’accès à « {title} » coûte {amount}. Consulte la répartition, puis connecte le compte de ton choix.',
   'Unlocking "{title}" costs {amount}. Full playback opens after payment and access verification.':
@@ -78,10 +78,10 @@ export const useCatalogCopy = createCopy({
   'Full listening opens after payment is confirmed and the access check passes':
     'Le titre est disponible en entier après confirmation du paiement et vérification de l’accès.',
   'Access after changes': 'En cas de changement',
-  'Your paid access stays valid through access-setting changes while this release is active':
-    'Ton achat reste valable tant que la sortie est active, même si ses conditions d’accès changent.',
+  'Your paid access stays valid through access-setting changes while this track is active':
+    'Ton achat reste valable tant que le titre est en ligne, même si ses conditions d’accès changent.',
   Availability: 'Disponibilité',
-  'The access record has no fixed expiry, but the artist may later withdraw the release':
+  'The access record has no fixed expiry, but the artist may later withdraw the track':
     'Ton accès n’a pas de date d’expiration. L’artiste peut toutefois retirer le titre.',
   'Your payment follows this split when confirmation completes.': 'Dès la confirmation, ton paiement suit cette répartition.',
   '{recipient} account': 'Compte de {recipient}',
@@ -123,7 +123,7 @@ export const useCatalogCopy = createCopy({
   'Open {title} by {artist}, {access}': 'Ouvrir {title} de {artist}, {access}',
   'Options for {title}': 'Options de {title}',
   'About {title}': 'À propos de {title}',
-  'About this release': 'À propos de cette sortie',
+  'Track info': 'Fiche du titre',
   'No tracks match “{query}”. Try another title or artist.': 'Aucun titre pour « {query} ». Essaie un autre titre ou un autre artiste.',
   'Finding the music…': 'Chargement de la musique…',
   'Your saved tracks are currently unavailable in this catalog.': 'Tes favoris sont momentanément indisponibles dans ce catalogue.',
@@ -167,7 +167,7 @@ export const useCatalogCopy = createCopy({
   'View solo options': 'Voir les options d’écoute solo',
   'Terms are still unavailable. No payment was sent.': 'Conditions toujours indisponibles. Aucun paiement envoyé.',
   'You need your own access to play this in your room.': 'Pour diffuser ce titre dans ta salle, tu dois avoir accès au titre.',
-  'Opening this release stops your current track. No payment is sent.': 'Ouvrir cette sortie arrêtera le titre en cours. Aucun paiement ne sera envoyé.',
+  'Opening this track stops the music playing now. No payment is sent.': 'Ouvrir ce titre arrêtera le morceau en cours. Aucun paiement ne sera envoyé.',
   'Play in your room': 'Diffuser dans ta salle',
   'Listen solo': 'Écouter en solo',
   'Retry in player': 'Réessayer dans le lecteur',
@@ -180,20 +180,18 @@ export const useCatalogCopy = createCopy({
   Join: 'Rejoindre',
 
   // Artist profiles and releases
-  Releases: 'Sorties',
-  'About this release, {title}': 'À propos de la sortie {title}',
+  Tracks: 'Titres',
+  'Track info, {title}': 'Fiche du titre · {title}',
   About: 'À propos',
-  'No releases yet.': 'Aucune sortie pour le moment.',
+  'No tracks yet.': 'Aucun titre pour le moment.',
   'Back to discovery': 'Retour à la découverte',
   'Back to collection': 'Retour à la collection',
   'Back to listening': 'Retour à l’écoute',
   'In {host}’s room': 'Dans la salle de {host}',
-  '{count} release': '{count} sortie',
-  '{count} releases': '{count} sorties',
-  'Play latest release': 'Écouter la dernière sortie',
-  'Play release': 'Écouter la sortie',
+  'Play latest track': 'Écouter le dernier titre',
+  'Play track': 'Écouter le titre',
   'View listening options': 'Voir les options d’écoute',
-  'Several artists use this name. Open the artist from a specific release.': 'Plusieurs artistes portent ce nom. Ouvre le profil depuis l’une de ses sorties.',
+  'Several artists use this name. Open the artist from one of their tracks.': 'Plusieurs artistes portent ce nom. Ouvre le profil depuis l’un de ses titres.',
   'Rooms playing this music': 'En écoute dans ces salles',
   '{host} hosts': 'Avec {host}',
   'Live listening room': 'Salle d’écoute en direct',
@@ -208,29 +206,29 @@ export const useCatalogCopy = createCopy({
   Label: 'Label',
   'Recorded / produced in': 'Lieu d’enregistrement ou de production',
   Duration: 'Durée',
-  'Collapse release details': 'Réduire la fiche de la sortie',
+  'Collapse track details': 'Réduire la fiche du titre',
   'Discovered together': 'Découvert ensemble',
   'Behind the music': 'Derrière la musique',
-  'Close release details': 'Fermer la fiche de la sortie',
+  'Close track details': 'Fermer la fiche du titre',
   'Cover of {title}': 'Pochette de {title}',
   'Explore this artist': 'Découvrir l’artiste',
   Explicit: 'Contenu explicite',
   'You’re still listening in the room.': 'Tu écoutes toujours la salle.',
-  'Explore without interrupting the music.': 'Explore cette sortie sans interrompre l’écoute.',
+  'Explore without interrupting the music.': 'Découvre ce titre sans interrompre l’écoute.',
   'The host shared these details. The artist’s solo listening terms could not be confirmed.':
     'Ces informations viennent de l’hôte. Les conditions d’écoute solo de l’artiste restent à confirmer.',
   'About this track': 'À propos de ce titre',
-  'Release details': 'Détails de la sortie',
+  'Track details': 'Détails du titre',
   Credits: 'Crédits',
   'Provided by the artist': 'Fournis par l’artiste',
-  'Release notices': 'Mentions légales',
-  'Loading the artist’s release details…': 'Chargement des informations de l’artiste…',
-  'Additional release details could not load.': 'Impossible de charger les informations complémentaires.',
+  'Credits and notices': 'Mentions légales',
+  'Loading the artist’s track details…': 'Chargement des informations de l’artiste…',
+  'Additional track details could not load.': 'Impossible de charger les informations complémentaires.',
   'Listening & support': 'Écoute et soutien',
   'Listening price': 'Tarif d’écoute',
   'Listening access': 'Accès à l’écoute',
   'Public price': 'Tarif public',
-  'Your release · No payment required': 'Ta sortie · Aucun paiement requis',
+  'Your track · No payment required': 'Ton titre · Aucun paiement requis',
   'In a room': 'Dans une salle',
   'The host unlocks the track. Guests listen without an account.': 'L’hôte débloque le titre. Les invités écoutent sans compte.',
   'Listening access does not transfer copyright or permission to redistribute the recording.':
@@ -238,7 +236,7 @@ export const useCatalogCopy = createCopy({
   'Where an access payment goes': 'Répartition du paiement d’accès',
   'Payment recipients are shown in the confirmed quote before payment.': 'Tu peux consulter la liste des bénéficiaires avant de confirmer le paiement.',
   'Tips are voluntary and do not unlock listening.': 'Les pourboires sont facultatifs et ne donnent pas accès à l’écoute.',
-  'Release records': 'Références de la sortie',
+  'Track references': 'Références du titre',
   'Technical catalog references. Artist-entered credits are declarations, not independent proof of copyright ownership.':
     'Références techniques du catalogue. Les crédits indiqués par l’artiste ne constituent pas une preuve indépendante de la titularité des droits d’auteur.',
   'Content hash': 'Empreinte du contenu',
@@ -250,7 +248,7 @@ export const useCatalogCopy = createCopy({
   'EP track': 'Titre d’EP',
   'Live recording': 'Enregistrement en direct',
   Other: 'Autre',
-  Release: 'Sortie',
+  Track: 'Titre',
   Performer: 'Interprète',
   'Writer / lyricist': 'Auteur ou parolier',
   Composer: 'Composition',
@@ -452,7 +450,7 @@ export function localizedAccessMessage(t: CatalogCopy, gate: AccessGate, amount?
   const { title, artist } = track;
   if (gate.title === 'Check your listening access') return t('Open {artist} in You → My artists to review this title.', { artist });
   if (track.active === false)
-    return t('"{title}" is currently unavailable. A previous access payment does not guarantee that a release remains online forever.', { title });
+    return t('"{title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.', { title });
   if (track.accessMode === 'classic' && amount) {
     return t(
       actionType === 'signin'
@@ -466,7 +464,7 @@ export function localizedAccessMessage(t: CatalogCopy, gate: AccessGate, amount?
     return t(
       actionType === 'signin'
         ? '"{title}" is free for verified humans. Connect to check your access, including any previous purchase.'
-        : '"{title}" is free for verified humans while the release remains active.',
+        : '"{title}" is free for verified humans while the track remains active.',
       { title }
     );
   }
@@ -489,7 +487,7 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
   'Enter a positive amount with at most 18 decimals.': 'Saisis un montant positif avec 18 décimales au maximum.',
   'Choose an amount greater than zero.': 'Choisis un montant supérieur à zéro.',
   'The network changed. Reconnect before contributing.': 'Le réseau a changé. Reconnecte-toi avant d’envoyer ton soutien.',
-  'The receiving artist changed. Refresh the release.': 'L’artiste destinataire a changé. Actualise la fiche de la sortie.',
+  'The receiving artist changed. Refresh the track.': 'L’artiste destinataire a changé. Actualise la fiche du titre.',
   'This profile no longer controls the receiving runtime. Refresh the artist profile.':
     'Ce profil ne contrôle plus le compte destinataire. Actualise le profil de l’artiste.',
   'An earlier direct gift is unresolved. Check it in your wallet before starting a new contribution.':
@@ -571,9 +569,9 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
   'The room is no longer hosted.': 'L’hôte a quitté la salle.',
   'Invalid contribution.': 'Ce soutien n’est pas valide.',
   'The room track changed. Review the current track.': 'Le titre en cours a changé. Vérifie quel titre est diffusé.',
-  'The room release could not be identified. Reopen this track.': 'Impossible de reconnaître la sortie diffusée. Rouvre ce titre.',
-  'The room release could not be verified.': 'Impossible de vérifier la sortie diffusée.',
-  'The room release could not be verified. Try again in a moment.': 'Impossible de vérifier la sortie diffusée. Réessaie dans un instant.',
+  'The track playing in this room could not be identified. Reopen its details.': 'Impossible d’identifier le morceau en cours. Rouvre sa fiche.',
+  'The track playing in this room could not be verified.': 'Impossible de vérifier le morceau en cours.',
+  'The track playing in this room could not be verified. Try again in a moment.': 'Impossible de vérifier le morceau en cours. Réessaie dans un instant.',
   'The artist needs to enable room verification in their contribution settings before sharing tips with hosts.':
     'Pour partager les pourboires avec les hôtes, l’artiste doit activer la vérification des salles dans ses réglages de soutien.',
   "This room cannot verify the artist's host share. The artist can review room verification in their contribution settings.":

@@ -125,7 +125,7 @@ export function ArtistStudioProvider({ children }: { children: ReactNode }) {
       releaseForm.selectCover(null, Promise.resolve(coverCID), coverCID);
       releaseForm.setArtistTab('new');
       releaseForm.setReleaseStep('review');
-      artistConsole.setRightsStatus('Prepared release restored. Review it before publishing.');
+      artistConsole.setRightsStatus('Prepared track restored. Review it before publishing.');
     },
     () => setTransactionFeedback(null)
   );
