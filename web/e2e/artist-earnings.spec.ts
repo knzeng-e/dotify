@@ -292,7 +292,21 @@ for (const width of [320, 390, 430, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await openStudio(page);
     await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('4.2 PAS');
-    if (width <= 430) expect((await page.locator('.studio-id h1').boundingBox())!.width).toBeGreaterThan(140);
+    const credit = page.locator('.studio-id h1');
+    await expect(credit).toHaveText('Lord Ekomy Ndong');
+    await page.evaluate(() => document.fonts.ready);
+    if (width <= 430) expect((await credit.boundingBox())!.width).toBeGreaterThan(140);
+    const headerFits = () =>
+      page.locator('.studio-head').evaluate(header => {
+        const title = header.querySelector('h1')!;
+        const publish = header.querySelector<HTMLButtonElement>('.studio-publish')!;
+        const name = title.getBoundingClientRect();
+        const action = publish.getBoundingClientRect();
+        return (
+          (action.left >= name.right || action.top >= name.bottom) && [title, publish, header].every(element => element.scrollWidth <= element.clientWidth + 1)
+        );
+      });
+    expect(await headerFits()).toBe(true);
     for (const tab of ['Overview', 'Tracks', 'Earnings', 'Rights & support']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       if (tab === 'Earnings') await addContributionSources(page);
@@ -309,6 +323,7 @@ for (const width of [320, 390, 430, 1440]) {
     await page.getByRole('searchbox', { name: 'Search tracks' }).fill('cerveau');
     await expect(page.getByRole('tablist', { name: 'Published tracks' }).getByRole('tab')).toHaveCount(1);
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    expect(await headerFits()).toBe(true);
     await page.screenshot({ path: info.outputPath(`studio-enlarged-${width}.png`), fullPage: true, animations: 'disabled' });
     const overflow = await page.locator('*').evaluateAll(elements =>
       elements

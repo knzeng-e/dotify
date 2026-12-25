@@ -139,6 +139,8 @@ test('a confirmed gift is visible in You with a dated exportable receipt', async
 
 for (const width of [320, 390, 1440]) {
   test(`room tip belongs to the live track at ${width}px`, async ({ page, browser }, info) => {
+    // Leave time for one real audio retry and both participants’ tip dialogs.
+    test.setTimeout(45_000);
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?e2eRoom=protected-authorized&e2eSync=on');
     await page.getByRole('button', { name: 'Open a room', exact: true }).click();
@@ -153,7 +155,9 @@ for (const width of [320, 390, 1440]) {
       await guest.goto(`/?e2eRoom=public&e2eSync=on#/rooms/${room}`);
       await guest.getByLabel('Your name or nickname').fill('Tip room guest');
       await guest.getByRole('button', { name: 'Join and listen', exact: true }).click();
-      await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync');
+      // The first peer has ten seconds to connect. As in room-join, require
+      // both a live connection and a track before touching either tip button.
+      await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
       for (const [role, participant] of [
         ['host', page],
         ['guest', guest]
