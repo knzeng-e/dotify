@@ -1,8 +1,8 @@
 {
-  "source": "a29e3197a397f54d9ebeb301b22799deb3c9ce26",
-  "applicationTree": "426acf107cb3ad9a235c79f390fa6f32b400decb",
+  "source": "d39b5f57f3fb0ff643872887c05d1e267e91d090",
+  "applicationTree": "6ac5508ff754cca322f9d917975491e4dff60235",
   "profile": "web/playwright.docs.config.ts",
-  "capturedAt": "2026-12-25T06:16:04.564Z",
+  "capturedAt": "2026-12-25T07:07:16.023Z",
   "browser": "149.0.7827.55",
   "surfaces": [
     "music-desktop",
