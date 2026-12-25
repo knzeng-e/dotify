@@ -259,7 +259,8 @@ test('returning to the app retries a failed cover once without restarting playba
   });
   const root = 'QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu';
   // Opening the locked track can publish provisional metadata that the
-  // access gate then retires. Exercise recovery on the playing track only.
+  // access gate then retires. Wait for the unlocked source to own the cover,
+  // regardless of whether this browser starts its audio automatically.
   let release!: () => void;
   const held = new Promise<void>(resolve => {
     release = resolve;
@@ -274,7 +275,8 @@ test('returning to the app retries a failed cover once without restarting playba
   });
   try {
     await unlockFixture(page, 'bulletin-delayed-cover');
-    await expect.poll(async () => (await readMediaSessionProbe(page)).state).toBe('playing');
+    await expect(page.locator('audio[src]')).toHaveCount(1);
+    await expect.poll(async () => (await readMediaSessionProbe(page)).title).toBe('Deterministic Classic Unlock');
     await expect.poll(async () => (await readArtworkEvidence(page)).at(-1)?.phase).toBe('image-load-started');
   } finally {
     release();
@@ -283,6 +285,9 @@ test('returning to the app retries a failed cover once without restarting playba
   expect((await readMediaSessionProbe(page)).artwork[0].src).toMatch(/^https?:/);
   await page.evaluate(() => {
     Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.pause();
+  });
+  await expect.poll(async () => (await readMediaSessionProbe(page)).state).toBe('paused');
+  await page.evaluate(() => {
     for (const state of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
       document.dispatchEvent(new Event('visibilitychange'));

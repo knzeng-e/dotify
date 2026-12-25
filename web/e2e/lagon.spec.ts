@@ -96,6 +96,9 @@ test('opening a link-only room from the playing work is reversible and keeps its
   const check = () => page.evaluate(() => Reflect.get(window, 'continuity')());
   const unchanged = { same: true, source: true, advancing: true, events: [] };
   await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+  // Let the catalog restore the selected card before aiming at the invitation.
+  await expect(page.locator('.player-dock-play')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-player-motion', 'close');
   await open.click();
   const setup = page.getByRole('dialog', { name: 'Open a room' });
   await expect(setup.locator('.create-room-preview strong')).toHaveText('Second room track');
