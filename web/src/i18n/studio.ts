@@ -44,7 +44,6 @@ export const studioMessages = {
   'View track update status: {title}': 'Suivre la modification · {title}',
   'View payment status: {title}': 'Suivre le paiement · {title}',
   'Single purchase': 'Achat à l’unité',
-  generated: 'générés',
   '1 royalty balance is unavailable. Refresh to check again{extra}.': '1 solde de droits indisponible. Actualise pour vérifier{extra}.',
   '{count} royalty balances are unavailable. Refresh to check again{extra}.': '{count} soldes de droits indisponibles. Actualise pour vérifier{extra}.',
   '; detailed payment history is also incomplete': ' (historique détaillé des paiements incomplet)',

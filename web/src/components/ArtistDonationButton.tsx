@@ -1,6 +1,7 @@
 import { useCatalogCopy, localizedCatalogDiagnostic } from '../i18n/catalog';
 import { pilotEnabled } from '../features/artist-month/pilot';
-import { CircleCheckBig, Coins, ExternalLink, HandHeart, LoaderCircle, X } from 'lucide-react';
+import { CircleCheckBig, ExternalLink, LoaderCircle, X } from 'lucide-react';
+import { paymentIcons } from '../features/donations/paymentIcons';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { formatEther, parseEther, parseAbi, toHex, zeroHash, type Address, type Hash } from 'viem';
 import { musicRegistryAbi } from '../generated/contracts/musicRegistry';
@@ -109,7 +110,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
   const confirmed = outcome?.status === 'confirmed' && Boolean(outcome.receipt);
   const actionLabel = confirmed ? (kind === 'tip' ? t('Tip sent. View receipt') : t('Gift sent. View receipt')) : label;
   const visibleActionLabel = confirmed ? (kind === 'tip' ? t('Tip sent') : t('Gift sent')) : label;
-  const ContributionIcon = kind === 'tip' ? Coins : HandHeart;
+  const ContributionIcon = paymentIcons[kind];
   const ActionIcon = confirmed ? CircleCheckBig : ContributionIcon;
   const symbol = (wallet.expectedChainId ? nativeCurrencyForChain(wallet.expectedChainId, wallet.ethRpcUrl).symbol : '') || 'PAS';
   const network = wallet.expectedChainId ?? wallet.connectedWallet?.chainId;

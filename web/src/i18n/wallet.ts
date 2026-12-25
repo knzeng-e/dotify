@@ -81,7 +81,7 @@ export const useWalletCopy = createCopy({
   'View receipt': 'Voir le reçu',
   'A listener unlocked this track.': 'Quelqu’un a débloqué ce titre.',
   'A little thanks for this track.': 'Un merci pour ce morceau.',
-  'A gesture of support for the artist.': 'Un geste pour la musique de l’artiste.',
+  'A gesture of support for the artist.': 'Un geste pour soutenir l’artiste.',
   'All caught up': 'Tout est lu',
   'Unread payments and the last {count} you’ve read.': 'Tes versements non lus et les {count} derniers déjà lus.',
   'Recent payments · up to {count}': 'Les {count} derniers versements'

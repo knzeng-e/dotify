@@ -1,6 +1,7 @@
 import { useWalletReceipts } from '../../features/wallet/walletReceiptsContext';
 import { useStudioCopy } from '../../i18n/studioViews';
-import { ArrowUpRight, Gift, Heart, Music2 } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
+import { paymentIcons } from '../../features/donations/paymentIcons';
 import type { ArtistActivity } from '../../features/artist-studio/dashboard';
 import { receiptDays } from '../../features/artist-studio/dashboard';
 import { formatPaymentDate, formatWeiAsDot } from '../../shared/utils/format';
@@ -90,7 +91,7 @@ export function DashboardActivity({
         )}
         {activity.slice(0, 5).map(row => {
           const title = row.kind === 'gift' ? t('Gift to your artist space') : row.missingTrackTitle ? t('Track tip') : row.title;
-          const Icon = row.kind === 'gift' ? Gift : row.kind === 'tip' ? Heart : Music2;
+          const Icon = paymentIcons[row.kind];
           return (
             <a
               className='dashboard-activity-row'
@@ -106,7 +107,7 @@ export function DashboardActivity({
               })}
             >
               <span className='dashboard-activity-icon' data-kind={row.kind}>
-                <Icon size={17} />
+                <Icon size={17} aria-hidden='true' />
               </span>
               <span className='dashboard-activity-copy'>
                 <span className='dashboard-activity-kind'>

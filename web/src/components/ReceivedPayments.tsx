@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { recentLimit, recentReceipts, type Receipt } from '../features/wallet/receivedPayments';
 import { getTransactionProofUrl } from '../shared/utils/explorer';
 import { TransactionFactValue } from './TransactionFactValue';
-import { ArrowDownLeft, ChevronDown, Gift, Heart, Music2 } from 'lucide-react';
+import { ArrowDownLeft, ChevronDown } from 'lucide-react';
+import { paymentIcons } from '../features/donations/paymentIcons';
 import { formatEther } from 'viem';
 import { useWalletReceipts } from '../features/wallet/walletReceiptsContext';
 import { formatPaymentDate } from '../shared/utils/format';
@@ -40,7 +41,7 @@ function ReceiptItem({ row, expanded, select }: { row: Receipt; expanded: boolea
     if (bottom > bounds.bottom || top < bounds.top) scroll.scrollTop += Math.min(top - bounds.top, Math.max(0, bottom - bounds.bottom));
   }, [expanded]);
   const unread = unseen.has(row.id);
-  const Icon = row.kind === 'gift' ? Gift : row.kind === 'tip' ? Heart : Music2;
+  const Icon = paymentIcons[row.kind];
   const kind = t(row.kind === 'gift' ? 'Gift' : row.kind === 'tip' ? 'Tip' : 'Listening payment');
   const note = t(
     row.kind === 'gift' ? 'A gesture of support for the artist.' : row.kind === 'tip' ? 'A little thanks for this track.' : 'A listener unlocked this track.'

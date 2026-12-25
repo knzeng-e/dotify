@@ -41,6 +41,7 @@ export const useStudioCopy = createCopy({
   'Refresh all earnings': 'Actualiser tous les revenus',
   'Your share, already paid': 'Ta part déjà versée',
   'Total generated': 'Total généré',
+  generated: 'au total',
   'Across all recipients': 'Pour tous les bénéficiaires',
   'We couldn’t confirm every listening balance.': 'Certaines recettes d’écoute restent à confirmer.',
   'Review claims': 'Voir les retraits',

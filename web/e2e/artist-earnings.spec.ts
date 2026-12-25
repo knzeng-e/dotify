@@ -544,6 +544,47 @@ test('the wallet counts settled shares and reads only the receipts actually open
   await expect(page.locator('.receipt-badge')).toHaveCount(0);
 });
 
+test('a profile gift follows the artist into French without counting a pending tip', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStudio(page);
+  await addContributionSources(page);
+  await page.getByRole('tab', { name: 'Gifts & tips', exact: true }).click();
+  const wallet = page.locator('.wallet-pill-open:visible').first();
+  await expect(wallet).toHaveAccessibleDescription('2 unread payments');
+
+  await page.getByRole('link', { name: 'Listener app', exact: true }).click();
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Français' }).check();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Tes dons et pourboires' })).toBeVisible();
+  await expect(wallet).toHaveAccessibleDescription('2 versements non lus');
+  await wallet.click();
+  const receipts = page.locator('.received-payments');
+  await receipts.locator('summary').click();
+  const gift = receipts.getByRole('listitem').filter({ hasText: 'Don' });
+  await expect(gift).toContainText('+0,4 PAS');
+  await expect(receipts).not.toContainText('Pourboire');
+  await gift.getByRole('button').click();
+  await expect(gift).toContainText('Un geste pour soutenir l’artiste.');
+  await expect(gift.getByRole('link', { name: 'Voir le reçu' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('don-recu-fr.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(wallet).toHaveAccessibleDescription('Versement non lu');
+
+  await page.getByRole('button', { name: /^Ouvrir le studio de / }).click();
+  await page.getByRole('tab', { name: 'Revenus', exact: true }).click();
+  await page.getByRole('tab', { name: 'Dons et pourboires', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dons et pourboires', exact: true })).toBeVisible();
+  const entries = page.getByRole('tabpanel', { name: 'Dons et pourboires' }).locator('summary');
+  const donation = entries.filter({ hasText: 'Don à l’artiste' });
+  await expect(donation).toContainText('1 PAS');
+  await expect(entries.filter({ hasText: 'Pourboire · Street scriptures' })).toContainText('Ta part · 0,5 PAS à retirer');
+  await donation.click();
+  await expect(page.locator('.contribution-destinations:visible')).toContainText('0,4 PAS');
+  await expect(wallet).toHaveAccessibleDescription('Versement non lu');
+});
+
 test('only the wallet signals unread payments, keeps older unread items and bounds read history', async ({ page }, info) => {
   const control = await openStudio(page, { nativeSupport: true });
   const wallet = page.locator('.wallet-pill-open:visible').first();
