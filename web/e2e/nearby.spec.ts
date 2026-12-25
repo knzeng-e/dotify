@@ -860,8 +860,10 @@ test('the radar changes language without relabelling invitations or losing the o
     await changeLanguage(guest, 'fr');
     const radar = guest.getByRole('region', { name: 'Galaxie des salles', exact: true });
     await expect(radar).toContainText('Recherche de ta zone approximative');
-    await expect(radar.getByRole('heading', { name: 'Hidden rooms' })).toBeVisible();
-    await expect(radar.locator('.nearby-room-copy small')).toContainText('Avec Open · 1 à l’écoute');
+    // Other hosts can be reconnecting. Check this invitation in both layouts.
+    const invitation = radar.getByRole('listitem').filter({ has: guest.getByRole('heading', { name: 'Hidden rooms', exact: true }) });
+    await expect(invitation).toBeVisible();
+    await expect(invitation.locator('.nearby-room-copy small')).toContainText('Avec Open · 1 à l’écoute');
     await guest.screenshot({ path: info.outputPath('fr-radar-desktop.png'), fullPage: true });
     for (const width of [390, 320]) {
       await guest.setViewportSize({ width, height: 844 });
@@ -880,11 +882,12 @@ test('the radar changes language without relabelling invitations or losing the o
     await preview.getByRole('button', { name: 'Close room preview' }).click();
     await changeLanguage(guest, 'fr');
     await radar.getByRole('combobox', { name: 'Affichage des salles' }).selectOption('cards');
-    await expect(radar.getByRole('button', { name: 'Rejoindre', exact: true })).toBeEnabled();
+    await expect(invitation.getByRole('button', { name: 'Rejoindre', exact: true })).toBeEnabled();
     await guest.screenshot({ path: info.outputPath('fr-radar-cards.png'), fullPage: true });
     await radar.getByRole('button', { name: 'Réglages de recherche' }).click();
     await expect(guest.getByRole('dialog')).toContainText('Ta recherche ne rend jamais ta salle publique.');
     await guest.screenshot({ path: info.outputPath('fr-radar-settings.png') });
+    await host.getByRole('tab', { name: /People/ }).click();
     await editVisibility(host, 'Link only');
   } finally {
     await context.close();
