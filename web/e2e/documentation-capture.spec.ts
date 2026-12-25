@@ -1,3 +1,4 @@
+import { changeLanguage } from './fixtures/change-language';
 import { grantFixtureLocation } from './fixtures/nearby-location';
 import { expect, test, type Page, type BrowserContext } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -258,6 +259,20 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await expect(host.getByRole('spinbutton', { name: 'Price PAS', exact: true })).toHaveCount(0);
     await expect(host.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
     await capture(host, 'rights-desktop');
+    // Check the same artist and selected track after a preference change
+    // from another tab. Keep the artist's original title and note.
+    await host.getByRole('tab', { name: 'Tracks', exact: true }).click();
+    await changeLanguage(host, 'fr');
+    await expect(host.getByRole('tab', { name: 'Titres', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(host.locator('.studio-id-sub')).toHaveText('3 titres');
+    await expect(host.getByRole('heading', { name: 'Riverlight', exact: true })).toBeVisible();
+    await expect(host.getByText(tracks[0].description, { exact: true })).toBeVisible();
+    const start = host.getByRole('button', { name: 'Publier un titre', exact: true });
+    await expect(start).toBeEnabled();
+    await capture(host, 'artist-desktop-fr');
+    await host.setViewportSize({ width: 390, height: 844 });
+    await expect(start).toBeInViewport({ ratio: 1 });
+    await capture(host, 'artist-mobile-fr');
     const setup = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
     contexts.push(setup);
     await seed(setup, false);
@@ -289,6 +304,8 @@ test('capture current documentation surfaces with disclosed local demo data', as
             'room-desktop',
             'room-mobile',
             'artist-desktop',
+            'artist-desktop-fr',
+            'artist-mobile-fr',
             'rights-desktop',
             'live-mobile',
             'current-mobile-fr',
