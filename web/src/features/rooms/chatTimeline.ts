@@ -12,7 +12,9 @@ export function chatTimeline(
     .filter(message => showActivity || message.senderId !== 'dotify-confirmed-tip')
     .map(message => ({ id: message.id, ts: message.ts, message }));
   if (showActivity) rows.push(...events.map(activity => ({ id: activity.id, ts: activity.ts, activity, text: localizedRoomActivity(t, activity) })));
-  rows.sort((a, b) => a.ts - b.ts);
+  // The server can timestamp a first message and the arrival in the same millisecond.
+  const arrival = (row: TimelineEntry) => row.activity?.kind === 'joined' || row.activity?.kind === 'artist-joined';
+  rows.sort((a, b) => a.ts - b.ts || Number(arrival(b)) - Number(arrival(a)));
   const grouped: TimelineEntry[] = [];
   for (const row of rows) {
     const previous = grouped[grouped.length - 1];

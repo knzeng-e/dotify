@@ -11,6 +11,12 @@ describe('room conversation', () => {
     expect(chatTimeline([message('m')], events, true).map(row => row.text ?? row.message?.text)).toEqual(['a b', 'c', 'Hello', 'd']);
     expect(chatTimeline([message('m')], events, false)).toHaveLength(1);
   });
+  it.each(['joined', 'artist-joined'] as const)('places a delayed %s event before a first line in the same millisecond', kind => {
+    const events: RoomActivity[] = [{ id: 'arrival', kind, text: 'Ada', ts: 1000 }];
+    const messages = [message('earlier', { ts: 999 }), message('hello'), message('again')];
+    expect(chatTimeline(messages, events, true).map(row => row.id)).toEqual(['earlier', 'arrival', 'hello', 'again']);
+    expect(chatTimeline(messages, events, false).map(row => row.id)).toEqual(['earlier', 'hello', 'again']);
+  });
   it('counts new chat and direct replies, never history, own messages or tips', () => {
     let state = updateChatUnread(null, [message('history')], 'self', false);
     expect(state.unread).toBe(0);

@@ -197,6 +197,31 @@ test('a short reconnect preserves artist continuity without duplicate welcomes',
   );
 });
 
+test('delayed arrival keeps the original time across a quick reconnect and a brief visit stays quiet', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const room = {};
+  const life = createRoomLife({ rooms: new Map([['room', room]]), io: { to: () => ({ emit: () => {} }) } });
+  t.after(() => life.close());
+  const session = id => ({ id, data: { roomId: 'room' } });
+  const first = session('first');
+  const brief = session('brief');
+  const arrival = Date.now();
+  const token = life.joined('room', first, 'Ada');
+  life.joined('room', brief, 'Sam');
+  t.mock.timers.tick(200);
+  life.leaving(brief);
+  life.leaving(first, true);
+  t.mock.timers.tick(100);
+  life.joined('room', session('resumed'), 'Ada', undefined, token);
+  t.mock.timers.tick(1199);
+  assert.deepEqual(life.snapshot(room).activity, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(
+    life.snapshot(room).activity.map(({ text, ts }) => ({ text, ts })),
+    [{ text: 'Ada joined.', ts: arrival }]
+  );
+});
+
 test('departure activity uses a listener’s current room name', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const room = {};

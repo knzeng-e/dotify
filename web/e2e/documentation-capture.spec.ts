@@ -238,7 +238,11 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await capture(guest, 'current-mobile-fr');
     await hero.getByRole('button', { name: 'Revenir en salle' }).click();
     await guest.setViewportSize({ width: 1440, height: 1000 });
-    await expect(guest.getByRole('log')).toContainText('At the ferry stop, just before the first boat.');
+    // An arrival is deliberately announced after a short delay. Its place
+    // in the conversation still precedes the first message from that guest.
+    await expect(guest.getByRole('log')).toContainText(
+      /Alex rejoint la salle\.[\s\S]*Where did you record[\s\S]*At the ferry stop, just before the first boat\./
+    );
     await expect(guest.getByRole('button', { name: 'Mettre en pause pour moi' })).toBeVisible();
     await expect(guest.getByTestId('room-code')).toHaveText(code);
     await capture(guest, 'room-desktop-fr');
