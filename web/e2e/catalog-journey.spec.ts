@@ -11,6 +11,9 @@ test('a focused song clears the mobile navigation and the mini-player that appea
   await expect(title).toBeVisible();
   // Leave room to position the row at the fold even if no live rooms exist.
   await page.addStyleTag({ content: '.catalogue-section { margin-top: 240px; }' });
+  // The injected shelf can move the title between positioning and activation.
+  // Measure the fold only after its offset has taken effect.
+  await expect(page.locator('.catalogue-section')).toHaveCSS('margin-top', '240px');
   await page.evaluate(() => document.fonts.ready);
   const bottom = () => title.evaluate(element => element.getBoundingClientRect().bottom);
   const navTop = await nav.evaluate(element => element.getBoundingClientRect().top);
@@ -67,6 +70,7 @@ for (const { width, reducedMotion } of [390, 1440].flatMap(width => (['reduce', 
     // of which rooms other parallel browser tests happen to create.
     await page.addStyleTag({ content: '.catalogue-section { margin-top: var(--test-catalog-offset, 0px); }' });
     await page.evaluate(() => document.documentElement.style.setProperty('--test-catalog-offset', '240px'));
+    await expect(page.locator('.catalogue-section')).toHaveCSS('margin-top', '240px');
     const artist = page.getByTestId('track-card').nth(6).getByRole('button', { name: 'Dotify Room Host', exact: true });
     await artist.scrollIntoViewIfNeeded();
     await artist.focus();
