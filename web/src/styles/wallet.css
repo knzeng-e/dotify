@@ -195,7 +195,13 @@
   right: -4px;
   top: -3px;
 }
-.wallet-pill-open .receipt-badge { right: auto; left: -5px; }
+.wallet-pill-open .receipt-badge {
+  right: auto;
+  left: -0.3125rem;
+  top: -0.125rem;
+  min-width: 1.125rem;
+  height: 1.125rem;
+}
 .player-account-trigger:has(.receipt-badge)::after { display: none; }
 /* One arrival count. The player takes over when the main header is hidden. */
 @media (min-width: 769px) {

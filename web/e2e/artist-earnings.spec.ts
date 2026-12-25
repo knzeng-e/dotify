@@ -581,7 +581,30 @@ test('a profile gift follows the artist into French without counting a pending t
   await expect(donation).toContainText('1 PAS');
   await expect(entries.filter({ hasText: 'Pourboire · Street scriptures' })).toContainText('Ta part · 0,5 PAS à retirer');
   await donation.click();
-  await expect(page.locator('.contribution-destinations:visible')).toContainText('0,4 PAS');
+  const split = page.locator('.contribution-split:visible');
+  const mine = split.locator('[data-mine=true]');
+  await expect(mine).toContainText('Ta part reçue');
+  await expect(mine.locator('strong')).toHaveText('0,4 PAS');
+  await expect(split).toContainText('Retour à l’expéditeur');
+  await expect(split).not.toContainText(account);
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('tab', { name: 'Dons et pourboires', exact: true }).evaluate(tab => {
+    const bar = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy({ top: tab.getBoundingClientRect().top - bar - 16, behavior: 'instant' });
+  });
+  await page.screenshot({ path: info.outputPath('don-studio-fr.png'), animations: 'disabled' });
+  await split.getByRole('button', { name: 'Adresses complètes' }).click();
+  await expect(mine.locator('code')).toHaveText(account);
+  await expect(split.locator('.contribution-sender code')).toHaveText(collaborator);
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await expect
+    .poll(() => page.locator('.dashboard-metrics > div').evaluateAll(cards => new Set(cards.map(card => card.getBoundingClientRect().left)).size))
+    .toBe(1);
+  expect(await split.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await split.getByRole('button', { name: 'Abréger les adresses' }).click();
+  await expect(split).not.toContainText(account);
   await expect(wallet).toHaveAccessibleDescription('Versement non lu');
 });
 

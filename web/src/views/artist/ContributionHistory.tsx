@@ -9,7 +9,81 @@ import type { ContributionReceipt } from '../../features/donations/contributions
 import { useContributionWriter } from '../../features/donations/useContributionWriter';
 import { useContributionHistory, type ContributionHistoryState } from '../../features/donations/useContributionHistory';
 import { nativeCurrencyForChain } from '../../shared/config/contracts';
+import { paymentIcons } from '../../features/donations/paymentIcons';
+import { shortenAddress } from '../../shared/utils/format';
 import { getTransactionProofUrl } from '../../shared/utils/explorer';
+
+function ContributionSplit({ row, account, symbol }: { row: ContributionReceipt; account: Address; symbol: string }) {
+  const t = useStudioCopy();
+  const [expanded, setExpanded] = useState(false);
+  // Soft wrap points keep the full address selectable without inserting spaces.
+  const address = (value: Address) => (
+    <code>
+      {expanded ? (
+        <>
+          {value.slice(0, 14)}
+          <wbr />
+          {value.slice(14, 28)}
+          <wbr />
+          {value.slice(28)}
+        </>
+      ) : (
+        shortenAddress(value)
+      )}
+    </code>
+  );
+  const roles = [t('Artist / beneficiary'), t('Collaborator'), t('Room host')];
+  function status(mine: boolean, settled: boolean, sameSender: boolean) {
+    if (!settled) return mine ? t('Your share to claim') : t('Available to claim');
+    if (sameSender) return t('Returned to sender');
+    return mine ? t('Your share received') : t('Received');
+  }
+
+  return (
+    <div className='contribution-split' data-expanded={expanded}>
+      <div className='contribution-sender'>
+        <span>
+          {t('From')} {address(row.sender)}
+        </span>
+        <button type='button' aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {expanded ? t('Shorten addresses') : t('Full addresses')}
+        </button>
+      </div>
+      <ul className='contribution-destinations'>
+        {row.shares.map((share, i) => {
+          const mine = share.recipient.toLowerCase() === account.toLowerCase();
+          const sameSender = share.recipient.toLowerCase() === row.sender.toLowerCase();
+          const settled = share.paid || share.claimed;
+          return (
+            <li key={i} data-mine={mine}>
+              <span>{roles[share.role]}</span>
+              <strong>
+                {t.decimal(formatEther(share.amount))} {symbol}
+              </strong>
+              {address(share.recipient)}
+              <small className='contribution-status'>{status(mine, settled, sameSender)}</small>
+              {sameSender && (
+                <small className='contribution-return'>
+                  {settled ? t('No increase in balance. Network fees apply.') : t('Returns to the sender · no added wallet balance · network fees apply')}
+                </small>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {row.campaign !== zeroHash && (
+        <p>
+          {t('Campaign')} <code>{row.campaign}</code>
+        </p>
+      )}
+      {row.room !== zeroHash && (
+        <p>
+          {t('Room host')} {address(row.host)}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function ContributionHistory({ runtime, personal = false }: { runtime?: Address | null; personal?: boolean }) {
   const history = useContributionHistory(runtime);
@@ -36,10 +110,11 @@ export function ContributionLedger({
   const { rows, known, updatedAt, error, busy, refresh } = history;
   const [claimError, setClaimError] = useState('');
   const [claiming, setClaiming] = useState(false);
-  if (!wallet.listenerEvmAddress) return null;
+  const account = wallet.listenerEvmAddress;
+  if (!account) return null;
   const owned = rows.filter(row => runtime && row.runtime.toLowerCase() === runtime.toLowerCase());
   const total = (items: ContributionReceipt[]) => items.reduce((sum, row) => sum + row.amount, 0n);
-  const mine = rows.flatMap(row => row.shares.filter(share => share.recipient.toLowerCase() === wallet.listenerEvmAddress!.toLowerCase()));
+  const mine = rows.flatMap(row => row.shares.filter(share => share.recipient.toLowerCase() === account.toLowerCase()));
   const received = mine.reduce((sum, share) => sum + (share.paid || share.claimed ? share.amount : 0n), 0n);
   const pendingTotal = mine.reduce((sum, share) => sum + (!share.paid && !share.claimed ? share.amount : 0n), 0n);
   const byWork = new Map<string, { title: string; amount: bigint }>();
@@ -126,8 +201,11 @@ export function ContributionLedger({
         </dl>
       )}
       {byWork.size > 0 && (
-        <details className='contribution-entry'>
-          <summary>{t('Tips by work')}</summary>
+        <details className='contribution-entry contribution-group'>
+          <summary>
+            {t('Tips by work')}
+            <ChevronDown size={16} aria-hidden='true' />
+          </summary>
           <ul className='contribution-destinations'>
             {[...byWork].map(([key, row]) => (
               <li key={key}>
@@ -141,8 +219,11 @@ export function ContributionLedger({
         </details>
       )}
       {byCampaign.size > 0 && (
-        <details className='contribution-entry'>
-          <summary>{t('Contributions linked to campaigns')}</summary>
+        <details className='contribution-entry contribution-group'>
+          <summary>
+            {t('Contributions linked to campaigns')}
+            <ChevronDown size={16} aria-hidden='true' />
+          </summary>
           <p>{t('These amounts include all recipients, including collaborators and hosts. They are not a measure of funds received by a cause.')}</p>
           <ul className='contribution-destinations'>
             {[...byCampaign].map(([key, amount]) => (
@@ -186,9 +267,9 @@ export function ContributionLedger({
         .sort((a, b) => b.timestamp - a.timestamp)
         .map(row => {
           const track = catalog.catalogTracks.find(track => track.id.toLowerCase() === `${row.runtime}:${row.contentHash}`.toLowerCase());
+          const Gesture = row.contentHash === zeroHash ? paymentIcons.gift : paymentIcons.tip;
           const pending = row.shares.reduce(
-            (sum, share) =>
-              share.recipient.toLowerCase() === wallet.listenerEvmAddress!.toLowerCase() && !share.paid && !share.claimed ? sum + share.amount : sum,
+            (sum, share) => (share.recipient.toLowerCase() === account.toLowerCase() && !share.paid && !share.claimed ? sum + share.amount : sum),
             0n
           );
           return (
@@ -200,12 +281,15 @@ export function ContributionLedger({
               }}
             >
               <summary>
+                <span className='receipt-symbol' aria-hidden='true'>
+                  <Gesture size={17} />
+                </span>
                 <span>
                   {row.contentHash === zeroHash ? t('Gift to artist') : t('Tip · {title}', { title: track?.title || t('Track') })}
                   {row.shares.every(share => share.recipient.toLowerCase() === row.sender.toLowerCase()) && <small>{t('Contribution to yourself')}</small>}
-                  <small>{new Date(row.timestamp).toLocaleString(t.locale)}</small>
+                  <small>{new Date(row.timestamp).toLocaleString(t.locale, { dateStyle: 'medium', timeStyle: 'short' })}</small>
                   {pending > 0n && (
-                    <small className='contribution-pending'>
+                    <small className='contribution-claimable'>
                       {t('Your share ·')} {displayAmount(pending)} {symbol} {t('to claim')}
                     </small>
                   )}
@@ -215,36 +299,7 @@ export function ContributionLedger({
                 </strong>
                 <ChevronDown size={16} aria-hidden='true' />
               </summary>
-              <p>
-                {t('From')} <code>{row.sender}</code>
-              </p>
-              <ul className='contribution-destinations'>
-                {row.shares.map((share, i) => (
-                  <li key={i}>
-                    <span>
-                      {[t('Artist / beneficiary'), t('Collaborator'), t('Room host')][share.role]}
-                      <small>{share.recipient}</small>
-                      {share.paid || share.claimed ? t('Received') : t('Available to claim')}
-                      {share.recipient.toLowerCase() === row.sender.toLowerCase() && (
-                        <small>{t('Returns to the sender · no added wallet balance · network fees apply')}</small>
-                      )}
-                    </span>
-                    <strong>
-                      {displayAmount(share.amount)} {symbol}
-                    </strong>
-                  </li>
-                ))}
-              </ul>
-              {row.campaign !== zeroHash && (
-                <p>
-                  {t('Campaign')} <code>{row.campaign}</code>
-                </p>
-              )}
-              {row.room !== zeroHash && (
-                <p>
-                  {t('Room host')} <code>{row.host}</code>
-                </p>
-              )}
+              <ContributionSplit row={row} account={account} symbol={symbol} />
               <a href={getTransactionProofUrl(row.transactionHash, row.proofKind)} target='_blank' rel='noreferrer'>
                 {t('View dated receipt')}
               </a>
