@@ -347,13 +347,13 @@ export const useCatalogCopy = createCopy({
   'Artist / chosen beneficiary': 'Artiste ou bénéficiaire choisi',
   Collaborator: 'Collaborateur',
   'Room host': 'Hôte de la salle',
-  'Network fees are additional and shown by your wallet.': 'Ton portefeuille affichera les frais de réseau en supplément.',
+  'Network fees are additional and shown by your wallet.': 'Les frais de réseau s’ajoutent au total. Ton portefeuille les indiquera.',
   'Campaign reference': 'Référence de la campagne',
   'Change amount': 'Modifier le montant',
   '{amount} {symbol} for “{title}”. Finalized and recorded.': '{amount} {symbol} pour « {title} ». Envoi confirmé et enregistré.',
   '{amount} {symbol} for {artist}. Finalized and recorded.': '{amount} {symbol} pour {artist}. Envoi confirmé et enregistré.',
-  Received: 'Reçu',
-  'Available to claim': 'À récupérer',
+  'Paid to recipient': 'Versé au bénéficiaire',
+  'Recipient can claim': 'À retirer par le bénéficiaire',
   'Check status again': 'Vérifier à nouveau le statut',
 
   // Contribution checks

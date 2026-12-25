@@ -57,6 +57,17 @@ function ContributionDraft(props: ContributionButtonProps) {
     />
   );
 }
+
+function ContributionRecipient({ label, amount, recipient }: { label: string; amount: string; recipient: Address }) {
+  return (
+    <li>
+      <span>{label}</span>
+      <strong>{amount}</strong>
+      <code dir='ltr'>{recipient}</code>
+    </li>
+  );
+}
+
 type Draft = {
   open: boolean;
   setOpen: (value: boolean) => void;
@@ -610,8 +621,8 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
           )}
           {intent && !outcome && !pending && (
             <>
-              <dl className='transaction-facts'>
-                <div>
+              <dl className='contribution-summary'>
+                <div className='contribution-total'>
                   <dt>{t('Total')}</dt>
                   <dd>
                     {displayAmount(intent.amount)} {symbol}
@@ -620,7 +631,7 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                 <div>
                   <dt>{t('Paying account')}</dt>
                   <dd>
-                    <code>{intent.sender}</code>
+                    <code dir='ltr'>{intent.sender}</code>
                   </dd>
                 </div>
               </dl>
@@ -635,19 +646,16 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                 {intent.quote.recipients.map(
                   (recipient, i) =>
                     intent.quote.amounts[i] > 0n && (
-                      <li key={`${recipient}:${i}`}>
-                        <span>
-                          {[t('Artist / chosen beneficiary'), t('Collaborator'), t('Room host')][intent.quote.roles[i]]}
-                          <small>{recipient}</small>
-                        </span>
-                        <strong>
-                          {displayAmount(intent.quote.amounts[i])} {symbol}
-                        </strong>
-                      </li>
+                      <ContributionRecipient
+                        key={`${recipient}:${i}`}
+                        label={[t('Artist / chosen beneficiary'), t('Collaborator'), t('Room host')][intent.quote.roles[i]]}
+                        amount={`${displayAmount(intent.quote.amounts[i])} ${symbol}`}
+                        recipient={recipient}
+                      />
                     )
                 )}
               </ul>
-              <p>{t('Network fees are additional and shown by your wallet.')}</p>
+              <p className='contribution-fees'>{t('Network fees are additional and shown by your wallet.')}</p>
               <ContributionVisibility symbol={symbol} kind={kind} room={Boolean(session.roomId && kind === 'tip')} share={Boolean(announcement.current)} />
               {intent.quote.campaign !== zeroHash && (
                 <details>
@@ -697,15 +705,12 @@ function ContributionButton({ track, kind = 'gift', renderTrigger, draft }: Cont
                   <time dateTime={new Date(outcome.receipt.timestamp).toISOString()}>{new Date(outcome.receipt.timestamp).toLocaleString(t.locale)}</time>
                   <ul className='contribution-destinations'>
                     {outcome.receipt.shares.map((share, i) => (
-                      <li key={i}>
-                        <span>
-                          <small>{share.recipient}</small>
-                          {share.paid || share.claimed ? t('Received') : t('Available to claim')}
-                        </span>
-                        <strong>
-                          {displayAmount(share.amount)} {symbol}
-                        </strong>
-                      </li>
+                      <ContributionRecipient
+                        key={i}
+                        label={share.paid || share.claimed ? t('Paid to recipient') : t('Recipient can claim')}
+                        amount={`${displayAmount(share.amount)} ${symbol}`}
+                        recipient={share.recipient}
+                      />
                     ))}
                   </ul>
                 </>

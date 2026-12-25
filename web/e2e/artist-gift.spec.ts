@@ -16,6 +16,9 @@ async function openGift(page: Page, query = '') {
   await page.goto(`/${query}`);
   await page.locator('.catalogue-card .artist-text-button').first().click();
   await expect(page.getByRole('heading', { name: 'Dotify Test Artist', exact: true })).toBeVisible();
+  // WebKit can report the incoming profile as visible while the outgoing
+  // view transition still intercepts taps.
+  await expect(page.locator('html')).not.toHaveAttribute('data-player-motion');
   const gift = page.getByRole('main').getByRole('button', { name: 'Send a gift', exact: true });
   await expect(gift).toBeVisible();
   await gift.click();
@@ -29,7 +32,9 @@ async function review(page: Page, amount = '0.25', kind: 'gift' | 'tip' = 'gift'
     .click();
 }
 async function giftState(page: Page) {
-  return page.evaluate(() => Reflect.get(window, '__DOTIFY_E2E_DONATION__') as { sends: number; confirmed: boolean; finalizedReads?: number });
+  return page.evaluate(
+    () => Reflect.get(window, '__DOTIFY_E2E_DONATION__') as { sends: number; confirmed: boolean; finalizedReads?: number; receipt?: ContributionReceipt }
+  );
 }
 for (const width of [320, 390, 430, 1440]) {
   test(`gift review and dated receipt at ${width}px preserve listening access`, async ({ page }, info) => {
@@ -53,6 +58,70 @@ for (const width of [320, 390, 430, 1440]) {
     await expect(page.locator('.toast-card[data-tone="success"]')).toContainText('Gift sent');
   });
 }
+
+test('a narrow gift review keeps every decimal and the confirmation button at double text size', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await mockPaseo(page);
+  await openGift(page);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  const dialog = contributionDialog(page);
+  const fits = () => dialog.evaluate(element => element.scrollWidth <= element.clientWidth + 1);
+  await expect.poll(fits).toBe(true);
+  const amount = '0.250000000000000001';
+  await review(page, amount);
+  await expect(dialog.getByRole('button', { name: `Confirm gift · ${amount} PAS`, exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('listitem')).toContainText(`${amount} PAS`);
+  await expect.poll(fits).toBe(true);
+  expect((await giftState(page)).sends).toBe(0);
+});
+
+test('switching languages during a gift review preserves the recipient, amount and listening rights', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockPaseo(page);
+  await openGift(page);
+  await review(page);
+  const dialog = contributionDialog(page);
+  const split = dialog.getByRole('listitem');
+  const recipient = split.locator('code');
+  await expect(recipient).toHaveText('0x0000000000000000000000000000000000000a71');
+  await expect(split).toContainText('0.25 PAS');
+
+  // A second tab can change the language while a payment is still under review.
+  const settings = await page.context().newPage();
+  await mockPaseo(settings);
+  await settings.goto('/');
+  await settings.getByRole('button', { name: 'You', exact: true }).click();
+  await settings.getByRole('button', { name: 'Settings', exact: true }).click();
+  await settings.getByRole('radio', { name: 'Français' }).check();
+  await expect(dialog).toContainText('Répartition du don');
+  await settings.close();
+  await page.evaluate(() => document.fonts.ready);
+  const checkSplit = async () => {
+    await expect(recipient).toHaveText('0x0000000000000000000000000000000000000a71');
+    await expect(split.locator('strong')).toHaveText('0,25 PAS');
+    // The address gets its own line. Neither it nor the amount should wrap here.
+    expect(
+      await split.locator('strong, code').evaluateAll(nodes =>
+        nodes.map(node => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getClientRects().length;
+        })
+      )
+    ).toEqual([1, 1]);
+  };
+  await checkSplit();
+  expect((await giftState(page)).sends).toBe(0);
+  await page.screenshot({ path: info.outputPath('don-verification-fr.png'), animations: 'disabled' });
+  await dialog.getByRole('button', { name: 'Confirmer le don · 0,25 PAS', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Don envoyé', exact: true })).toBeVisible();
+  await expect(split).toContainText('Versé au bénéficiaire');
+  await checkSplit();
+  expect(await giftState(page)).toMatchObject({ sends: 1, confirmed: true, receipt: { amount: 250000000000000000n } });
+  expect(await page.evaluate(() => window.__DOTIFY_E2E_CLASSIC_UNLOCK__)).toMatchObject({ paid: false, accessGranted: false });
+  await page.screenshot({ path: info.outputPath('don-envoye-fr.png'), animations: 'disabled' });
+});
+
 for (const width of [320, 390, 430, 1440]) {
   test(`track tips stay separate from playback and paid access at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 844 });
