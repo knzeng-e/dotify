@@ -5,6 +5,42 @@ import { createCopy, currentLanguage } from './language';
 // These messages can surface while listening, including publication progress
 // and receipt feedback after leaving the Studio.
 export const studioMessages = {
+  // The same contribution history is available from You and from Studio.
+  'Received by you': 'Montant reçu',
+  'Gifts & tips': 'Dons et pourboires',
+  'Export contribution receipts': 'Exporter les reçus de soutien',
+  'Refresh contributions': 'Actualiser les soutiens',
+  'Gifts generated': 'Total des dons',
+  'Tips generated': 'Total des pourboires',
+  'Tips by work': 'Pourboires par titre',
+  'Contributions linked to campaigns': 'Soutiens liés à des campagnes',
+  'These amounts include all recipients, including collaborators and hosts. They are not a measure of funds received by a cause.':
+    'Ces montants incluent tous les bénéficiaires, y compris les collaborateurs et les hôtes. Ils ne représentent pas la somme reçue par une cause.',
+  Checked: 'Vérifié',
+  'Direct transfers are excluded.': 'Les virements directs sont exclus.',
+  'Contribution to yourself': 'Soutien à toi-même',
+  'Your share ·': 'Ta part ·',
+  'to claim': 'à retirer',
+  From: 'De',
+  'Returns to the sender · no added wallet balance · network fees apply': 'Retour à l’expéditeur · solde inchangé · frais de réseau applicables',
+  Campaign: 'Campagne',
+  'View dated receipt': 'Voir le reçu daté',
+  'Claim your share ·': 'Retirer ta part ·',
+  'Claim unavailable for this wallet.': 'Retrait indisponible avec ce portefeuille.',
+  'Could not claim.': 'Échec du retrait.',
+  'Your gifts & tips': 'Tes dons et pourboires',
+  'Update delayed. Showing the last confirmed receipts.': 'Mise à jour en retard. Voici les derniers reçus confirmés.',
+  'We couldn’t load your receipts. Refresh to try again.': 'Impossible de charger tes reçus. Actualise pour réessayer.',
+  'Gifts you send and tips you give or receive as a host will appear here.':
+    'Tu retrouveras ici tes dons et pourboires envoyés, ainsi que les pourboires reçus comme hôte.',
+  'No gifts or tips recorded yet.': 'Aucun don ni pourboire pour le moment.',
+  'Checking receipts…': 'Vérification des reçus…',
+  'Includes verified receipts saved by Dotify. Earlier unsynced payments may be missing. ':
+    'Ces chiffres incluent les reçus vérifiés enregistrés par Dotify. Des paiements plus anciens non synchronisés peuvent manquer. ',
+  'Gift to artist': 'Don à l’artiste',
+  'Artist / beneficiary': 'Artiste ou bénéficiaire',
+  'Tip · {title}': 'Pourboire · {title}',
+
   'View track update status: {title}': 'Suivre la modification · {title}',
   'View payment status: {title}': 'Suivre le paiement · {title}',
   'Single purchase': 'Achat à l’unité',

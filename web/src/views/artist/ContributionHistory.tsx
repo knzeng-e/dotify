@@ -1,6 +1,6 @@
 import { useWalletReceipts } from '../../features/wallet/walletReceiptsContext';
 import { supportReceiptId } from '../../features/artist-studio/dashboard';
-import { useStudioCopy } from '../../i18n/studioViews';
+import { useStudioCopy } from '../../i18n/studio';
 import { useState } from 'react';
 import { ChevronDown, Download, RefreshCw } from 'lucide-react';
 import { formatEther, zeroHash, type Address } from 'viem';
