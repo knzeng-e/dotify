@@ -1,5 +1,14 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.110 · French and English
+
+The [December 26 delivery](../backlog/implementation/evidence/product-0.1.110-rollout-2026-12-26.md)
+records the Web and Product packages and the move to discovery v5.
+The latest catalog snapshot includes three titles. For a device review,
+match the source and version in About and follow the
+[room procedure](deployment-configuration.md#room-preview-candidate).
+Keep the 0.1.109 client artifacts and use signaling v5 during recovery.
+
 ## Product 0.1.108 · Le fil candidate
 
 The manifest reserves **0.1.108** for the Web and Product client changes in

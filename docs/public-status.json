@@ -1,32 +1,32 @@
 {
   "schemaVersion": 1,
-  "revision": 1,
+  "revision": 2,
   "web": {
-    "version": "0.1.108",
-    "date": "2026-12-23",
-    "source": "84ec843cc975cf491cca7db5da1c108e0af3d32c",
-    "pullRequest": 560,
+    "version": "0.1.110",
+    "date": "2026-12-26",
+    "source": "48d8b1553edccf1769bb6b9fce463444fcde3429",
+    "pullRequest": 562,
     "summary": {
-      "en": "Save a song while you listen, on your own or in a room. Follow the conversation without losing your place.",
-      "fr": "Garde un morceau en favori, en solo comme en salle. Retrouve le fil de la conversation là où tu l’as laissé."
+      "en": "Switch between French and English in Settings. Browse live rooms in silence and join when you’re ready to listen.",
+      "fr": "Passe du français à l’anglais dans les réglages. Découvre les salles en silence et rejoins celle que tu veux écouter."
     },
     "verification": {
-      "en": "All 27 published files matched the Web build. Opening a direct link also loaded the app.",
-      "fr": "Les 27 fichiers publiés correspondent à la version Web préparée. Un lien direct ouvre aussi l’application."
+      "en": "All 28 Web files matched the build. A direct link opened Studio.",
+      "fr": "Les 28 fichiers Web correspondent à la version préparée. Un lien direct ouvre le Studio."
     }
   },
   "product": {
-    "version": "0.1.108",
-    "date": "2026-12-23",
-    "source": "84ec843cc975cf491cca7db5da1c108e0af3d32c",
-    "pullRequest": 560,
+    "version": "0.1.110",
+    "date": "2026-12-26",
+    "source": "48d8b1553edccf1769bb6b9fce463444fcde3429",
+    "pullRequest": 562,
     "summary": {
-      "en": "Open dotify-test01.dot in the Polkadot app to explore the same music and rooms on your phone or desktop.",
-      "fr": "Ouvre dotify-test01.dot dans l’application Polkadot pour retrouver la musique et les salles sur ton téléphone ou ton ordinateur."
+      "en": "Follow a track from Studio to the catalogue. Open your wallet to see the payments and tips you’ve received.",
+      "fr": "Suis la publication de ton titre depuis le Studio. Ouvre ton portefeuille pour retrouver les versements et les pourboires reçus."
     },
     "verification": {
-      "en": "All 79 files retrieved from dotify-test01.dot matched the published package. The test also checked 112 storage blocks.",
-      "fr": "Les 79 fichiers relus sur dotify-test01.dot correspondent à la version publiée. La vérification couvre aussi 112 blocs de stockage."
+      "en": "All 79 client files matched the build at dotify-test01.dot. The gateway displayed all three tracks.",
+      "fr": "Les 79 fichiers de dotify-test01.dot correspondent à la version préparée. La passerelle affiche les trois titres."
     }
   },
   "next": {
