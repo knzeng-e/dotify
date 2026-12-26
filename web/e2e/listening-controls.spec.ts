@@ -258,18 +258,36 @@ test('returning to the app retries a failed cover once without restarting playba
     } as typeof Image;
   });
   const root = 'QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu';
-  await page.route(`**/ipfs/${root}/cover/*.webp`, route =>
-    route.fulfill({
+  // Opening the locked track can publish provisional metadata that the
+  // access gate then retires. Wait for the unlocked source to own the cover,
+  // regardless of whether this browser starts its audio automatically.
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route(`**/ipfs/${root}/cover/*.webp`, async route => {
+    await held;
+    await route.fulfill({
       body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64'),
       contentType: 'image/png',
       headers: { 'access-control-allow-origin': '*' }
-    })
-  );
-  await unlockFixture(page, 'bulletin-delayed-cover');
+    });
+  });
+  try {
+    await unlockFixture(page, 'bulletin-delayed-cover');
+    await expect(page.locator('audio[src]')).toHaveCount(1);
+    await expect.poll(async () => (await readMediaSessionProbe(page)).title).toBe('Deterministic Classic Unlock');
+    await expect.poll(async () => (await readArtworkEvidence(page)).at(-1)?.phase).toBe('image-load-started');
+  } finally {
+    release();
+  }
   await expect.poll(async () => (await readArtworkEvidence(page)).some(event => event.phase === 'fallback')).toBe(true);
   expect((await readMediaSessionProbe(page)).artwork[0].src).toMatch(/^https?:/);
   await page.evaluate(() => {
     Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.pause();
+  });
+  await expect.poll(async () => (await readMediaSessionProbe(page)).state).toBe('paused');
+  await page.evaluate(() => {
     for (const state of ['hidden', 'visible']) {
       Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
       document.dispatchEvent(new Event('visibilitychange'));

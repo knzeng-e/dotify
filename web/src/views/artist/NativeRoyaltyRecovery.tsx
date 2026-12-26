@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useState, type FormEvent } from 'react';
 import type { Hash } from 'viem';
 import { useWalletContext } from '../../app/providers';
@@ -5,6 +6,7 @@ import { nativeRoyaltyReceipts } from '../../features/runtime/nativeRoyaltyRecei
 import { nativeRoyaltyApiUrl } from '../../features/runtime/nativePaymentHistory';
 
 export function NativeRoyaltyRecovery({ onSynced }: { onSynced: () => void }) {
+  const t = useStudioCopy();
   const { expectedChainId } = useWalletContext();
   const [hash, setHash] = useState('');
   const [block, setBlock] = useState('');
@@ -32,22 +34,22 @@ export function NativeRoyaltyRecovery({ onSynced }: { onSynced: () => void }) {
   }
   return (
     <details className='earnings-definition native-royalty-recovery'>
-      <summary>Find an earlier native payment</summary>
-      <p>Use its reference from Polkadot App or Subscan. This checks a finalized receipt and updates history; it sends no payment.</p>
+      <summary>{t('Find an earlier native payment')}</summary>
+      <p>{t('Use its reference from Polkadot App or Subscan. This checks a finalized receipt and updates history; it sends no payment.')}</p>
       <form onSubmit={event => void verify(event)}>
         <label>
-          Native transaction hash
+          {t('Native transaction hash')}
           <input value={hash} onChange={event => setHash(event.target.value.trim())} disabled={busy} spellCheck={false} />
         </label>
         <label>
-          Native block number
+          {t('Native block number')}
           <input value={block} onChange={event => setBlock(event.target.value)} disabled={busy} inputMode='numeric' />
         </label>
         <button type='submit' className='secondary-action' disabled={busy}>
-          {busy ? 'Verifying receipt…' : 'Verify existing payment'}
+          {busy ? t('Verifying receipt…') : t('Verify existing payment')}
         </button>
       </form>
-      {message && <p role='status'>{message}</p>}
+      {message && <p role='status'>{t.known(message)}</p>}
     </details>
   );
 }

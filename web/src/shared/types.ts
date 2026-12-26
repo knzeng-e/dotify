@@ -291,6 +291,8 @@ export type TransactionFeedback = {
   operationKind?: 'payment' | 'publication' | 'release-update';
   /** Registry approval is confirmed; catalogue visibility remains read-only work. */
   publicationVisibility?: 'checking' | 'delayed';
+  /** Local timing of a catalog read, never an estimate of publication. */
+  publicationCheck?: { approvedAt: number; next: number | 'reading' | 'paused' };
   /** checkPreparation is limited to a saved publication before any submitted proof. */
   recoveryAction?: { label: string; run: () => void; checkPreparation?: boolean; disabled?: boolean };
   tone: TransactionFeedbackTone;

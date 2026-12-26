@@ -1,3 +1,5 @@
+import { changeLanguage } from './fixtures/change-language';
+import { grantFixtureLocation } from './fixtures/nearby-location';
 import { expect, test, type Page, type BrowserContext, type Locator } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
@@ -69,23 +71,10 @@ test('automatic radar finds a later nearby publication, then joins real guest au
   });
   const packets: string[] = [];
   try {
-    // Scope the fake location grant to this origin. A permissions allowlist also
-    // denies unrelated Chromium defaults and can leave local ICE on a VPN-only
-    // route. Neither listener needs to capture a microphone.
     const host = await hostContext.newPage();
     const guest = await guestContext.newPage();
     for (const page of [host, guest]) {
-      const cdp = await page.context().newCDPSession(page);
-      const {
-        targetInfo: { browserContextId }
-      } = await cdp.send('Target.getTargetInfo');
-      if (!browserContextId || !testInfo.project.use.baseURL) throw new Error('The test needs an isolated Chromium context.');
-      await cdp.send('Browser.setPermission', {
-        browserContextId,
-        permission: { name: 'geolocation' },
-        setting: 'granted',
-        origin: testInfo.project.use.baseURL
-      });
+      await grantFixtureLocation(page);
       await page.addInitScript(() => {
         Reflect.set(window, 'askedForMedia', false);
         navigator.mediaDevices.getUserMedia = async () => {
@@ -402,7 +391,9 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     await host.setViewportSize({ width: 1440, height: 1000 });
     const own = radar.locator('.radar-room-dot[data-own="true"]');
     const other = radar.locator('.radar-room-dot[data-own="false"]');
-    await expect(own).toContainText('Your room', { timeout: 25_000 });
+    await expect(own).toHaveAttribute('data-current', 'true', { timeout: 25_000 });
+    await expect(own.locator('.radar-own-badge svg')).toBeVisible();
+    await expect(radar).toContainText('You’re hosting');
     await expect(own).toContainText('2 listening');
     await expect(other).toHaveCount(1);
     await expect(other).toContainText('1 listening');
@@ -439,6 +430,10 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     // The center uses exactly the same mark geometry as the top-bar logo.
     const orbitShapes = (selector: string) => host.locator(selector).evaluate(element => element.innerHTML);
     expect(await orbitShapes('.radar-logo .brand-mark-orbit')).toBe(await orbitShapes('.topbar .brand-mark-orbit'));
+    const note = radar.locator('.radar-logo .brand-mark-note');
+    await expect(note).toBeVisible();
+    await expect(note).toHaveAttribute('d', (await host.locator('.topbar .brand-mark-note').getAttribute('d'))!);
+    await expect(radar.locator('.radar-logo')).not.toHaveCSS('background-image', /url\(/);
     expect((await new AxeBuilder({ page: host }).include('.room-radar').analyze()).violations).toEqual([]);
     await host.screenshot({ path: testInfo.outputPath('cover-galaxy-desktop.png'), fullPage: true });
     await host.setViewportSize({ width: 390, height: 844 });
@@ -449,7 +444,7 @@ test('cover galaxies show exact live people and distinguish my room from an iden
     const preview = host.getByRole('dialog', { name: title });
     await expect(preview).toContainText('Hosted by you · Radar host');
     await expect(preview).toContainText('2 listening');
-    await preview.getByRole('button', { name: 'Back to your room', exact: true }).click();
+    await preview.getByRole('button', { name: 'Back to room', exact: true }).click();
     await expect(host.getByTestId('room-code')).toHaveText(hostRoomCode);
     await guestContext.close();
     await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
@@ -736,14 +731,25 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.getByRole('button', { name: 'Music', exact: true }).click();
     await expect(strip.getByRole('button')).toHaveCount(2);
     const hero = host.locator('.lagon-hero');
-    await expect(hero.locator('h1')).toHaveText(title);
-    const invitation = hero.locator('#invitation-title');
+    const invitation = hero.locator('h1');
+    await expect(invitation).toHaveCount(1);
+    await expect(invitation).toHaveText('Original');
+    await expect(hero.locator('.live-mark')).toHaveText('Live');
+    await expect(hero.locator('.here-mark')).toHaveText('You’re hosting');
     const first = await invitation.innerText();
+    await host.screenshot({ path: info.outputPath('current-room.png') });
     await hero.getByRole('button', { name: 'Next room' }).click();
+    await expect(invitation).toHaveText(/Lagoon|Fjord/);
+    await expect(hero.locator('.here-mark')).toHaveCount(0);
+    await expect(hero.locator('.live-mark')).toBeVisible();
+    await expect(hero).not.toContainText('Original');
+    await host.screenshot({ path: info.outputPath('other-room.png') });
+    const secondName = await invitation.innerText();
+    await hero.getByRole('button', { name: 'Next room' }).click();
+    await expect(invitation).not.toHaveText(secondName);
     await expect(invitation).not.toHaveText(first);
-    await expect(hero.locator('h1')).toHaveText(title);
     const progress = hero.locator('.room-sequence i');
-    await expect(hero.locator('.room-sequence > span')).toHaveCount(2);
+    await expect(hero.locator('.room-sequence > span')).toHaveCount(3);
     await expect(progress).toHaveCSS('animation-play-state', 'paused');
     await hero.getByRole('button', { name: 'Resume slideshow' }).click();
     await expect(progress).toHaveCSS('animation-play-state', 'running');
@@ -775,6 +781,7 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 320);
     await expectTrackSpace(navigation);
     const switchRooms = hero.getByRole('button', { name: 'Switch rooms' });
+    await navigation.getByRole('button', { name: 'Next room' }).click();
     await navigation.getByRole('button', { name: 'Next room' }).focus();
     await host.keyboard.press('Tab');
     await expect(switchRooms).toBeFocused();
@@ -788,7 +795,8 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.keyboard.press('Enter');
     await host.getByRole('button', { name: 'Stay in room' }).click();
     await expect(switchRooms).toBeFocused();
-    const resume = host.getByRole('button', { name: 'Resume room view' });
+    await navigation.getByRole('button', { name: 'Previous room' }).click();
+    const resume = hero.getByRole('button', { name: 'Back to room' });
     await expect(resume).toBeVisible();
     await resume.click();
     await expect(host.getByTestId('room-code')).toHaveText(originalCode);
@@ -802,15 +810,21 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await editVisibility(third, 'Link only');
     await expect(host.getByRole('button', { name: 'Close and join' })).toBeDisabled();
     await host.getByRole('button', { name: 'Stay in room' }).click();
-    await expect(hero.getByRole('button', { name: 'Next room' })).toHaveCount(0);
+    await expect(hero.locator('.room-sequence > span')).toHaveCount(2);
+    await expect(invitation).toHaveText('Original');
+    await hero.getByRole('button', { name: 'Next room' }).click();
     await expect(invitation).toHaveText('Lagoon');
-    await expectTrackSpace(hero.getByRole('button', { name: 'All rooms' }));
+    await expectTrackSpace(navigation);
+    await expect(hero.getByRole('button', { name: 'All rooms' })).toBeVisible();
     await expect(strip.getByRole('button', { name: /Lagoon/ })).toHaveCount(0);
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Close and join' }).click();
     await expect(host.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20000 });
     await editVisibility(third, 'Everyone', 'Fjord');
     await host.getByRole('button', { name: 'Keep listening and browse', exact: true }).click();
+    await expect(invitation).toHaveText('Lagoon');
+    await expect(hero.locator('.here-mark')).toHaveText('Listening here');
+    await hero.getByRole('button', { name: 'Next room' }).click();
     await expect(invitation).toHaveText('Fjord');
     await hero.getByRole('button', { name: 'Switch rooms' }).click();
     await host.getByRole('button', { name: 'Leave and join' }).click();
@@ -820,248 +834,115 @@ test('Lagon keeps other invitations visible while listening and requires an expl
   }
 });
 
-test('a host can share a bounded live preview without presence, audio keys or a room join', async ({ browser }, info) => {
-  test.setTimeout(70_000);
-  const left = await browser.newContext();
-  const right = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+test('the radar changes language without relabelling invitations or losing the open room', async ({ page: host, browser }, info) => {
+  test.setTimeout(60_000);
+  await host.goto('/?e2eRoom=public');
+  await host.getByRole('button', { name: 'Rooms', exact: true }).click();
+  await host.getByRole('region', { name: 'Join or host a room' }).getByRole('button', { name: 'Open a room', exact: true }).click();
+  const setup = host.getByRole('dialog');
+  await setup.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
+  await setup.getByLabel('Your name or nickname').fill('Open');
+  await setup.getByLabel('Room name').fill('Hidden rooms');
+  await setup.getByRole('radio', { name: 'Everyone', exact: true }).check();
+  await setup.getByRole('button', { name: 'Open the room' }).click();
+  await expect(host.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 980 } });
   try {
-    const host = await openPreviewHost(left);
-    const guest = await right.newPage();
-    const sent: string[] = [];
-    let keyFetches = 0;
-    guest.on('request', request => {
-      if (/\/api\/tracks\/.*key/.test(new URL(request.url()).pathname)) keyFetches++;
-    });
-    guest.on('websocket', socket =>
-      socket.on('framesent', frame => {
-        const event = /\["([a-z:-]+)"/.exec(String(frame.payload))?.[1];
-        if (event) sent.push(event);
-      })
-    );
+    const guest = await context.newPage();
+    // Keep the position lookup pending. Worldwide rooms remain available
+    // without a real geolocation fix or a capture device.
     await guest.addInitScript(() => {
-      navigator.mediaDevices.getUserMedia = async () => {
-        Reflect.set(window, '__mic', true);
-        throw new Error('Never request a microphone');
-      };
-      // Measure samples from the browser's received track, not a UI state.
-      const create = AudioContext.prototype.createMediaStreamSource;
-      AudioContext.prototype.createMediaStreamSource = function (stream) {
-        const node = create.call(this, stream);
-        const meter = this.createAnalyser();
-        node.connect(meter);
-        const data = new Float32Array(meter.fftSize);
-        Reflect.set(window, '__liveSound', () => {
-          if (this.state === 'closed' && stream.getAudioTracks()[0].readyState === 'ended') return -1;
-          meter.getFloatTimeDomainData(data);
-          return Math.sqrt(data.reduce((sum, sample) => sum + sample * sample, 0) / data.length);
-        });
-        return node;
-      };
+      Object.defineProperty(navigator, 'permissions', { value: { query: async () => ({ state: 'granted' }) } });
+      Object.defineProperty(navigator, 'geolocation', { value: { watchPosition: () => 1, clearWatch: () => {} } });
     });
-    const level = () => guest.evaluate(() => Reflect.get(window, '__liveSound')?.() ?? 0);
     await guest.goto('/?e2eRoom=listener');
-    const hero = guest.locator('.lagon-hero');
-    await expect(hero.locator('.lagon-now')).toContainText(title);
-    const preview = hero.getByRole('button', { name: 'Preview room audio' });
-    await expect(preview).toHaveCount(0);
-    const allow = host.getByRole('checkbox', { name: 'Allow 12-second previews' });
-    await expect(allow).not.toBeChecked();
-    await allow.check();
-    await expect(host.getByText('Live preview available')).toBeVisible();
-    await expect(preview).toBeVisible();
-    expect(await level()).toBe(0);
-    await preview.tap();
-    await expect(hero.getByRole('button', { name: 'Stop preview' })).toBeVisible({ timeout: 10_000 });
-    await expect.poll(level, { timeout: 8000 }).toBeGreaterThan(0.01);
-    await expect(host.getByText('1 previewing now')).toBeVisible();
-    await expect(host.locator('.room-header')).toContainText('1 here');
-    await expect(guest.getByTestId('room-code')).toHaveCount(0);
-    await guest.screenshot({ path: info.outputPath('preview-listening.png') });
-    await allow.uncheck();
-    await expect.poll(level).toBe(-1);
-    await expect(preview).toHaveCount(0);
-    // Playback continues for the host. A fresh tap is needed for the new offer.
-    await expect(host.locator('audio').first()).toHaveJSProperty('paused', false);
-    await allow.check();
-    await preview.tap();
-    await expect.poll(level, { timeout: 8000 }).toBeGreaterThan(0.01);
-    await expect.poll(level, { timeout: 15_000 }).toBe(-1);
-    await expect(preview).toBeVisible();
-    expect(sent.filter(event => event === 'preview:start')).toHaveLength(2);
-    expect(sent).not.toContain('room:join');
-    expect(sent).not.toContain('room:turn-capability');
-    expect(keyFetches).toBe(0);
-    expect(await guest.evaluate(() => [window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0, !!Reflect.get(window, '__mic')])).toEqual([0, false]);
-    await preview.tap();
-    await expect.poll(level, { timeout: 8000 }).toBeGreaterThan(0.01);
-    await hero.getByRole('button', { name: 'Join the room' }).tap();
-    await expect.poll(level).toBe(-1);
-    await guest.getByLabel('Your name or nickname').fill('Guest after preview');
-    await guest.getByRole('button', { name: 'Join room', exact: true }).click();
-    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
-    await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
-    await expect(guest.getByRole('button', { name: 'Edit room', exact: true })).toHaveCount(0);
-    expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(0);
-    expect(keyFetches).toBe(0);
+    await guest.getByRole('button', { name: 'Rooms', exact: true }).click();
+    await changeLanguage(guest, 'fr');
+    const radar = guest.getByRole('region', { name: 'Galaxie des salles', exact: true });
+    await expect(radar).toContainText('Recherche de ta zone approximative');
+    // Other hosts can be reconnecting. Check this invitation in both layouts.
+    const invitation = radar.getByRole('listitem').filter({ has: guest.getByRole('heading', { name: 'Hidden rooms', exact: true }) });
+    await expect(invitation).toBeVisible();
+    await expect(invitation.locator('.nearby-room-copy small')).toContainText('Avec Open · 1 à l’écoute');
+    await guest.screenshot({ path: info.outputPath('fr-radar-desktop.png'), fullPage: true });
+    for (const width of [390, 320]) {
+      await guest.setViewportSize({ width, height: 844 });
+      await expect(radar.getByRole('button', { name: 'À proximité', exact: true })).toBeVisible();
+      await guest.screenshot({ path: info.outputPath('fr-radar-' + width + '.png'), fullPage: true });
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+    await radar.getByRole('button', { name: /^Découvrir Hidden rooms/ }).click();
+    const preview = guest.getByRole('dialog', { name: 'Hidden rooms', exact: true });
+    await expect(preview).toContainText('Avec Open');
+    await expect(preview.getByRole('button', { name: 'Rejoindre', exact: true })).toBeEnabled();
+    await guest.screenshot({ path: info.outputPath('fr-room-preview.png') });
+    await changeLanguage(guest, 'en');
+    await expect(preview).toContainText('Hosted by Open');
+    await expect(preview.getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
+    await preview.getByRole('button', { name: 'Close room preview' }).click();
+    await changeLanguage(guest, 'fr');
+    await radar.getByRole('combobox', { name: 'Affichage des salles' }).selectOption('cards');
+    await expect(invitation.getByRole('button', { name: 'Rejoindre', exact: true })).toBeEnabled();
+    await guest.screenshot({ path: info.outputPath('fr-radar-cards.png'), fullPage: true });
+    await radar.getByRole('button', { name: 'Réglages de recherche' }).click();
+    await expect(guest.getByRole('dialog')).toContainText('Ta recherche ne rend jamais ta salle publique.');
+    await guest.screenshot({ path: info.outputPath('fr-radar-settings.png') });
+    await host.getByRole('tab', { name: /People/ }).click();
+    await editVisibility(host, 'Link only');
   } finally {
-    await Promise.all([left.close(), right.close()]);
+    await context.close();
   }
 });
 
-async function openPreviewHost(context: BrowserContext) {
-  const page = await startHosting(await context.newPage(), 'Everyone', 'web-audio');
-  await expect(page.locator('audio').first()).toHaveJSProperty('paused', false);
-  return page;
-}
-
-test('a preview pauses a solo track, restores the same source and never follows the listener into the library', async ({ browser }) => {
-  const left = await browser.newContext();
-  const right = await browser.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true });
-  try {
-    const host = await openPreviewHost(left);
-    await host.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
-    const guest = await right.newPage();
-    await guest.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on');
-    await guest.getByRole('button', { name: /^Play E2E Public Room Track by/ }).tap();
-    const solo = guest.locator('audio').first();
-    await expect(solo).toHaveJSProperty('paused', false);
-    const song = await solo.evaluate(audio => ({ url: audio.currentSrc, time: audio.currentTime }));
-    await guest.getByRole('button', { name: 'Back to Music', exact: true }).tap();
-    const hero = guest.locator('.lagon-hero');
-    const preview = hero.getByRole('button', { name: 'Preview room audio' });
-    const stop = hero.getByRole('button', { name: 'Stop preview' });
-    await expect(preview).toBeVisible();
-    await expect(hero).toContainText('IP address');
-    await preview.tap();
-    await expect(stop).toBeVisible({ timeout: 10000 });
-    await expect(solo).toHaveJSProperty('paused', true);
-    await stop.tap();
-    await expect(solo).toHaveJSProperty('paused', false);
-    await expect(solo).toHaveJSProperty('currentSrc', song.url);
-    await preview.tap();
-    await expect(stop).toBeVisible({ timeout: 10000 });
-    await guest.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
-    await expect(hero).not.toBeInViewport();
-    await expect(stop).toHaveCount(0);
-    await expect(solo).toHaveJSProperty('paused', false);
-    await expect(solo).toHaveJSProperty('currentSrc', song.url);
-    expect(await solo.evaluate(audio => audio.currentTime)).toBeGreaterThanOrEqual(song.time);
-    await expect(host.getByText('1 previewing now')).toHaveCount(0);
-  } finally {
-    await Promise.all([left.close(), right.close()]);
-  }
-});
-
-test('a fresh Product visitor can deny, cancel and retry live preview permissions before any connection', async ({ browser }, info) => {
-  const left = await browser.newContext();
-  const right = await browser.newContext({ viewport: { width: 320, height: 568 }, hasTouch: true });
-  try {
-    const host = await openPreviewHost(left);
-    await host.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
-    const guest = await right.newPage();
-    await guest.addInitScript(() => Object.assign(window, { __HOST_WEBVIEW_MARK__: true }));
-    const sent: string[] = [];
-    // Product stays on Fetch polling, including when an ICE route is available.
-    guest.on('request', request => {
-      if (!request.url().includes('/socket.io/')) return;
-      for (const event of (request.postData() ?? '').matchAll(/\["((?:preview|room):[a-z-]+)"/g)) sent.push(event[1]);
-    });
-    await guest.goto('/e2e/fixtures/product-host.html?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on');
-    await guest.getByRole('button', { name: /^Play E2E Public Room Track by/ }).tap();
-    const solo = guest.locator('audio').first();
-    await expect(solo).toHaveJSProperty('paused', false);
-    const song = await solo.evaluate(audio => audio.currentSrc);
-    await guest.getByRole('button', { name: 'Back to Music', exact: true }).tap();
-    const preview = guest.getByRole('button', { name: 'Preview room audio' });
-    const requests = () => guest.evaluate(() => window.identityFixture.roomRequests);
-    await expect(preview).toBeVisible();
-    // A rejection still needs to be readable when Preview is just above the fixed player.
-    const enlarged = await guest.addStyleTag({ content: 'html { font-size: 125% !important }' });
-    await guest.evaluate(() => document.fonts.ready);
-    expect(await guest.locator('.lagon-now strong').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(110);
-    await preview.evaluate(el => {
-      const dock = document.querySelector('.player-dock')!.getBoundingClientRect();
-      window.scrollBy({ top: el.getBoundingClientRect().bottom - dock.top + 8, behavior: 'instant' });
-    });
-    expect(await requests()).toEqual([]);
-    await preview.tap();
-    await expect.poll(requests).toEqual(['WebRtc']);
-    const feedback = guest.locator('.lagon-invite').getByRole('status');
-    await expect(feedback).toContainText('Allow live audio');
-    expect(await feedback.evaluate(el => el.getBoundingClientRect().bottom <= document.querySelector('.player-dock')!.getBoundingClientRect().top)).toBe(true);
-    await expect(solo).toHaveJSProperty('paused', false);
-    await expect(solo).toHaveJSProperty('currentSrc', song);
-    await expect(guest.getByRole('button', { name: 'Join the room' })).toBeEnabled();
-    await guest.screenshot({ path: info.outputPath('preview-audio-denied.png') });
-    await enlarged.evaluate(el => el.remove());
-    await guest.setViewportSize({ width: 390, height: 844 });
-
-    await guest.evaluate(() => (window.identityFixture.roomPermission = 'deny-remote'));
-    await preview.tap();
-    await expect.poll(requests).toEqual(['WebRtc', 'WebRtc', '127.0.0.1']);
-    await expect(feedback).toContainText('Allow the room connection');
-    await expect(feedback).not.toContainText('Allow live audio');
-    await expect(solo).toHaveJSProperty('paused', false);
-    await expect(preview).toBeEnabled();
-
-    await guest.evaluate(() => (window.identityFixture.roomPermission = 'wait'));
-    await preview.tap();
-    await expect.poll(requests).toHaveLength(4);
-    await guest.getByRole('button', { name: 'Cancel preview' }).tap();
-    await guest.evaluate(() => window.identityFixture.allowPendingAudio());
-    await expect(preview).toBeEnabled();
-    await expect(feedback).toBeEmpty();
-    await expect(solo).toHaveJSProperty('paused', false);
-    expect(sent).not.toContain('preview:start');
-
-    await guest.evaluate(() => (window.identityFixture.roomPermission = 'grant'));
-    await preview.tap();
-    await expect(guest.getByRole('button', { name: 'Stop preview' })).toBeVisible({ timeout: 10000 });
-    expect(await requests()).toEqual(['WebRtc', 'WebRtc', '127.0.0.1', 'WebRtc', 'WebRtc', '127.0.0.1']);
-    expect(sent.filter(event => event === 'preview:start')).toHaveLength(1);
-    expect(sent).not.toContain('room:join');
-    await expect(feedback).toBeEmpty();
-    await expect(solo).toHaveJSProperty('paused', true);
-    expect(await guest.evaluate(() => [window.identityFixture.locationRequests, window.identityFixture.accountRequests])).toEqual([0, 0]);
-    await expect(host.getByText('1 previewing now')).toBeVisible();
-    await guest.getByRole('button', { name: 'Stop preview' }).tap();
-    await expect(solo).toHaveJSProperty('paused', false);
-    await expect(solo).toHaveJSProperty('currentSrc', song);
-  } finally {
-    await Promise.all([left.close(), right.close()]);
-  }
-});
-
-test('a refused direct connection leaves an explicit way to join and no pending preview', async ({ browser }) => {
-  const left = await browser.newContext();
-  const right = await browser.newContext();
-  try {
-    const host = await openPreviewHost(left);
-    await host.getByRole('checkbox', { name: 'Allow 12-second previews' }).check();
-    const guest = await right.newPage();
-    await guest.goto('/?e2eRoom=listener');
-    const hero = guest.locator('.lagon-hero');
-    const preview = hero.getByRole('button', { name: 'Preview room audio' });
-    await expect(preview).toBeVisible();
-    await guest.evaluate(() => {
-      Reflect.set(
-        window,
-        'RTCPeerConnection',
-        class {
-          constructor() {
-            throw new Error('Direct connection blocked');
-          }
+for (const product of [false, true]) {
+  test(`${product ? 'Product' : 'Web'} browsing a live invitation never contacts the host or starts a media connection`, async ({ browser }, info) => {
+    const left = await browser.newContext();
+    const right = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    try {
+      const host = await startHosting(await left.newPage(), 'Everyone', 'web-audio');
+      await expect(host.getByRole('checkbox', { name: /allow .*previews/i })).toHaveCount(0);
+      const guest = await right.newPage();
+      const sent: string[] = [];
+      const collect = (payload: string) => {
+        for (const match of payload.matchAll(/\["((?:nearby|preview|room):[a-z-]+)"/g)) sent.push(match[1]);
+      };
+      let keys = 0;
+      guest.on('request', req => {
+        if (/\/api\/tracks\/.*key/.test(new URL(req.url()).pathname)) keys++;
+        if (req.url().includes('/socket.io/')) collect(req.postData() ?? '');
+      });
+      guest.on('websocket', socket => socket.on('framesent', frame => collect(String(frame.payload))));
+      await guest.addInitScript(product => {
+        if (product) Object.assign(window, { __HOST_WEBVIEW_MARK__: true });
+        let peers = 0;
+        Reflect.set(window, '__roomPeers', () => peers);
+        if (typeof RTCPeerConnection === 'function') {
+          window.RTCPeerConnection = new Proxy(RTCPeerConnection, {
+            construct(target, args) {
+              peers++;
+              return Reflect.construct(target, args);
+            }
+          });
         }
-      );
-    });
-    await preview.click();
-    await expect(guest.getByText('Preview unavailable', { exact: true })).toBeVisible();
-    await expect(preview).toBeEnabled();
-    await expect(host.getByText('1 previewing now')).toHaveCount(0);
-    await hero.getByRole('button', { name: 'Join the room' }).click();
-    await expect(guest.getByLabel('Your name or nickname')).toBeVisible();
-    await expect(guest.getByTestId('room-code')).toHaveCount(0);
-  } finally {
-    await Promise.all([left.close(), right.close()]);
-  }
-});
+      }, product);
+      await guest.goto((product ? '/e2e/fixtures/product-host.html' : '/') + '?e2eRoom=listener');
+      const hero = guest.locator('.lagon-hero');
+      await expect(hero.locator('.lagon-now')).toContainText(title);
+      await expect(hero.locator('.live-mark')).toHaveText('Live');
+      await expect(hero.getByRole('button', { name: /preview|excerpt/i })).toHaveCount(0);
+      await expect(hero.getByRole('button', { name: 'Join the room' })).toBeVisible();
+      await guest.screenshot({ path: info.outputPath('private-discovery.png'), animations: 'disabled' });
+      await hero.getByRole('button', { name: 'All rooms' }).tap();
+      await expect(guest.getByRole('region', { name: 'Room galaxy' })).toContainText(title);
+      await expect(guest.getByTestId('room-code')).toHaveCount(0);
+      expect(sent).toContain('nearby:search');
+      expect(sent.filter(event => event.startsWith('preview:') || event === 'room:join' || event === 'room:turn-capability')).toEqual([]);
+      expect(await guest.evaluate(() => Reflect.get(window, '__roomPeers')())).toBe(0);
+      expect(keys).toBe(0);
+      if (product) expect(await guest.evaluate(() => window.identityFixture.roomRequests)).toEqual([]);
+    } finally {
+      await right.close();
+      await left.close();
+    }
+  });
+}

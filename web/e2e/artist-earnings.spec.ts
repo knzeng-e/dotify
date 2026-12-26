@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { encodeAbiParameters, encodeEventTopics, pad, parseAbiItem, toEventSelector, toHex, zeroAddress, zeroHash } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, pad, parseAbiItem, toEventSelector, toFunctionSelector, toHex, zeroAddress, zeroHash } from 'viem';
 
 import { musicRoyaltiesAbi } from '../src/generated/contracts/musicRoyalties';
 
@@ -13,9 +13,17 @@ const paidTopic = toEventSelector(
 
 async function openStudio(
   page: Page,
-  options: { collaboratorOnly?: boolean; nativeSupport?: boolean; supportUnavailable?: boolean; nativeRoyalty?: boolean } = {}
+  options: { collaboratorOnly?: boolean; nativeSupport?: boolean; supportUnavailable?: boolean; nativeRoyalty?: boolean; claimedWithoutEvent?: boolean } = {}
 ) {
-  const control = { failed: false, payments: 1, queries: 0, nativeFailed: false, royaltyAvailable: options.nativeRoyalty ?? false };
+  const control = {
+    failed: false,
+    payments: 1,
+    queries: 0,
+    claimableQueried: 0,
+    contributionReads: 0,
+    nativeFailed: false,
+    royaltyAvailable: options.nativeRoyalty ?? false
+  };
   await page.route('**/*', async route => {
     if (route.request().resourceType() === 'image' && route.request().url().includes('QmYtt')) {
       return route.fulfill({ path: 'e2e/fixtures/artist-cover.svg', contentType: 'image/svg+xml' });
@@ -30,7 +38,8 @@ async function openStudio(
       const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
       if (control.nativeFailed) return route.fulfill({ status: 503, headers, json: { error: 'Native history unavailable' } });
-      return route.fulfill({ headers, json: nativeHistoryFixture() });
+      control.contributionReads++;
+      return route.fulfill({ headers, json: nativeHistoryFixture(!options.claimedWithoutEvent) });
     }
     if (route.request().method() !== 'POST') return route.continue();
     let body;
@@ -40,6 +49,10 @@ async function openStudio(
       return route.continue();
     }
     if (!body?.jsonrpc) return route.continue();
+    if (body.method === 'eth_call') {
+      const selector = body.params[0].data?.slice(0, 10);
+      if (selector === toFunctionSelector('musicRoyClaimable(address)')) control.claimableQueried++;
+    }
     let result: unknown = '0x';
     if (body.method === 'eth_chainId') result = toHex(420420417);
     else if (body.method === 'eth_call')
@@ -122,7 +135,7 @@ test('overview loads real event-shaped earnings, refreshes automatically, and pr
   await expect(summary).toContainText('Update delayed');
   await expect(summary).toContainText('8.4 PAS');
   await page.getByRole('tab', { name: 'Earnings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'By release' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'By track' })).toBeVisible();
   await expect(page.locator('.earnings-release-row').first()).toContainText('2 payments');
 });
 
@@ -136,9 +149,9 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   await expect(summary.locator('[data-metric=generated]')).not.toContainText('0 PAS');
   await expect(page.locator('.earnings-release-amount')).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Recent receipts' })).toHaveCount(0);
-  await page.getByRole('tab', { name: 'Releases', exact: true }).click();
+  await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('tab', { name: /Street scriptures/i }).click();
-  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this release are unavailable.');
+  await expect(page.locator('.release-earnings-status')).toContainText('Earnings for this track are unavailable.');
   await expect(page.locator('.release-earnings-totals')).toHaveCount(0);
   control.failed = false;
   await page.getByRole('button', { name: 'Refresh earnings', exact: true }).click();
@@ -263,14 +276,14 @@ test('a collaborator without a runtime can create an artist profile without losi
   const createProfile = page.getByRole('button', { name: 'Create artist profile' });
   await expect(createProfile).toBeDisabled();
   await page.screenshot({ path: info.outputPath('collaborator-profile-390.png'), fullPage: true, animations: 'disabled' });
-  const consent = page.getByRole('checkbox', { name: /shared listening.*up to 12 seconds before joining/i });
+  const consent = page.getByRole('checkbox', { name: /shared listening.*people who join their rooms/i });
   await expect(consent).not.toBeChecked();
   await consent.check();
   await expect(createProfile).toBeEnabled();
   await createProfile.click();
   await expect(page.getByRole('dialog')).toContainText('Artist registered');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Start your first release' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Publish a track' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('1.764 PAS');
 });
 
@@ -279,8 +292,22 @@ for (const width of [320, 390, 430, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await openStudio(page);
     await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('4.2 PAS');
-    if (width <= 430) expect((await page.locator('.studio-id h1').boundingBox())!.width).toBeGreaterThan(140);
-    for (const tab of ['Overview', 'Releases', 'Earnings', 'Rights & support']) {
+    const credit = page.locator('.studio-id h1');
+    await expect(credit).toHaveText('Lord Ekomy Ndong');
+    await page.evaluate(() => document.fonts.ready);
+    if (width <= 430) expect((await credit.boundingBox())!.width).toBeGreaterThan(140);
+    const headerFits = () =>
+      page.locator('.studio-head').evaluate(header => {
+        const title = header.querySelector('h1')!;
+        const publish = header.querySelector<HTMLButtonElement>('.studio-publish')!;
+        const name = title.getBoundingClientRect();
+        const action = publish.getBoundingClientRect();
+        return (
+          (action.left >= name.right || action.top >= name.bottom) && [title, publish, header].every(element => element.scrollWidth <= element.clientWidth + 1)
+        );
+      });
+    expect(await headerFits()).toBe(true);
+    for (const tab of ['Overview', 'Tracks', 'Earnings', 'Rights & support']) {
       await page.getByRole('tab', { name: tab, exact: true }).click();
       if (tab === 'Earnings') await addContributionSources(page);
       await expect(page.locator('.studio-portrait img')).toHaveAttribute('data-cover-loaded', 'true');
@@ -292,10 +319,11 @@ for (const width of [320, 390, 430, 1440]) {
         await page.screenshot({ path: info.outputPath(`studio-contributions-${width}.png`), fullPage: true, animations: 'disabled' });
       }
     }
-    await page.getByRole('tab', { name: 'Releases', exact: true }).click();
-    await page.getByRole('searchbox', { name: 'Search releases' }).fill('cerveau');
-    await expect(page.getByRole('tablist', { name: 'Published releases' }).getByRole('tab')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
+    await page.getByRole('searchbox', { name: 'Search tracks' }).fill('cerveau');
+    await expect(page.getByRole('tablist', { name: 'Published tracks' }).getByRole('tab')).toHaveCount(1);
     await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    expect(await headerFits()).toBe(true);
     await page.screenshot({ path: info.outputPath(`studio-enlarged-${width}.png`), fullPage: true, animations: 'disabled' });
     const overflow = await page.locator('*').evaluateAll(elements =>
       elements
@@ -312,7 +340,7 @@ for (const width of [320, 390, 430, 1440]) {
   });
 }
 
-function nativeHistoryFixture() {
+function nativeHistoryFixture(paid = true) {
   const transactionHash = `0x${'fe'.repeat(32)}` as const;
   const id = `0x${'cd'.repeat(32)}` as const;
   const contentHash = `0x${'1'.repeat(64)}` as const;
@@ -344,7 +372,7 @@ function nativeHistoryFixture() {
             transactionHash,
             logIndex: 2,
             topics: encodeEventTopics({ abi: musicRoyaltiesAbi, eventName: 'ContributionShare', args: { id, recipient: account } }),
-            data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint8' }, { type: 'bool' }], [4200000000000000000n, 0, true])
+            data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint8' }, { type: 'bool' }], [4200000000000000000n, 0, paid])
           }
         ]
       }
@@ -479,4 +507,223 @@ test('an earlier native royalty is verified by hash and block without another pa
   await expect(page.getByRole('region', { name: 'All earnings' }).locator('[data-metric=received]')).toContainText('6.264 PAS');
   expect(verified).toBe(1);
   expect(submitted).toEqual([]);
+});
+
+test('the wallet counts settled shares and reads only the receipts actually opened', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const control = await openStudio(page, { nativeSupport: true });
+  const wallet = page.locator('.wallet-pill-open:visible').first();
+  const badge = wallet.locator('.receipt-badge');
+  const ledger = page.locator('.received-payments');
+  await expect(badge).toHaveText('2');
+  await expect(wallet).toHaveAccessibleDescription('2 unread payments');
+  await wallet.click();
+  await expect(ledger.locator('summary .receipt-badge')).toHaveText('2');
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(badge).toHaveText('2');
+  await wallet.click();
+  await ledger.locator('summary').click();
+  await expect(ledger.getByRole('listitem')).toHaveCount(2);
+  await expect(ledger).toContainText('+1.764 PAS');
+  await expect(ledger).toContainText('+4.2 PAS');
+  await expect(ledger).not.toContainText('2.436 PAS');
+  const rows = ledger.getByRole('listitem');
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(badge).toHaveText('2');
+  await rows.first().getByRole('button').click();
+  await expect(rows.first().getByRole('link', { name: 'View receipt' })).toBeVisible();
+  await expect(badge).toHaveText('1');
+  await page.screenshot({ path: info.outputPath('wallet-one-read.png'), animations: 'disabled' });
+  await rows.first().getByRole('button').click();
+  await expect(badge).toHaveText('1');
+  await rows.last().getByRole('button').click();
+  await expect(badge).toHaveCount(0);
+  await expect(ledger.getByRole('list')).toBeVisible();
+  await expect(rows.last().getByRole('link', { name: 'View receipt' })).toBeInViewport({ ratio: 0.95 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('wallet-receipts.png'), animations: 'disabled' });
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  control.payments = 2;
+  await page.getByRole('button', { name: 'Refresh all earnings' }).click();
+  await expect(badge).toHaveText('1');
+  control.failed = true;
+  await page.getByRole('button', { name: 'Refresh all earnings' }).click();
+  await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('Update delayed');
+  await expect(badge).toHaveText('1');
+  control.failed = false;
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('12.6 PAS');
+  await expect(badge).toHaveText('1');
+  await wallet.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
+  await expect(page.locator('.receipt-badge')).toHaveCount(0);
+});
+
+test('a profile gift follows the artist into French without counting a pending tip', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStudio(page);
+  await addContributionSources(page);
+  await page.getByRole('tab', { name: 'Gifts & tips', exact: true }).click();
+  const wallet = page.locator('.wallet-pill-open:visible').first();
+  await expect(wallet).toHaveAccessibleDescription('2 unread payments');
+
+  await page.getByRole('link', { name: 'Listener app', exact: true }).click();
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Français' }).check();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('heading', { name: 'Tes dons et pourboires' })).toBeVisible();
+  await expect(wallet).toHaveAccessibleDescription('2 versements non lus');
+  await wallet.click();
+  const receipts = page.locator('.received-payments');
+  await receipts.locator('summary').click();
+  const gift = receipts.getByRole('listitem').filter({ hasText: 'Don' });
+  await expect(gift).toContainText('+0,4 PAS');
+  await expect(receipts).not.toContainText('Pourboire');
+  await gift.getByRole('button').click();
+  await expect(gift).toContainText('Un geste pour soutenir l’artiste.');
+  await expect(gift.getByRole('link', { name: 'Voir le reçu' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('don-recu-fr.png'), animations: 'disabled' });
+  await page.keyboard.press('Escape');
+  await expect(wallet).toHaveAccessibleDescription('Versement non lu');
+
+  await page.getByRole('button', { name: /^Ouvrir le studio de / }).click();
+  await page.getByRole('tab', { name: 'Revenus', exact: true }).click();
+  await page.getByRole('tab', { name: 'Dons et pourboires', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Dons et pourboires', exact: true })).toBeVisible();
+  const entries = page.getByRole('tabpanel', { name: 'Dons et pourboires' }).locator('summary');
+  const donation = entries.filter({ hasText: 'Don à l’artiste' });
+  await expect(donation).toContainText('1 PAS');
+  await expect(entries.filter({ hasText: 'Pourboire · Street scriptures' })).toContainText('Ta part · 0,5 PAS à retirer');
+  await donation.click();
+  const split = page.locator('.contribution-split:visible');
+  const mine = split.locator('[data-mine=true]');
+  await expect(mine).toContainText('Ta part reçue');
+  await expect(mine.locator('strong')).toHaveText('0,4 PAS');
+  await expect(split).toContainText('Retour à l’expéditeur');
+  await expect(split).not.toContainText(account);
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('tab', { name: 'Dons et pourboires', exact: true }).evaluate(tab => {
+    const bar = document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0;
+    window.scrollBy({ top: tab.getBoundingClientRect().top - bar - 16, behavior: 'instant' });
+  });
+  await page.screenshot({ path: info.outputPath('don-studio-fr.png'), animations: 'disabled' });
+  await split.getByRole('button', { name: 'Adresses complètes' }).click();
+  await expect(mine.locator('code')).toHaveText(account);
+  await expect(split.locator('.contribution-sender code')).toHaveText(collaborator);
+  await page.setViewportSize({ width: 320, height: 680 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await expect
+    .poll(() => page.locator('.dashboard-metrics > div').evaluateAll(cards => new Set(cards.map(card => card.getBoundingClientRect().left)).size))
+    .toBe(1);
+  expect(await split.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await split.getByRole('button', { name: 'Abréger les adresses' }).click();
+  await expect(split).not.toContainText(account);
+  await expect(wallet).toHaveAccessibleDescription('Versement non lu');
+});
+
+test('only the wallet signals unread payments, keeps older unread items and bounds read history', async ({ page }, info) => {
+  const control = await openStudio(page, { nativeSupport: true });
+  const wallet = page.locator('.wallet-pill-open:visible').first();
+  const badge = wallet.locator('.receipt-badge');
+  const ledger = page.locator('.received-payments');
+  await expect(badge).toHaveText('2');
+  control.payments = 12;
+  await page.evaluate(() => localStorage.setItem('dotify.language', 'fr'));
+  await page.reload();
+  await expect(badge).toHaveText('13');
+  await page.getByRole('link', { name: 'Écouter', exact: true }).click();
+  const you = page.locator('.desktop-nav-item:visible').filter({ hasText: 'Moi' });
+  await expect(you).toHaveAccessibleDescription('');
+  await expect(wallet).toHaveAccessibleDescription('13 versements non lus');
+  await expect(page.locator('.receipt-badge:visible')).toHaveCount(1);
+  await expect(badge).toHaveText('13');
+  await page.screenshot({ path: info.outputPath('music-wallet-fr.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileYou = page.locator('.bottom-nav-item:visible').filter({ hasText: 'Moi' });
+  await expect(mobileYou.locator('.receipt-badge')).toHaveCount(0);
+  await expect(mobileYou).toHaveAccessibleDescription('');
+  await expect(page.locator('.receipt-badge:visible')).toHaveCount(1);
+  await mobileYou.click();
+  const card = page.locator('.wallet-pass-panel');
+  await expect(card).not.toContainText('non lu');
+  await expect(page.locator('.receipt-badge:visible')).toHaveCount(1);
+  await page.screenshot({ path: info.outputPath('you-payments-fr.png'), animations: 'disabled' });
+  await card.click();
+  await ledger.locator('summary').click();
+  const rows = ledger.getByRole('listitem');
+  await expect(rows).toHaveCount(13);
+  await expect(ledger).toContainText('+1,764 PAS');
+  await rows.first().getByRole('button').click();
+  await expect(badge).toHaveText('12');
+  await expect(ledger.getByRole('status')).toHaveText('12 versements non lus');
+  await expect(ledger.locator('summary .receipt-badge')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('wallet-fr.png'), animations: 'disabled' });
+  await rows.last().getByRole('button').click();
+  await expect(rows.last().getByRole('link', { name: 'Voir le reçu' })).toBeInViewport({ ratio: 0.95 });
+  await expect(badge).toHaveText('11');
+  await ledger.getByRole('button', { name: 'Tout marquer comme lu' }).click();
+  await expect(ledger.locator('summary')).toBeFocused();
+  await expect(rows).toHaveCount(10);
+  await expect(badge).toHaveCount(0);
+  await expect(mobileYou.locator('.receipt-badge')).toHaveCount(0);
+  await expect(ledger).toContainText('Tout est lu');
+  await expect(ledger).toContainText('Les 10 derniers versements');
+  await page.setViewportSize({ width: 320, height: 690 });
+  expect(await ledger.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath('wallet-small-fr.png'), animations: 'disabled' });
+});
+
+test('a long inbox keeps the exact accessible count and opens older entries in batches', async ({ page }) => {
+  const control = await openStudio(page, { nativeSupport: true });
+  const wallet = page.locator('.wallet-pill-open:visible').first();
+  await expect(wallet.locator('.receipt-badge')).toHaveText('2');
+  control.payments = 100;
+  await page.setViewportSize({ width: 320, height: 690 });
+  await page.reload();
+  await expect(wallet.locator('.receipt-badge')).toHaveText('99+');
+  await expect(wallet).toHaveAccessibleDescription('101 unread payments');
+  await wallet.click();
+  const inbox = page.locator('.received-payments');
+  await inbox.locator('summary').click();
+  const rows = inbox.getByRole('listitem');
+  await expect(rows).toHaveCount(20);
+  for (const count of [40, 60, 80, 100, 101]) {
+    const start = await rows.count();
+    await inbox.getByRole('button', { name: 'Earlier payments' }).click();
+    await expect(rows).toHaveCount(count);
+    await expect(rows.nth(start).getByRole('button')).toBeFocused();
+  }
+  await expect(wallet).toHaveAccessibleDescription('101 unread payments');
+  await rows.last().getByRole('button').click();
+  await expect(wallet).toHaveAccessibleDescription('100 unread payments');
+  await inbox.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(rows).toHaveCount(10);
+  await expect(inbox.getByRole('button', { name: 'Earlier payments' })).toHaveCount(0);
+  await expect(inbox.locator('summary')).toBeFocused();
+});
+
+test('a finalized native share stays unread on Music without checking private balances in the background', async ({ page }) => {
+  const control = await openStudio(page, { nativeSupport: true, claimedWithoutEvent: true });
+  const badge = page.locator('.wallet-pill-open:visible .receipt-badge').first();
+  await expect(badge).toHaveText('2');
+  await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('8.4 PAS');
+  expect(control.claimableQueried).toBeGreaterThan(0);
+  const readShareCount = () => page.evaluate(() => Reflect.get(window, '__DOTIFY_E2E_DONATION__').pendingReads as number);
+  const sharesQueried = await readShareCount();
+  expect(sharesQueried).toBeGreaterThan(0);
+  const { claimableQueried, contributionReads } = control;
+  await page.getByRole('link', { name: 'Listener app', exact: true }).click();
+  await expect.poll(() => control.contributionReads).toBeGreaterThan(contributionReads);
+  await page.locator('.wallet-pill-open:visible').first().click();
+  await page.locator('.received-payments summary').click();
+  await expect(page.locator('.received-payments')).toContainText('+4.2 PAS');
+  await expect(badge).toHaveText('2');
+  expect(await readShareCount()).toBe(sharesQueried);
+  expect(control.claimableQueried).toBe(claimableQueried);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.desktop-nav-item:visible').filter({ hasText: 'You' }).click();
+  await expect.poll(readShareCount).toBeGreaterThan(sharesQueried);
+  await expect(badge).toHaveText('2');
 });

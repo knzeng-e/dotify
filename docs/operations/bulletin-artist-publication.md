@@ -23,7 +23,8 @@ not make this service decentralized.
 ## Resume after a capacity stop
 
 With the matched upload and custody candidate, choose audio and an optional
-cover in **New release**. File selection prepares the draft locally. **Publish**
+cover in **Tracks → Publish a track**. File selection prepares a local draft.
+**Publish this track**
 starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
@@ -52,8 +53,8 @@ release details** follows once both uploads have settled.
   to choose the refill for that network. The shortfall is a minimum at the
   observed block for the current step. If it only restores the reserve for
   earlier releases, recheck the new release after replenishing the reserve.
-- For **Your artist release allowance is full**, keep the same draft and copy
-  its artist allowance request. For **New release slots are full**, copy the
+- For **Your artist account has reached its track limit**, keep the same draft and copy
+  its artist allowance request. For **No space for new tracks**, copy the
   shared slot request. Both contain the artist space and audio fingerprint.
   The operator can review an [exact extension](#prepare-an-exact-release-allowance-extension)
   for the owner and draft. A Bulletin account refill cannot add a Dotify slot.
@@ -115,11 +116,11 @@ audio POST returns the existing ready job even after restart. It does not reserv
 new encryption nonces, re-encode or publish audio. This reuse still requires the
 normal signed upload grant and artist checks; another identity cannot borrow it.
 
-If the original audio and cover files remain available, a fresh New release
-form can use them. Recreating a form still transfers the selected files to the
+If the original audio and cover files remain available, choose **Publish a track**
+to start a fresh form with those files. Recreating a form still transfers the selected files to the
 API; it is not a zero-upload promise. The exact original cover is required to
 match its already claimed graph; changed/re-exported files are not substitutes.
-Inspect actual runtime registration before proposing Publish, especially when
+Inspect actual runtime registration before proposing **Publish this track**, especially when
 the same source was used under another artist/runtime. Catalogue absence alone
 is never proof of non-registration. Do not publish a duplicate just to get logs.
 

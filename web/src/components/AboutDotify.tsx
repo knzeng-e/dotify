@@ -1,3 +1,4 @@
+import { useAppCopy } from '../i18n/app';
 import { useProductHostInfo } from '../features/productHost/useProductHostInfo';
 import { resolveProductHostConfig } from '../features/productHost/productHost';
 import { streamingMediaSource } from '../features/catalog/streamingMediaSource';
@@ -34,6 +35,7 @@ function audioMode() {
 }
 
 export function AboutDotify() {
+  const t = useAppCopy();
   const [open, setOpen] = useState(false);
   const hostSoftware = useProductHostInfo(open && hostMode !== 'off');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
@@ -83,7 +85,7 @@ export function AboutDotify() {
       <button
         type='button'
         className='secondary-action compact-action about-dotify-trigger'
-        aria-label='About Dotify'
+        aria-label={t('About Dotify')}
         onClick={event => {
           // Safari does not focus tapped buttons. Give Dialog an explicit
           // opening target to restore on Escape, Back or close.
@@ -95,54 +97,58 @@ export function AboutDotify() {
       >
         <Info size={16} aria-hidden='true' />
         <span>
-          About<span className='about-brand'> Dotify</span>
+          {t('About')}
+          <span className='about-brand'> Dotify</span>
         </span>
       </button>
       {open && (
         <Dialog historyDismiss size='compact' className='about-dotify' labelledBy='about-dotify-title' onClose={() => setOpen(false)}>
           <div className='modal-header'>
-            <h2 id='about-dotify-title'>About Dotify</h2>
-            <button type='button' className='modal-close' aria-label='Close About Dotify' onClick={() => setOpen(false)}>
+            <h2 id='about-dotify-title'>{t('About Dotify')}</h2>
+            <button type='button' className='modal-close' aria-label={t('Close About Dotify')} onClick={() => setOpen(false)}>
               <X size={18} aria-hidden='true' />
             </button>
           </div>
-          <p className='about-dotify-purpose'>Let the music connect the dots</p>
+          <p className='about-dotify-purpose'>{t('Let the music connect the dots')}</p>
           <div className='about-dotify-version'>
-            <span>{version ? 'Dotify version' : 'Dotify Web build'}</span>
-            <strong>{version ?? (build === 'Unavailable' ? 'Unavailable' : build.slice(0, 8))}</strong>
+            <span>{version ? t('Dotify version') : t('Dotify Web build')}</span>
+            <strong>{version ?? (build === 'Unavailable' ? t('Unavailable') : build.slice(0, 8))}</strong>
           </div>
-          {version && <p className='about-dotify-note'>This is Dotify’s version. Polkadot App has its own version, shown outside Dotify.</p>}
+          {version && <p className='about-dotify-note'>{t('This is Dotify’s version. Polkadot App has its own version, shown outside Dotify.')}</p>}
           <section className='about-dotify-support' aria-labelledby='about-dotify-support-title'>
-            <h3 id='about-dotify-support-title'>Listening support</h3>
+            <h3 id='about-dotify-support-title'>{t('Listening support')}</h3>
             <p className='about-dotify-note'>
-              Sound or cover not behaving as expected? Copy a report before reloading or closing Dotify: recent listening details disappear when it restarts.
+              {t(
+                'Sound or cover not behaving as expected? Copy a report before reloading or closing Dotify: recent listening details disappear when it restarts.'
+              )}
             </p>
             <AudioFailureDiagnostics prominent hostSoftware={hostSoftware} />
             <p className='about-dotify-note'>
-              Loading and playback timings, app build and available Host software details. No account, track name or audio. Nothing is sent to support
-              automatically.
+              {t(
+                'Loading and playback timings, app build and available Host software details. No account, track name or audio. Nothing is sent to support automatically.'
+              )}
             </p>
           </section>
           <details className='about-dotify-details'>
-            <summary>Technical details</summary>
+            <summary>{t('Technical details')}</summary>
             <dl>
               {details.slice(1).map(([label, value]) => (
                 <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
+                  <dt>{t.known(label)}</dt>
+                  <dd>{t.known(value)}</dd>
                 </div>
               ))}
             </dl>
             <button type='button' className='secondary-action' onClick={() => void copyDetails()}>
               {copyStatus === 'copied' ? <Check size={16} aria-hidden='true' /> : <Copy size={16} aria-hidden='true' />}
-              {copyStatus === 'copied' ? 'Copied' : 'Copy app details'}
+              {copyStatus === 'copied' ? t('Copied') : t('Copy app details')}
             </button>
             <p className='about-dotify-note' role='status'>
               {copyStatus === 'failed'
-                ? 'Copy is unavailable here. Select the details above or take a screenshot.'
+                ? t('Copy is unavailable here. Select the details above or take a screenshot.')
                 : copyStatus === 'copied'
-                  ? 'App details copied. No account or listening information included.'
-                  : 'Version and compatibility only. For a listening problem, use Copy support report above.'}
+                  ? t('App details copied. No account or listening information included.')
+                  : t('Version and compatibility only. For a listening problem, use Copy support report above.')}
             </p>
             {hostMode !== 'off' && hostSoftware?.status === 'reported' && /^0\.31\.\d+$/.test(hostSoftware.runtimeVersion ?? '') && <CashStatusCheck />}
             {CashDirectTrial &&
@@ -150,7 +156,7 @@ export function AboutDotify() {
               hostSoftware?.status === 'reported' &&
               hostSoftware.platform === 'Ios' &&
               /^0\.31\.\d+$/.test(hostSoftware.runtimeVersion ?? '') && (
-                <Suspense fallback={<p role='status'>Opening the CASH trial…</p>}>
+                <Suspense fallback={<p role='status'>{t('Opening the CASH trial…')}</p>}>
                   <CashDirectTrial digest={cashTrialDigest} product={hostConfig.productId} />
                 </Suspense>
               )}

@@ -14,7 +14,7 @@ import type {
   RoomReactionEvent,
   RoomRequest
 } from '../../shared/types';
-import type { RoomTyping, RoomActivity } from '../../shared/types';
+import type { RoomTyping, RoomActivity, RoomArtist } from '../../shared/types';
 import type { RealtimeRegistration, RealtimeRoster } from './celerityPrivateTypes';
 import type { NearbyArea, NearbyReply, NearbySearchReply } from './nearbyTypes';
 
@@ -23,16 +23,10 @@ export type RoomContributionReply =
   | { ok: false; error: string }
   | { ok: true; announcementProtocol?: 1; host: `0x${string}`; room: `0x${string}`; expiresAt: string; proof: `0x${string}` };
 
-export type PreviewSignal = { id: string } & ({ description: RTCSessionDescriptionInit } | { candidate: RTCIceCandidateInit });
-type PreviewEvents = {
-  'preview:signal': [signal: PreviewSignal];
-  'preview:end': [payload: { id: string }];
-};
-
-export type RoomIncomingEvents = PreviewEvents & {
-  'preview:request': [payload: { id: string; previewId: string }];
+export type RoomIncomingEvents = {
   'nearby:updated': [update: { watchId: string; reply: NearbySearchReply }];
   'room:activity': [activity: RoomActivity];
+  'room:artist-presence': [presence: { roomId: string; artist: RoomArtist | null }];
   'room:typing': [typing: RoomTyping[]];
   'room:pin': [message: RoomChatMessage | null];
   'room:realtime-roster': [roster: RealtimeRoster];
@@ -64,8 +58,7 @@ export type RoomIncomingEvents = PreviewEvents & {
   'room:requests': [requests: RoomRequest[]];
 };
 
-export type RoomOutgoingEvents = PreviewEvents & {
-  'preview:playing': [payload: { id: string }];
+export type RoomOutgoingEvents = {
   'nearby:unwatch': [payload: { watchId: string }];
   'room:typing': [payload: { active: boolean }];
   'room:artist-clear': [];
@@ -91,8 +84,6 @@ export type RoomOutgoingEvents = PreviewEvents & {
 };
 
 export type RoomRequests = {
-  'preview:publish': { input: { roomId: string; trackHash: string | null }; output: { ok: true; previewId: string | null } | { ok: false } };
-  'preview:start': { input: { roomId: string; previewId: string }; output: { ok: true; id: string } | { ok: false; code: 'UNAVAILABLE' | 'BUSY' } };
   'artist:rooms': { input: { runtime: string; token: string }; output: import('../artist-studio/artistRoomActivity').ArtistRoomActivityReply };
   'nearby:publish': { input: NearbyArea | { schemaVersion: 2; worldwide: true }; output: NearbyReply };
   'nearby:hold': { input: Record<string, never>; output: NearbyReply };

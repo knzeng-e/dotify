@@ -1,10 +1,11 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { BadgeCheck, Disc3, FileAudio, Library, Plus, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { isBackendConfigured } from '../../services/pinata';
 import { CoverImage } from '../../components/CoverImage';
 import { TransactionFactValue } from '../../components/TransactionFactValue';
 import { ListeningAccessFields } from './ListeningAccessFields';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
-import { accessModeLabelFromState, shorten } from '../../shared/utils/format';
+import { accessModeLabelFromState } from '../../shared/utils/format';
 import {
   buildReleasePublicationFacts,
   buildReleaseTechnicalFacts,
@@ -18,10 +19,59 @@ import {
   royaltySplitRemaining,
   royaltySplitTotal
 } from '../../features/artist-studio/releaseForm';
-import { releaseDetailsErrors } from '../../features/artist-studio/releaseDetails';
+import { releaseDetailsErrors, type ReleaseDetails } from '../../features/artist-studio/releaseDetails';
+import { PublicationClock } from '../../features/artist-studio/PublicationClock';
 import { RELEASE_CREDIT_ROLE_OPTIONS, RELEASE_KIND_OPTIONS, releaseKindLabel } from '../../features/catalog/releaseMetadata';
-import type { AccessMode, AssetAction, PersonhoodLevel, ReleaseEditorialMetadata, ReleaseRoyaltySplitDraft, ReleaseStep } from '../../shared/types';
-import type { ChangeEvent } from 'react';
+import type {
+  AccessMode,
+  AssetAction,
+  PersonhoodLevel,
+  ReleaseEditorialMetadata,
+  ReleaseRoyaltySplitDraft,
+  ReleaseStep,
+  TransactionFeedback
+} from '../../shared/types';
+import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+
+function DraftPreview({ source, onPlay }: { source: string; onPlay: () => void }) {
+  const t = useStudioCopy();
+  const preview = useRef<HTMLAudioElement>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  useLayoutEffect(() => {
+    const audio = preview.current;
+    if (!audio) return;
+    const pauseForPlayback = (event: Event) => {
+      if (event.target !== audio && event.target instanceof HTMLMediaElement) audio.pause();
+    };
+    const pauseIfHidden = () => {
+      if (document.hidden) audio.pause();
+    };
+    document.addEventListener('play', pauseForPlayback, true);
+    document.addEventListener('visibilitychange', pauseIfHidden);
+    return () => {
+      document.removeEventListener('play', pauseForPlayback, true);
+      document.removeEventListener('visibilitychange', pauseIfHidden);
+      audio.pause();
+    };
+  }, [unavailable]);
+
+  if (unavailable) return <p role='status'>{t('This device can’t preview the file. It’s still in your draft.')}</p>;
+  return (
+    <div className='stack-list'>
+      <span>{t('Listen to your draft')}</span>
+      <audio
+        ref={preview}
+        aria-label={t('Listen to your draft')}
+        controls
+        preload='metadata'
+        src={source}
+        onPlay={onPlay}
+        onError={() => setUnavailable(true)}
+        style={{ width: '100%' }}
+      />
+    </div>
+  );
+}
 
 type NewReleaseTabProps = {
   releaseStep: ReleaseStep;
@@ -29,6 +79,9 @@ type NewReleaseTabProps = {
   publicationQuarantined: boolean;
   assetAction: AssetAction;
   audioSource: string | null;
+  audioFileName?: string;
+  coverFileName?: string;
+  onPreviewPlay: () => void;
   fileHash: `0x${string}` | '';
   coverSource: string;
   coverCID: string;
@@ -43,7 +96,7 @@ type NewReleaseTabProps = {
   additionalRoyaltySplits: ReleaseRoyaltySplitDraft[];
   rightsStatus: string;
   isRegistering: boolean;
-  publicationVisibility?: { checking: boolean; check: () => void } | null;
+  publicationVisibility?: { checking: boolean; check: () => void; schedule: TransactionFeedback['publicationCheck'] | null } | null;
   canReviewRelease: boolean;
   artistName: string;
   onUpdateArtistName: (name: string) => void;
@@ -73,6 +126,9 @@ export function NewReleaseTab({
   publicationQuarantined,
   assetAction,
   audioSource,
+  audioFileName,
+  coverFileName,
+  onPreviewPlay,
   fileHash,
   coverSource,
   coverCID,
@@ -110,17 +166,30 @@ export function NewReleaseTab({
   onRemoveRoyaltySplit,
   onRegisterRights
 }: NewReleaseTabProps) {
+  const t = useStudioCopy();
   const hosted = isBackendConfigured();
   const releaseStepIndex = RELEASE_STEPS.findIndex(step => step.id === releaseStep);
+  const stepLabel = (step?: (typeof RELEASE_STEPS)[number]) => (step?.id === 'access' && t.language === 'fr' ? t('Access') : t.known(step?.label ?? 'draft'));
   const totalRoyaltyBps = royaltySplitTotal(royaltyBps, additionalRoyaltySplits);
   const remainingRoyaltyBps = royaltySplitRemaining(royaltyBps, additionalRoyaltySplits);
   const isFreeAccess = accessMode === 'free';
-  const royaltyFieldsDisabled = artistStudioLocked;
+  // Keep the exact choices under review intact through approval and catalog
+  // confirmation. Reading each step and checking visibility stay available.
+  const draftLocked = artistStudioLocked || isRegistering || Boolean(publicationVisibility);
   const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits);
   const detailsErrors = releaseDetailsErrors({ title, artistName, description });
+  const creditCount = releaseMetadata.credits.filter(credit => credit.name.trim()).length;
   const hasDetailsErrors = Object.keys(detailsErrors).length > 0;
+  // Required fields are invitations on first entry. Show inline errors after
+  // leaving the field, while keeping the final review and publish guard strict.
+  const [visited, setVisited] = useState<Partial<Record<keyof ReleaseDetails, boolean>>>({});
+  const noteVisit = (field: keyof ReleaseDetails) => setVisited(previous => ({ ...previous, [field]: true }));
+  const titleError = visited.title && detailsErrors.title;
+  const creditError = visited.artistName && detailsErrors.artistName;
+  const descriptionError = visited.description && detailsErrors.description;
   const priceError = listeningPriceDraft(accessMode, priceDot, nativePaymentSymbol).error;
-  const releaseCanPublish = canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError;
+  const releaseCanPublish = assetAction === 'idle' && canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError;
+  const filesDisabled = assetAction !== 'idle' || draftLocked;
   const releaseValueFlowRows = buildReleaseValueFlowRows({
     accessMode,
     artistRecipient: activeEvmAddress ?? '',
@@ -146,13 +215,11 @@ export function NewReleaseTab({
       <div className='doc-panel studio-panel release-wizard'>
         <PanelTitle
           icon={FileAudio}
-          title='New release'
-          meta={
-            publicationQuarantined ? 'publishing paused' : artistStudioLocked ? 'create profile first' : (RELEASE_STEPS[releaseStepIndex]?.label ?? 'draft')
-          }
+          title={t('Publish a track')}
+          meta={publicationQuarantined ? t('publishing paused') : artistStudioLocked ? t('create profile first') : stepLabel(RELEASE_STEPS[releaseStepIndex])}
         />
 
-        <div className='release-stepper' aria-label='Release steps'>
+        <div className='release-stepper' aria-label={t('Publishing steps')}>
           {RELEASE_STEPS.map((step, index) => (
             <button
               key={step.id}
@@ -162,7 +229,7 @@ export function NewReleaseTab({
               onClick={() => onSetReleaseStep(step.id)}
             >
               <span className='release-step-number'>{index + 1}</span>
-              <span className='release-step-label'>{step.label}</span>
+              <span className='release-step-label'>{stepLabel(step)}</span>
             </button>
           ))}
         </div>
@@ -170,49 +237,52 @@ export function NewReleaseTab({
         {releaseStep === 'assets' && (
           <div className='wizard-panel'>
             <div className='asset-actions'>
-              <label className='file-button' data-disabled={assetAction !== 'idle' || artistStudioLocked}>
+              <label className='file-button' data-disabled={filesDisabled}>
                 {assetAction === 'audio' ? <Disc3 size={16} className='spin' /> : <Upload size={16} />}
-                {assetAction === 'audio' ? 'Preparing audio…' : 'Add audio'}
+                {assetAction === 'audio' ? t('Preparing audio…') : t('Add audio')}
                 <input
                   type='file'
                   accept={hosted ? 'audio/*,.mp3,.wav,.flac,.m4a,.aac,.ogg,.opus,.webm' : 'audio/*'}
                   aria-describedby={hosted ? 'artist-audio-formats' : undefined}
                   data-testid='artist-audio-input'
                   onChange={onHandleAudioFile}
-                  disabled={assetAction !== 'idle' || artistStudioLocked}
+                  disabled={filesDisabled}
                 />
               </label>
-              <label className='file-button secondary-file' data-disabled={assetAction !== 'idle' || artistStudioLocked}>
+              <label className='file-button secondary-file' data-disabled={filesDisabled}>
                 {assetAction === 'cover' ? <Disc3 size={16} className='spin' /> : <Upload size={16} />}
-                {assetAction === 'cover' ? 'Preparing cover…' : 'Add cover image'}
+                {assetAction === 'cover' ? t('Preparing cover…') : t('Add cover image')}
                 <input
                   type='file'
                   accept={hosted ? 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif' : 'image/*'}
                   aria-describedby={hosted ? 'artist-cover-formats' : undefined}
                   data-testid='artist-cover-input'
                   onChange={onHandleCoverFile}
-                  disabled={assetAction !== 'idle' || artistStudioLocked}
+                  disabled={filesDisabled}
                 />
               </label>
             </div>
             <div className='asset-readiness'>
               <div>
-                <strong>{audioSource ? (hosted ? 'Audio selected' : 'Audio ready') : 'Audio missing'}</strong>
+                <strong>{audioSource ? (hosted ? t('Audio selected') : t('Audio ready')) : t('Audio missing')}</strong>
+                {audioFileName && <bdi style={{ overflowWrap: 'anywhere' }}>{audioFileName}</bdi>}
                 {hosted ? (
-                  <span id='artist-audio-formats'>MP3, WAV, FLAC, M4A, AAC, Ogg or WebM · up to 50 MiB and 15 minutes</span>
+                  <span id='artist-audio-formats'>{t('MP3, WAV, FLAC, M4A, AAC, Ogg or WebM · up to 50 MiB and 15 minutes')}</span>
                 ) : (
-                  <span>{fileHash ? shorten(fileHash, 18) : 'Add an audio file to start your release.'}</span>
+                  !fileHash && <span>{t('Add an audio file to start your track.')}</span>
                 )}
               </div>
               <div>
-                <strong>{coverCID || coverSource.startsWith('blob:') ? (hosted ? 'Cover selected' : 'Cover ready') : 'Generated cover'}</strong>
+                <strong>{coverCID || coverSource.startsWith('blob:') ? (hosted ? t('Cover selected') : t('Cover ready')) : t('Generated cover')}</strong>
+                {coverFileName && <bdi style={{ overflowWrap: 'anywhere' }}>{coverFileName}</bdi>}
                 {hosted ? (
-                  <span id='artist-cover-formats'>JPEG, PNG, WebP or GIF · up to 5 MiB</span>
+                  <span id='artist-cover-formats'>{t('JPEG, PNG, WebP or GIF · up to 5 MiB')}</span>
                 ) : (
-                  <span>{coverCID ? shorten(coverCID, 18) : 'You can add your own cover before publishing.'}</span>
+                  !coverCID && !coverFileName && <span>{t('You can add your own cover before publishing.')}</span>
                 )}
               </div>
             </div>
+            {audioSource?.startsWith('blob:') && <DraftPreview key={audioSource} source={audioSource} onPlay={onPreviewPlay} />}
           </div>
         )}
 
@@ -220,153 +290,161 @@ export function NewReleaseTab({
           <div className='wizard-panel release-metadata-editor'>
             <div className='fields-grid'>
               <label>
-                <span>Title (required)</span>
+                <span>{t('Track title (required)')}</span>
                 <input
                   className='field'
                   data-testid='release-title-input'
                   required
-                  aria-invalid={Boolean(detailsErrors.title)}
-                  aria-describedby={detailsErrors.title ? 'release-title-error' : undefined}
+                  onBlur={() => noteVisit('title')}
+                  aria-invalid={Boolean(titleError)}
+                  aria-describedby={titleError ? 'release-title-error' : undefined}
                   value={title}
                   onChange={event => onSetTitle(event.target.value)}
-                  disabled={artistStudioLocked}
+                  disabled={draftLocked}
                 />
-                {detailsErrors.title && <small id='release-title-error'>{detailsErrors.title}</small>}
+                {titleError && <small id='release-title-error'>{t.known(titleError)}</small>}
               </label>
               <label>
-                <span>Artist name (required)</span>
+                <span>{t('Artist name (required)')}</span>
                 <input
                   className='field'
                   data-testid='release-artist-name-input'
+                  dir='auto'
+                  autoComplete='off'
                   value={artistName}
                   onChange={event => onUpdateArtistName(event.target.value)}
-                  disabled={artistStudioLocked}
+                  disabled={draftLocked}
                   required
-                  aria-invalid={Boolean(detailsErrors.artistName)}
-                  aria-describedby={detailsErrors.artistName ? 'release-artist-name-error' : 'release-artist-name-hint'}
+                  onBlur={() => noteVisit('artistName')}
+                  aria-invalid={Boolean(creditError)}
+                  aria-describedby={creditError ? 'release-artist-name-error' : 'release-artist-name-hint'}
                 />
-                <small id='release-artist-name-hint'>The name listeners will see on this release.</small>
-                {detailsErrors.artistName && <small id='release-artist-name-error'>{detailsErrors.artistName}</small>}
+                {creditError ? (
+                  <small id='release-artist-name-error'>{t.known(creditError)}</small>
+                ) : (
+                  <small id='release-artist-name-hint'>{t('You can change the credit for this track alone.')}</small>
+                )}
               </label>
               <label>
-                <span>About this track (required)</span>
+                <span>{t('About this track (required)')}</span>
                 <textarea
                   className='field textarea-field'
                   data-testid='release-description-input'
                   required
-                  aria-invalid={Boolean(detailsErrors.description)}
-                  aria-describedby={detailsErrors.description ? 'release-description-error' : undefined}
+                  onBlur={() => noteVisit('description')}
+                  aria-invalid={Boolean(descriptionError)}
+                  aria-describedby={descriptionError ? 'release-description-error' : undefined}
                   value={description}
-                  placeholder='Share the story, context or intention behind this track.'
+                  placeholder={t('Share the story, context or intention behind this track.')}
                   onChange={event => onSetDescription(event.target.value)}
-                  disabled={artistStudioLocked}
+                  disabled={draftLocked}
                   maxLength={2000}
                 />
-                {detailsErrors.description && <small id='release-description-error'>{detailsErrors.description}</small>}
+                {descriptionError && <small id='release-description-error'>{t.known(descriptionError)}</small>}
               </label>
             </div>
 
             <details className='release-editorial-details'>
               <summary>
-                <span>More release details</span>
-                <small>Album, date, genres, languages and credits</small>
+                <span>{t('More track details')}</span>
+                <small>{t('Album, date, genres, languages and credits')}</small>
               </summary>
               <div className='fields-grid release-editorial-fields'>
                 <label>
-                  <span>Release type</span>
+                  <span>{t('Release format')}</span>
                   <select
                     className='field'
                     data-testid='release-kind-input'
                     value={releaseMetadata.releaseKind}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, releaseKind: event.target.value as ReleaseEditorialMetadata['releaseKind'] })}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   >
                     {RELEASE_KIND_OPTIONS.map(option => (
                       <option key={option.value} value={option.value}>
-                        {option.label}
+                        {t.known(option.label)}
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>
-                  <span>Album or EP</span>
+                  <span>{t('Album or EP')}</span>
                   <input
                     className='field'
                     data-testid='release-project-input'
                     value={releaseMetadata.projectTitle}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, projectTitle: event.target.value })}
-                    placeholder='Project title'
+                    placeholder={t('Project title')}
                     maxLength={200}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Original release date</span>
+                  <span>{t('Original release date')}</span>
                   <input
                     className='field'
                     data-testid='release-date-input'
                     value={releaseMetadata.releaseDate}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, releaseDate: event.target.value })}
-                    placeholder='YYYY or YYYY-MM-DD'
+                    placeholder={t('YYYY or YYYY-MM-DD')}
                     inputMode='numeric'
                     pattern='\d{4}(-\d{2}-\d{2})?'
                     maxLength={10}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Version</span>
+                  <span>{t('Version')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.version}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, version: event.target.value })}
-                    placeholder='Original, acoustic, radio edit…'
+                    placeholder={t('Original, acoustic, radio edit…')}
                     maxLength={120}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Genres</span>
+                  <span>{t('Genres')}</span>
                   <input
                     className='field'
                     data-testid='release-genres-input'
                     value={releaseMetadata.genres.join(', ')}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, genres: event.target.value.split(',').slice(0, 8) })}
-                    placeholder='Hip hop, soul'
-                    disabled={artistStudioLocked}
+                    placeholder={t('Hip hop, soul')}
+                    disabled={draftLocked}
                   />
-                  <small>Separate up to eight genres with commas.</small>
+                  <small>{t('Separate up to eight genres with commas.')}</small>
                 </label>
                 <label>
-                  <span>Languages</span>
+                  <span>{t('Languages')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.languages.join(', ')}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, languages: event.target.value.split(',').slice(0, 8) })}
-                    placeholder='French, Fang'
-                    disabled={artistStudioLocked}
+                    placeholder={t('French, Fang')}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Label</span>
+                  <span>{t('Label')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.label}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, label: event.target.value })}
-                    placeholder='Independent or label name'
+                    placeholder={t('Independent or label name')}
                     maxLength={200}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Recorded / produced in</span>
+                  <span>{t('Recorded / produced in')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.productionLocation}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, productionLocation: event.target.value })}
-                    placeholder='City, studio or context'
+                    placeholder={t('City, studio or context')}
                     maxLength={200}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
@@ -375,9 +453,9 @@ export function NewReleaseTab({
                     className='field'
                     value={releaseMetadata.isrc}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, isrc: event.target.value })}
-                    placeholder='Optional recording identifier'
+                    placeholder={t('Optional recording identifier')}
                     maxLength={15}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label className='release-explicit-field'>
@@ -385,30 +463,30 @@ export function NewReleaseTab({
                     type='checkbox'
                     checked={releaseMetadata.explicitContent}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, explicitContent: event.target.checked })}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
-                  <span>Contains explicit content</span>
+                  <span>{t('Contains explicit content')}</span>
                 </label>
                 <label>
-                  <span>Copyright notice</span>
+                  <span>{t('Copyright notice')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.copyrightNotice}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, copyrightNotice: event.target.value })}
-                    placeholder='© notice'
+                    placeholder={t('© notice')}
                     maxLength={300}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
                 <label>
-                  <span>Master recording notice</span>
+                  <span>{t('Master recording notice')}</span>
                   <input
                     className='field'
                     value={releaseMetadata.masterNotice}
                     onChange={event => onSetReleaseMetadata({ ...releaseMetadata, masterNotice: event.target.value })}
-                    placeholder='℗ notice'
+                    placeholder={t('℗ notice')}
                     maxLength={300}
-                    disabled={artistStudioLocked}
+                    disabled={draftLocked}
                   />
                 </label>
               </div>
@@ -416,16 +494,16 @@ export function NewReleaseTab({
               <div className='release-credit-editor'>
                 <div className='release-credit-editor-head'>
                   <div>
-                    <strong>Credits</strong>
-                    <small>These names and roles appear in the public catalog. Use the names your collaborators chose.</small>
+                    <strong>{t('Credits')}</strong>
+                    <small>{t('These names and roles appear in the public catalog. Use the names your collaborators chose.')}</small>
                   </div>
                   <button
                     className='secondary-action compact-action'
                     type='button'
                     onClick={() => onSetReleaseMetadata({ ...releaseMetadata, credits: [...releaseMetadata.credits, { name: '', role: 'performer' }] })}
-                    disabled={artistStudioLocked || releaseMetadata.credits.length >= 20}
+                    disabled={draftLocked || releaseMetadata.credits.length >= 20}
                   >
-                    <Plus size={16} /> Add credit
+                    <Plus size={16} /> {t('Add credit')}
                   </button>
                 </div>
                 {releaseMetadata.credits.map((credit, index) => (
@@ -433,10 +511,10 @@ export function NewReleaseTab({
                     <input
                       className='field'
                       value={credit.name}
-                      aria-label={`Contributor ${index + 1}`}
-                      placeholder='Contributor name'
+                      aria-label={t('Contributor {index}', { index: index + 1 })}
+                      placeholder={t('Contributor name')}
                       maxLength={200}
-                      disabled={artistStudioLocked}
+                      disabled={draftLocked}
                       onChange={event => {
                         const credits = [...releaseMetadata.credits];
                         credits[index] = { ...credit, name: event.target.value };
@@ -446,8 +524,8 @@ export function NewReleaseTab({
                     <select
                       className='field'
                       value={credit.role}
-                      aria-label={`Contributor ${index + 1} role`}
-                      disabled={artistStudioLocked}
+                      aria-label={t('Contributor {index} role', { index: index + 1 })}
+                      disabled={draftLocked}
                       onChange={event => {
                         const credits = [...releaseMetadata.credits];
                         credits[index] = { ...credit, role: event.target.value as typeof credit.role };
@@ -456,18 +534,18 @@ export function NewReleaseTab({
                     >
                       {RELEASE_CREDIT_ROLE_OPTIONS.map(option => (
                         <option key={option.value} value={option.value}>
-                          {option.label}
+                          {t.known(option.label)}
                         </option>
                       ))}
                     </select>
                     <button
                       className='icon-button release-credit-remove'
                       type='button'
-                      aria-label={`Remove contributor ${index + 1}`}
+                      aria-label={t('Remove contributor {index}', { index: index + 1 })}
                       onClick={() =>
                         onSetReleaseMetadata({ ...releaseMetadata, credits: releaseMetadata.credits.filter((_, creditIndex) => creditIndex !== index) })
                       }
-                      disabled={artistStudioLocked}
+                      disabled={draftLocked}
                     >
                       <Trash2 size={16} />
                     </button>
@@ -487,13 +565,13 @@ export function NewReleaseTab({
                 priceError={priceError}
                 level={personhoodLevel}
                 symbol={nativePaymentSymbol}
-                disabled={artistStudioLocked}
+                disabled={draftLocked}
                 onMode={onSetAccessMode}
                 onPrice={onSetPriceDot}
                 onLevel={onSetPersonhoodLevel}
               />
               <label>
-                <span>Your minimum share (%)</span>
+                <span>{t('Your minimum share (%)')}</span>
                 <input
                   className='field'
                   type='number'
@@ -503,27 +581,27 @@ export function NewReleaseTab({
                   step={0.25}
                   value={royaltyBpsToPercent(royaltyBps)}
                   onChange={event => onSetRoyaltyBps(royaltyPercentToBps(Number(event.target.value)))}
-                  disabled={royaltyFieldsDisabled}
+                  disabled={draftLocked}
                 />
               </label>
             </div>
-            <div className='royalty-split-editor' data-disabled={royaltyFieldsDisabled}>
+            <div className='royalty-split-editor' data-disabled={draftLocked}>
               <div className='royalty-split-head'>
                 <div>
-                  <strong>How revenue is shared</strong>
+                  <strong>{t('How revenue is shared')}</strong>
                   <span>
                     {isFreeAccess
-                      ? 'Listening is free. Voluntary tips follow this distribution.'
-                      : 'You receive the unassigned share. Choose the recipients of this recording’s Dotify revenue.'}
+                      ? t('Listening is free. Voluntary tips follow this distribution.')
+                      : t('You receive the unassigned share. Choose the recipients of this recording’s Dotify revenue.')}
                   </span>
                 </div>
-                <button className='secondary-action compact-action' type='button' onClick={onAddRoyaltySplit} disabled={royaltyFieldsDisabled}>
+                <button className='secondary-action compact-action' type='button' onClick={onAddRoyaltySplit} disabled={draftLocked}>
                   <Plus size={15} />
-                  Add recipient
+                  {t('Add recipient')}
                 </button>
               </div>
               <div className='royalty-primary-row'>
-                <span>You receive</span>
+                <span>{t('You receive')}</span>
                 <strong>{additionalRoyaltySplits.length === 0 ? '100%' : formatRoyaltyPercent(royaltyBps + Math.max(0, remainingRoyaltyBps))}</strong>
               </div>
               {additionalRoyaltySplits.length > 0 && (
@@ -531,27 +609,27 @@ export function NewReleaseTab({
                   {additionalRoyaltySplits.map(split => (
                     <div className='royalty-split-row' key={split.id}>
                       <label>
-                        <span>Label</span>
+                        <span>{t('Label')}</span>
                         <input
                           className='field'
                           value={split.label}
                           onChange={event => onUpdateRoyaltySplit(split.id, { label: event.target.value })}
-                          disabled={royaltyFieldsDisabled}
+                          disabled={draftLocked}
                         />
                       </label>
                       <label>
-                        <span>Payment address</span>
+                        <span>{t('Payment address')}</span>
                         <input
                           className='field'
                           inputMode='text'
                           placeholder='0x…'
                           value={split.recipient}
                           onChange={event => onUpdateRoyaltySplit(split.id, { recipient: event.target.value })}
-                          disabled={royaltyFieldsDisabled}
+                          disabled={draftLocked}
                         />
                       </label>
                       <label>
-                        <span>Share (%)</span>
+                        <span>{t('Share (%)')}</span>
                         <input
                           className='field'
                           type='number'
@@ -560,15 +638,15 @@ export function NewReleaseTab({
                           step={0.25}
                           value={royaltyBpsToPercent(split.bps)}
                           onChange={event => onUpdateRoyaltySplit(split.id, { bps: royaltyPercentToBps(Number(event.target.value)) })}
-                          disabled={royaltyFieldsDisabled}
+                          disabled={draftLocked}
                         />
                       </label>
                       <button
                         className='icon-action royalty-split-remove'
                         type='button'
-                        aria-label={`Remove ${split.label || 'rights holder'}`}
+                        aria-label={t('Remove {label}', { label: split.label || t('rights holder') })}
                         onClick={() => onRemoveRoyaltySplit(split.id)}
-                        disabled={royaltyFieldsDisabled}
+                        disabled={draftLocked}
                       >
                         <Trash2 size={16} />
                       </button>
@@ -577,89 +655,101 @@ export function NewReleaseTab({
                 </div>
               )}
               <div className='royalty-split-total' data-over-limit={remainingRoyaltyBps < 0}>
-                <span>Revenue split</span>
+                <span>{t('Revenue split')}</span>
                 <strong>
                   {remainingRoyaltyBps < 0
-                    ? `${formatRoyaltyPercent(totalRoyaltyBps)} · over 100%`
+                    ? t('{total} · over 100%', { total: formatRoyaltyPercent(totalRoyaltyBps) })
                     : additionalRoyaltySplits.length === 0
-                      ? 'You receive 100%'
-                      : `${formatRoyaltyPercent(totalRoyaltyBps)} assigned · ${formatRoyaltyPercent(remainingRoyaltyBps)} returns to you`}
+                      ? t('You receive 100%')
+                      : t('{total} assigned · {remaining} returns to you', {
+                          total: formatRoyaltyPercent(totalRoyaltyBps),
+                          remaining: formatRoyaltyPercent(remainingRoyaltyBps)
+                        })}
                 </strong>
               </div>
             </div>
             <div className='rights-status'>
               {accessMode === 'free'
-                ? 'Everyone can listen without an account or payment.'
+                ? t('Everyone can listen without an account or payment.')
                 : accessMode === 'human-free'
-                  ? 'Listening is free after the configured human-verification service confirms the selected level.'
-                  : 'Listeners see the access price and recipients before they confirm payment.'}
+                  ? t('Listening is free after the configured human-verification service confirms the selected level.')
+                  : t('Listeners see the access price and recipients before they confirm payment.')}
             </div>
           </div>
         )}
 
         {releaseStep === 'review' && (
           <div className='wizard-panel release-review'>
-            {(!fileHash || !audioSource) && <p className='error-box'>Add an audio file before publishing.</p>}
+            {(!fileHash || !audioSource) && <p className='error-box'>{t('Add an audio file before publishing.')}</p>}
             {hasDetailsErrors && (
               <div className='error-box' role='alert'>
                 {Object.entries(detailsErrors).map(([field, message]) => (
-                  <p key={field}>{message}</p>
+                  <p key={field}>{t.known(message)}</p>
                 ))}
-                <button className='secondary-action compact-action' type='button' onClick={() => onSetReleaseStep('metadata')}>
-                  Complete release details
+                <button
+                  className='secondary-action compact-action'
+                  type='button'
+                  onClick={() => {
+                    setVisited({ title: true, artistName: true, description: true });
+                    onSetReleaseStep('metadata');
+                  }}
+                >
+                  {t('Complete track details')}
                 </button>
               </div>
             )}
             {priceError && (
               <div className='error-box' role='alert'>
-                <p>{priceError}</p>
+                <p>{t.known(priceError)}</p>
                 <button className='secondary-action compact-action' type='button' onClick={() => onSetReleaseStep('access')}>
-                  Edit price
+                  {t('Edit price')}
                 </button>
               </div>
             )}
-            <section className='release-review-summary' data-testid='release-preflight-panel' aria-label='Release review'>
+            <section className='release-review-summary' data-testid='release-preflight-panel' aria-label={t('Review before publishing')}>
               <div className='release-review-heading'>
-                <span>Final review</span>
-                <h3>{title.trim() || 'Untitled'}</h3>
-                <p>By {artistName.trim() || 'artist name needed'}</p>
+                <span>{t('Final review')}</span>
+                <h3>{title.trim() || t('Untitled')}</h3>
+                <p>
+                  {t('By')} {artistName.trim() || t('artist name needed')}
+                </p>
               </div>
               <dl>
                 {releasePublicationFacts.map(fact => (
                   <div key={`${fact.label}-${fact.value}`}>
-                    <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
+                    <dt>{t.known(fact.label)}</dt>
+                    <dd>{t.known(fact.value)}</dd>
                   </div>
                 ))}
               </dl>
               <div className='release-value-summary' data-testid='release-value-flow'>
-                <h4>How revenue is shared</h4>
+                <h4>{t('How revenue is shared')}</h4>
                 <dl>
                   {releaseValueFlowRows.map(row => (
                     <div key={`${row.label}-${row.value}`}>
                       <dt>{row.label}</dt>
-                      <dd>{row.value}</dd>
+                      <dd>{t.known(row.value)}</dd>
                     </div>
                   ))}
                 </dl>
               </div>
               <div className='release-review-editorial' data-testid='release-editorial-review'>
-                <h4>Release details</h4>
-                <span>{releaseKindLabel(releaseMetadata.releaseKind)}</span>
+                <h4>{t('Track details')}</h4>
+                <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>
                 {releaseMetadata.projectTitle && <span>{releaseMetadata.projectTitle}</span>}
                 {releaseMetadata.releaseDate && <span>{releaseMetadata.releaseDate}</span>}
                 {releaseMetadata.genres.filter(Boolean).length > 0 && <span>{releaseMetadata.genres.filter(Boolean).join(' · ')}</span>}
-                {releaseMetadata.credits.filter(credit => credit.name.trim()).length > 0 && (
-                  <span>{releaseMetadata.credits.filter(credit => credit.name.trim()).length} credited contributor(s)</span>
+                {creditCount > 0 && (
+                  <span>{creditCount === 1 ? t('1 credited contributor(s)') : t('{count} credited contributor(s)', { count: creditCount })}</span>
                 )}
               </div>
             </section>
             <details className='artist-technical-disclosure release-technical-review'>
-              <summary>Technical details</summary>
+              <summary>{t('Technical details')}</summary>
               <dl>
                 {releaseTechnicalFacts.map(fact => (
                   <div key={`${fact.label}-${fact.value}`}>
-                    <dt>{fact.label}</dt>
+                    <dt>{t.known(fact.label)}</dt>
                     <dd>
                       <TransactionFactValue fact={fact} />
                     </dd>
@@ -667,22 +757,22 @@ export function NewReleaseTab({
                 ))}
               </dl>
             </details>
-            <p className='rights-status'>
-              {publicationVisibility
-                ? 'Your approval is confirmed. Dotify is checking that your release appears in the catalog.'
-                : 'Nothing is published until you approve it and Dotify confirms the release is visible in the catalog.'}
-            </p>
-            {royaltySplitError && <p className='error-box'>{royaltySplitError}</p>}
+            {publicationVisibility?.schedule ? (
+              <PublicationClock schedule={publicationVisibility.schedule} />
+            ) : (
+              <p className='rights-status'>{t('Nothing is published until you approve it and Dotify confirms the track is visible in the catalog.')}</p>
+            )}
+            {royaltySplitError && <p className='error-box'>{t.known(royaltySplitError)}</p>}
           </div>
         )}
 
         <p className='rights-status' role='status' aria-live='polite'>
-          {rightsStatus}
+          {t.known(rightsStatus)}
         </p>
 
         <div className='wizard-actions'>
           <button className='secondary-action compact-action' type='button' onClick={onGoToPreviousStep} disabled={releaseStepIndex === 0}>
-            Back
+            {t('Back')}
           </button>
           {releaseStep === 'review' ? (
             <button
@@ -705,46 +795,47 @@ export function NewReleaseTab({
               )}
               {publicationVisibility
                 ? publicationVisibility.checking
-                  ? 'Checking visibility…'
-                  : 'Check visibility'
+                  ? t('Checking visibility…')
+                  : t('Check visibility')
                 : isRegistering
-                  ? 'Publishing…'
+                  ? t('Publishing…')
                   : publicationQuarantined
-                    ? 'Publishing paused'
+                    ? t('Publishing paused')
                     : artistStudioLocked
-                      ? 'Create profile first'
-                      : 'Publish release'}
+                      ? t('Create profile first')
+                      : t('Publish this track')}
             </button>
           ) : (
             <button className='primary-action compact-action' type='button' onClick={onGoToNextStep} disabled={releaseStep === 'access' && Boolean(priceError)}>
-              Continue
+              {t('Continue')}
             </button>
           )}
         </div>
       </div>
 
       <div className='doc-panel release-preview-panel'>
-        <PanelTitle icon={Library} title='Release preview' meta={accessModeLabelFromState(accessMode)} />
+        <PanelTitle icon={Library} title={t('Track preview')} />
         <div className='release-preview-card'>
           <div className='release-preview-cover'>
-            <CoverImage src={coverSource} alt='' fallbackLabel={title || 'Untitled'} />
+            <CoverImage src={coverSource} alt='' fallbackLabel={title || t('Untitled')} />
           </div>
           <div className='release-preview-copy'>
-            <span className='release-preview-artist'>{artistName || 'Artist'}</span>
-            <h2>{title || 'Untitled'}</h2>
-            <p>{description || 'Add a short release note to help listeners understand the world behind this track.'}</p>
+            <span className='release-preview-artist'>{artistName || t('Artist')}</span>
+            <h2>{title || t('Untitled')}</h2>
+            <p>{description || t('Add a short note to help listeners discover the world behind this track.')}</p>
             <div className='release-preview-meta'>
-              <span>{releaseKindLabel(releaseMetadata.releaseKind)}</span>
+              <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>
               {releaseMetadata.projectTitle && <span>{releaseMetadata.projectTitle}</span>}
               {releaseMetadata.releaseDate && <span>{releaseMetadata.releaseDate}</span>}
             </div>
             <div className='access-badges'>
-              <span>{accessModeLabelFromState(accessMode)}</span>
-              <span>{accessMode === 'classic' ? `${priceDot} ${nativePaymentSymbol}` : accessMode === 'free' ? 'Free' : 'Free with human verification'}</span>
+              <span>{t.known(accessModeLabelFromState(accessMode))}</span>
+              {accessMode === 'classic' && <span>{`${t.decimal(priceDot)} ${nativePaymentSymbol}`}</span>}
+              {accessMode === 'human-free' && <span>{t(personhoodLevel === 'DIM2' ? 'Extended verification' : 'Basic verification')}</span>}
             </div>
           </div>
         </div>
-        <div className='rights-status'>This is how the release will appear to listeners. Storage and proof details remain available under Advanced.</div>
+        <div className='rights-status'>{t('This is how the track will appear to listeners. Storage and proof details remain available under Advanced.')}</div>
       </div>
     </section>
   );

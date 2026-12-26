@@ -72,7 +72,7 @@ for (const width of [390, 1440]) {
     await expect(featured).toHaveAccessibleDescription(/Échos du large ☥.*3\.72 PAS/);
     await expect(cover).toHaveAccessibleName(/^View listening options for Échos du large ☥ by Dotify Room Host, .*3\.72 PAS/);
     await expect(card).toContainText('3.72 PAS');
-    await expect(page.getByRole('button', { name: 'Play latest release', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Play latest track', exact: true })).toHaveCount(0);
     const dialog = page.getByRole('dialog', { name: locked, exact: true });
     for (const action of [featured, cover, card.locator('.artist-release-title')]) {
       await action.focus();
@@ -91,7 +91,7 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Search music' }).click();
     await page.getByRole('searchbox', { name: 'Find a room, track or artist' }).fill('echos');
     await page.getByRole('button', { name: /^Options for Échos du large ☥ by .*3\.72 PAS/ }).click();
-    await expect(dialog).toContainText('Opening this release stops your current track');
+    await expect(dialog).toContainText('Opening this track stops the music playing now');
     await checks.verify();
     await expect.poll(probe).toEqual({ same: true, advanced: true, playing: true, events: [] });
     await dialog.getByRole('button', { name: 'Open in player' }).click();
@@ -146,7 +146,7 @@ test('a locked Room rechecks the unit for the entire receipt without initiating 
 test('a playable latest release has a real play action on its profile and cover', async ({ page }) => {
   await monitor(page);
   await listen(page, fixture.replace('e2eRoom=public', 'e2eRoom=protected-authorized'));
-  const play = page.getByRole('button', { name: 'Play latest release', exact: true });
+  const play = page.getByRole('button', { name: 'Play latest track', exact: true });
   await expect(play).toHaveAccessibleDescription(/Échos du large ☥.*Unlocked/);
   await expect(page.locator('.artist-release-card').first().getByTestId('track-artwork-action')).toHaveAccessibleName(/^Play Échos du large ☥ by/);
   await play.click();

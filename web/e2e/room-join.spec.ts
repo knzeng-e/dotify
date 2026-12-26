@@ -74,10 +74,10 @@ test('room release discovery follows the live track without leaving or requestin
     await expect(host.locator('.player-track-heading .favorite-action')).toHaveAttribute('aria-pressed', 'false');
     await expectRemoteAudioPlaying(guest);
     await guest.screenshot({ path: testInfo.outputPath('room-discovery-entry-mobile.png'), fullPage: true, animations: 'disabled' });
-    await host.getByRole('button', { name: 'About this release', exact: true }).click();
+    await host.getByRole('button', { name: 'Track info', exact: true }).click();
     await expect(host.getByRole('dialog')).toContainText(PUBLIC_TITLE);
-    await host.getByRole('button', { name: 'Close release details' }).click();
-    await guest.getByRole('button', { name: 'About this release', exact: true }).click();
+    await host.getByRole('button', { name: 'Close track details' }).click();
+    await guest.getByRole('button', { name: 'Track info', exact: true }).click();
     await expect(guest.getByRole('dialog')).toContainText(PUBLIC_TITLE);
     await expect(guest.getByRole('dialog')).toContainText('You’re still listening in the room');
     await expect.poll(async () => (await readMediaSessionProbe(guest)).actions).not.toContain('nexttrack');
@@ -96,9 +96,9 @@ test('room release discovery follows the live track without leaving or requestin
     await expectRemoteAudioPlaying(guest);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
     await expect(guest.getByRole('dialog').getByRole('button', { name: /pay|unlock|leave/i })).toHaveCount(0);
-    await guest.getByRole('button', { name: 'Close release details' }).click();
+    await guest.getByRole('button', { name: 'Close track details' }).click();
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
-    await guest.getByRole('button', { name: 'About this release', exact: true }).click();
+    await guest.getByRole('button', { name: 'Track info', exact: true }).click();
     await guest.getByRole('button', { name: 'Explore this artist' }).click();
     await expect(guest.getByRole('heading', { name: 'Dotify Room Host', exact: true })).toBeVisible();
     await expectRemoteAudioPlaying(guest);

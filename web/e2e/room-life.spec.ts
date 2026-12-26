@@ -66,7 +66,7 @@ test('typing, mentions, replies, pins and muted activity coexist with room playb
     await guest.getByLabel('Message the room').press('End');
     await guest.getByLabel('Message the room').pressSequentially('hello!');
     await guest.getByRole('button', { name: 'Send message' }).click();
-    await expect(page.locator('#room-tab-chat').getByLabel('1 unread mentions')).toHaveText('@1');
+    await expect(page.locator('#room-tab-chat').getByLabel('1 unread mention')).toHaveText('@1');
     await page.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await page.locator('#room-tab-chat').click();
     await page.getByRole('button', { name: 'Message actions for Mina' }).click();

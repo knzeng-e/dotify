@@ -42,7 +42,10 @@ grouped for display. Confirmed tips retain the existing receipt-verified message
 path and get a compact support row. The local visibility toggle hides both
 activity and support rows; neither contributes to unread message counts.
 
-Joins wait 1.2 seconds to avoid announcing a failed/very brief visit. Each listener
+The server waits 1.2 seconds before announcing an arrival, so brief visits stay
+quiet. The announcement keeps the time the listener joined, even after a
+quick reconnect. A welcome precedes a first message sent in the same millisecond.
+Each listener
 receives a random 32-byte continuity token, kept only in client memory and the
 room's private server state. On transport loss, departure waits eight seconds.
 Only a matching pending token suppresses the departure/rearrival pair; a matching
@@ -82,6 +85,17 @@ This verifies the publishing account at entry, not real-world identity or ongoin
 ownership. The badge has no financial or access authority. A short reconnect
 preserves that visit; changing accounts clears it. An older server that cannot
 announce the visit is explicitly reported as an ordinary join.
+
+An announced visitor’s credited name follows their socket in the roster,
+chat, typing indicator, requests and mention picker. Two people with the
+same alias still have separate identities. Clearing a visit restores the
+ordinary alias for subsequent events. If the welcome was already sent, the
+artist visit ends at withdrawal. A later departure uses the ordinary alias.
+Already delivered messages stay intact.
+The artist cue in the player and discovery is narrower. It requires the
+connected host’s current runtime and track hash to match a connected artist’s
+verified visit. On disconnect the cue disappears immediately, even while a
+rejoin token remains valid. See the [presence event](../reference/socket-events.md#ephemeral-conversation-and-artist-visits).
 
 Historical listening analytics are not inferred from connections or payment
 receipts. Before adding them, define a consented qualified-play threshold,

@@ -206,7 +206,7 @@ for (const [width, height] of sizes) {
         await browse.tap();
         await expect(guest.locator('.bottom-nav')).toBeVisible();
         await expect(guest.locator('.player-dock')).toHaveAttribute('data-source', 'listener');
-        await expect(guest.getByRole('button', { name: 'Resume room view' })).toBeVisible();
+        await expect(guest.getByRole('button', { name: 'Back to room' })).toBeVisible();
       }
       await nav(guest, 'Music');
       await expect(guest.locator('.player-dock-title')).toHaveText('E2E Public Room Track');
@@ -288,23 +288,23 @@ test('release details disclose access without opening audio or requesting a paym
   const trigger = page.getByRole('button', { name: 'About E2E Protected Room Track', exact: true });
   await trigger.focus();
   await trigger.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'About this release', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Track info', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.release-access-summary')).toContainText('PAS');
   await expect(dialog).not.toContainText('to unlock, plus network fees');
   await expect(dialog).toContainText('does not transfer copyright');
   await expect(dialog.locator('.release-listening-section')).not.toHaveAttribute('open', '');
   await expect(dialog.locator('.release-provenance')).not.toHaveAttribute('open', '');
-  await dialog.getByRole('button', { name: 'Close release details' }).focus();
+  await dialog.getByRole('button', { name: 'Close track details' }).focus();
   await page.keyboard.press('Tab');
   await expect(dialog.getByText('Listening & support', { exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(dialog.locator('.release-listening-section')).toHaveAttribute('open', '');
   await expect(dialog.locator('.release-access-summary .lucide-coins')).toBeVisible();
   await page.keyboard.press('Enter');
-  await dialog.getByRole('button', { name: 'Close release details' }).focus();
+  await dialog.getByRole('button', { name: 'Close track details' }).focus();
   await page.screenshot({ path: testInfo.outputPath('release-details.png'), animations: 'disabled' });
-  await dialog.getByText('Release records', { exact: true }).click();
+  await dialog.getByText('Track references', { exact: true }).click();
   await expect(dialog).toContainText('Content hash');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.locator('.player-stage')).toHaveCount(0);
@@ -318,8 +318,8 @@ test('release details disclose access without opening audio or requesting a paym
 test('release details remain bound to the track that opened them', async ({ page }) => {
   await page.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on');
   await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
-  await page.getByRole('button', { name: 'About this release', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'About this release', exact: true });
+  await page.getByRole('button', { name: 'Track info', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Track info', exact: true });
   await expect(dialog.getByRole('heading', { name: 'E2E Public Room Track', exact: true })).toBeVisible();
 
   await page.evaluate(() => document.querySelector<HTMLButtonElement>('button[aria-label="Next track"]')?.click());
@@ -334,7 +334,7 @@ test('browser Back dismisses contextual sheets without leaving or stopping the p
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(fixture);
   await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
-  for (const name of ['About this release', 'Queue', 'Tip this track']) {
+  for (const name of ['Track info', 'Queue', 'Tip this track']) {
     const trigger = page.getByRole('button', { name, exact: true });
     await trigger.focus();
     await trigger.press('Enter');

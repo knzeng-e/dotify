@@ -45,8 +45,23 @@ test('publication progress can close, reopen, and report failure after being red
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('a narrow screen keeps refill amounts, copy and manual details accessible', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+test('a narrow screen keeps refill amounts, copy and manual details accessible', async ({ page, context, browserName }) => {
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  else {
+    // WebKit cannot grant clipboard-write. Still exercise the real button,
+    // request contents and success state without touching the OS clipboard.
+    await page.addInitScript(() => {
+      let text = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (value: string) => {
+            text = value;
+          },
+          readText: async () => text
+        }
+      });
+    });
+  }
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/');
   await expect(async () => {
@@ -85,6 +100,17 @@ test('a narrow screen keeps refill amounts, copy and manual details accessible',
   expect(copied).toContain('Extra renewal bytes: 256');
   await dialog.getByText('Technical details', { exact: true }).click();
   await expect(dialog.getByText('Bulletin network genesis', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Check capacity and retry' }).click();
+  await expect(dialog.getByRole('button', { name: 'Check capacity and retry' })).toBeEnabled();
+  await page.evaluate(async () => {
+    const path = '/src/i18n/language.ts';
+    (await import(/* @vite-ignore */ path)).setLanguage('fr');
+  });
+  const french = page.getByRole('dialog', { name: 'Stockage Bulletin à recharger' });
+  await expect(french.getByText('Bloc d’origine du réseau Bulletin')).toBeVisible();
+  await expect(french.getByText('Transactions supplémentaires')).toBeVisible();
+  await french.getByRole('button', { name: 'Copier la demande de recharge Bulletin' }).click();
+  await expect(french.getByRole('status')).toContainText('Détails de la recharge');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(copied);
+  await french.getByRole('button', { name: 'Vérifier la capacité et réessayer' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-refill-retry', 'confirmed');
 });

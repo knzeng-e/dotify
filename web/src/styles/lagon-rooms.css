@@ -19,7 +19,7 @@ html[data-dotify-preview='lagon'] .room-radar .radar-sky {
   border-color: var(--line-strong);
 }
 html[data-dotify-preview='lagon'] .radar-ring { border-color: #85ecde33; }
-html[data-dotify-preview='lagon'] .radar-room-dot[data-own='true'] .radar-room-core {
+html[data-dotify-preview='lagon'] .radar-room-dot[data-current='true'] .radar-room-core {
   box-shadow: 0 0 0 2px #09131d, 0 0 0 4px var(--lagon-mint), 0 0 25px #70eed644;
 }
 html[data-dotify-preview='lagon'] .player-room-mode .room-header {
@@ -149,15 +149,6 @@ html[data-dotify-preview='lagon'] .rooms-welcome .room-arrival button:last-child
 }
 
 @media (max-width: 768px) {
-  /* Do not stretch the invitation text along a vertical flex axis. */
-  html[data-dotify-preview='lagon'] .listen-home-focused .live-empty {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: .85rem;
-    align-items: center;
-  }
-  html[data-dotify-preview='lagon'] .live-empty-mark { width: 3rem; height: 3rem; }
-  html[data-dotify-preview='lagon'] .live-empty-action { grid-column: 1 / -1; width: 100%; }
   html[data-dotify-preview='lagon'] .radar-toolbar { gap: .625rem; }
   html[data-dotify-preview='lagon'] .radar-tools { margin-inline-start: 0; }
   html[data-dotify-preview='lagon'] .radar-view-control { padding-block: 0; }

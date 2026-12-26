@@ -96,6 +96,9 @@ test('opening a link-only room from the playing work is reversible and keeps its
   const check = () => page.evaluate(() => Reflect.get(window, 'continuity')());
   const unchanged = { same: true, source: true, advancing: true, events: [] };
   await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
+  // Let the catalog restore the selected card before aiming at the invitation.
+  await expect(page.locator('.player-dock-play')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-player-motion', 'close');
   await open.click();
   const setup = page.getByRole('dialog', { name: 'Open a room' });
   await expect(setup.locator('.create-room-preview strong')).toHaveText('Second room track');
@@ -177,8 +180,8 @@ test('Lagon track options keep favorites local and search across artists and tra
   await expect(page.getByTestId('track-card')).toHaveCount(1);
   await menu.click();
   await expect(dialog.getByRole('button', { name: /Save .* on this device/ })).toHaveAttribute('aria-pressed', 'true');
-  await dialog.getByRole('button', { name: /About this release/ }).click();
-  await expect(page.getByRole('dialog', { name: 'About this release' })).toBeVisible();
+  await dialog.getByRole('button', { name: /Track info/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Track info' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press('/');

@@ -17,7 +17,7 @@ do not keep quoted answers or private wallet/account details.
 
 ## Artist Questions
 
-Ask after the artist reaches the **New release** review step, before signing.
+Ask after the artist reaches the review step in **Publish a track**, before signing.
 
 1. Which wallet controls this release?
 2. What access condition will listeners meet?

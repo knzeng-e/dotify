@@ -7,9 +7,10 @@ const client = {
   getChainId: async () => 42,
   readContract: async ({ address, functionName, args }) => {
     if (functionName === 'runtimeOf' && args[0] === artist) return runtime;
+    // One named Solidity tuple decodes directly to the track in viem.
     const track = tracks.find(track => track.hash === args[0]);
     if (address === runtime && functionName === 'musicRegGetTrack' && track)
-      return [{ artist, active: true, title: track.title, artistName: track.artist, imageRef: track.imageRef }];
+      return { artist, active: true, title: track.title, artistName: track.artist, imageRef: track.imageRef };
     throw new Error('Unknown documentation release.');
   }
 };

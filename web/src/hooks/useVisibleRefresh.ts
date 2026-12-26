@@ -48,7 +48,9 @@ export function useVisibleRefresh(refresh: () => Promise<void>, scope: string | 
     };
     document.addEventListener('visibilitychange', resume);
     window.addEventListener('focus', resume);
-    void run();
+    // Let the mounting commit settle first. A superseded scope (including
+    // React's Strict Mode probe) must not enqueue a second remote scan.
+    queueMicrotask(resume);
     return () => {
       stopped = true;
       clearTimeout(timer);

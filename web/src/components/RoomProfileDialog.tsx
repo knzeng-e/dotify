@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Check, RefreshCw, X } from 'lucide-react';
 import type { RoomRealtimePort } from '../features/rooms/roomRealtimePort';
@@ -50,6 +51,7 @@ export function RoomProfileDialog({
   room: ReturnType<typeof useHostedRoomProfile>;
   onClose: () => void;
 }) {
+  const t = useConversationCopy();
   const id = useId();
   const [draft, setDraft] = useState<RoomProfile | null>(null);
   const [saving, setSaving] = useState(false);
@@ -82,8 +84,8 @@ export function RoomProfileDialog({
   return (
     <Dialog className='room-profile-dialog' historyDismiss labelledBy={id} dismissible={!saving} onClose={onClose}>
       <header className='modal-header'>
-        <h2 id={id}>Edit room</h2>
-        <button type='button' className='modal-close' aria-label='Close room editor' disabled={saving} onClick={onClose}>
+        <h2 id={id}>{t('Edit room')}</h2>
+        <button type='button' className='modal-close' aria-label={t('Close room editor')} disabled={saving} onClick={onClose}>
           <X size={18} />
         </button>
       </header>
@@ -93,26 +95,26 @@ export function RoomProfileDialog({
         </fieldset>
       )}
       {!port?.connected ? (
-        <p role='status'>Reconnecting to your room…</p>
+        <p role='status'>{t('Reconnecting to your room…')}</p>
       ) : room.failed ? (
         <div role='alert'>
-          <p>We could not load this room’s details.</p>
+          <p>{t('We could not load this room’s details.')}</p>
           <button type='button' className='text-action' onClick={room.reload}>
-            <RefreshCw size={16} /> Try again
+            <RefreshCw size={16} /> {t('Try again')}
           </button>
         </div>
       ) : !room.profile ? (
-        <p role='status'>Loading room details…</p>
+        <p role='status'>{t('Loading room details…')}</p>
       ) : (
         <>
           {error && (
             <p className='error-box' role='alert'>
-              {error}
+              {t.known(error)}
             </p>
           )}
           <button type='button' className='primary-action' onClick={save} disabled={!changed || saving}>
             <Check size={17} />
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t('Saving…') : t('Save changes')}
           </button>
         </>
       )}

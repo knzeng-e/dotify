@@ -1572,11 +1572,12 @@ npm run smoke:product-cash-settlement -- \
    The public room lookup must start before any Product WebRTC/Remote
    permission prompt. Opening a share link must be enough to show the
    live host, track and presence. Dotify checks permissions when a person
-   chooses to host or enter a room. On Music, the
-   [live preview candidate](deployment-configuration.md#room-preview-candidate)
-   checks live audio and the signaling domain only when the visitor taps
-   **Preview**. If the signaling service cannot be reached, the threshold
-   sheet shows a retryable connection state.
+   chooses to host or enter a room. In the
+   [candidate without pre-join audio](deployment-configuration.md#room-preview-candidate),
+   browsing Music and Rooms must leave host presence unchanged. Check that
+   no speaker control, live audio permission request or connection to the host
+   appears before joining. If the signaling service cannot be reached, the
+   threshold sheet shows a retryable connection state.
    Do not record that transport failure as an expired room.
 9. The outside listener reaches `In sync` and hears the host stream; staying on
    `Connecting...` means host capture or WebRTC negotiation is still failing,

@@ -16,10 +16,10 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     clearTimeout(timer);
     timers.delete(timer);
   }
-  function activity(roomId, kind, text, artist) {
+  function activity(roomId, kind, text, artist, ts = now()) {
     const room = rooms.get(roomId);
     if (!room) return;
-    const event = { id: randomUUID(), kind, text, ts: now(), ...(artist ? { artist } : {}) };
+    const event = { id: randomUUID(), kind, text, ts, ...(artist ? { artist } : {}) };
     room.activity ??= [];
     room.activity.push(event);
     room.activity = room.activity.slice(-historyLimit);
@@ -36,7 +36,9 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     const resumed = resumable(room, resumeToken);
     if (resumed) cancel(resumed.timer);
     const token = resumed ? resumeToken : randomBytes(32).toString('hex');
-    const member = resumed ?? { name, artist, announced: false };
+    // Brief visits stay quiet. If the guest speaks during the grace period,
+    // the delayed arrival still belongs before their first message.
+    const member = resumed ?? { name, artist, announced: false, joinedAt: now() };
     member.socketId = socket.id;
     member.name = name;
     member.expiresAt = Infinity;
@@ -47,16 +49,29 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
       member.timer = later(() => {
         if (!member.socketId || rooms.get(roomId) !== room) return;
         member.announced = true;
-        member.announcedArtist = member.artist;
         activity(
           roomId,
           member.artist ? 'artist-joined' : 'joined',
           member.artist ? `${member.artist.name} is here, the artist behind “${member.artist.title}”.` : `${member.name} joined.`,
-          member.artist
+          member.artist,
+          member.joinedAt
         );
       }, 1200);
     }
     return token;
+  }
+  function clearArtist(socket) {
+    const { roomId, lifeToken } = socket.data;
+    const member = rooms.get(roomId)?.lifeMembers?.get(lifeToken);
+    if (socket.data.artist) typing(socket, false);
+    delete socket.data.artist;
+    if (member?.socketId !== socket.id || !member.artist) return false;
+    const artist = member.artist;
+    delete member.artist;
+    // End the announced visit now. A later departure or reconnect belongs
+    // to the participant's ordinary alias, even if their account changed.
+    if (member.announced) activity(roomId, 'artist-left', `The visit with ${artist.name} has ended.`, artist);
+    return true;
   }
   function leaving(socket, disconnected = false) {
     const roomId = socket.data.roomId;
@@ -73,7 +88,7 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     const finish = () => {
       room.lifeMembers.delete(token);
       if (member.announced && rooms.get(roomId) === room)
-        activity(roomId, member.announcedArtist ? 'artist-left' : 'left', `${member.announcedArtist?.name ?? member.name} left.`, member.announcedArtist);
+        activity(roomId, member.artist ? 'artist-left' : 'left', `${member.artist?.name ?? member.name} left.`, member.artist);
     };
     if (disconnected) member.timer = later(finish, graceMs);
     else finish();
@@ -124,6 +139,7 @@ export function createRoomLife({ io, rooms, historyLimit = 50, graceMs = 8000, n
     activity,
     joined,
     leaving,
+    clearArtist,
     rename,
     resumable,
     typing,

@@ -402,7 +402,6 @@
     min-height: 8.5rem;
   }
 
-  .live-empty,
   .rooms-empty-state {
     align-items: flex-start;
     flex-direction: column;

@@ -1,3 +1,4 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { ArrowRight, Play } from 'lucide-react';
 import { memo } from 'react';
 import { useLibraryPlayback } from '../app/providers/LibraryPlayback';
@@ -25,6 +26,7 @@ export function TrackArtworkButton({
   target?: string;
   accessCue?: string;
 }) {
+  const t = useCatalogCopy();
   const { pausedTrackProgress } = useLibraryPlayback();
   const progress = canPlay && pausedTrackProgress?.trackId === track.id ? pausedTrackProgress.percent : null;
   return (
@@ -37,7 +39,13 @@ export function TrackArtworkButton({
       onFocus={onIntent}
       data-catalog-target={target}
       data-testid='track-artwork-action'
-      aria-label={`${canPlay ? 'Play' : 'View listening options for'} ${track.title} by ${track.artist}${accessCue ? `, ${accessCue}` : ''}${progress !== null ? ', resume paused listening' : ''}`}
+      aria-label={[
+        t(canPlay ? 'Play {title} by {artist}' : 'View listening options for {title} by {artist}', { title: track.title, artist: track.artist }),
+        accessCue,
+        progress !== null && t('resume paused listening')
+      ]
+        .filter(Boolean)
+        .join(', ')}
     >
       <Artwork className='catalogue-cover' src={track.imageRef} alt='' fallbackLabel={track.title} loading='lazy' sizes='(max-width: 520px) 42vw, 190px' />
       {progress !== null && (

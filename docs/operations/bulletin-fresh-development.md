@@ -183,7 +183,7 @@ clients from #410 or later so cover requests carry their release content hash.
 The runtime/catalogue/wallet protocol is unchanged. Do not run the old publisher
 alongside the new owner of the same Bulletin account.
 
-Then use ordinary New release with an artist-selected source, cover and details.
+Then choose **Publish a track** with the source, cover and details selected by the artist.
 Verify wallet approval, catalogue readback and audible playback on Web,
 Desktop and phone. Exercise the [refill and retry flow](bulletin-artist-publication.md#resume-after-a-capacity-stop)
 against an intentionally limited test allowance before live acceptance. Do not use an

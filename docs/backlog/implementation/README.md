@@ -478,7 +478,8 @@ The sequences are recipes; they are not a second workflow board. GitHub Project
 | Delivered implementation records | W01-W12, W14, W18, W21-W25   | Their acceptance scope is merged into `dev`. Broader live-device evidence belongs to W13 or to #87, #88, and #89.                                                                                                                                                                                                                                         |
 | Delivered feasibility record     | W16                          | Product CASH cannot currently authorize Asset Hub access with the evidence exposed by the Product APIs; PAS remains the executable pilot rail.                                                                                                                                                                                                            |
 | Active release gate              | W13                          | Product CDM validation app `[0, 1, 27]` remains the last host-observed candidate. The `[0, 1, 29]` debug upload used the transient `pad` 0.16.2 DotNS generation and is not Product-host evidence; republish it through the verified 0.16.7 profile before payment/access, room, physical-device, rollback, release-profile, and aggregate pilot capture. |
-| Not activated                    | W15, W17, W19, W20, W26, W27 | Do not start before their dependency and pilot gates are satisfied.                                                                                                                                                                                                                                                                                       |
+| Active design review | W26 | The owner requested French and English on 2026-12-25 with Lagon #532. Physical Web and Product checks remain open. |
+| Not activated | W15, W17, W19, W20, W27 | Do not start before their dependency and pilot gates are satisfied.                                                                                                                                                                                                                                                                                       |
 
 W14 is complete as an optional implementation with a full 2D/list fallback;
 that does not authorize making 3D the default. W18 is complete as a privacy
@@ -537,7 +538,7 @@ The first pilot includes responsive discovery, reliable rooms, an honest artist/
 
 **W14/W15** add the immersive galaxy and measured musical activity. A prototype can begin after W09/W10 without delaying W13. **W16/W17** investigate and implement only proven CASH/personhood paths. **W18/W19** now lead the next discovery increment under the 2026-10-14 owner decision; W19 release gates still apply. **W20** chooses cultural/sovereignty expansion from actual pilot learning. None of W14–W20 is a prerequisite for the first pilot.
 
-**W21–W26** come from the [2026-09-17 UX and visual design audit](../../design/ux-design-audit-2026-09-17.md). Run them in the order **W21 → W22 → W23 → W25 → W24**; W24 consolidates styles after the structural and wording changes. W26 (French) is Later by owner decision. These sequences polish the pilot experience; they do not replace the W13 evidence gates.
+**W21–W26** come from the [2026-09-17 UX and visual design audit](../../design/ux-design-audit-2026-09-17.md). Run them in the order **W21 → W22 → W23 → W25 → W24**; W24 consolidates styles after the structural and wording changes. The owner brought W26 (French and English) into the Lagon review on 2026-12-25. These sequences polish the pilot experience; they do not replace the W13 evidence gates.
 
 **W27** is the post-pilot Celerity realtime sprint. Celerity is the Statement
 Store protocol already used by the room-beacon slice. W27 adds a transport
@@ -592,7 +593,7 @@ does not displace W13 release evidence gates.
 | [W23](W23-player-support-clarity.md)    | Keep the solo player immersive and the support prompt plain | `fix/player-support-clarity`     | W04, W12                                                   |
 | [W24](W24-visual-system-contract.md)    | Consolidate the visual system contract                      | `feat/visual-system-contract`    | W21, W22, W23, W25                                         |
 | [W25](W25-artist-workspace-language.md) | Make the artist workspace plain and truthful                | `fix/artist-workspace-language`  | W04, W12                                                   |
-| [W26](W26-french-localization.md)       | Offer Dotify in French (Later)                              | `feat/french-localization`       | W13, W24                                                   |
+| [W26](W26-french-localization.md) | Offer Dotify in French and English | `feat/lagon-room-and-artist-presence` | W24, W13 for pilot |
 | [W27](W27-celerity-room-realtime.md)    | Prove Product-native room realtime with Celerity            | `feat/celerity-room-realtime`    | W09, W11, W13, merged room-beacon discovery                |
 | [W28](W28-mobile-premium-experience.md) | Make mobile listening feel premium and room-aware           | `feat/mobile-premium-experience` | W10, W21, W22, W23, W24, W25                               |
 | [W29](W29-ux-clarity-pass.md)           | Make the interface self-explanatory and playback resilient  | `design/ux-clarity-pass`         | W21, W22, W23, W24, W25, W28                               |

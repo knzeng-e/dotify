@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useState, type FormEvent, type ChangeEvent } from 'react';
 import { Download, FileMusic, FolderLock } from 'lucide-react';
 import type { CatalogTrack } from '../../shared/types';
@@ -16,6 +17,7 @@ type Fields = {
 };
 
 function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chainId: number | null; onClose: () => void }) {
+  const t = useStudioCopy();
   const [fields, setFields] = useState<Fields>({
     work: track.title,
     iswc: '',
@@ -57,62 +59,67 @@ function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chain
   }
   return (
     <form className='rights-worksheet-form' onSubmit={prepare} autoComplete='off' spellCheck={false}>
-      <p>These details stay in this form until you save a file. Closing the worksheet discards your entries.</p>
+      <p>{t('These details stay in this form until you save a file. Closing the worksheet discards your entries.')}</p>
       <fieldset>
-        <legend>Composition</legend>
+        <legend>{t('Composition')}</legend>
         <label>
-          Work title
+          {t('Work title')}
           <input className='field' {...field('work')} maxLength={200} required pattern='.*\S.*' />
         </label>
         <label>
-          ISWC, if assigned
+          {t('ISWC, if assigned')}
           <input className='field' {...field('iswc')} maxLength={24} />
         </label>
         <label className='wide'>
-          Writers and composers
-          <textarea className='field' {...field('writers')} maxLength={2000} placeholder='Names or stage names, roles and agreed authorship shares if known' />
+          {t('Writers and composers')}
+          <textarea
+            className='field'
+            {...field('writers')}
+            maxLength={2000}
+            placeholder={t('Names or stage names, roles and agreed authorship shares if known')}
+          />
         </label>
       </fieldset>
       <fieldset>
-        <legend>Recording and permissions</legend>
+        <legend>{t('Recording and permissions')}</legend>
         <label className='wide'>
-          Who controls this recording?
+          {t('Who controls this recording?')}
           <input className='field' {...field('recordingAuthority')} maxLength={300} />
         </label>
         <label>
-          Permitted use
-          <input className='field' {...field('use')} maxLength={200} placeholder='e.g. on-demand listening' />
+          {t('Permitted use')}
+          <input className='field' {...field('use')} maxLength={200} placeholder={t('e.g. on-demand listening')} />
         </label>
         <label>
-          Territory
+          {t('Territory')}
           <input className='field' {...field('territory')} maxLength={200} />
         </label>
         <label>
-          Period of authority
+          {t('Period of authority')}
           <input className='field' {...field('period')} maxLength={120} />
         </label>
         <label>
-          Intended administrator
-          <input className='field' {...field('administrator')} maxLength={200} placeholder='e.g. self-administered or SACEM' />
+          {t('Intended administrator')}
+          <input className='field' {...field('administrator')} maxLength={200} placeholder={t('e.g. self-administered or SACEM')} />
         </label>
       </fieldset>
       <div className='modal-actions'>
         <button type='button' className='secondary-action' onClick={onClose}>
-          Discard worksheet
+          {t('Discard worksheet')}
         </button>
         <button className='primary-action' type='submit'>
-          Preview private file
+          {t('Preview private file')}
         </button>
       </div>
       {file && (
         <div className='worksheet-preview'>
           <label>
-            Prepared file
+            {t('Prepared file')}
             <textarea className='field' readOnly rows={7} value={file} />
           </label>
-          <p>Only share this file with the intended recipient. Filing and acknowledgement take place separately.</p>
+          <p>{t('Only share this file with the intended recipient. Filing and acknowledgement take place separately.')}</p>
           <button type='button' className='secondary-action' onClick={() => downloadJson('dotify-private-rights.json', file)}>
-            <Download size={16} aria-hidden='true' /> Save private file
+            <Download size={16} aria-hidden='true' /> {t('Save private file')}
           </button>
         </div>
       )}
@@ -121,15 +128,16 @@ function WorksheetForm({ track, chainId, onClose }: { track: CatalogTrack; chain
 }
 
 export function RightsWorksheet({ track }: { track: CatalogTrack }) {
+  const t = useStudioCopy();
   const wallet = useWalletContext();
   const [open, setOpen] = useState(false);
   return (
-    <section className='rights-worksheet' aria-label='Private rights worksheet'>
+    <section className='rights-worksheet' aria-label={t('Private rights worksheet')}>
       <div className='rights-worksheet-heading'>
         <FolderLock size={24} aria-hidden='true' />
         <div>
-          <h3>Private rights worksheet</h3>
-          <p>Prepare the composition credits and permissions for this recording.</p>
+          <h3>{t('Private rights worksheet')}</h3>
+          <p>{t('Prepare the composition credits and permissions for this recording.')}</p>
         </div>
       </div>
       {open ? (
@@ -141,7 +149,7 @@ export function RightsWorksheet({ track }: { track: CatalogTrack }) {
         />
       ) : (
         <button type='button' className='secondary-action' onClick={() => setOpen(true)}>
-          <FileMusic size={16} aria-hidden='true' /> Prepare worksheet
+          <FileMusic size={16} aria-hidden='true' /> {t('Prepare worksheet')}
         </button>
       )}
     </section>

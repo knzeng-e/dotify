@@ -29,6 +29,7 @@ export class RoomChatMemory {
   private state: Composer = { draft: emptyDraft(), sending: false, sendError: '', showActivity: true };
   private listeners = new Set<() => void>();
   private bookmark: Bookmark = { read: null, anchor: null };
+  private outgoing = new Set<string>();
 
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -46,6 +47,16 @@ export class RoomChatMemory {
 
   recall() {
     return this.bookmark;
+  }
+
+  // A reconnect can rotate the socket ID. Preserve the side of each echoed
+  // message only while this membership still has it in the bounded log.
+  rememberOutgoing(messages: RoomChatMessage[], selfId: string | undefined) {
+    this.outgoing = new Set(messages.filter(message => this.isOutgoing(message, selfId)).map(message => message.id));
+  }
+
+  isOutgoing(message: RoomChatMessage, selfId: string | undefined) {
+    return (Boolean(selfId) && message.senderId === selfId) || this.outgoing.has(message.id);
   }
 
   edit(text: string, participants: Participant[]) {

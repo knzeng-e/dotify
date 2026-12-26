@@ -732,7 +732,7 @@ Source: `docs/design/ux-design-audit-2026-09-17.md`. Existing tickets were reuse
 | `implementation/W23-player-support-clarity.md`    | #178         | Delivered by #186                                    | Immersive solo player and plain support/wallet prompts                                    |
 | `implementation/W25-artist-workspace-language.md` | #180         | Delivered by #188                                    | Plain and truthful artist workspace                                                       |
 | `implementation/W24-visual-system-contract.md`    | #179         | Delivered by #189                                    | One documented type, color and component system                                           |
-| `implementation/W26-french-localization.md`       | #181         | Later                                                | French interface after the pilot                                                          |
+| `implementation/W26-french-localization.md` | #181 | Now | French and English in the Lagon review |
 
 ## UX clarity pass (October 2026)
 
@@ -780,7 +780,7 @@ without reopening delivered work.
 | P1       | #214 / W27   | Next Product sprint       | Prove Celerity room events behind a typed dual-transport boundary, preserve anonymous link entry, and decide each Socket.IO responsibility from live evidence.  |
 | P2       | #12          | Product feasibility       | Prove a private personhood source and address binding before implementing Human free.                                                                           |
 | P3       | #13          | Later                     | Design consented cultural propagation after the first pilot.                                                                                                    |
-| P2       | #181 / W26   | Later                     | Add French after W13 and the visual contract are accepted.                                                                                                      |
+| P2 | #181 / W26 | Now | The owner requested French and English on 2026-12-25. Device review remains open. |
 
 ## Strategic improvement plan
 

@@ -1,3 +1,4 @@
+import { studioText } from '../../i18n/studio';
 import type { Dispatch, SetStateAction } from 'react';
 import { dotToPlanck } from '../../shared/utils/format';
 import type { AccessMode, CatalogTrack, PersonhoodLevel, TransactionFeedback } from '../../shared/types';
@@ -48,7 +49,7 @@ export function createReleaseUpdates(
     if (active || retries.has(key)) return;
     const runtime = runtimeAddressFromTrackId(track);
     if (!runtime) {
-      feedback({ tone: 'error', title: 'Artist space missing', message: 'This release is not linked to an artist space.' });
+      feedback({ tone: 'error', title: 'Artist space missing', message: 'This track is not linked to an artist space.' });
       return;
     }
     const session = new AbortController();
@@ -88,8 +89,8 @@ export function createReleaseUpdates(
       show(
         {
           tone: 'pending',
-          title: access ? 'Updating access' : update.active ? 'Reactivating release' : 'Deactivating release',
-          message: `Confirm the change to “${track.title}” in your wallet.`
+          title: access ? 'Updating access' : update.active ? 'Reactivating track' : 'Deactivating track',
+          message: studioText('Confirm the change to “{title}” in your wallet.', { title: track.title })
         },
         true
       );
@@ -107,7 +108,7 @@ export function createReleaseUpdates(
         txHash = await writer.setReleaseActive(runtime, track.hash, update.active);
       }
     } catch (error) {
-      const title = access ? 'Access update failed' : 'Release update failed';
+      const title = access ? 'Access update failed' : 'Track update failed';
       show({ tone: 'error', title, message: error instanceof Error ? error.message : title });
       finish();
       return;
@@ -115,19 +116,19 @@ export function createReleaseUpdates(
 
     async function confirm(hash: Hash, manual: boolean) {
       if (session.signal.aborted) return;
-      show({ tone: 'pending', title: 'Awaiting confirmation', message: 'Release update submitted.' }, manual);
+      show({ tone: 'pending', title: 'Awaiting confirmation', message: 'Track update submitted.' }, manual);
       try {
         await writer.waitForTransaction(hash);
       } catch (error) {
         if (session.signal.aborted) return;
         if (error instanceof RuntimeTransactionReverted) {
-          show({ tone: 'error', title: 'Release update reverted', message: 'The transaction did not change your release settings.' });
+          show({ tone: 'error', title: 'Track update reverted', message: 'The transaction did not change your track settings.' });
           finish();
           return;
         }
         defer(
           'Waiting for confirmation',
-          `The update to “${track.title}” may still complete. Check this transaction before making another change.`,
+          studioText('The update to “{title}” may still complete. Check this transaction before making another change.', { title: track.title }),
           'Check transaction',
           () => confirm(hash, true)
         );
@@ -141,8 +142,8 @@ export function createReleaseUpdates(
       show(
         {
           tone: 'pending',
-          title: 'Checking release settings',
-          message: `Your update was included. Checking “${track.title}” before showing the new settings.`
+          title: 'Checking track settings',
+          message: studioText('Your update was included. Checking “{title}” before showing the new settings.', { title: track.title })
         },
         manual
       );
@@ -155,12 +156,12 @@ export function createReleaseUpdates(
           if (!matches(track, update, price, tracks)) continue;
           show({
             tone: 'success',
-            title: access ? 'Access updated' : update.active ? 'Release reactivated' : 'Release deactivated',
+            title: access ? 'Access updated' : update.active ? 'Track reactivated' : 'Track deactivated',
             message: access
-              ? `“${track.title}” now uses the selected access policy.`
+              ? studioText('“{title}” now uses the selected access policy.', { title: track.title })
               : update.active
-                ? `“${track.title}” is back in the catalog.`
-                : `“${track.title}” is inactive.`
+                ? studioText('“{title}” is back in the catalog.', { title: track.title })
+                : studioText('“{title}” is inactive.', { title: track.title })
           });
           finish();
           return;
@@ -171,7 +172,9 @@ export function createReleaseUpdates(
       }
       defer(
         'Waiting for the catalog',
-        `The update to “${track.title}” was included. The catalog has not confirmed the new settings yet. No further approval is needed.`,
+        studioText('The update to “{title}” was included. The catalog has not confirmed the new settings yet. No further approval is needed.', {
+          title: track.title
+        }),
         'Check catalog',
         () => check(true)
       );

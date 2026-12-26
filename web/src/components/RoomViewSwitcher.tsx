@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { ListMusic, MessageCircle, Users } from 'lucide-react';
 
 /** Chat/People select in-place panels; Queue opens its own listening sheet. */
@@ -20,9 +21,10 @@ export function RoomViewSwitcher({
   people: number;
   online: boolean;
 }) {
+  const t = useConversationCopy();
   return (
-    <div className='room-panel-switch'>
-      <div role='tablist' aria-label='Room views' className='room-view-tabs'>
+    <div className='room-panel-switch' lang={t.language}>
+      <div role='tablist' aria-label={t('Room views')} className='room-view-tabs'>
         {(['chat', 'people'] as const).map(panel => (
           <button
             key={panel}
@@ -49,14 +51,17 @@ export function RoomViewSwitcher({
             {panel === 'chat' ? (
               <>
                 <MessageCircle size={21} aria-hidden='true' />
-                <span className='sr-only'>Chat</span>
+                <span className='sr-only'>{t('Chat')}</span>
                 {unread > 0 && (
-                  <span className='room-request-count' aria-label={`${unread} unread messages`}>
+                  <span className='room-request-count' aria-label={t(unread === 1 ? '{count} unread message' : '{count} unread messages', { count: unread })}>
                     {unread > 99 ? '99+' : unread}
                   </span>
                 )}
                 {mentions > 0 && (
-                  <span className='room-mention-count' aria-label={`${mentions} unread mentions`}>
+                  <span
+                    className='room-mention-count'
+                    aria-label={t(mentions === 1 ? '{count} unread mention' : '{count} unread mentions', { count: mentions })}
+                  >
                     @{mentions}
                   </span>
                 )}
@@ -64,7 +69,7 @@ export function RoomViewSwitcher({
             ) : (
               <>
                 <Users size={18} aria-hidden='true' />
-                <span className='sr-only'>People</span>
+                <span className='sr-only'>{t('People')}</span>
                 {online && (
                   <span className='room-people-count'>
                     <span aria-hidden='true'> · </span>
@@ -84,12 +89,12 @@ export function RoomViewSwitcher({
           onOpenQueue();
         }}
         aria-haspopup='dialog'
-        title='Up next & suggestions'
+        title={t('Up next & suggestions')}
       >
         <ListMusic size={21} aria-hidden='true' />
-        <span className='sr-only'>Queue</span>
+        <span className='sr-only'>{t('Queue')}</span>
         {requests > 0 && (
-          <span className='room-request-count' aria-label={`${requests} requests`}>
+          <span className='room-request-count' aria-label={t(requests === 1 ? '{count} request' : '{count} requests', { count: requests })}>
             {requests}
           </span>
         )}

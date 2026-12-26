@@ -215,7 +215,7 @@ describe('nearby consent and lifecycle', () => {
     const f = harness();
     await f.session.start(manual, 5);
     expect(f.locate).not.toHaveBeenCalled();
-    expect(f.events).toEqual([{ event: 'nearby:search', input: { schemaVersion: 6, cell, radiusKm: 5, watchId: expect.any(String) } }]);
+    expect(f.events).toEqual([{ event: 'nearby:search', input: { schemaVersion: 5, cell, radiusKm: 5, watchId: expect.any(String) } }]);
     f.session.stop();
   });
   it('aborts an outstanding fix and ignores its late callback after stop', async () => {
@@ -640,8 +640,9 @@ it('falls back to an older discovery schema only on a version/area rejection and
     done(null, version >= 4 ? { ok: false, code: 'INVALID_AREA' } : { ok: true, schemaVersion: 3, expiresInMs: 90_000, results: [] });
   };
   await f.session.start(manual, 5);
-  expect(f.events.map(event => (event.input as { schemaVersion: number }).schemaVersion)).toEqual([6, 5, 4, 3]);
-  expect(f.events[1].input).toEqual({ ...(f.events[0].input as object), schemaVersion: 5 });
+  expect(f.events.map(event => (event.input as { schemaVersion: number }).schemaVersion)).toEqual([5, 4, 3]);
+  expect(f.events[0].input).toHaveProperty('watchId');
+  expect(f.events[1].input).not.toHaveProperty('watchId');
   await vi.advanceTimersByTimeAsync(15_000);
   expect((f.events[f.events.length - 1].input as { schemaVersion: number }).schemaVersion).toBe(3);
   f.session.stop();
@@ -694,11 +695,9 @@ it('holds a connected host in the background without requesting another location
   await vi.advanceTimersByTimeAsync(120_000);
   expect(f.events.slice(before).map(item => item.event)).toEqual(['nearby:hold']);
   expect(f.session.snapshot().phase).toBe('active');
-  expect(f.session.snapshot().held).toBe(true);
   expect(f.locate).toHaveBeenCalledTimes(1);
   visible = true;
   await f.session.resume();
-  expect(f.session.snapshot().held).toBeFalsy();
   expect(f.locate).toHaveBeenCalledTimes(2);
   expect(f.events[f.events.length - 1]?.event).toBe('nearby:publish');
   f.revoke();

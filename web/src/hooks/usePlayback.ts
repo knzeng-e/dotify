@@ -36,7 +36,6 @@ type UsePlaybackDeps = {
   remoteAudioRef: RefObject<HTMLAudioElement | null>;
   audioSource: string | null;
   audioSourceGeneration: number;
-  previewOnly?: boolean;
   audioContinuation?: AudioContinuation | null;
   audioRecovery?: 'recovering' | 'failed' | null;
   audioStartupAttemptId: string | null;
@@ -89,7 +88,6 @@ export function usePlayback(deps: UsePlaybackDeps) {
     remoteAudioRef,
     audioSource,
     audioSourceGeneration,
-    previewOnly = false,
     audioContinuation,
     audioRecovery,
     audioStartupAttemptId,
@@ -216,7 +214,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
 
   useNextTrackPreparation(
     localAudioRef,
-    mode === 'host' && !roomId && !previewOnly && !repeatEnabled && !trackSelectionPending && Boolean(audioSource),
+    mode === 'host' && !roomId && !repeatEnabled && !trackSelectionPending && Boolean(audioSource),
     audioSourceGeneration,
     queuedTracks[0] ?? catalogTracks.find(track => track.id === neighbors.nextId),
     deps.onPrepareNext
@@ -297,7 +295,6 @@ export function usePlayback(deps: UsePlaybackDeps) {
       elapsedMs: 0,
       timestamp: Date.now()
     });
-    if (previewOnly) userPausedRef.current = true;
     autoplayIntentRef.current = !userPausedRef.current;
     if (audioContinuation?.source === audioSource) {
       setTransport({
@@ -308,7 +305,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
       });
     }
     setStatus(audioContinuation?.source === audioSource ? 'recovering' : 'preparing');
-  }, [audioSource, audioSourceGeneration, audioContinuation, mode, previewOnly]);
+  }, [audioSource, audioSourceGeneration, audioContinuation, mode]);
 
   useEffect(() => {
     setRemotePausedByUser(false);

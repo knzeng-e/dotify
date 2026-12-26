@@ -1,7 +1,9 @@
+import { useCatalogCopy, localizedCatalogDiagnostic } from '../i18n/catalog';
 import { CircleCheck, RefreshCw } from 'lucide-react';
 import { useWalletContext, useSessionContext, useUiFeedback } from '../app/providers';
 
 export function HostContributions() {
+  const t = useCatalogCopy();
   const wallet = useWalletContext();
   const session = useSessionContext();
   const { openWalletModal } = useUiFeedback();
@@ -11,14 +13,14 @@ export function HostContributions() {
     <div className='host-contributions' role='status'>
       {status === 'ready' ? (
         <p>
-          <CircleCheck size={16} aria-hidden='true' /> Host tips connected. {message}
+          <CircleCheck size={16} aria-hidden='true' /> {t('Host tips connected.')} {localizedCatalogDiagnostic(t, message)}
         </p>
       ) : (
         <>
-          <p>{message || 'Connecting your host account…'}</p>
+          <p>{localizedCatalogDiagnostic(t, message) || t('Connecting your host account…')}</p>
           {status !== 'connecting' && (
             <button type='button' className='secondary-action compact-action' onClick={() => (wallet.connectedWallet ? retry() : openWalletModal('support'))}>
-              <RefreshCw size={16} aria-hidden='true' /> {wallet.connectedWallet ? 'Retry connection' : 'Connect for host tips'}
+              <RefreshCw size={16} aria-hidden='true' /> {wallet.connectedWallet ? t('Retry connection') : t('Connect for host tips')}
             </button>
           )}
         </>

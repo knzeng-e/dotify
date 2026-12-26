@@ -62,7 +62,6 @@ export function useRoomSlides(rooms: LiveRoom[], section: RefObject<HTMLElement>
     index,
     count: available.length,
     multiple,
-    offscreen,
     paused,
     pause,
     toggleRotation: () => {

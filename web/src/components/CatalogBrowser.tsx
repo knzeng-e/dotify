@@ -1,3 +1,4 @@
+import { useCatalogCopy, localizedListeningTerms } from '../i18n/catalog';
 import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { lagonEnabled } from '../app/lagon';
@@ -56,6 +57,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
   roomGuest,
   onOpenArtist
 }: CatalogBrowserProps) {
+  const t = useCatalogCopy();
   const [query, setQueryState] = useState(journey.current.query);
   const favorites = useFavorites();
   const [onlySaved, setOnlySaved] = useState(!!journey.current.favorites);
@@ -166,17 +168,17 @@ export const CatalogBrowser = memo(function CatalogBrowser({
       <div className='catalog-browser-tools'>
         <div className='section-heading'>
           <h2 id='tracks-title'>
-            {lagonEnabled && showAll ? 'Music library' : hasReleaseChronology(catalogTracks) ? 'New from artists' : 'Start with the music'}
+            {lagonEnabled && showAll ? t('Music library') : hasReleaseChronology(catalogTracks) ? t('New from artists') : t('Start with the music')}
           </h2>
         </div>
-        <MusicSearchField id='catalog-search' label='Find a track or artist' clearLabel='Clear music search' value={query} onChange={setQuery} />
+        <MusicSearchField id='catalog-search' label={t('Find a track or artist')} clearLabel={t('Clear music search')} value={query} onChange={setQuery} />
         <div className='catalog-browse-actions'>
           <button
             className='catalog-view-toggle'
             type='button'
             aria-pressed={showAll}
-            aria-label={showAll ? 'Show as a row' : 'Show all tracks'}
-            title={showAll ? 'Show as a row' : 'Show all tracks'}
+            aria-label={showAll ? t('Show as a row') : t('Show all tracks')}
+            title={showAll ? t('Show as a row') : t('Show all tracks')}
             onClick={() => {
               journey.current.showAll = !showAll;
               journey.current.target = null;
@@ -186,22 +188,22 @@ export const CatalogBrowser = memo(function CatalogBrowser({
           >
             {lagonEnabled ? (
               <>
-                <span>{showAll ? 'Back to row' : 'See all'}</span>
+                <span>{showAll ? t('Back to row') : t('See all')}</span>
                 <ChevronRight size={16} />
               </>
             ) : (
               <>
                 {showAll ? <GalleryHorizontal size={18} /> : <LayoutGrid size={18} />}
-                <span>{showAll ? 'Row' : 'Grid'}</span>
+                <span>{showAll ? t('Row') : t('Grid')}</span>
               </>
             )}
           </button>
           {!showAll && !(edges.start && edges.end) && (
-            <div className='catalog-row-controls' role='group' aria-label='Browse tracks'>
-              <button type='button' aria-label='Previous tracks' disabled={edges.start} onClick={() => move(-1)}>
+            <div className='catalog-row-controls' role='group' aria-label={t('Browse tracks')}>
+              <button type='button' aria-label={t('Previous tracks')} disabled={edges.start} onClick={() => move(-1)}>
                 <ArrowLeft size={18} />
               </button>
-              <button type='button' aria-label='Next tracks' disabled={edges.end} onClick={() => move(1)}>
+              <button type='button' aria-label={t('Next tracks')} disabled={edges.end} onClick={() => move(1)}>
                 <ArrowRight size={18} />
               </button>
             </div>
@@ -209,25 +211,25 @@ export const CatalogBrowser = memo(function CatalogBrowser({
         </div>
       </div>
       {lagonEnabled && showAll && (
-        <div className='library-tabs' role='group' aria-label='Collection'>
+        <div className='library-tabs' role='group' aria-label={t('Collection')}>
           <button type='button' aria-pressed={!onlySaved} onClick={() => chooseSaved(false)}>
-            All tracks
+            {t('All tracks')}
           </button>
           <button type='button' aria-pressed={onlySaved} onClick={() => chooseSaved(true)}>
-            My favorites
+            {t('My favorites')}
           </button>
-          {onlySaved && <small>{favorites?.temporary ? 'Only available until you reload' : 'Saved on this device'}</small>}
+          {onlySaved && <small>{favorites?.temporary ? t('Only available until you reload') : t('Saved on this device')}</small>}
         </div>
       )}
       <p className='catalog-results-count' role='status' hidden={!query}>
-        {query ? `${tracks.length} matching ${tracks.length === 1 ? 'track' : 'tracks'}` : null}
+        {query ? t(tracks.length === 1 ? '{count} matching track' : '{count} matching tracks', { count: tracks.length }) : null}
       </p>
       <div
         ref={listRef}
         className='catalogue-grid'
         data-layout={showAll ? 'grid' : 'row'}
         role='region'
-        aria-label='Music catalog'
+        aria-label={t('Music catalog')}
         tabIndex={showAll ? undefined : 0}
         onKeyDown={event => {
           if (showAll || event.target !== event.currentTarget) return;
@@ -243,7 +245,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
       >
         {tracks.length > 0 ? (
           tracks.map(track => {
-            const action = terms[track.id];
+            const action = localizedListeningTerms(t, terms[track.id]);
             const title = normalizeDisplayText(track.title);
             const artist = normalizeDisplayText(track.artist);
 
@@ -273,7 +275,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                     type='button'
                     data-testid='track-card-open'
                     data-catalog-target={`track:${track.id}`}
-                    aria-label={`Open ${title} by ${artist}, ${action.description}`}
+                    aria-label={t('Open {title} by {artist}, {access}', { title, artist, access: action.description })}
                     onClick={() => {
                       rememberTarget(`track:${track.id}`);
                       void onOpenTrack(track);
@@ -286,8 +288,8 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                       className='catalogue-options'
                       type='button'
                       aria-haspopup='dialog'
-                      aria-label={`Options for ${title}`}
-                      title={`Options for ${title}`}
+                      aria-label={t('Options for {title}', { title })}
+                      title={t('Options for {title}', { title })}
                       data-catalog-target={`options:${track.id}`}
                       onClick={event => {
                         event.currentTarget.focus({ preventScroll: true });
@@ -309,7 +311,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                   >
                     {artist}
                   </button>
-                  {(!lagonEnabled || track.accessMode !== 'free' || action.status !== 'known') && (
+                  {(!lagonEnabled || action.ownRelease || track.accessMode !== 'free' || action.status !== 'known') && (
                     <div className='catalogue-card-footer'>
                       <span className='catalogue-card-access' data-access={action.canPlay ? 'open' : 'locked'} aria-hidden='true'>
                         {action.short}
@@ -317,8 +319,8 @@ export const CatalogBrowser = memo(function CatalogBrowser({
                       <button
                         className='catalogue-details-trigger'
                         type='button'
-                        aria-label={`About ${title}`}
-                        title='About this release'
+                        aria-label={t('About {title}', { title })}
+                        title={t('Track info')}
                         onClick={() => setDetailsId(track.id)}
                       >
                         <Info size={18} />
@@ -332,20 +334,20 @@ export const CatalogBrowser = memo(function CatalogBrowser({
         ) : query ? (
           <div className='catalogue-empty'>
             <Search size={20} />
-            <span>No tracks match “{query}”. Try another title or artist.</span>
+            <span>{t('No tracks match “{query}”. Try another title or artist.', { query })}</span>
           </div>
         ) : catalogStatus === 'Loading registry catalog' ? (
-          <DotBirth size='panel' label='Finding the music…' />
+          <DotBirth size='panel' label={t('Finding the music…')} />
         ) : onlySaved ? (
           <div className='catalogue-empty'>
             {favorites?.ids.size
-              ? 'Your saved tracks are currently unavailable in this catalog.'
-              : 'Choose Save while listening or in a track’s options to keep it here.'}
+              ? t('Your saved tracks are currently unavailable in this catalog.')
+              : t('Choose Save while listening or in a track’s options to keep it here.')}
           </div>
         ) : (
           <div className='catalogue-empty'>
             <Library size={20} />
-            <span>{catalogStatus}</span>
+            <span>{t.known(catalogStatus)}</span>
           </div>
         )}
       </div>
@@ -353,6 +355,7 @@ export const CatalogBrowser = memo(function CatalogBrowser({
         <ReleaseDetailsDialog
           track={detailsTrack}
           termsKnown={terms[detailsTrack.id].status === 'known'}
+          ownRelease={terms[detailsTrack.id].ownRelease}
           nativePaymentSymbol={nativePaymentSymbol}
           onClose={() => setDetailsId(null)}
         />

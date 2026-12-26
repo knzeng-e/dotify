@@ -3,6 +3,7 @@
 // the wallet + transaction modals are self-contained (context-driven), so they
 // render here directly rather than being threaded down from App.
 
+import { useStudioCopy } from '../i18n/studioViews';
 import type { ReactNode } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { TopBar } from '../components/TopBar';
@@ -13,37 +14,44 @@ import { TransactionModal } from '../components/TransactionModal';
 import { useNavigation } from '../app/providers/NavigationProvider';
 
 export function ArtistPortalView({ children }: { children: ReactNode }) {
+  const t = useStudioCopy();
   const { navigateToView } = useNavigation();
   const openListener = () => navigateToView('listen');
   return (
     <>
       <div className='app-shell artist-portal-shell'>
         <a className='skip-link' href='#artist-main'>
-          Skip to studio
+          {t('Skip to studio')}
         </a>
-        <TopBar className='artist-portal-topbar' brandHref='/' onBrandClick={openListener} brandAriaLabel='Dotify home' navAriaLabel='Artist portal actions'>
+        <TopBar
+          className='artist-portal-topbar'
+          brandHref='/'
+          onBrandClick={openListener}
+          brandAriaLabel={t('Dotify home')}
+          navAriaLabel={t('Artist portal actions')}
+        >
           <a
             className='artist-entry-link'
             href='/'
-            aria-label='Listener app'
-            title='Listener app'
+            aria-label={t('Listener app')}
+            title={t('Listener app')}
             onClick={event => {
               event.preventDefault();
               openListener();
             }}
           >
             <ArrowLeft size={18} />
-            <span className='artist-entry-label'>Listener app</span>
+            <span className='artist-entry-label'>{t('Listener app')}</span>
           </a>
         </TopBar>
 
         <AccountWalletModal />
+        <TransactionModal />
 
         <main className='artist-portal-main' id='artist-main'>
           {children}
         </main>
 
-        <TransactionModal />
         <PlayerDockSurface />
         <ToastRegion />
       </div>

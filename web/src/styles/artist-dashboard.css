@@ -46,6 +46,7 @@
   margin: 0 0 0.45rem;
 }
 .dashboard-finances {
+  container: finances / inline-size;
   min-width: 0;
 }
 .dashboard-finances .studio-section-head {
@@ -440,6 +441,25 @@
   }
   .dashboard-rhythm {
     padding-inline: 1rem;
+  }
+}
+/* A larger reading size can leave less than a word per column. */
+@container finances (max-width: 20rem) {
+  .dashboard-finances .dashboard-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard-metrics > div {
+    padding: 0.85rem;
+  }
+  .dashboard-finances .dashboard-metrics > div:first-child dd {
+    font-size: 1.85rem;
+  }
+}
+@container finances (max-width: 15rem) {
+  .dashboard-source strong {
+    grid-column: 2;
+    grid-row: auto;
+    text-align: left;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { NearbyResult } from './nearbyTypes';
-import { liveRoomSummaries } from './roomDiscoveryPresentation';
+import { listeningSlides, liveRoomSummaries } from './roomDiscoveryPresentation';
 
 const room: NearbyResult = {
   roomId: 'ABC234',
@@ -54,4 +54,47 @@ it('labels consented discovery scopes without exposing distance or discovery ids
     expect(entry).not.toHaveProperty('distanceBand');
     expect(entry).not.toHaveProperty('discoveryId');
   }
+});
+
+it('puts the local session in the same sequence without duplicating a listing or borrowing its track or offer', () => {
+  const listing = {
+    ...room,
+    roomName: 'Les veillées',
+    introduction: 'La nuit ensemble',
+    previewId: 'offer',
+    artistPresent: true,
+    connection: 'online' as const
+  };
+  const invitations = liveRoomSummaries([listing, { ...room, roomId: 'ABC235' }]);
+  const current = { id: room.roomId, track: { title: 'Les nuits', artist: 'Jo' }, host: 'Ada', hosting: false, people: 2, artistPresent: false, listing };
+  const result = listeningSlides(invitations, current);
+  expect(result.map(entry => entry.roomId)).toEqual([room.roomId, 'ABC235']);
+  expect(result[0]).toMatchObject({
+    title: 'Les nuits',
+    artist: 'Jo',
+    name: listing.roomName,
+    invitation: listing.introduction,
+    count: 2,
+    artistPresent: false,
+    unavailable: null
+  });
+  expect(result[0]).not.toHaveProperty('previewId');
+  expect(listeningSlides(invitations)).toBe(invitations);
+  expect(invitations[0]).not.toHaveProperty('previewId');
+});
+
+it('keeps a private return slide local, even while reconnecting, and ignores an unrelated public profile', () => {
+  const invitations = liveRoomSummaries([room]);
+  const slides = listeningSlides(invitations, {
+    id: 'PRIVATE',
+    track: null,
+    host: null,
+    hosting: true,
+    people: null,
+    artistPresent: false,
+    listing: { ...room, roomName: 'Unrelated' }
+  });
+  expect(slides[0]).toMatchObject({ name: 'Listening together', presenceLabel: 'Reconnecting', unavailable: null });
+  expect(invitations).toHaveLength(1);
+  expect(invitations[0].roomId).toBe(room.roomId);
 });

@@ -3,6 +3,8 @@
 // Pure rules pulled out of App.tsx (and de-duplicated with NewReleaseTab's local
 // step list) so the wizard navigation and gating are testable in isolation.
 
+import { currentLanguage, decimalLabel } from '../../i18n/language';
+import { studioLabel, studioText } from '../../i18n/studio';
 import type { AccessMode, PersonhoodLevel, ReleaseRoyaltySplitDraft, ReleaseStep, TransactionFeedback, TransactionFeedbackFact } from '../../shared/types';
 import { releaseDetailsPreflightError, type ReleaseDetails } from './releaseDetails';
 import { MAX_REGISTRY_PRICE, parseExactEvmAmount } from '../runtime/nativePrice';
@@ -18,11 +20,11 @@ export function listeningPriceDraft(mode: AccessMode, price: string, symbol: str
   if (mode !== 'classic') return { amount: null, error: '' };
   try {
     const amount = parseExactEvmAmount(price);
-    if (amount <= 0n) return { amount: null, error: `Enter a price above 0 ${symbol} or choose free listening.` };
-    if (amount > MAX_REGISTRY_PRICE) return { amount: null, error: 'This price is too high. Enter a smaller amount.' };
+    if (amount <= 0n) return { amount: null, error: studioText('Enter a price above 0 {symbol} or choose free listening.', { symbol }) };
+    if (amount > MAX_REGISTRY_PRICE) return { amount: null, error: studioText('This price is too high. Enter a smaller amount.') };
     return { amount, error: '' };
   } catch {
-    return { amount: null, error: `Enter a decimal price, such as 0.50 ${symbol}, with at most 18 decimal places.` };
+    return { amount: null, error: studioText('Enter a decimal price, such as 0.50 {symbol}, with at most 18 decimal places.', { symbol }) };
   }
 }
 
@@ -42,18 +44,18 @@ const PUBLICATION_ROADMAP_STEPS = [
   },
   {
     id: 'manifest',
-    label: 'Release details',
-    detail: 'The title, listening access, and revenue split are saved with the release.'
+    label: 'Track details',
+    detail: 'The track title, listening access, and revenue split are saved together.'
   },
   {
     id: 'registry',
     label: 'Publication approval',
-    detail: 'Your connected artist account approves the release.'
+    detail: 'Your connected artist account approves publication.'
   },
   {
     id: 'catalog',
     label: 'Visible in Dotify',
-    detail: 'Dotify checks the catalog before showing the release as published.'
+    detail: 'Dotify checks the catalog before showing the track as published.'
   }
 ] as const;
 
@@ -124,7 +126,7 @@ export function formatRoyaltyPercent(bps: number): string {
 
 export function releasePaymentAmountLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string): string {
   if (accessMode === 'subscription') return 'Artist subscription';
-  return accessMode === 'classic' ? `${priceDot.trim() || '0'} ${nativePaymentSymbol}` : 'No listener payment';
+  return accessMode === 'classic' ? `${decimalLabel(priceDot.trim() || '0', currentLanguage())} ${nativePaymentSymbol}` : 'No listener payment';
 }
 
 export function releaseAccessConditionLabel(accessMode: AccessMode, priceDot: string, nativePaymentSymbol: string, personhoodLevel: PersonhoodLevel): string {
@@ -133,7 +135,7 @@ export function releaseAccessConditionLabel(accessMode: AccessMode, priceDot: st
   if (accessMode === 'human-free') {
     return personhoodLevel === 'DIM2' ? 'Free after extended human verification.' : 'Free after basic human verification.';
   }
-  return `${releasePaymentAmountLabel(accessMode, priceDot, nativePaymentSymbol)} before protected audio opens.`;
+  return studioText('{amount} before protected audio opens.', { amount: releasePaymentAmountLabel(accessMode, priceDot, nativePaymentSymbol) });
 }
 
 export function buildReleaseValueFlowRows(input: {
@@ -146,7 +148,7 @@ export function buildReleaseValueFlowRows(input: {
   if (totalBps <= 0) {
     return [
       {
-        label: 'Payment split',
+        label: studioText('Payment split'),
         value: 'Add at least 0.01% to the artist or another rights holder before publishing.'
       }
     ];
@@ -156,7 +158,7 @@ export function buildReleaseValueFlowRows(input: {
   const artistEffectiveBps = input.primaryBps + Math.max(0, remainderBps);
   if (artistEffectiveBps > 0) {
     rows.push({
-      label: 'You receive',
+      label: studioText('You receive'),
       value: formatRoyaltyPercent(artistEffectiveBps)
     });
   }
@@ -164,13 +166,13 @@ export function buildReleaseValueFlowRows(input: {
     const hasDraft = split.label.trim() || split.recipient.trim() || split.bps > 0;
     if (!hasDraft) continue;
     rows.push({
-      label: split.label.trim() || 'Rights holder',
-      value: split.bps > 0 ? `${formatRoyaltyPercent(split.bps)} of revenue` : 'Add a share before publishing'
+      label: split.label.trim() || studioText('Rights holder'),
+      value: split.bps > 0 ? studioText('{share} of revenue', { share: formatRoyaltyPercent(split.bps) }) : 'Add a share before publishing'
     });
   }
   if (totalBps > ROYALTY_BPS_DENOMINATOR) {
     rows.push({
-      label: 'Split issue',
+      label: studioText('Split issue'),
       value: 'Reduce shares to 100% or less before publishing.'
     });
   }
@@ -179,7 +181,7 @@ export function buildReleaseValueFlowRows(input: {
     ? rows
     : [
         {
-          label: 'Payment split',
+          label: studioText('Payment split'),
           value: 'Add at least one positive share before publishing.'
         }
       ];
@@ -208,7 +210,7 @@ export function buildReleasePublicationFacts(input: {
     },
     {
       label: 'Published when',
-      value: 'Your approval is confirmed and Dotify can see the release in the catalog.'
+      value: 'Your approval is confirmed and Dotify can see the track in the catalog.'
     }
   ];
 }
@@ -232,15 +234,15 @@ export function buildReleaseTechnicalFacts(input: {
     buildArtistAddressFact('Artist account', input.artistRecipient, 'Connect the artist account'),
     buildArtistAddressFact('Artist space record', input.runtimeAddress, 'Required before publication'),
     {
-      label: 'Release storage',
-      value: 'Encrypted audio, cover art and release details are stored separately. Your artist space records their references.'
+      label: 'Track storage',
+      value: 'Encrypted audio, cover art and track details are stored separately. Your artist space records their references.'
     }
   ];
 
   for (const split of input.additionalSplits ?? []) {
     const recipient = split.recipient.trim();
     if (!recipient) continue;
-    facts.push(buildArtistAddressFact(`${split.label.trim() || 'Rights holder'} address`, recipient, ''));
+    facts.push(buildArtistAddressFact(studioText('{name} address', { name: split.label.trim() || studioText('Rights holder') }), recipient, ''));
   }
 
   return facts;
@@ -266,12 +268,18 @@ export function buildReleasePublicationRoadmap(stage: ReleasePublicationStage, t
 
 export function buildReleaseRegistrationFailureMessage(input: { error: string; submittedTxHash?: `0x${string}`; registrationConfirmed?: boolean }): string {
   if (input.submittedTxHash && input.registrationConfirmed) {
-    return `Your publication approval was confirmed, but Dotify cannot see the release in the catalog yet: ${input.error} Keep the proof reference and refresh before retrying. Dotify will not call the release published until it appears in the catalog.`;
+    return studioText(
+      'Your publication approval was confirmed, but Dotify cannot see the track in the catalog yet: {reason} Keep the proof reference and refresh before retrying. Dotify will not call the track published until it appears in the catalog.',
+      { reason: studioLabel(input.error) }
+    );
   }
   if (input.submittedTxHash) {
-    return `Your publication approval was submitted, but confirmation did not finish: ${input.error} Keep the proof reference and check your account activity before retrying. Dotify will not submit another release automatically.`;
+    return studioText(
+      'Your publication approval was submitted, but confirmation did not finish: {reason} Keep the proof reference and check your account activity before retrying. Dotify will not submit another track automatically.',
+      { reason: studioLabel(input.error) }
+    );
   }
-  return `No release was published. Your music and draft are still here. ${input.error}`;
+  return studioText('No track was published. Your music and draft are still here. {reason}', { reason: studioLabel(input.error) });
 }
 
 export type ArtistSetupState = 'Ready' | 'Registration needed' | 'Wallet needed';

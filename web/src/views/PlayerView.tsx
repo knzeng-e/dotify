@@ -1,3 +1,4 @@
+import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
@@ -14,6 +15,7 @@ import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfi
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
+import { ArtistPresenceBadge } from '../components/ArtistPresenceBadge';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
 import { RoomProgramme } from '../components/RoomProgramme';
 import { HostContributions } from '../components/HostContributions';
@@ -30,6 +32,7 @@ import {
   Info,
   ArrowUpRight,
   Library,
+  Music2,
   LogOut,
   Pause,
   Play,
@@ -52,13 +55,13 @@ import { isPolicyManagedTrack, trackHasAccess } from '../features/access/accessP
 import { isChosenDisplayName } from '../features/identity/walletIdentity';
 import { roomHostDisplayName, roomListenerSyncLabel, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
 import { FavoriteButton } from '../features/catalog/Favorites';
-import { listeningRelease, playbackTrack, playbackTrackDetails } from '../features/player/playbackPresentation';
+import { withRoomCredit, announcedOnTrack, listeningRelease, playbackTrack, playbackTrackDetails } from '../features/player/playbackPresentation';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { nativeRuntimeAmountLabel } from '../features/payments/paymentModel';
 import { protectedPlaybackFailureCopy } from '../features/catalog/protectedPlaybackFailure';
 import { AudioFailureDiagnostics } from '../components/AudioFailureDiagnostics';
 import { resolvePlaybackContributionTrack, resolveRoomContributionTrack } from '../features/donations/roomContributionTrack';
-import { useCatalogContext, useSessionContext, usePlaybackContext, useUiFeedback, useNavigation, useReleaseForm } from '../app/providers';
+import { useCatalogContext, useSessionContext, usePlaybackContext, useUiFeedback, useNavigation } from '../app/providers';
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
 import { sameReleasePolicy } from '../features/catalog/releasePolicy';
 import type { CatalogTrack } from '../shared/types';
@@ -83,18 +86,23 @@ function SoundBars() {
 }
 
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
+  const t = usePlayerCopy();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { requestRoomExit, playback, openTrack } = usePlaybackContext();
   const { openWalletModal } = useUiFeedback();
   const { navigateToView, openArtistProfile } = useNavigation();
-  const { title, artistName, accessMode, priceDot } = useReleaseForm();
 
   const trackInfo = catalog.trackInfo;
-  const { selectedTrack, roomDetailsTrack, favoriteTrack } = useMemo(() => {
+  const {
+    selectedTrack,
+    roomDetailsTrack: roomSnapshot,
+    favoriteTrack
+  } = useMemo(() => {
     const selectedTrack = catalog.allCatalogTracks.find(track => track.id === catalog.selectedTrackId);
     return { selectedTrack, ...listeningRelease(session.mode, session.roomId, trackInfo, selectedTrack, catalog.catalogTracks) };
   }, [session.mode, session.roomId, trackInfo, catalog.allCatalogTracks, catalog.selectedTrackId, catalog.catalogTracks]);
+  const roomDetailsTrack = withRoomCredit(roomSnapshot, session.roomArtist);
   const coverSource = catalog.coverSource;
   const accessGate = catalog.accessGate;
   const {
@@ -126,21 +134,24 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const tipStatus =
     contribution.state === 'recoverable'
       ? mode === 'host'
-        ? 'Verifying this track for room tips...'
-        : 'The host needs to refresh this track before a tip can be routed safely.'
+        ? t('Verifying this track for room tips...')
+        : t('The host needs to refresh this track before a tip can be routed safely.')
       : contribution.state === 'unavailable' && contribution.reason === 'ambiguous-release'
-        ? `This track matches more than one release. Tips stay unavailable until ${roomId ? 'the host refreshes it' : 'the catalog is refreshed'}.`
+        ? roomId
+          ? t('This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.')
+          : t('This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.')
         : contribution.state === 'unavailable' && contribution.reason === 'catalog-unverified'
-          ? 'Checking the complete catalog before this track can receive tips.'
+          ? t('Checking the complete catalog before this track can receive tips.')
           : contribution.state === 'unavailable' && contribution.reason === 'runtime-mismatch'
-            ? 'This playback does not match the verified release. Tips stay unavailable.'
-            : 'This track has no verified contribution route.';
+            ? t('This playback does not match the verified track. Tips stay unavailable.')
+            : t('This track has no verified contribution route.');
   const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
   const roomLight = useRef<HTMLCanvasElement>(null);
   const swipe = useTrackSwipe(playback, roomId, currentTrack);
   useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
-  const streamTitle = currentTrack?.title || (mode === 'listener' ? 'Waiting for the host’s track' : title);
-  const streamArtist = currentTrack?.artist || (mode === 'listener' ? '' : artistName);
+  const announcedArtist = roomId ? announcedOnTrack(currentTrack, session.roomArtist) : null;
+  const streamTitle = announcedArtist?.title || currentTrack?.title || (mode === 'listener' ? t('Waiting for the host’s track') : 'Dotify');
+  const streamArtist = announcedArtist?.name || currentTrack?.artist || '';
   const selectedTrackHasAccess = selectedTrack ? trackHasAccess(selectedTrack, catalog.catalogAccessByTrackId) : false;
 
   const onLeaveSession = () => requestRoomExit();
@@ -163,12 +174,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     openArtistProfile(name, id);
   };
 
-  const trackDetails = playbackTrackDetails(mode, trackInfo, selectedTrack, { accessMode, priceDot });
+  const trackDetails = playbackTrackDetails(mode, trackInfo, selectedTrack);
   const effectiveAccessMode = trackDetails.accessMode;
   const effectivePriceDot = trackDetails.priceDot;
   const nativePaymentAsset = catalog.nativeRuntimePaymentAsset;
   const priceKnown = selectedTrack && terms[selectedTrack.id]?.status === 'known';
-  const effectivePaymentAmount = priceKnown ? nativeRuntimeAmountLabel(effectivePriceDot, nativePaymentAsset) : 'Listening terms not confirmed';
+  const effectivePaymentAmount = priceKnown ? nativeRuntimeAmountLabel(t.decimal(effectivePriceDot), nativePaymentAsset) : t('Listening terms not confirmed');
   const releaseDescription = trackDetails.description;
   const [isQrProjectorOpen, setIsQrProjectorOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -223,51 +234,53 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const showSoloPulse = lagonEnabled && !roomId && isOnAir;
   const statusLabel = isOnAir
     ? roomId
-      ? 'ON AIR'
-      : 'Playing'
+      ? t('ON AIR')
+      : t('Playing')
     : !roomId && status === 'ready'
-      ? 'Ready to listen'
-      : playbackStatusLabel(status, mode, audioStartupDetail);
+      ? t('Ready to listen')
+      : localizedPlayback(t, playbackStatusLabel(status, mode, audioStartupDetail));
   const isRoomGuest = mode === 'listener' && Boolean(roomId);
   const isManagedTrack = Boolean(selectedTrack && isPolicyManagedTrack(selectedTrack));
   const selectedTrackInactive = selectedTrack?.active === false;
   const needsTrackAccess = Boolean(!isRoomGuest && selectedTrack && isManagedTrack && !selectedTrackHasAccess);
-  const showUnlockAction = Boolean(needsTrackAccess && selectedTrack && !selectedTrackInactive);
+  const creditedTrack = isRoomGuest ? favoriteTrack : selectedTrack;
+  const ownRelease = Boolean(creditedTrack && catalog.artistReleaseIds.has(creditedTrack.id));
+  const showUnlockAction = Boolean(!ownRelease && needsTrackAccess && selectedTrack && !selectedTrackInactive);
   const checkingFreeAccess = !pilotEnabled && needsTrackAccess && effectiveAccessMode === 'free';
   const recordedPayment = selectedTrack && terms[selectedTrack.id]?.paymentRecorded;
   const accessStatusLabel = isRoomGuest
     ? remoteReady
-      ? 'Listening with the host'
-      : 'Waiting for the host'
+      ? t('Listening with the host')
+      : t('Waiting for the host')
     : selectedTrackInactive
-      ? 'Release unavailable'
+      ? t('Track unavailable')
       : needsTrackAccess
         ? checkingFreeAccess
-          ? 'Checking listening access'
-          : 'Access needed to play'
+          ? t('Checking listening access')
+          : t('Access needed to play')
         : effectiveAccessMode === 'classic'
-          ? 'Full track opened'
-          : 'Ready to listen';
+          ? t('Full track opened')
+          : t('Ready to listen');
   const accessPriceLabel =
     (pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined) ??
     (isRoomGuest
-      ? 'Live room stream · Solo replay needs your own access'
+      ? t('Live room stream · Solo replay needs your own access')
       : selectedTrackInactive
-        ? 'Inactive release'
+        ? t('Inactive track')
         : effectiveAccessMode === 'classic'
           ? needsTrackAccess
             ? pilotEnabled
-              ? 'Single purchase'
+              ? t('Single purchase')
               : effectivePaymentAmount
-            : 'Full track opened'
+            : t('Full track opened')
           : effectiveAccessMode === 'subscription'
-            ? 'Artist subscription'
+            ? t('Artist subscription')
             : effectiveAccessMode === 'free'
               ? checkingFreeAccess
-                ? 'Waiting for confirmation'
-                : 'Free for everyone'
-              : 'Free for verified humans');
-  const unlockCtaLabel = effectiveAccessMode === 'classic' ? 'Unlock listening' : 'Check access';
+                ? t('Waiting for confirmation')
+                : t('Free for everyone')
+              : t('Free for verified humans'));
+  const unlockCtaLabel = effectiveAccessMode === 'classic' ? t('Unlock listening') : t('Check access');
   const accessPrompt =
     showUnlockAction &&
     selectedTrack &&
@@ -287,7 +300,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           !catalog.audioSourcePending &&
           !catalog.playbackFailure && (
             <button type='button' className='choice-action' onClick={() => openTrack(selectedTrack)}>
-              Try again
+              {t('Try again')}
             </button>
           )
         ) : (
@@ -302,7 +315,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     !isRoomGuest &&
     !selectedTrackInactive &&
     selectedTrack &&
-    selectedTrackHasAccess &&
+    (selectedTrackHasAccess || ownRelease) &&
     !catalog.audioSource &&
     !catalog.trackSelectionPending &&
     !catalog.audioSourcePending &&
@@ -351,14 +364,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   useEffect(() => {
     const trackId = selectedTrack?.id ?? null;
     const previous = previousAccessRef.current;
-    if (trackId && previous && previous.trackId === trackId && previous.needed && !needsTrackAccess) {
+    if (trackId && !ownRelease && !isRoomGuest && previous && previous.trackId === trackId && previous.needed && !needsTrackAccess) {
       setRitualKey(Date.now());
       const timer = window.setTimeout(() => setRitualKey(0), 1400);
       previousAccessRef.current = { trackId, needed: needsTrackAccess };
       return () => window.clearTimeout(timer);
     }
     previousAccessRef.current = trackId ? { trackId, needed: needsTrackAccess } : null;
-  }, [selectedTrack?.id, needsTrackAccess]);
+  }, [isRoomGuest, ownRelease, selectedTrack?.id, needsTrackAccess]);
 
   const playerGrid = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -376,13 +389,15 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         labelledBy='room-qr-projector-title'
         onClose={() => setIsQrProjectorOpen(false)}
       >
-        <button className='room-qr-projector-close' type='button' onClick={() => setIsQrProjectorOpen(false)} aria-label='Close projected QR'>
+        <button className='room-qr-projector-close' type='button' onClick={() => setIsQrProjectorOpen(false)} aria-label={t('Close projected QR')}>
           <X size={20} />
         </button>
         <div className='room-qr-projector-content'>
-          <p className='modal-eyebrow'>Room {roomId}</p>
-          <h2 id='room-qr-projector-title'>Scan to join</h2>
-          <RoomQrCode value={sessionLink} label={`Large QR code for room ${roomId}`} asLink={false} />
+          <p className='modal-eyebrow'>
+            {t('Room')} {roomId}
+          </p>
+          <h2 id='room-qr-projector-title'>{t('Scan to join')}</h2>
+          <RoomQrCode value={sessionLink} label={t('Large QR code for room {room}', { room: roomId })} asLink={false} />
           <code>{sessionLink}</code>
         </div>
       </Dialog>
@@ -390,10 +405,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
   const story = !roomId && releaseDescription && (
     <div className='solo-story-preview'>
-      <p className='solo-release-note'>{pilotEnabled ? 'Demo audio · No real funds are used.' : releaseDescription}</p>
+      <p className='solo-release-note'>{pilotEnabled ? t('Demo audio · No real funds are used.') : releaseDescription}</p>
       {selectedTrack && (
         <button type='button' className='text-action' onClick={() => setDetailsId(selectedTrack.id)}>
-          Behind this track <Info size={16} />
+          {t('Behind this track')} <Info size={16} />
         </button>
       )}
     </div>
@@ -406,16 +421,16 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       data-access-required={showUnlockAction || undefined}
       data-room-preparing={(!roomId && sessionAction === 'creating') || undefined}
       data-room-panel={roomPanel}
-      aria-label={roomId ? 'Shared listening room' : 'Player'}
+      aria-label={roomId ? t('Shared listening room') : t('Player')}
     >
       {!roomId && (
         <header className='solo-player-header'>
-          <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label='Back to Music' title='Back to Music'>
+          <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label={t('Back to Music')} title={t('Back to Music')}>
             <ChevronDown size={24} />
           </button>
           <span className='solo-player-caption'>
             {showSoloPulse && !showUnlockAction && <SoundBars />}
-            {showUnlockAction ? 'Listening access' : 'Now playing'}
+            {showUnlockAction ? t('Listening access') : t('Now playing')}
           </span>
           <PlayerAccountButton />
         </header>
@@ -424,8 +439,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         <div className='room-preparation-note' role='status' aria-live='polite'>
           <Radio size={20} aria-hidden='true' />
           <div>
-            <strong>Making space to listen together</strong>
-            <span>{catalog.audioStartupStatus || (catalog.trackSelectionPending ? 'Preparing this track for your room…' : 'Opening your room…')}</span>
+            <strong>{t('Making space to listen together')}</strong>
+            <span>
+              {localizedPlayback(t, catalog.audioStartupStatus) ||
+                (catalog.trackSelectionPending ? t('Preparing this track for your room…') : t('Opening your room…'))}
+            </span>
           </div>
           <button
             className='text-action'
@@ -435,7 +453,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               catalog.cancelPlaybackPreparation();
             }}
           >
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       )}
@@ -447,12 +465,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             type='button'
             className='icon-action room-back'
             onClick={onNavigateToListen}
-            aria-label='Keep listening and browse'
-            title='Keep listening and browse'
+            aria-label={t('Keep listening and browse')}
+            title={t('Keep listening and browse')}
           >
             <ChevronDown className='room-back-compact' size={24} />
             <ArrowLeft className='room-back-wide' size={20} />
-            <span className='room-back-label'>Browse</span>
+            <span className='room-back-label'>{t('Browse')}</span>
           </button>
           {lagonEnabled ? (
             <button
@@ -460,7 +478,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               type='button'
               onClick={onShowPeople}
               aria-controls='room-panel-people'
-              title='See who is here'
+              title={t('See who is here')}
             >
               {session.socketStatus === 'online' && <AvatarStack {...presence} max={2} size={26} />}
               <span className='room-presence-copy'>
@@ -470,39 +488,44 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   </span>
                   <span className='room-presence-label'>
                     {session.socketStatus !== 'online' ? (
-                      'Reconnecting'
+                      t('Reconnecting')
                     ) : mode === 'host' ? (
                       hostedProfile.profile?.name ? (
                         <>
-                          <span className='sr-only'>Hosting · </span>
+                          <span className='sr-only'>{t('Hosting ·')} </span>
                           <bdi title={hostedProfile.profile.name}>{hostedProfile.profile.name}</bdi>
                         </>
                       ) : (
-                        'Hosting'
+                        t('Hosting')
                       )
                     ) : visibleHostName ? (
                       <>
-                        <span className='sr-only'>Together · </span>With {visibleHostName}
+                        <span className='sr-only'>{t('Together ·')} </span>
+                        {t('With')} {visibleHostName}
                       </>
                     ) : (
-                      'Together'
+                      t('Together')
                     )}
                   </span>
                 </span>
-                {session.socketStatus === 'online' && <span>{presenceCount} here</span>}
+                {session.socketStatus === 'online' && (
+                  <span>
+                    {presenceCount} {t('here')}
+                  </span>
+                )}
               </span>
-              <span className='sr-only'>Show people</span>
+              <span className='sr-only'>{t('Show people')}</span>
             </button>
           ) : (
             <div className='room-social-context'>
               <span className='room-live-chip' data-online={session.socketStatus === 'online'}>
                 <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />
-                {session.socketStatus === 'online' ? (mode === 'host' ? 'Hosting' : 'Together') : 'Reconnecting'}
+                {session.socketStatus === 'online' ? (mode === 'host' ? t('Hosting') : t('Together')) : t('Reconnecting')}
               </span>
-              <button className='room-header-meta' type='button' onClick={onShowPeople} title='See who is here'>
+              <button className='room-header-meta' type='button' onClick={onShowPeople} title={t('See who is here')}>
                 {session.socketStatus === 'online' && <AvatarStack {...presence} max={3} size={22} />}
-                {session.socketStatus === 'online' ? `${presenceCount} here · ` : ''}
-                {mode === 'host' ? 'you host' : visibleHostName ? `with ${visibleHostName}` : 'listening together'}
+                {session.socketStatus === 'online' ? t('{count} here', { count: presenceCount }) + ' · ' : ''}
+                {mode === 'host' ? t('you host') : visibleHostName ? t('with {name}', { name: visibleHostName }) : t('listening together')}
               </button>
             </div>
           )}
@@ -529,35 +552,36 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <button
             className='room-composer-done'
             type='button'
-            aria-label='Finish typing'
+            aria-label={t('Finish typing')}
             onPointerDown={event => event.preventDefault()}
             onClick={() => {
               if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
             }}
           >
-            Done
+            {t('Done')}
           </button>
           <span className='sr-only' data-testid='room-code'>
             {roomId}
           </span>
           {hostedRoomId && (
             <span id='room-update-status' role='status' className='sr-only'>
-              {hostedProfile.saved && 'Room updated. Visibility unchanged.'}
+              {hostedProfile.saved && t('Room updated. Visibility unchanged.')}
             </span>
           )}
           {hostedRoomId && (
             <button
               type='button'
               className='room-edit-trigger'
-              aria-label='Edit room'
+              aria-label={t('Edit room')}
               aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
               aria-haspopup='dialog'
-              title='Edit room name and description'
+              title={t('Edit room name and description')}
               onClick={() => editRoom(hostedRoomId)}
             >
               <RoomEditIcon size={17} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
               <span>
-                Edit<span className='room-edit-scope'> room</span>
+                {t('Edit')}
+                <span className='room-edit-scope'> {t('room')}</span>
               </span>
             </button>
           )}
@@ -565,18 +589,19 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             className='icon-action room-exit-trigger'
             type='button'
             onClick={onExitRoom}
-            aria-label={mode === 'host' ? 'Close room' : 'Leave'}
-            aria-description={mode === 'host' ? 'Close this room for everyone' : 'Leave this room on your own'}
-            title={mode === 'host' ? 'Close this room for everyone' : 'Leave this room'}
+            aria-label={mode === 'host' ? t('Close room') : t('Leave')}
+            aria-description={mode === 'host' ? t('Close this room for everyone') : t('Leave this room on your own')}
+            title={mode === 'host' ? t('Close this room for everyone') : t('Leave this room')}
           >
             <LogOut size={20} />
             <span className='room-exit-label'>
               {mode === 'host' ? (
                 <>
-                  Close<span className='room-exit-scope'> room</span>
+                  {t('Close')}
+                  <span className='room-exit-scope'> {t('room')}</span>
                 </>
               ) : (
-                'Leave'
+                t('Leave')
               )}
             </span>
           </button>
@@ -586,13 +611,13 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             data-invite={mode === 'host' || undefined}
             data-alone={hostIsAlone || undefined}
             onClick={() => setShareOpen(true)}
-            aria-label='Share room'
-            title='Share room'
+            aria-label={t('Share room')}
+            title={t('Share room')}
           >
             <Share2 size={20} />
             {mode === 'host' && (
               <span className='room-share-label' aria-hidden='true'>
-                Invite
+                {t('Invite')}
               </span>
             )}
           </button>
@@ -617,34 +642,34 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             data-testid={playbackFailure && !error ? 'playback-failure' : undefined}
           >
             <span>
-              {error ||
-                (playbackFailure ? `${playbackFailure.title}. ${playbackFailure.message}` : '') ||
-                (showHostOutputInterruption ? playbackStatusLabel(status, mode) : '') ||
-                (/reconnecting/i.test(sessionStatus) ? 'Reconnecting to the listening moment.' : '') ||
+              {(error && t.known(error)) ||
+                (playbackFailure ? `${t.known(playbackFailure.title)}. ${t.known(playbackFailure.message)}` : '') ||
+                (showHostOutputInterruption ? localizedPlayback(t, playbackStatusLabel(status, mode)) : '') ||
+                (/reconnecting/i.test(sessionStatus) ? t('Reconnecting to the listening moment.') : '') ||
                 (session.socketStatus !== 'online'
-                  ? 'Reconnecting to the room. Your draft stays here.'
+                  ? t('Reconnecting to the room. Your draft stays here.')
                   : productHostWebRtcUnavailable
-                    ? 'Continue in your browser to hear this room.'
+                    ? t('Continue in your browser to hear this room.')
                     : showManualAudioStart
-                      ? 'Tap to hear everyone’s listening moment.'
-                      : 'The host’s audio hasn’t arrived yet.')}
+                      ? t('Tap to hear everyone’s listening moment.')
+                      : t('The host’s audio hasn’t arrived yet.'))}
             </span>
             {productHostWebRtcUnavailable ? (
               <button type='button' onClick={() => void session.openRoomInBrowser()}>
-                Continue in browser
+                {t('Continue in browser')}
               </button>
             ) : playbackFailure && !error ? (
               <button type='button' onClick={onRetryPlayback}>
-                {playbackFailure.action}
+                {t.known(playbackFailure.action)}
               </button>
             ) : showHostOutputInterruption ? (
               <button type='button' onClick={() => playback.setPlaying(true)}>
-                Resume audio
+                {t('Resume audio')}
               </button>
             ) : (
               (showManualAudioStart || showAudioRetry) && (
                 <button type='button' onClick={() => (showManualAudioStart ? void playback.togglePlay() : onRetryRoomAudio())}>
-                  {showManualAudioStart ? 'Start audio' : 'Retry audio'}
+                  {showManualAudioStart ? t('Start audio') : t('Retry audio')}
                 </button>
               )
             )}
@@ -675,11 +700,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   data-room-playing={(lagonEnabled && roomId && isOnAir) || undefined}
                   className='remote-state'
                   role='status'
-                  aria-label='Playback status'
+                  aria-label={t('Playback status')}
                   data-active={transport.playing}
                   data-quiet={showSoloPulse || (!isBusy && !transport.playing && (status === 'idle' || status === 'ready'))}
                 >
-                  {audioStartupDetail === 'Checking your access…' ? (
+                  {audioStartupDetail === t('Checking your access…') ? (
                     <ShieldCheck size={16} aria-hidden='true' />
                   ) : isBusy ? (
                     <span className='remote-state-dots' aria-hidden='true'>
@@ -711,6 +736,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 light={roomId && lagonEnabled ? roomLight : undefined}
               />
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
+              {announcedArtist && (
+                <span className='on-stage-artist'>
+                  <ArtistPresenceBadge />
+                </span>
+              )}
               {(!lagonEnabled || roomId) && <SoundBars />}
               {ritualKey !== 0 && <span className='unlock-ritual' key={ritualKey} aria-hidden='true' />}
             </div>
@@ -721,7 +751,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <div className='track-copy'>
             {!roomId && (
               <span className='solo-kicker'>
-                {showSoloPulse ? <SoundBars /> : <AudioLines size={17} aria-hidden='true' />} {pilotEnabled ? 'Listening rehearsal' : 'Solo listening'}
+                {showSoloPulse ? <SoundBars /> : <AudioLines size={17} aria-hidden='true' />} {pilotEnabled ? t('Listening rehearsal') : t('Solo listening')}
               </span>
             )}
             <div className='player-track-heading'>
@@ -730,8 +760,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 <button
                   className='room-release-details-trigger'
                   type='button'
-                  aria-label='About this release'
-                  title='About this release'
+                  aria-label={t('Track info')}
+                  title={t('Track info')}
                   onClick={() => {
                     // Auto-joined invitations can retain the Rooms history entry.
                     // Closing the sheet must return to the visible room player.
@@ -750,10 +780,16 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   className='player-artist-link'
                   type='button'
                   onClick={() => onOpenArtist(streamArtist, roomId ? roomDetailsId : selectedTrack?.id)}
-                  title={`View ${streamArtist}`}
+                  title={t('View {name}', { name: streamArtist })}
                 >
                   {streamArtist}
                 </button>
+              )}
+              {ownRelease && (
+                <span className='player-artist-credit'>
+                  <Music2 size={15} aria-hidden='true' />
+                  {t('Your track')}
+                </span>
               )}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
               {trackInfo && contribution.state !== 'ready' && (
@@ -762,14 +798,14 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   data-kind='tip'
                   type='button'
                   disabled
-                  aria-label='Tip this track unavailable'
+                  aria-label={t('Tip this track unavailable')}
                   aria-describedby='tip-status'
                   title={tipStatus}
                 >
                   <Coins size={18} aria-hidden='true' />
-                  <span className='contribution-action-label'>Tip this track</span>
+                  <span className='contribution-action-label'>{t('Tip this track')}</span>
                   <span className='contribution-action-short' aria-hidden='true'>
-                    Tip
+                    {t('Tip')}
                   </span>
                 </button>
               )}
@@ -779,10 +815,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 {tipStatus}
               </p>
             )}
-            <span className='track-room-label'>{mode === 'host' ? 'Now playing' : visibleHostName ? `With ${visibleHostName}` : 'Listening together'}</span>
+            <span className='track-room-label'>
+              {mode === 'host' ? t('Now playing') : visibleHostName ? t('With {name}', { name: visibleHostName }) : t('Listening together')}
+            </span>
 
             {accessPrompt}
-            {!roomId && !showUnlockAction && (
+            {!roomId && !ownRelease && !showUnlockAction && (
               <div className='access-badges' data-needs-access={needsTrackAccess}>
                 {(selectedTrackInactive || needsTrackAccess) && (
                   <span
@@ -805,7 +843,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             {roomId && mode === 'listener' && !remoteReady && (
               <p className='room-sync-note'>
                 <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />
-                {roomListenerSyncLabel(remoteReady, sessionStatus)}
+                {t.known(roomListenerSyncLabel(remoteReady, sessionStatus))}
               </p>
             )}
           </div>
@@ -841,7 +879,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             className='room-composer-play'
             disabled={!startSelected && !playback.canUseTransport}
             onClick={startSelected ?? (() => void playback.togglePlay())}
-            aria-label={isRoomGuest ? (transport.playing ? 'Pause for me' : 'Resume room audio') : transport.playing ? 'Pause' : 'Play'}
+            aria-label={isRoomGuest ? (transport.playing ? t('Pause for me') : t('Resume room audio')) : transport.playing ? t('Pause') : t('Play')}
           >
             {transport.playing ? <Pause size={22} /> : <Play size={22} />}
           </button>
@@ -855,7 +893,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           onOpenDetails={!roomId && selectedTrack ? () => setDetailsId(selectedTrack.id) : undefined}
         />
         {roomId && !lagonEnabled && <RoomReactions key={roomId} selfId={ownSocketId} />}
-        {roomId && !showUnlockAction && (
+        {roomId && !ownRelease && !showUnlockAction && (
           <div className='access-badges' data-needs-access={needsTrackAccess}>
             <span className='access-chip' data-tone={needsTrackAccess ? 'locked' : 'ready'} data-testid={needsTrackAccess ? 'locked-player-state' : undefined}>
               {accessStatusLabel}
@@ -872,12 +910,15 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       {!roomId && canHostSelectedTrack && sessionAction === 'idle' && (
         <div className='solo-room-invite'>
           <div>
-            <strong>Make this track a shared room.</strong>
-            <p>Invite someone into what you’re hearing. All they need is the link.</p>
+            <strong>{t('Make this track a shared room.')}</strong>
+            <p>{t('Invite someone into what you’re hearing. All they need is the link.')}</p>
           </div>
           <button className='primary-action compact-action' type='button' onClick={onShowCreateModal}>
             <Radio size={16} />
-            <span>Open a room{lagonEnabled && <span aria-hidden='true'> with this track</span>}</span>
+            <span>
+              {t('Open a room')}
+              {lagonEnabled && <span aria-hidden='true'> {t('with this track')}</span>}
+            </span>
           </button>
         </div>
       )}
@@ -886,11 +927,11 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
       {!roomId && playbackFailure && (
         <div className='solo-session-feedback playback-failure' role='alert' data-testid='playback-failure' data-kind={playbackFailure.kind}>
-          <strong>{playbackFailure.title}</strong>
-          <p>{playbackFailure.message}</p>
+          <strong>{t.known(playbackFailure.title)}</strong>
+          <p>{t.known(playbackFailure.message)}</p>
           <button className='primary-action' type='button' onClick={onRetryPlayback}>
             <RefreshCw size={16} />
-            {playbackFailure.action}
+            {t.known(playbackFailure.action)}
           </button>
           <AudioFailureDiagnostics />
         </div>
@@ -899,27 +940,27 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       {!roomId && error && !passiveSignalFailure && (
         <div className='solo-session-feedback'>
           <p className='error-box' data-testid='session-error'>
-            {error}
+            {error && t.known(error)}
           </p>
           {productHostWebRtcUnavailable ? (
             <button className='primary-action' type='button' onClick={() => void session.openRoomInBrowser()}>
               <ExternalLink size={16} />
-              Open Dotify in browser
+              {t('Open Dotify in browser')}
             </button>
           ) : (
             <button className='secondary-action' type='button' onClick={soloRoomRecoveryIsJoin ? onShowJoinModal : onShowCreateModal}>
-              {soloRoomRecoveryIsJoin ? 'Try another room' : 'Try opening a room again'}
+              {soloRoomRecoveryIsJoin ? t('Try another room') : t('Try opening a room again')}
             </button>
           )}
         </div>
       )}
 
       <div className='player-lower-grid'>
-        <div className='doc-panel session-panel' id='room-panel-people' role='group' aria-label='People and room controls'>
+        <div className='doc-panel session-panel' id='room-panel-people' role='group' aria-label={t('People and room controls')}>
           <PanelTitle
             icon={Radio}
-            title={roomId ? 'In the room' : 'Listening room'}
-            meta={roomId ? (session.socketStatus === 'online' ? `${presenceCount} here` : 'Reconnecting') : 'offline'}
+            title={roomId ? t('In the room') : t('Listening room')}
+            meta={roomId ? (session.socketStatus === 'online' ? t('{count} here', { count: presenceCount }) : t('Reconnecting')) : t('offline')}
           />
           {roomId && mode === 'host' && (
             <>
@@ -933,12 +974,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 >
                   <RoomEditIcon size={19} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
                   <span>
-                    <small>Room name and description</small>
-                    <strong dir='auto'>{hostedProfile.profile?.name || 'Edit invitation'}</strong>
+                    <small>{t('Room name and description')}</small>
+                    <strong dir='auto'>{hostedProfile.profile?.name || t('Edit invitation')}</strong>
                   </span>
                   <ChevronRight size={19} aria-hidden='true' />
                 </button>
-                <NearbyControls key={roomId} nearby={session.nearbyHost} previewHost={session.previewHost} />
+                <NearbyControls key={roomId} nearby={session.nearbyHost} />
               </div>
               <HostContributions key={roomId} />
               <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
@@ -949,14 +990,16 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           {!roomId && (
             <button className='secondary-action' type='button' onClick={onShowJoinModal} disabled={sessionAction !== 'idle'}>
               <Headphones size={16} />
-              Join a room
+              {t('Join a room')}
             </button>
           )}
 
           {/* State 2: hosting a room */}
           {roomId && mode === 'host' && (
             <>
-              {sessionLink && hostIsAlone && <p className='room-track-search-hint'>Invite someone using the button above. They can join without an account.</p>}
+              {sessionLink && hostIsAlone && (
+                <p className='room-track-search-hint'>{t('Invite someone using the button above. They can join without an account.')}</p>
+              )}
 
               <div className='listener-list'>
                 <div className='list-row'>
@@ -964,10 +1007,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     <Avatar name={visibleHostName ?? ''} size={34} host />
                     <div>
                       <strong>
-                        {visibleHostName ?? 'This listening room'}
-                        <span className='room-person-tag'>host</span>
+                        {visibleHostName ?? t('This listening room')}
+                        <span className='room-person-tag'>{t('host')}</span>
                       </strong>
-                      <span>sharing the music</span>
+                      <span>{t('sharing the music')}</span>
                     </div>
                   </div>
                   {transport.playing ? (
@@ -987,7 +1030,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                         <Avatar name={listener.displayName} size={34} />
                         <div>
                           <strong>{listener.displayName}</strong>
-                          <span>{listener.status === 'connected' ? 'In the room' : 'Connecting...'}</span>
+                          <span>{listener.status === 'connected' ? t('In the room') : t('Connecting...')}</span>
                         </div>
                       </div>
                       {listener.status === 'connected' ? (
@@ -1004,8 +1047,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 ) : (
                   <div className='list-row muted-row'>
                     <div>
-                      <strong>No listeners yet</strong>
-                      <span>Share the link to fill the room</span>
+                      <strong>{t('No listeners yet')}</strong>
+                      <span>{t('Share the link to fill the room')}</span>
                     </div>
                     <i data-status='waiting' />
                   </div>
@@ -1013,8 +1056,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 {disconnectedListeners.length > 0 && (
                   <div className='list-row muted-row'>
                     <div>
-                      <strong>{disconnectedListeners.length === 1 ? 'A listener left' : 'Some listeners left'}</strong>
-                      <span>The room count only includes people still connected.</span>
+                      <strong>{disconnectedListeners.length === 1 ? t('A listener left') : t('Some listeners left')}</strong>
+                      <span>{t('The room count only includes people still connected.')}</span>
                     </div>
                     <i data-status='waiting' />
                   </div>
@@ -1031,10 +1074,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   <Avatar name={visibleHostName ?? ''} size={34} host />
                   <div>
                     <strong>
-                      {visibleHostName ?? 'This listening room'}
-                      <span className='room-person-tag'>host</span>
+                      {visibleHostName ?? t('This listening room')}
+                      <span className='room-person-tag'>{t('host')}</span>
                     </strong>
-                    <span data-testid='room-listener-sync'>{roomListenerSyncLabel(remoteReady, sessionStatus)}</span>
+                    <span data-testid='room-listener-sync'>{t.known(roomListenerSyncLabel(remoteReady, sessionStatus))}</span>
                   </div>
                 </div>
                 {remoteReady ? (
@@ -1059,9 +1102,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                           <div>
                             <strong>
                               {listener.displayName}
-                              {isSelf && <span className='room-person-tag'>you</span>}
+                              {isSelf && <span className='room-person-tag'>{t('you')}</span>}
                             </strong>
-                            <span>{listener.status === 'connected' ? 'In the room' : 'Connecting...'}</span>
+                            <span>{listener.status === 'connected' ? t('In the room') : t('Connecting...')}</span>
                           </div>
                         </div>
                         {listener.status === 'connected' ? (
@@ -1087,7 +1130,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 }}
               >
                 <label className='create-room-label' htmlFor='room-display-name'>
-                  Your name or nickname
+                  {t('Your name or nickname')}
                 </label>
                 <div className='room-name-row'>
                   <input
@@ -1098,7 +1141,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                     maxLength={32}
                     autoComplete='nickname'
                   />
-                  <button className='secondary-action icon-action' type='submit' disabled={!isChosenDisplayName(displayName)} aria-label='Update my nickname'>
+                  <button
+                    className='secondary-action icon-action'
+                    type='submit'
+                    disabled={!isChosenDisplayName(displayName)}
+                    aria-label={t('Update my nickname')}
+                  >
                     <Check size={16} />
                   </button>
                 </div>
@@ -1108,7 +1156,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
           {error && roomId && (
             <p className='error-box' data-testid='session-error'>
-              {error}
+              {error && t.known(error)}
             </p>
           )}
         </div>
@@ -1130,31 +1178,43 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         <div className='doc-panel player-context-panel'>
           <PanelTitle
             icon={Library}
-            title='Current track'
-            meta={isRoomGuest ? (remoteReady ? 'Room stream' : 'Waiting for host') : needsTrackAccess ? 'Access needed to play' : 'Ready to play'}
+            title={t('Current track')}
+            meta={
+              isRoomGuest
+                ? remoteReady
+                  ? t('Room stream')
+                  : t('Waiting for host')
+                : ownRelease
+                  ? t('Your track')
+                  : needsTrackAccess
+                    ? t('Access needed to play')
+                    : t('Ready to play')
+            }
           />
           <div className='stack-list'>
-            <EndpointRow label='Artist' value={streamArtist} />
+            <EndpointRow label={t('Artist')} value={streamArtist} />
             <EndpointRow
-              label='Listen'
+              label={t('Listen')}
               value={
                 isRoomGuest
-                  ? 'Streamed by the host'
+                  ? t('Streamed by the host')
                   : selectedTrackInactive
-                    ? 'Inactive release'
-                    : effectiveAccessMode === 'classic'
-                      ? needsTrackAccess
-                        ? priceKnown
-                          ? `${effectivePaymentAmount} to unlock`
-                          : effectivePaymentAmount
-                        : 'Access verified'
-                      : 'Open in this room'
+                    ? t('Inactive track')
+                    : ownRelease
+                      ? t('Your track')
+                      : effectiveAccessMode === 'classic'
+                        ? needsTrackAccess
+                          ? priceKnown
+                            ? t('{amount} to unlock', { amount: effectivePaymentAmount })
+                            : effectivePaymentAmount
+                          : t('Access verified')
+                        : t('Open in this room')
               }
             />
-            <EndpointRow label='Status' value={trackInfo?.hash || selectedTrack?.metadataRef ? 'In the catalog' : 'Being prepared'} />
+            <EndpointRow label={t('Status')} value={trackInfo?.hash || selectedTrack?.metadataRef ? t('In the catalog') : t('Being prepared')} />
           </div>
           <button className='secondary-action' type='button' onClick={onNavigateToListen}>
-            Browse music
+            {t('Browse music')}
           </button>
         </div>
       </div>
@@ -1163,6 +1223,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       {!accessGateOpen && detailsTrack && !roomId && (
         <ReleaseDetailsDialog
           track={detailsTrack}
+          ownRelease={catalog.artistReleaseIds.has(detailsTrack.id)}
           termsKnown={terms[detailsTrack.id]?.status === 'known'}
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setDetailsId(null)}
@@ -1172,6 +1233,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       {!accessGateOpen && roomDetailsOpen && roomDetailsTrack && roomId && (
         <ReleaseDetailsDialog
           track={roomDetailsTrack}
+          ownRelease={Boolean(roomDetailsId && catalog.artistReleaseIds.has(roomDetailsId))}
           termsKnown={Boolean(roomDetailsId && terms[roomDetailsId]?.status === 'known')}
           roomContext
           nativePaymentSymbol={nativePaymentAsset.symbol}

@@ -614,3 +614,50 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     }
   }
 }
+
+/* The credit belongs to this device. The seal requires an announced visit. */
+.player-artist-credit,
+.dock-own-release {
+  color: var(--lagon-mint, #78efe1);
+  font-weight: 650;
+}
+.player-artist-credit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .3rem;
+  white-space: nowrap;
+  font-size: .8125rem;
+}
+.on-stage-artist {
+  position: absolute;
+  z-index: 3;
+  bottom: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  pointer-events: none;
+  background: rgb(14 11 26 / .94);
+  border-radius: 999px;
+  border: 1px solid rgb(255 154 202 / .54);
+  padding: .4rem .7rem;
+  box-shadow: 0 4px 18px #0005, 0 0 28px #ff419833;
+  white-space: nowrap;
+}
+@media (max-width: 768px) {
+  .player-room-mode .player-artist-credit { grid-column: 1 / -1; justify-self: start; }
+  .on-stage-artist {
+    left: auto;
+    right: .2rem;
+    bottom: .2rem;
+    padding: .25rem;
+    transform: none;
+  }
+  .on-stage-artist .room-artist-presence > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

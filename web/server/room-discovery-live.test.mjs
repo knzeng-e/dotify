@@ -176,8 +176,11 @@ test('held background room renews only with live host activity, then reconnects 
 test('public artist seal requires a connected announced artist for the current release', () => {
   const track = { runtimeAddress: '0xABC', hash: '0xDEF' };
   const member = { socketId: 'artist', artist: { runtime: '0xabc', hash: '0xdef' } };
-  const room = { track, listeners: new Map([['artist', {}]]), lifeMembers: new Map([['token', member]]) };
+  const room = { hostId: 'host', track, listeners: new Map([['artist', {}]]), lifeMembers: new Map([['token', member]]) };
   assert.equal(announcedArtistPresent(room), true);
+  room.hostId = null;
+  assert.equal(announcedArtistPresent(room), false);
+  room.hostId = 'host';
   room.track = { ...track, hash: '0x123' };
   assert.equal(announcedArtistPresent(room), false);
   room.track = track;

@@ -11,8 +11,15 @@ The additive `room:typing`, `room:activity`, `room:pin` and `room:artist-clear`
 events, optional chat replies/mentions, and artist-aware join handshake are
 specified in [Room life and artist visits](../explanation/room-life-and-artist-visits.md).
 `room:artist-clear` takes no payload and removes only the calling participant's
-artist badge/continuity metadata after an account change. Public discovery never
-contains this private social state. The typed client boundary is
+artist badge and continuity metadata after an account change.
+
+The server sends `room:artist-presence` to the admitted room, with
+`{ roomId, artist: { name, title, runtime, hash } | null }`. It reflects an
+announced, verified visitor for the host’s current track. Clients discard a
+mismatched room or track and clear the indicator on disconnection. Public
+discovery can carry the presence flag and the verified public release credit.
+It never receives the visit credential, socket id or chat history. Older clients
+ignore the event. The typed client boundary is
 `web/src/features/rooms/roomRealtimePort.ts`.
 
 ### Optional Private Realtime Membership
@@ -701,12 +708,13 @@ Connected polling backpressure must preserve the initial search, publication and
 unsupported schemas, cell arrays and unsupported radii are rejected. Publication and v2 search accept exactly `{ schemaVersion: 2, cell: "n2:<band>:<sector>", radiusKm }`
 with an integer radius from 5 through 42, or exactly `{ schemaVersion: 2, worldwide: true }`.
 Search additionally accepts these exact shapes with `schemaVersion: 3` or `4`. V3 returns a coarse distance band; v4 also returns exact listener counts and public artwork. Publication still accepts v2 only.
-Versions 5 and 6 add a `watchId`. The reply carries a monotonically increasing
+Version 5 adds a `watchId`. The reply carries a monotonically increasing
 `sequence`. Scoped `nearby:updated` pushes carry `{watchId, reply}`. A client
 can end a watch early with `nearby:unwatch` and `{watchId}`. V5 adds
 `roomName`, `introduction`, `artistPresent` and `connection` to each v4 result.
-V6 also requires `previewId`, a UUID or null. The candidate tries v6 first
-and negotiates earlier versions only on `INVALID_AREA`.
+The client requests v5 first and negotiates earlier versions only on
+`INVALID_AREA`. The experimental v6 media offer has been retired. Search
+rejects v6 and the client rejects results with an unexpected `previewId`.
 The worldwide mode has no cell/radius and matches worldwide publications only.
 Publishing either mode replaces the previous lease. Neither mode enters legacy
 global room snapshots.
@@ -717,7 +725,7 @@ The cell is computed on-device; precise fixes never enter Socket.IO.
 | `nearby:publish` | Current room-host socket only; `{ok:true, expiresInMs}`. Server sets 90-second lease; derives metadata from its room. |
 | `nearby:off`, `{}` | Removes current host's lease; `{ok:true}`. Never rate limited. |
 | `nearby:search` | No wallet or room membership. Returns the requested version, expiry, results and watch sequence where applicable. At most 20 matches, respecting both radii for Nearby. |
-| `nearby:hold`, `{}` | Current host only. Hold the last active area without publishing new coordinates. Withdraw any live audio preview. |
+| `nearby:hold`, `{}` | Current host only. Hold the last active area without publishing new coordinates. |
 | `room:profile:get`, `{}` and `room:profile`, `{name, introduction}` | Current host only. Read or save room text independently of discovery settings. On success, return the authoritative profile. |
 | `nearby:report`, `{discoveryId, reason}` | Reason is `unwanted`, `misleading` or `offensive`; `{ok:true}` counts an aggregate safety signal. Not a durable moderation case. |
 
@@ -743,26 +751,12 @@ trigger repeated reauthorization; server verification remains authoritative.
 
 ## Live preview signaling
 
-The candidate uses the existing connection. These events are independent of
-`room:playback-mode`. See [consent and privacy](../design/dotify-nearby-discovery-privacy.md#live-audio-previews).
-
-| Event | Accepted path |
-| --- | --- |
-| `preview:publish` | The host sends `{roomId, trackHash}` for a visible room and its current song. The server issues a new `previewId`. A null hash revokes the offer. |
-| `preview:start` | A visitor outside a room requests `{roomId, previewId}`. An eligible watch and free capacity yield `{ok:true, id}`. Refusal returns `UNAVAILABLE` or `BUSY`. |
-| `preview:request` | The server supplies `{id, previewId}` to the host. This pair ID identifies one connection. |
-| `preview:signal` | Only this pair exchanges `{id, description}` or `{id, candidate}`. One audio-only send-only offer, one receive-only answer, at most 32 ICE candidates per peer. |
-| `preview:playing` | The host signals `{id}` after connection. The first valid notice starts the playing deadline. |
-| `preview:end` | Either peer can close with `{id}`. The server also closes on loss of eligibility and notifies both peers. |
-
-Setup has eight seconds. Both clients independently stop after at most twelve
-seconds of connected playback. The server also prunes expired pairs. One
-visitor socket can hold one pair. A room serves up to two previews within its
-existing listener capacity. A joining listener takes priority. The service
-limits starts to six and new offers to thirty per minute per socket, with
-ten times those budgets per shared network. Revocation is always available.
-See [shared constants](../../web/shared/room-preview.mjs) and the
-[pair broker](../../web/server/room-previews.mjs).
+The [privacy change](../design/dotify-nearby-discovery-privacy.md#live-audio-previews)
+removes the discovery media channel. The server has no handlers for
+`preview:publish`, `preview:start`, `preview:signal`, `preview:playing`
+or `preview:end`. Such events receive no acknowledgement, trigger no
+host notification and allocate no peer, TURN capability or listener entry. The
+`room:playback-mode` label is independent and remains wire compatible.
 
 ## Artist live room activity — 2026-10-17
 

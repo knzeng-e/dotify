@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../i18n/studioViews';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, Trash2 } from 'lucide-react';
 import { getAbiItem, isAddress, parseAbi, toFunctionSelector, zeroAddress } from 'viem';
@@ -18,6 +19,7 @@ const selector = toFunctionSelector(getAbiItem({ abi: musicMetadataAbi, name: 'm
 const loupe = parseAbi(['function facetAddress(bytes4) view returns (address)']);
 
 export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track: CatalogTrack; onClose: () => void }) {
+  const t = useStudioCopy();
   // Keep the opening reference as the edit's expected version. A background
   // catalog refresh must not rebase a partially edited draft onto newer data.
   const [track] = useState(initialTrack);
@@ -28,7 +30,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
   const [story, setStory] = useState(track.description);
   const [manifest, setManifest] = useState<DotifyTrackManifest | null>(null);
   const [metadata, setMetadata] = useState<ReleaseEditorialMetadata | null>(null);
-  const [status, setStatus] = useState('Checking release editing…');
+  const [status, setStatus] = useState('Checking editing permissions…');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const current = useRef({ account: wallet.connectedWallet?.evmAddress, track: track.id });
@@ -42,21 +44,21 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
     void (async () => {
       try {
         if (!runtime || !wallet.connectedWallet || track.artistAddress?.toLowerCase() !== wallet.connectedWallet.evmAddress.toLowerCase())
-          throw new Error('Connect the original artist account to edit this release.');
+          throw new Error('Connect the original artist account to edit this track.');
         const client = getPublicClient(wallet.ethRpcUrl);
         const facet = await client.readContract({ address: runtime, abi: loupe, functionName: 'facetAddress', args: [selector] });
         if (!isAddress(facet) || facet.toLowerCase() === zeroAddress)
           throw new Error('This artist space needs the metadata editing upgrade before you can save corrections.');
         const original = await fetchTrackManifest(track.metadataRef, { signal: abort.signal });
         if (original.track.contentHash.toLowerCase() !== track.hash.toLowerCase())
-          throw new Error('The release record does not match this track. Refresh before editing.');
+          throw new Error('The catalog entry does not match this track. Refresh before editing.');
         if (abort.signal.aborted) return;
         setManifest(original);
         setMetadata(original.editorial);
         setReady(true);
         setStatus('Audio, listening access and revenue splits stay attached to the same work.');
       } catch (error) {
-        if (!abort.signal.aborted) setStatus(error instanceof Error ? error.message : 'Release editing is unavailable.');
+        if (!abort.signal.aborted) setStatus(error instanceof Error ? error.message : 'Track editing is unavailable.');
       }
     })();
     return () => abort.abort();
@@ -71,7 +73,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       const client = getPublicClient(wallet.ethRpcUrl);
       const record = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
       if (record.artist.toLowerCase() !== account.toLowerCase() || record.metadataRef !== track.metadataRef)
-        throw new Error('The artist account or release record changed. Reopen the editor.');
+        throw new Error('The artist account or catalog entry changed. Reopen the editor.');
       if (!title.trim() || title.trim().length > 200 || story.length > 2000)
         throw new Error('Use a title up to 200 characters and a story up to 2000 characters.');
       const next: DotifyTrackManifest = {
@@ -80,7 +82,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
         track: { ...manifest.track, title: title.trim(), description: story.trim() },
         editorial: normalizeReleaseMetadata(metadata)
       };
-      setStatus('Saving the corrected release details…');
+      setStatus('Saving the corrected track details…');
       const signer = wallet.connectedWallet?.keyRequestSigner;
       const identity = signer
         ? { signer, chainId: wallet.expectedChainId }
@@ -99,7 +101,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
             ? { productId: product.productId, evmAddress: account, publicKey: signer && 'productPublicKey' in signer ? signer.productPublicKey : undefined }
             : undefined
       });
-      if (!writer.updateMetadata) throw new Error('This account cannot edit release metadata.');
+      if (!writer.updateMetadata) throw new Error('This account cannot edit track metadata.');
       setStatus('Approve these corrections in your account.');
       const hash = await writer.updateMetadata(runtime, track.hash, next.track.title, next.track.description, `ipfs://${cid}`, record.metadataRef);
       submitted = true;
@@ -107,12 +109,12 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       await writer.waitForTransaction(hash);
       const saved = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
       if (saved.metadataRef !== `ipfs://${cid}` || saved.title !== next.track.title || saved.description !== next.track.description)
-        throw new Error('The approved correction is not visible from the read network yet. Refresh this release before trying again.');
+        throw new Error('The approved correction is not visible from the read network yet. Refresh this track before trying again.');
       await catalog.refreshCatalogFromRegistry(track.hash, { fresh: true });
       onClose();
       setTransactionFeedback({
         tone: 'success',
-        title: 'Release details updated',
+        title: 'Track details updated',
         message: 'Your corrections are confirmed. The catalog will show them as its index catches up.',
         txHash: hash,
         proofKind: writer.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction'
@@ -135,12 +137,12 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       size='wide'
     >
       <div className='modal-header'>
-        <h2 id='edit-release-title'>Edit release details</h2>
-        <button type='button' className='modal-close' aria-label='Close release editor' disabled={busy} onClick={onClose}>
+        <h2 id='edit-release-title'>{t('Edit track details')}</h2>
+        <button type='button' className='modal-close' aria-label={t('Close track editor')} disabled={busy} onClick={onClose}>
           <X size={18} />
         </button>
       </div>
-      <p role='status'>{status}</p>
+      <p role='status'>{t.known(status)}</p>
       <form
         onSubmit={event => {
           event.preventDefault();
@@ -149,17 +151,17 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       >
         <fieldset disabled={!ready || busy}>
           <label>
-            Title
+            {t('Track title')}
             <input className='field' value={title} maxLength={200} required onChange={event => setTitle(event.target.value)} />
           </label>
           <label>
-            The story behind this track
+            {t('The story behind this track')}
             <textarea className='field' value={story} maxLength={2000} onChange={event => setStory(event.target.value)} />
           </label>
           {metadata && (
             <>
               <label>
-                Release type
+                {t('Release format')}
                 <select
                   className='field'
                   value={metadata.releaseKind}
@@ -167,7 +169,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 >
                   {RELEASE_KIND_OPTIONS.map(option => (
                     <option key={option.value} value={option.value}>
-                      {option.label}
+                      {t.known(option.label)}
                     </option>
                   ))}
                 </select>
@@ -176,14 +178,14 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 <label key={key}>
                   {
                     {
-                      projectTitle: 'Album / project',
-                      version: 'Version',
-                      releaseDate: 'Original release date (YYYY or YYYY-MM-DD)',
-                      label: 'Label',
-                      productionLocation: 'Recorded / produced in',
+                      projectTitle: t('Album / project'),
+                      version: t('Version'),
+                      releaseDate: t('Original release date (YYYY or YYYY-MM-DD)'),
+                      label: t('Label'),
+                      productionLocation: t('Recorded / produced in'),
                       isrc: 'ISRC',
-                      copyrightNotice: 'Copyright notice',
-                      masterNotice: 'Master recording notice'
+                      copyrightNotice: t('Copyright notice'),
+                      masterNotice: t('Master recording notice')
                     }[key]
                   }
                   <input
@@ -195,7 +197,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 </label>
               ))}
               <label>
-                Genres (comma separated)
+                {t('Genres (comma separated)')}
                 <input
                   className='field'
                   value={metadata.genres.join(', ')}
@@ -204,7 +206,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 />
               </label>
               <label>
-                Languages (comma separated)
+                {t('Languages (comma separated)')}
                 <input
                   className='field'
                   value={metadata.languages.join(', ')}
@@ -213,23 +215,23 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                 />
               </label>
               <label className='release-explicit-toggle'>
-                <input type='checkbox' checked={metadata.explicitContent} onChange={event => patch({ explicitContent: event.target.checked })} /> Explicit
-                content
+                <input type='checkbox' checked={metadata.explicitContent} onChange={event => patch({ explicitContent: event.target.checked })} />{' '}
+                {t('Explicit content')}
               </label>
               <div className='release-edit-credits'>
-                <h3>Credits</h3>
+                <h3>{t('Credits')}</h3>
                 {metadata.credits.map((credit, index) => (
                   <div key={index}>
                     <input
                       className='field'
-                      aria-label={`Credit ${index + 1} name`}
+                      aria-label={t('Credit {index} name', { index: index + 1 })}
                       value={credit.name}
                       maxLength={200}
                       onChange={event => patch({ credits: metadata.credits.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)) })}
                     />
                     <select
                       className='field'
-                      aria-label={`Credit ${index + 1} role`}
+                      aria-label={t('Credit {index} role', { index: index + 1 })}
                       value={credit.role}
                       onChange={event =>
                         patch({ credits: metadata.credits.map((item, i) => (i === index ? { ...item, role: event.target.value as typeof item.role } : item)) })
@@ -237,14 +239,14 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                     >
                       {RELEASE_CREDIT_ROLE_OPTIONS.map(role => (
                         <option key={role.value} value={role.value}>
-                          {role.label}
+                          {t.known(role.label)}
                         </option>
                       ))}
                     </select>
                     <button
                       type='button'
                       className='secondary-action compact-action'
-                      aria-label={`Remove credit ${index + 1}`}
+                      aria-label={t('Remove credit {index}', { index: index + 1 })}
                       onClick={() => patch({ credits: metadata.credits.filter((_, i) => i !== index) })}
                     >
                       <Trash2 size={16} />
@@ -257,7 +259,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
                   disabled={metadata.credits.length >= 20}
                   onClick={() => patch({ credits: [...metadata.credits, { name: '', role: 'performer' }] })}
                 >
-                  <Plus size={16} /> Add credit
+                  <Plus size={16} /> {t('Add credit')}
                 </button>
               </div>
             </>
@@ -265,7 +267,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
         </fieldset>
         <button className='primary-action' type='submit' disabled={!ready || busy}>
           <Save size={16} />
-          {busy ? 'Saving…' : 'Save corrections'}
+          {busy ? t('Saving…') : t('Save corrections')}
         </button>
       </form>
     </Dialog>

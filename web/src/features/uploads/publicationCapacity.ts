@@ -14,8 +14,8 @@ export class PublicationCapacityError extends Error {
         ? 'Bulletin storage needs a refill'
         : capacity.kind === 'release-slots'
           ? capacity.scope === 'artist'
-            ? 'Your artist release allowance is full'
-            : 'New release slots are full'
+            ? 'Your artist account has reached its track limit'
+            : 'No space for new tracks'
           : 'The upload limit has been reached'
     );
     this.name = 'PublicationCapacityError';
@@ -63,12 +63,12 @@ export function publicationCapacityFeedback(
         message: 'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.'
       };
     const artistAllowance = capacity.scope === 'artist';
-    const requestLabel = artistAllowance ? 'Artist release allowance request' : 'Release slot request';
+    const requestLabel = artistAllowance ? 'Artist track limit request' : 'Request for another track';
     return {
       title: error.message,
       message: artistAllowance
-        ? 'Ask the Dotify operator to review the release allowance for your artist account. Keep this draft to retry after capacity is granted.'
-        : 'Ask the Dotify operator to open a release slot for your artist space, then retry with this draft.',
+        ? 'Ask the Dotify operator to review the track limit for your artist account. Keep this draft to retry after capacity is granted.'
+        : 'Ask the Dotify operator to make room for another track in your artist space, then retry with this draft.',
       technicalFacts: [
         { label: 'Artist space', value: release.runtimeAddress ?? 'Unavailable', code: true },
         { label: 'Audio fingerprint', value: release.contentHash, code: true }
@@ -77,7 +77,7 @@ export function publicationCapacityFeedback(
         {
           label: requestLabel,
           value: 'Artist space and audio fingerprint',
-          copyLabel: artistAllowance ? 'Copy artist release allowance request' : 'Copy release slot request',
+          copyLabel: artistAllowance ? 'Copy track limit request' : 'Copy request for another track',
           copyValue: [
             artistAllowance ? 'Dotify artist release allowance request' : 'Dotify release slot request',
             `Artist space: ${release.runtimeAddress ?? 'Unavailable'}`,
@@ -108,7 +108,7 @@ export function publicationCapacityFeedback(
       capacity.kind === 'bulletin-authorization'
         ? 'The publishing account needs a valid Bulletin storage authorization. Share the refill details with the account operator, then retry.'
         : capacity.retainedOnly
-          ? 'These amounts restore the storage reserved for earlier releases. Share the details with the publishing account operator, then check what your release needs.'
+          ? 'These amounts restore the storage reserved for earlier tracks. Share the details with the publishing account operator, then check what your track needs.'
           : 'Share these minimum amounts with the publishing account operator to refill Bulletin storage. You can retry with the same draft after the refill.',
     technicalFacts: [{ label: 'Bulletin network genesis', value: capacity.genesis, code: true }],
     facts: [

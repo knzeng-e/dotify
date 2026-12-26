@@ -71,3 +71,54 @@
 .about-dotify-support .about-dotify-note:last-child {
   margin-bottom: 0;
 }
+
+.you-settings {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+  margin-inline-start: auto;
+}
+.you-settings .settings-trigger { min-height: 44px; min-width: 44px; }
+.listening-settings .modal-header { margin-bottom: 1rem; }
+.listening-settings fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
+.listening-settings legend {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: 0;
+  font-weight: 700;
+}
+.listening-settings legend svg { color: var(--action); }
+.listening-settings p {
+  color: var(--ink-soft);
+  font-size: var(--text-sm);
+  margin: .35rem 0 1.25rem;
+}
+.language-choice {
+  display: flex;
+  align-items: center;
+  position: relative;
+  gap: .75rem;
+  min-height: 3.5rem;
+  padding: .625rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  cursor: pointer;
+  color: var(--ink);
+  font-size: 1rem;
+}
+.language-choice + .language-choice { margin-top: .5rem; }
+.language-choice:has(:checked) {
+  color: var(--action);
+  background: color-mix(in srgb, var(--action) 8%, transparent);
+  border-color: color-mix(in srgb, var(--action) 55%, transparent);
+  font-weight: 700;
+}
+.language-choice input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--action); }
+.language-choice svg { margin-left: auto; }
+.language-choice:has(:focus-visible) { outline: 2px solid var(--action); outline-offset: 3px; }
+@media (max-width: 640px) {
+  .you-settings .settings-trigger span, .you-settings .about-dotify-trigger span { display: none; }
+  .you-settings .settings-trigger, .you-settings .about-dotify-trigger { padding: 0; width: 44px; height: 44px; }
+  .you-hero-heading .you-settings svg { width: 20px; height: 20px; }
+}

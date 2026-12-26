@@ -147,8 +147,8 @@ describe('release publication disclosure helpers', () => {
       href: `${blockscoutBaseUrl}/address/0x${'22'.repeat(20)}`
     });
     expect(facts).toContainEqual({
-      label: 'Release storage',
-      value: 'Encrypted audio, cover art and release details are stored separately. Your artist space records their references.'
+      label: 'Track storage',
+      value: 'Encrypted audio, cover art and track details are stored separately. Your artist space records their references.'
     });
     expect(facts.map(fact => fact.label)).not.toContain('Public archive');
     expect(facts).toContainEqual({
@@ -258,10 +258,10 @@ describe('release publication disclosure helpers', () => {
       submittedTxHash: `0x${'cd'.repeat(32)}`
     });
 
-    expect(draftFailure).toContain('No release was published');
+    expect(draftFailure).toContain('No track was published');
     expect(draftFailure).toContain('draft are still here');
     expect(catalogFailure).toContain('publication approval was confirmed');
-    expect(catalogFailure).toContain('will not call the release published');
+    expect(catalogFailure).toContain('will not call the track published');
     expect(catalogFailure).toContain('catalog');
     expect(submittedFailure).toContain('confirmation did not finish');
     expect(submittedFailure).toContain('check your account activity');

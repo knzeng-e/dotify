@@ -14,6 +14,24 @@ const terms = (track: Partial<CatalogTrack>, granted: boolean, current = true, g
   listeningTerms({ ...record, ...track }, { [record.id]: granted }, 'PAS', current, guest);
 
 describe('listening terms across Music and the artist profile', () => {
+  it('offers the artist a direct listening action before playback authorization and keeps guests on the live stream', () => {
+    for (const accessMode of ['classic', 'human-free', 'free', 'subscription'] as const) {
+      const track = { ...record, accessMode };
+      const denied = { [record.id]: false };
+      expect(listeningTerms(track, denied, 'PAS', true, false, false, true)).toEqual({
+        status: 'known',
+        canPlay: true,
+        ownRelease: true,
+        short: 'Your track',
+        description: 'Your track'
+      });
+      expect(listeningTerms(track, denied, 'PAS', true, true, false, true)).toMatchObject({ canPlay: false, short: 'Your track' });
+      expect(denied[record.id]).toBe(false);
+    }
+    expect(listeningTerms(record, {}, '', false, false, false, true)).toMatchObject({ canPlay: true, short: 'Your track', status: 'retry' });
+    expect(listeningTerms({ ...record, active: false }, {}, 'PAS', true, false, false, true)).toMatchObject({ canPlay: false, status: 'unavailable' });
+  });
+
   it('offers a check for a recorded Classic payment without promising access or asking to pay again', () => {
     for (const guest of [false, true]) {
       expect(listeningTerms(record, { [record.id]: false }, 'PAS', true, guest, true)).toMatchObject({

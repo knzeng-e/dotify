@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import { io } from 'socket.io-client';
 import { startSignalingServer } from './signaling.mjs';
@@ -21,8 +22,8 @@ const deps = {
 const ack = (socket, event, payload) =>
   new Promise((resolve, reject) => socket.timeout(3000).emit(event, payload, (error, result) => (error ? reject(error) : resolve(result))));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function setup(t) {
-  const server = startSignalingServer({ port: 0, host: '127.0.0.1', contributions: config, logger: () => {} }, { contributions: deps });
+async function setup(t, contributions = deps) {
+  const server = startSignalingServer({ port: 0, host: '127.0.0.1', contributions: config, logger: () => {} }, { contributions });
   const port = await server.listen();
   const clients = [];
   t.after(async () => {
@@ -83,6 +84,45 @@ test('typing is admitted, attributed, room-only, expires and never carries draft
   assert.deepEqual(events.at(-1), []);
 });
 
+test('only an announced visit uses the verified name for typing, reactions and chat, and clearing stops the indicator', async t => {
+  const { host, roomId, connect } = await setup(t);
+  const guest = await connect();
+  const read = async (event, send) => {
+    const next = once(host, event, { signal: globalThis.AbortSignal.timeout(3000) });
+    send();
+    return (await next)[0];
+  };
+  const typing = () => read('room:typing', () => guest.emit('room:typing', { active: true, name: 'Spoof', draft: 'secret' }));
+  const reaction = () => read('room:reaction', () => guest.emit('room:reaction', { emoji: '✨', senderName: 'Spoof' }));
+  const message = () => read('room:chat', () => guest.emit('room:chat', { text: 'Hi', artist: { name: 'Spoof' } }));
+  const join = { roomId, displayName: 'Alias', artistToken: 'valid' };
+  const joined = await ack(guest, 'room:join', { ...join, announceArtist: true });
+  assert.equal(joined.ok, true);
+  assert.equal(joined.listeners.find(item => item.id === guest.id)?.displayName, 'Canonical artist');
+  const [entry] = await typing();
+  assert.equal(entry.name, 'Canonical artist');
+  assert.equal(entry.id, guest.id);
+  assert.deepEqual(Object.keys(entry).sort(), ['expiresAt', 'id', 'name']);
+  assert.equal((await reaction()).senderName, 'Canonical artist');
+  const original = await message();
+  assert.equal(original.senderName, original.artist.name);
+  assert.equal((await typing())[0].name, 'Canonical artist');
+  const withdrawn = once(host, 'room:listeners', { signal: globalThis.AbortSignal.timeout(3000) });
+  assert.deepEqual(await read('room:typing', () => guest.emit('room:artist-clear')), []);
+  assert.equal((await withdrawn)[0].listeners.find(item => item.id === guest.id)?.displayName, 'Alias');
+  assert.equal((await typing())[0].name, 'Alias');
+  assert.equal((await reaction()).senderName, 'Alias');
+  const after = await message();
+  assert.equal(after.senderName, 'Alias');
+  assert.equal(after.artist, undefined);
+  const reply = await read('room:chat', () => host.emit('room:chat', { text: 'Thanks', replyTo: original.id }));
+  assert.equal(reply.replyTo.senderName, 'Canonical artist');
+  guest.emit('room:leave');
+  assert.equal((await ack(guest, 'room:join', join)).ok, true);
+  assert.equal((await typing())[0].name, 'Alias');
+  assert.equal((await reaction()).senderName, 'Alias');
+});
+
 test('replies, mentions and pins use server history and host authority', async t => {
   const { host, roomId, connect, server } = await setup(t);
   const guest = await connect();
@@ -119,9 +159,20 @@ test('artist visits require a valid session and canonical release, and discreet 
   guest.emit('room:artist-clear');
   await ack(guest, 'room:chat', { text: 'Changed account' });
   assert.equal(server.rooms.get(roomId).chat.at(-1).artist, undefined);
+  const visitEnd = server.rooms.get(roomId).activity.at(-1);
+  assert.equal(visitEnd.kind, 'artist-left');
+  assert.equal(visitEnd.text, 'The visit with Canonical artist has ended.');
+  guest.emit('room:artist-clear');
+  const other = await connect();
+  await ack(other, 'room:join', { roomId, displayName: 'Lola' });
+  const departure = once(other, 'room:activity', { signal: globalThis.AbortSignal.timeout(3000) });
   guest.emit('room:leave');
+  const [later] = await departure;
+  assert.equal(later.kind, 'left');
+  assert.equal(later.text, 'Alias left.');
+  assert.equal(later.artist, undefined);
   await ack(host, 'room:chat', { text: 'Goodbye' });
-  assert.equal(server.rooms.get(roomId).activity.at(-1).kind, 'artist-left');
+  assert.equal(server.rooms.get(roomId).activity.filter(event => event.kind === 'artist-left').length, 1);
   await ack(guest, 'room:join', { roomId, displayName: 'Quiet', artistToken: 'valid' });
   await ack(guest, 'room:chat', { text: 'Ordinary guest' });
   assert.equal(server.rooms.get(roomId).chat.at(-1).artist, undefined);
@@ -143,6 +194,31 @@ test('a short reconnect preserves artist continuity without duplicate welcomes',
   assert.deepEqual(
     server.rooms.get(roomId).activity.map(event => event.kind),
     ['artist-joined']
+  );
+});
+
+test('delayed arrival keeps the original time across a quick reconnect and a brief visit stays quiet', t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const room = {};
+  const life = createRoomLife({ rooms: new Map([['room', room]]), io: { to: () => ({ emit: () => {} }) } });
+  t.after(() => life.close());
+  const session = id => ({ id, data: { roomId: 'room' } });
+  const first = session('first');
+  const brief = session('brief');
+  const arrival = Date.now();
+  const token = life.joined('room', first, 'Ada');
+  life.joined('room', brief, 'Sam');
+  t.mock.timers.tick(200);
+  life.leaving(brief);
+  life.leaving(first, true);
+  t.mock.timers.tick(100);
+  life.joined('room', session('resumed'), 'Ada', undefined, token);
+  t.mock.timers.tick(1199);
+  assert.deepEqual(life.snapshot(room).activity, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(
+    life.snapshot(room).activity.map(({ text, ts }) => ({ text, ts })),
+    [{ text: 'Ada joined.', ts: arrival }]
   );
 });
 
@@ -250,11 +326,77 @@ test('discovery exposes announced current artists and host invitation text, neve
     });
   const arrival = next();
   assert.equal((await ack(artist, 'room:join', { roomId, displayName: 'Artist', announceArtist: true, artistToken: 'valid' })).ok, true);
-  assert.equal((await arrival).results[0].artistPresent, true);
+  const during = (await arrival).results[0];
+  assert.equal(during.artistPresent, true);
+  assert.equal(during.artist, 'Canonical artist');
+  assert.equal(during.title, 'Canonical title');
+  assert.equal(during.roomName, 'Escale');
   const clear = next();
   artist.emit('room:artist-clear');
   assert.equal((await clear).results[0].artistPresent, false);
   const off = next();
   await ack(host, 'nearby:off', {});
   assert.deepEqual((await off).results, []);
+});
+
+test('a change of account during verification cancels the announcement before membership or resumption', async t => {
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const { server, roomId, host, connect } = await setup(t, {
+    ...deps,
+    async fetch(...args) {
+      started.resolve();
+      await finish.promise;
+      return deps.fetch(...args);
+    }
+  });
+  const guest = await connect();
+  const presence = [];
+  host.on('room:artist-presence', event => presence.push(event.artist));
+  const join = ack(guest, 'room:join', { roomId, displayName: 'Previous alias', announceArtist: true, artistToken: 'valid' });
+  await started.promise;
+  guest.emit('room:artist-clear');
+  await ack(guest, 'room:pin', { id: null });
+  finish.resolve();
+  const response = await join;
+  assert.equal(response.ok, false);
+  assert.match(response.error, /account changed/);
+  assert.equal(response.listenerResumeToken, undefined);
+  assert.equal(server.rooms.get(roomId).listeners.size, 0);
+  const fresh = await ack(guest, 'room:join', { roomId, displayName: 'New listener' });
+  assert.equal(fresh.artistAnnounced, false);
+  guest.emit('room:typing', { active: true });
+  await ack(guest, 'room:chat', { text: 'Ordinary message' });
+  assert.equal(server.rooms.get(roomId).chat.at(-1).artist, undefined);
+  assert.equal(presence.some(Boolean), false);
+});
+
+test('the player sees a live artist only in their room, on this exact release and until withdrawal', { timeout: 10000 }, async t => {
+  const { host, roomId, connect } = await setup(t);
+  const guest = await connect();
+  const outsider = await connect();
+  const leaks = [];
+  outsider.on('room:artist-presence', event => leaks.push(event));
+  const artist = { name: 'Canonical artist', title: 'Canonical title', runtime: address, hash };
+  const read = async (send, expected, receiver = host) => {
+    const next = once(receiver, 'room:artist-presence', { signal: globalThis.AbortSignal.timeout(2000) });
+    await send();
+    const [event] = await next;
+    assert.deepEqual(event, { roomId, artist: expected });
+  };
+  const join = { roomId, displayName: 'Alias', artistToken: 'valid' };
+  await read(() => ack(guest, 'room:join', { ...join, announceArtist: true }), artist);
+  const listener = await connect();
+  await read(() => ack(listener, 'room:join', { roomId, displayName: 'Visitor' }), artist, listener);
+  await read(() => host.emit('room:track', { ...track, hash: '0x' + 'aa'.repeat(32) }), null, listener);
+  await read(() => host.emit('room:track', { ...track, runtimeAddress: other }), null, listener);
+  await read(() => host.emit('room:track', track), artist, listener);
+  await read(() => guest.emit('room:artist-clear'), null, listener);
+  await read(() => guest.disconnect(), null, listener);
+  const quiet = await connect();
+  await read(() => ack(quiet, 'room:join', join), null, listener);
+  const returning = await connect();
+  await read(() => ack(returning, 'room:join', { ...join, announceArtist: true }), artist, listener);
+  await read(() => returning.disconnect(), null, listener);
+  assert.deepEqual(leaks, []);
 });

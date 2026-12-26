@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { formatEther, type Hash } from 'viem';
 import { getTransactionProofUrl } from '../../shared/utils/explorer';
@@ -9,6 +10,7 @@ import { registeredRecording } from '../../features/agreements/registeredRecordi
 import type { SupportAgreement } from '../../features/agreements/supportAgreement';
 
 export function AgreementSettlement({ agreement, history, symbol }: { agreement: SupportAgreement; history: ContributionHistoryState; symbol: string }) {
+  const t = useStudioCopy();
   const wallet = useWalletContext();
   const writer = useContributionWriter();
   const [plan, setPlan] = useState<Awaited<ReturnType<typeof inspectNativeAllocation>>>();
@@ -58,42 +60,46 @@ export function AgreementSettlement({ agreement, history, symbol }: { agreement:
   const index = artist ? 0 : 1;
   const party = artist || wallet.connectedWallet?.evmAddress.toLowerCase() === agreement.terms.collaborator.toLowerCase();
   return (
-    <section className='worksheet-preview' aria-label='Native settlement'>
-      <h3>Payment rule</h3>
+    <section className='worksheet-preview' aria-label={t('Native settlement')}>
+      <h3>{t('Payment rule')}</h3>
       <p>
         {plan?.status === 'active'
-          ? 'This revision is active at a finalized block.'
-          : 'Check the signed shares against the artist runtime. Activation applies to future track tips, including Room tips.'}
+          ? t('This revision is active at a finalized block.')
+          : t('Check the signed shares against the artist runtime. Activation applies to future track tips, including Room tips.')}
       </p>
       <button type='button' className='secondary-action' disabled={busy} onClick={() => void check(false)}>
-        Check active rule
+        {t('Check active rule')}
       </button>
       {artist && plan?.status === 'ready' && !submitted && (
         <>
-          <p>Activation publishes the agreement reference and payment destinations on the network. The signed file stays with the parties.</p>
+          <p>{t('Activation publishes the agreement reference and payment destinations on the network. The signed file stays with the parties.')}</p>
           <button type='button' className='primary-action' disabled={busy} onClick={() => void check(true)}>
-            Activate signed split
+            {t('Activate signed split')}
           </button>
         </>
       )}
       {submitted && (
         <p>
-          Submitted transaction <code>{submitted}</code>
+          {t('Submitted transaction')} <code>{submitted}</code>
         </p>
       )}
-      <p role='status'>{busy ? 'Checking the runtime…' : status}</p>
+      <p role='status'>{busy ? t('Checking the runtime…') : t.known(status)}</p>
       {party && (
         <>
-          <h3>Your settlements</h3>
-          {history.error && <p role='status'>History refresh is delayed. Showing the last available receipts.</p>}
-          {!rows.length && <p>{history.known ? 'No receipts for this revision in the available history.' : 'Receipt history is unavailable.'}</p>}
+          <h3>{t('Your settlements')}</h3>
+          {history.error && <p role='status'>{t('History refresh is delayed. Showing the last available receipts.')}</p>}
+          {!rows.length && <p>{history.known ? t('No receipts for this revision in the available history.') : t('Receipt history is unavailable.')}</p>}
           {rows.map(({ row, result }) => (
             <p key={row.id}>
               {result.status === 'mismatch'
-                ? 'Receipt needs review. Its amounts differ from the signed split.'
-                : `${formatEther(result.received[index])} ${symbol} received · ${formatEther(result.totals[index] - result.received[index])} ${symbol} claimable`}{' '}
+                ? t('Receipt needs review. Its amounts differ from the signed split.')
+                : t('{paid} {symbol} received · {amount} {symbol} claimable', {
+                    paid: t.decimal(formatEther(result.received[index])),
+                    symbol,
+                    amount: t.decimal(formatEther(result.totals[index] - result.received[index]))
+                  })}{' '}
               <a className='verify-link' href={getTransactionProofUrl(row.transactionHash, row.proofKind)} target='_blank' rel='noreferrer'>
-                View receipt
+                {t('View receipt')}
               </a>
             </p>
           ))}

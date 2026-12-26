@@ -1,3 +1,4 @@
+import { trackCountLabel } from '../i18n/trackCount';
 import { MyArtists } from '../features/artist-month/MyArtists';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { useNavigation } from '../app/providers/NavigationProvider';
@@ -5,6 +6,8 @@ import { ListeningProfile } from '../components/ListeningProfile';
 import { lagonEnabled } from '../app/lagon';
 import { ArrowRight, Mic2, Music2, Sparkles, Wallet } from 'lucide-react';
 
+import { LanguageSettings } from '../components/LanguageSettings';
+import { useAppCopy } from '../i18n/app';
 import { AboutDotify } from '../components/AboutDotify';
 import { ProductionReadinessPanel, type ProductionReadinessPanelProps } from '../components/ProductionReadinessPanel';
 import type { WalletState } from '../hooks/useWallet';
@@ -36,6 +39,7 @@ export function YouView({
   onOpenArtistStudio,
   onShowWalletModal
 }: YouViewProps) {
+  const t = useAppCopy();
   const { openArtistProfile } = useNavigation();
   const wallet = walletState.status === 'connected' ? walletState.wallet : null;
   const isConnected = wallet !== null;
@@ -47,9 +51,12 @@ export function YouView({
       <header className='you-hero'>
         <div className='you-hero-heading'>
           <h2 id='you-view-title'>
-            Your <em>music.</em>
+            {t('Your')} <em>{t('music.')}</em>
           </h2>
-          <AboutDotify />
+          <div className='you-settings'>
+            <AboutDotify />
+            <LanguageSettings />
+          </div>
         </div>
         {lagonEnabled && onFavorites && <ListeningProfile key={identityAddress} onFavorites={onFavorites} />}
       </header>
@@ -57,43 +64,48 @@ export function YouView({
       {pilotEnabled && <MyArtists open={openArtistProfile} />}
       <div className='you-layout'>
         {!isConnected ? (
-          <section className='you-panel you-invitation' aria-label='Your collection'>
+          <section className='you-panel you-invitation' aria-label={t('Your collection')}>
             <Music2 size={28} aria-hidden='true' />
-            <h3>Your collection</h3>
-            <p>Connect to see the music you have unlocked and the artists you support.</p>
+            <h3>{t('Your collection')}</h3>
+            <p>{t('Connect to see the music you have unlocked and the artists you support.')}</p>
             <button className='primary-action' type='button' onClick={onShowWalletModal}>
-              Connect your account
+              {t('Connect your account')}
             </button>
           </section>
         ) : (
           <AccountCollection onInspect={onInspectTrack} />
         )}
 
-        <aside className='you-side' aria-label='Your artist and confirmation spaces'>
+        <aside className='you-side' aria-label={t('Your artist and confirmation spaces')}>
           <button
             className={'you-panel ' + (isArtist ? 'artist-studio-card' : 'artist-setup-card')}
             type='button'
             onClick={onOpenArtistStudio}
-            aria-label={isArtist ? `Open ${artistName} Studio` : 'Set up your artist studio'}
+            aria-label={isArtist ? t('Open {name} Studio', { name: artistName }) : t('Set up your artist studio')}
           >
             <span className='you-panel-head'>
               <span className='you-panel-icon lime'>{isArtist ? <Mic2 size={18} /> : <Sparkles size={18} />}</span>
               <span className='you-destination'>
-                <strong>{isArtist ? artistName : 'Artist studio'}</strong>
-                <span>{isArtist ? `Open Studio · ${artistReleaseCount} release${artistReleaseCount === 1 ? '' : 's'}` : 'Share your first release'}</span>
+                <strong>{isArtist ? artistName : t('Artist studio')}</strong>
+                <span>{isArtist ? t('Open Studio · {tracks}', { tracks: trackCountLabel(t, artistReleaseCount) }) : t('Publish a track')}</span>
               </span>
               <ArrowRight className='you-card-arrow' size={18} />
             </span>
           </button>
           {isConnected && (
-            <button className='you-panel wallet-pass-panel' type='button' onClick={onShowWalletModal} aria-label={`Manage wallet · ${wallet.label}`}>
+            <button
+              className='you-panel wallet-pass-panel'
+              type='button'
+              onClick={onShowWalletModal}
+              aria-label={t('Manage wallet · {name}', { name: wallet.label })}
+            >
               <span className='you-panel-head'>
                 <span className='you-panel-icon'>
                   <Wallet size={18} />
                 </span>
                 <span className='you-destination'>
                   <strong>{wallet.label}</strong>
-                  <span>Manage wallet · {wallet.method === 'product-host' ? 'Polkadot app' : 'Browser wallet'}</span>
+                  <span>{t('Manage wallet')}</span>
                 </span>
                 <ArrowRight className='you-card-arrow' size={18} />
               </span>

@@ -1,3 +1,4 @@
+import { currentLanguage } from '../../i18n/language';
 import { pilotEnabled } from '../../features/artist-month/mode';
 import { parseExactEvmAmount } from '../../features/runtime/nativePrice';
 import { formatEther } from 'viem';
@@ -38,13 +39,14 @@ export function formatBlockTimestampMs(timestamp: bigint | undefined) {
 }
 
 // Short wall-clock (HH:MM) for room social timestamps (chat, request queue).
-export function formatClockTime(ts: number) {
-  return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export function formatClockTime(ts: number, locale?: string) {
+  return new Date(ts).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
 }
 
 export function formatPaymentDate(timestampMs: number | null) {
-  if (timestampMs === null) return 'Date unavailable';
-  return new Intl.DateTimeFormat(undefined, {
+  const french = currentLanguage() === 'fr';
+  if (timestampMs === null) return french ? 'Date indisponible' : 'Date unavailable';
+  return new Intl.DateTimeFormat(french ? 'fr-FR' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -119,7 +121,7 @@ export function accessModeLabelFromState(mode: AccessMode) {
 }
 
 export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'native token') {
-  if (track.active === false) return 'Inactive release';
+  if (track.active === false) return 'Inactive track';
   if (pilotEnabled && track.accessMode === 'classic') return 'Single purchase';
   if (track.accessMode === 'subscription') return 'Artist subscription';
   if (track.accessMode === 'free') return 'Free for everyone';

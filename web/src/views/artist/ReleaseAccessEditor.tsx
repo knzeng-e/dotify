@@ -1,3 +1,4 @@
+import { useStudioCopy } from '../../i18n/studioViews';
 import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { listeningPriceDraft } from '../../features/artist-studio/releaseForm';
@@ -15,6 +16,7 @@ type Props = {
 // A changed release or confirmed policy starts a new draft before any action
 // can run. Switching modes within that draft preserves an unsaved price.
 export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Props) {
+  const t = useStudioCopy();
   const [mode, setMode] = useState(track.accessMode);
   const [price, setPrice] = useState(track.priceDot);
   const [level, setLevel] = useState(track.personhoodLevel ?? 'DIM1');
@@ -27,7 +29,7 @@ export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Pro
   return (
     <form
       className='release-access-editor'
-      aria-label={`Listening access for ${track.title}`}
+      aria-label={t('Listening access for {title}', { title: track.title })}
       onSubmit={event => {
         event.preventDefault();
         if (canSave) onSave(track, mode, price.trim() || '0', level);
@@ -45,10 +47,10 @@ export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Pro
         onLevel={setLevel}
       />
       <div className='release-save-row'>
-        <span>Previous buyers keep their access when you change these settings.</span>
+        <span>{t('Previous buyers keep their access when you change these settings.')}</span>
         <button className='primary-action compact-action' type='submit' disabled={!canSave}>
           <Save size={15} />
-          {saving ? 'Saving…' : 'Save access'}
+          {saving ? t('Saving…') : t('Save access')}
         </button>
       </div>
     </form>

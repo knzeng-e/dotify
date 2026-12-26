@@ -4,6 +4,7 @@
 // shareable link is shown as pending until the server assigns a room code (no
 // fabricated URL); the room header then exposes the real Copy link.
 
+import { useConversationCopy } from '../i18n/conversation';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { RoomProfileFields, type RoomProfile } from './RoomProfileFields';
@@ -68,6 +69,7 @@ type CreateRoomModalProps = {
 };
 
 export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDisplayName, onClose, onOpenRoom, onTrackIntent }: CreateRoomModalProps) {
+  const t = useConversationCopy();
   const { connectedWallet } = useWalletContext();
   const { openWalletModal } = useUiFeedback();
   const [picked, setPicked] = useState<CatalogTrack | undefined>(initialTrack ?? tracks[0]);
@@ -82,20 +84,20 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
   }, [onTrackIntent, picked]);
 
   return (
-    <ListeningSheet initialFocus='dialog' className='create-room-modal' labelledBy='create-room-title' onClose={onClose} handleLabel='Collapse room setup'>
+    <ListeningSheet initialFocus='dialog' className='create-room-modal' labelledBy='create-room-title' onClose={onClose} handleLabel={t('Collapse room setup')}>
       {close => (
         <>
           <div className='modal-header'>
             <div className='modal-icon' data-tone='success'>
               <SvgBroadcast size={20} />
             </div>
-            <button className='modal-close' type='button' onClick={close} aria-label='Close'>
+            <button className='modal-close' type='button' onClick={close} aria-label={t('Close')}>
               <X size={18} />
             </button>
           </div>
           <div className='modal-copy'>
-            <h2 id='create-room-title'>Open a room</h2>
-            <p>Pick a track, share the link, listen together. Guests join without an account.</p>
+            <h2 id='create-room-title'>{t('Open a room')}</h2>
+            <p>{t('Pick a track, share the link, listen together. Guests join without an account.')}</p>
           </div>
 
           {picked && (
@@ -106,7 +108,7 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
                 <span>{picked.artist}</span>
                 <span className='create-room-link'>
                   <SvgLink size={13} />
-                  Your link appears when the room opens
+                  {t('Your link appears when the room opens')}
                 </span>
               </div>
             </div>
@@ -115,12 +117,12 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
           {tracks.length > 1 && (
             <div className='create-room-track-choice'>
               <button type='button' className='text-action' aria-expanded={chooseTrack} onClick={() => setChooseTrack(value => !value)}>
-                {chooseTrack ? 'Keep this track' : 'Choose another track'}
+                {chooseTrack ? t('Keep this track') : t('Choose another track')}
               </button>
               <div hidden={!chooseTrack}>
                 <div className='create-room-label-group'>
-                  <p className='create-room-label'>Choose a track</p>
-                  <span className='create-room-label-hint'>Your room opens with this track.</span>
+                  <p className='create-room-label'>{t('Choose a track')}</p>
+                  <span className='create-room-label-hint'>{t('Your room opens with this track.')}</span>
                 </div>
                 <div className='create-room-picker'>
                   {tracks.map(track => (
@@ -134,7 +136,7 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
                         onTrackIntent(track);
                         setPicked(track);
                       }}
-                      aria-label={`Select ${track.title}`}
+                      aria-label={t('Select {title}', { title: track.title })}
                       aria-pressed={picked?.id === track.id}
                     >
                       <CoverImage src={track.imageRef} alt='' fallbackLabel={track.title} />
@@ -149,14 +151,14 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
           )}
 
           <label className='create-room-label' htmlFor='create-room-name'>
-            Your name or nickname
+            {t('Your name or nickname')}
           </label>
           <input
             id='create-room-name'
             className='field'
             value={hasChosenName ? displayName : ''}
             onChange={event => onSetDisplayName(event.target.value)}
-            placeholder='e.g. Alex'
+            placeholder={t('e.g. Alex')}
             maxLength={32}
             autoComplete='nickname'
           />
@@ -167,10 +169,11 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
           <div className='create-room-actions'>
             {!connectedWallet && (
               <div className='room-host-tip-warning' role='status'>
-                <strong>You will not receive a host share without connecting.</strong>
+                <strong>{t('You will not receive a host share without connecting.')}</strong>
                 <p>
-                  When an artist shares tips with hosts, your share goes to the artist’s recipients until your account is connected. You can still open the
-                  room.
+                  {t(
+                    'When an artist shares tips with hosts, your share goes to the artist’s recipients until your account is connected. You can still open the room.'
+                  )}
                 </p>
                 <button
                   type='button'
@@ -180,7 +183,7 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
                     openWalletModal('support');
                   }}
                 >
-                  Connect my account
+                  {t('Connect my account')}
                 </button>
               </div>
             )}
@@ -191,10 +194,10 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
               onClick={() => picked && onOpenRoom(picked, visibility, profile)}
             >
               <SvgBroadcast size={16} />
-              Open the room
+              {t('Open the room')}
             </button>
             <button className='create-room-cancel' type='button' onClick={close}>
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </>

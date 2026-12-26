@@ -95,7 +95,7 @@ for (const width of [390, 1440]) {
     test('artist and personal screens lead with useful content', async ({ page }, testInfo) => {
       await page.goto('/?e2eRoom=public&e2eCatalog=wide');
       await page.locator('.catalogue-card .artist-text-button').first().click();
-      await expect(page.getByRole('heading', { name: 'Releases', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Tracks', exact: true })).toBeVisible();
       await expect(page.getByLabel('Verified artist')).toHaveCount(0);
       await expect(page.getByText('Why it matters', { exact: true })).toHaveCount(0);
       await expect(page.locator('.artist-release-card .catalogue-access-cue')).toHaveCount(0);
@@ -205,7 +205,7 @@ test('clear interface restores individual playback after leaving a room', async 
     await expect(guest.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ })).toHaveCount(0);
     await expect(cover.first()).toBeVisible();
     await guest.getByRole('button', { name: /^View listening options for E2E Public Room Track by Dotify Room Host,/ }).click();
-    await expect(guest.getByRole('dialog')).toContainText('Release details');
+    await expect(guest.getByRole('dialog')).toContainText('Track details');
     // Deliver the sheet's history cleanup while the next player capture is
     // pending. The browser's order varies with the runner's rendering load.
     const dismissal = await guest.evaluateHandle(() => {
@@ -307,13 +307,13 @@ test('clear interface lets guests inspect releases without changing their listen
     await protectedAction.click();
     await expect(dialog).toBeVisible();
     expect(await guest.locator('audio.native-player-source').first().getAttribute('src')).toBe(originalSource);
-    await dialog.getByRole('button', { name: 'Leave and open release', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Leave and open track', exact: true }).click();
     const exit = guest.getByRole('dialog', { name: 'Leave this room?', exact: true });
     await exit.getByRole('button', { name: 'Stay in room', exact: true }).click();
     await expect(guest.getByRole('button', { name: /^Return to room/ })).toBeVisible();
     expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(keyRequests);
     await protectedAction.click();
-    await dialog.getByRole('button', { name: 'Leave and open release', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Leave and open track', exact: true }).click();
     await exit.getByRole('button', { name: 'Leave room', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(guest.getByTestId('room-code')).toHaveCount(0);

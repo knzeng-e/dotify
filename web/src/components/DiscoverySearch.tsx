@@ -1,3 +1,6 @@
+import { localizedPresence, useDiscoveryCopy } from '../i18n/discovery';
+import { localizedListeningTerms, useCatalogCopy } from '../i18n/catalog';
+import { useAppCopy } from '../i18n/app';
 import { useEffect, useState } from 'react';
 import { Headphones, Music2, UserRound, X } from 'lucide-react';
 import { normalizeCatalogText, searchCatalog } from '../features/catalog/searchCatalog';
@@ -42,6 +45,9 @@ export function DiscoverySearch({
   onArtist: (name: string, trackId?: string) => void;
   onClose: () => void;
 }) {
+  const t = useAppCopy();
+  const catalogCopy = useCatalogCopy();
+  const discovery = useDiscoveryCopy();
   const [query, setQuery] = useState('');
   const term = normalizeCatalogText(query);
   const hits = searchCatalog(tracks, query);
@@ -51,18 +57,18 @@ export function DiscoverySearch({
   const live = rooms.filter(room => normalizeCatalogText([room.name, room.host, room.title, room.artist].join(' ')).includes(term));
   return (
     <Dialog historyDismiss labelledBy='discovery-search-title' onClose={onClose} className='discovery-search'>
-      <h2 id='discovery-search-title'>Search</h2>
-      <MusicSearchField label='Find a room, track or artist' clearLabel='Clear search' value={query} onChange={setQuery} />
-      <button className='library-close' type='button' onClick={onClose} aria-label='Close search'>
+      <h2 id='discovery-search-title'>{t('Search')}</h2>
+      <MusicSearchField label={t('Find a room, track or artist')} clearLabel={t('Clear search')} value={query} onChange={setQuery} />
+      <button className='library-close' type='button' onClick={onClose} aria-label={t('Close search')}>
         <X size={20} />
       </button>
       {!term ? (
-        <p>Search live rooms, music and artists.</p>
+        <p>{t('Search live rooms, music and artists.')}</p>
       ) : (
         <>
           {live.length > 0 && (
             <section>
-              <h3>Live rooms</h3>
+              <h3>{t('Live rooms')}</h3>
               {live.map(room => (
                 <button
                   className='library-result'
@@ -78,7 +84,7 @@ export function DiscoverySearch({
                   <span>
                     {room.name}
                     <small>
-                      {room.host} · {room.unavailable || room.presenceLabel}
+                      {room.host} · {room.unavailable ? discovery.known(room.unavailable) : localizedPresence(discovery, room.presenceLabel)}
                     </small>
                   </span>
                 </button>
@@ -87,7 +93,7 @@ export function DiscoverySearch({
           )}
           {artists.length > 0 && (
             <section>
-              <h3>Artists</h3>
+              <h3>{t('Artists')}</h3>
               {artists.map(({ artist, id, artistAddress }) => (
                 <button
                   className='library-result'
@@ -111,13 +117,17 @@ export function DiscoverySearch({
           )}
           {hits.length > 0 && (
             <section>
-              <h3>Tracks</h3>
+              <h3>{t('Tracks')}</h3>
               {hits.map(track => (
                 <button
                   className='library-result'
                   key={track.id}
                   type='button'
-                  aria-label={`Options for ${track.title} by ${track.artist}, ${terms[track.id].description}`}
+                  aria-label={t('Options for {title} by {name}, {terms}', {
+                    title: track.title,
+                    name: track.artist,
+                    terms: localizedListeningTerms(catalogCopy, terms[track.id]).description
+                  })}
                   aria-haspopup='dialog'
                   onClick={() => {
                     onClose();
@@ -128,14 +138,14 @@ export function DiscoverySearch({
                   <span>
                     {track.title}
                     <small>
-                      {track.artist} · {terms[track.id].short}
+                      {track.artist} · {localizedListeningTerms(catalogCopy, terms[track.id]).short}
                     </small>
                   </span>
                 </button>
               ))}
             </section>
           )}
-          {!hits.length && !live.length && <p role='status'>No matches. Try a room name, a track or an artist.</p>}
+          {!hits.length && !live.length && <p role='status'>{t('No matches. Try a room name, a track or an artist.')}</p>}
         </>
       )}
     </Dialog>

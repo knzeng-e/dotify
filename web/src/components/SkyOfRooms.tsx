@@ -18,6 +18,8 @@
 // room-by-room centering, and reset. Mobile and prefers-reduced-motion hide it
 // entirely; the room card grid below remains the complete experience.
 
+import { useRadarCopy } from '../i18n/radar';
+import { useDiscoveryCopy } from '../i18n/discovery';
 import { ChevronLeft, ChevronRight, LocateFixed, Minus, Move, Plus, RotateCcw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent } from 'react';
@@ -49,6 +51,8 @@ function clamp(value: number, minimum: number, maximum: number) {
 }
 
 export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom, onJoinRoom }: SkyOfRoomsProps) {
+  const t = useRadarCopy();
+  const discoveryCopy = useDiscoveryCopy();
   const [joiningId, setJoiningId] = useState<string | null>(null);
   const [camera, setCamera] = useState<SkyCamera>({ x: 0, y: 0, scale: 1 });
   const [dragging, setDragging] = useState(false);
@@ -69,6 +73,9 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
   }, [centeredRoomId, rooms]);
 
   if (rooms.length === 0) return null;
+  const centered = rooms[centeredRoomIndex];
+  const centeredHost = roomHostDisplayName(centered.hostName);
+  const centeredTitle = centered.track?.title ?? t('audio session');
 
   function activateRoom(roomId: string) {
     if (onSelectRoom) {
@@ -222,7 +229,7 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
       ref={skyRef}
       role='region'
       tabIndex={0}
-      aria-label='Navigable galaxy of open rooms'
+      aria-label={t('Navigable galaxy of open rooms')}
       aria-describedby={rooms.length > 1 ? 'sky-navigation-help' : undefined}
       data-dragging={dragging}
       data-testid='sky-of-rooms'
@@ -272,13 +279,19 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
                   '--dot-accent': aura.accent
                 } as CSSProperties
               }
-              aria-label={
+              aria-label={t(
                 onSelectRoom
-                  ? `Inspect room ${room.roomId}: ${room.track?.title ?? 'audio session'}${hostDisplayName ? ` with ${hostDisplayName}` : ''}, ${presence} listening`
+                  ? 'Inspect room {id}: {title}{host}, {count} listening'
                   : full
-                    ? `Room ${room.roomId} is full: ${room.track?.title ?? 'audio session'}${hostDisplayName ? ` with ${hostDisplayName}` : ''}, ${presence} listening`
-                    : `Enter room ${room.roomId}: ${room.track?.title ?? 'audio session'}${hostDisplayName ? ` with ${hostDisplayName}` : ''}, ${presence} listening`
-              }
+                    ? 'Room {id} is full: {title}{host}, {count} listening'
+                    : 'Enter room {id}: {title}{host}, {count} listening',
+                {
+                  id: room.roomId,
+                  title: room.track?.title ?? t('audio session'),
+                  host: hostDisplayName ? t(' with {host}', { host: hostDisplayName }) : '',
+                  count: presence
+                }
+              )}
               onClick={() => activateRoom(room.roomId)}
             >
               <span className='sky-halo' aria-hidden='true' />
@@ -293,12 +306,12 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
                 </span>
               )}
               <span className='sky-label'>
-                <strong>{room.track?.title ?? 'Audio session'}</strong>
+                <strong>{room.track?.title ?? t('Audio session')}</strong>
                 <span>
                   {hostDisplayName ? `${hostDisplayName} · ` : ''}
-                  {presence} listening
-                  {full && <em> full</em>}
-                  {room.playbackMode === 'preview' && <em> preview</em>}
+                  {discoveryCopy('{count} listening', { count: presence })}
+                  {full && <em> {t('full')}</em>}
+                  {room.playbackMode === 'preview' && <em> {t('preview')}</em>}
                 </span>
               </span>
             </button>
@@ -310,37 +323,37 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
         <>
           <div className='sky-navigation-note' id='sky-navigation-help'>
             <Move size={14} aria-hidden='true' />
-            Drag to explore · scroll to zoom
+            {t('Drag to explore · scroll to zoom')}
           </div>
 
-          <div className='sky-controls' aria-label='Galaxy navigation controls'>
+          <div className='sky-controls' aria-label={t('Galaxy navigation controls')}>
             <div className='sky-control-group'>
-              <button type='button' onClick={() => centerRoom(centeredRoomIndex - 1)} aria-label='Center previous room' title='Center previous room'>
+              <button type='button' onClick={() => centerRoom(centeredRoomIndex - 1)} aria-label={t('Center previous room')} title={t('Center previous room')}>
                 <ChevronLeft size={16} />
               </button>
               <button
                 type='button'
                 onClick={() => centerRoom(centeredRoomIndex)}
-                aria-label={`Center ${rooms[centeredRoomIndex]?.track?.title ?? 'current room'}`}
-                title='Center selected room'
+                aria-label={t('Center {room}', { room: centered.track?.title ?? t('current room') })}
+                title={t('Center selected room')}
               >
                 <LocateFixed size={16} />
               </button>
-              <button type='button' onClick={() => centerRoom(centeredRoomIndex + 1)} aria-label='Center next room' title='Center next room'>
+              <button type='button' onClick={() => centerRoom(centeredRoomIndex + 1)} aria-label={t('Center next room')} title={t('Center next room')}>
                 <ChevronRight size={16} />
               </button>
             </div>
             <div className='sky-control-group'>
-              <button type='button' onClick={() => zoomCamera(-ZOOM_STEP)} disabled={camera.scale <= MIN_ZOOM} aria-label='Zoom out' title='Zoom out'>
+              <button type='button' onClick={() => zoomCamera(-ZOOM_STEP)} disabled={camera.scale <= MIN_ZOOM} aria-label={t('Zoom out')} title={t('Zoom out')}>
                 <Minus size={16} />
               </button>
-              <output className='sky-zoom-level' aria-label='Galaxy zoom level'>
+              <output className='sky-zoom-level' aria-label={t('Galaxy zoom level')}>
                 {Math.round(camera.scale * 100)}%
               </output>
-              <button type='button' onClick={() => zoomCamera(ZOOM_STEP)} disabled={camera.scale >= MAX_ZOOM} aria-label='Zoom in' title='Zoom in'>
+              <button type='button' onClick={() => zoomCamera(ZOOM_STEP)} disabled={camera.scale >= MAX_ZOOM} aria-label={t('Zoom in')} title={t('Zoom in')}>
                 <Plus size={16} />
               </button>
-              <button type='button' onClick={resetCamera} aria-label='Reset galaxy view' title='Reset galaxy view'>
+              <button type='button' onClick={resetCamera} aria-label={t('Reset galaxy view')} title={t('Reset galaxy view')}>
                 <RotateCcw size={15} />
               </button>
             </div>
@@ -350,10 +363,10 @@ export function SkyOfRooms({ rooms, selectedRoomId, sessionAction, onSelectRoom,
 
       <span className='sr-only' aria-live='polite'>
         {centeredRoomId
-          ? `Centered on ${rooms[centeredRoomIndex]?.track?.title ?? 'audio session'}${
-              roomHostDisplayName(rooms[centeredRoomIndex]?.hostName) ? ` hosted by ${roomHostDisplayName(rooms[centeredRoomIndex]?.hostName)}` : ''
-            }`
-          : 'Galaxy overview'}
+          ? centeredHost
+            ? t('Centered on {title} hosted by {host}', { title: centeredTitle, host: centeredHost })
+            : t('Centered on {title}', { title: centeredTitle })
+          : t('Galaxy overview')}
       </span>
     </div>
   );

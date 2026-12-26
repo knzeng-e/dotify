@@ -1,12 +1,6 @@
-// Uploads - pure helpers for the artist asset-upload flow.
-//
-// The upload handlers in App.tsx are side-effect heavy (hashing, object URLs,
-// IPFS uploads); this module holds the pure pieces: the default title rule, the
-// draft TrackInfo shape, and the human-readable upload-status transitions.
-
-import { localAudioRef, priceDotForAccessMode } from '../catalog/trackModel';
+// Studio owns unpublished files. These helpers derive the suggested title
+// and the upload status shown to the artist.
 import { stripExtension } from '../../shared/utils/format';
-import type { AccessMode, PersonhoodLevel, TrackInfo } from '../../shared/types';
 
 /** Placeholder title for a fresh release before the artist names it. */
 export const DEFAULT_TRACK_TITLE = 'Untitled jam';
@@ -17,35 +11,6 @@ export const DEFAULT_TRACK_TITLE = 'Untitled jam';
  */
 export function nextTitleFromUpload(currentTitle: string, fileName: string): string {
   return currentTitle.trim() === DEFAULT_TRACK_TITLE ? stripExtension(fileName) : currentTitle;
-}
-
-export type DraftTrackInput = {
-  title: string;
-  artist: string;
-  hash: `0x${string}`;
-  imageRef: string;
-  description: string;
-  accessMode: AccessMode;
-  priceDot: string;
-  personhoodLevel: PersonhoodLevel;
-};
-
-/** Build the TrackInfo for a freshly uploaded, not-yet-registered draft track. */
-export function buildDraftTrackInfo(input: DraftTrackInput): TrackInfo {
-  return {
-    title: input.title.trim() || 'Untitled',
-    artist: input.artist.trim() || 'Unknown artist',
-    hash: input.hash,
-    bulletinRef: '',
-    duration: 0,
-    updatedAt: Date.now(),
-    imageRef: input.imageRef,
-    audioRef: localAudioRef(input.hash),
-    description: input.description,
-    accessMode: input.accessMode,
-    priceDot: priceDotForAccessMode(input.accessMode, input.priceDot),
-    personhoodLevel: input.personhoodLevel
-  };
 }
 
 export type UploadAssetKind = 'audio' | 'cover';

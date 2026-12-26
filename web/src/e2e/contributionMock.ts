@@ -8,6 +8,7 @@ type State = {
   sends: number;
   confirmed: boolean;
   finalizedReads?: number;
+  pendingReads?: number;
   receipt?: ContributionReceipt;
   receipts?: ContributionReceipt[];
   historyError?: string;
@@ -57,6 +58,8 @@ export const contributionTestReader = {
     return s.receipt;
   },
   async pending(runtime: Address, id: Hash, recipient: Address) {
+    const store = current();
+    store.pendingReads = (store.pendingReads ?? 0) + 1;
     const row = (await this.history(runtime)).find(row => row.id === id);
     const share = row?.shares.find(share => share.recipient.toLowerCase() === recipient.toLowerCase());
     return share && !share.paid && !share.claimed ? share.amount : 0n;

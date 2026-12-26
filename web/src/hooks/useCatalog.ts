@@ -14,7 +14,7 @@ import { createSupportPaymentFlow } from '../features/payments/supportPayment';
 import { browserPaymentLock, persistentPaymentJournal } from '../features/payments/paymentJournal';
 import type { PaymentAccountState } from '../features/payments/paymentModel';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { getGatewayUrl, type ProtectedAudioUpload } from '../services/pinata';
+import { getGatewayUrl } from '../services/pinata';
 import { resolveEvmChain } from '../shared/config/contracts';
 import { hexToBytes } from '../shared/utils/crypto';
 import { normalizeDisplayText, shorten, shortenAddress } from '../shared/utils/format';
@@ -29,7 +29,7 @@ import {
   type KeyRequestPurpose
 } from '../services/keyService';
 import { contentKeyVersionForAudioRef, encryptedRefToCID, isEncryptedAudioRef, isEncryptedAudioV3Ref } from '../shared/utils/protectedAudio';
-import { isPolicyManagedTrack } from '../features/access/accessPolicy';
+import { artistReleasesForAccount, isPolicyManagedTrack } from '../features/access/accessPolicy';
 import { buildAccessGate, buildClassicAccessVerifiedFeedback, buildClassicSupportFacts } from '../features/access/accessPromise';
 import { catalogApiStatus, catalogLoadFailureStatus } from '../features/catalog/catalogStatus';
 import { prefetchStreamingAudio } from '../features/catalog/streamingPrefetch';
@@ -95,7 +95,6 @@ import type {
   AccessGate,
   AccessMode,
   CatalogTrack,
-  PersonhoodLevel,
   PlayerState,
   RegistryCatalogTrack,
   RoomPlaybackMode,
@@ -224,6 +223,12 @@ function normalizeCatalogTrackDisplay(track: CatalogTrack): CatalogTrack {
   };
 }
 
+function selectionAfterRefresh(tracks: CatalogTrack[], previous: string, preferredHash?: `0x${string}`) {
+  const preferredTrack = preferredHash && tracks.find(track => track.hash.toLowerCase() === preferredHash.toLowerCase());
+  if (preferredTrack) return preferredTrack.id;
+  return tracks.some(track => track.id === previous) ? previous : (tracks[0]?.id ?? '');
+}
+
 function createTrackInfoFromCatalog(track: CatalogTrack): TrackInfo {
   return createTrackInfo(track.title, track.artist, track.hash, track.bulletinRef, track.duration ?? 0, {
     runtimeAddress: runtimeAddressFromTrackId(track) ?? undefined,
@@ -255,7 +260,8 @@ function catalogApiReleaseToTrack(release: CatalogApiRelease): CatalogTrack {
     royaltyBps: release.royaltyBps,
     durationLabel: 'ready',
     accessMode: release.accessMode,
-    active: release.active,
+    // Never present an artist action for an ID from a different runtime.
+    active: release.active && release.id.toLowerCase() === `${release.runtimeAddress}:${release.hash}`.toLowerCase(),
     source: 'artist',
     royaltySplits: release.royaltySplits,
     personhoodLevel: release.personhoodLevel,
@@ -289,12 +295,6 @@ export type UseCatalogDeps = {
   activeView: View;
   navigateToView: (view: 'listen' | 'player' | 'rooms') => void;
   getActiveWalletClient: () => Promise<Awaited<ReturnType<typeof import('../shared/config/contracts').getWalletClient>>>;
-  setAccessMode: (mode: AccessMode) => void;
-  setPriceDot: (price: string) => void;
-  setPersonhoodLevel: (level: PersonhoodLevel) => void;
-  setArtistName: (name: string) => void;
-  setDescription: (desc: string) => void;
-  setTitle: (title: string) => void;
 };
 
 // Imperative event clocks/IDs, never evaluated by the render path.
@@ -313,15 +313,9 @@ export function useCatalog(deps: UseCatalogDeps) {
     directoryAddress,
     openSupportWalletModal,
     setTransactionFeedback,
-    setTitle,
     activeView,
     navigateToView,
-    getActiveWalletClient,
-    setAccessMode,
-    setPriceDot,
-    setPersonhoodLevel,
-    setArtistName,
-    setDescription
+    getActiveWalletClient
   } = deps;
 
   const [supportFlow] = useState(() => {
@@ -365,6 +359,12 @@ export function useCatalog(deps: UseCatalogDeps) {
   const initialCatalog = initialCatalogState.tracks;
   const [allCatalogTracks, setAllCatalogTracks] = useState<CatalogTrack[]>(initialCatalog);
   const catalogTracks = useMemo(() => allCatalogTracks.filter(track => track.active !== false), [allCatalogTracks]);
+  // A late connection updates the visible action synchronously. Connecting
+  // alone must never start playback, request a key or ask for a signature.
+  const artistReleaseIds = useMemo(
+    () => artistReleasesForAccount(allCatalogTracks, pilotEnabled ? null : listenerEvmAddress),
+    [allCatalogTracks, listenerEvmAddress]
+  );
   const currentTracks = useRef(allCatalogTracks);
   useLayoutEffect(() => {
     currentTracks.current = allCatalogTracks;
@@ -411,8 +411,6 @@ export function useCatalog(deps: UseCatalogDeps) {
   const [audioStartupStatus, setAudioStartupStatus] = useState<string | null>(null);
   const [playbackFailure, setPlaybackFailure] = useState<ProtectedPlaybackFailure | null>(null);
   const [fileHash, setFileHashState] = useState<`0x${string}` | ''>('');
-  const [audioCID, setAudioCID] = useState('');
-  const [coverCID, setCoverCID] = useState('');
   const [coverSource, setCoverSource] = useState(() => createCoverFallbackDataUri('Dotify', 'resting'));
 
   const objectUrlsRef = useRef<Set<string>>(new Set());
@@ -421,8 +419,6 @@ export function useCatalog(deps: UseCatalogDeps) {
   const mseObjectUrlsRef = useRef<Set<string>>(new Set());
   const audioSourceRef = useRef<string | null>(null);
   const pendingTrackMediaSourceRef = useRef<string | null>(null);
-  const audioUploadRef = useRef<Promise<ProtectedAudioUpload> | null>(null);
-  const coverUploadRef = useRef<Promise<string> | null>(null);
   const localAudioRef = useRef<HTMLAudioElement | null>(null);
   const selectedTrackIdRef = useRef(selectedTrackId);
   const activeViewRef = useRef(activeView);
@@ -631,6 +627,7 @@ export function useCatalog(deps: UseCatalogDeps) {
   }
 
   async function checkTrackAccess(track: CatalogTrack, listenerAddress: `0x${string}` | null): Promise<boolean> {
+    if (track.active === false) return false;
     if (pilotEnabled) return pilotAccess(track);
     if (isClassicUnlockE2e && track.id === E2E_CLASSIC_TRACK.id) {
       return track.accessMode === 'free' || classicUnlockE2eHasAccess(listenerAddress);
@@ -981,6 +978,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     const source = audioSourceRef.current;
     const lifetime = preparationLifetime.current;
     const identity = preparationIdentityRef.current;
+    if (identity !== preparationIdentity || track.active === false) throw createAbortError();
     const current = () =>
       selectedTrackIdRef.current === track.id &&
       audioSourceRef.current === source &&
@@ -1023,7 +1021,8 @@ export function useCatalog(deps: UseCatalogDeps) {
         // preserve an audible decoder after learning access is no longer valid.
         clearPlayback();
         setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: false }));
-        setAccessGate(buildAccessGateInfo(track));
+        if (artistReleaseIds.has(track.id)) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
+        else setAccessGate(buildAccessGateInfo(track));
       }
       throw error;
     } finally {
@@ -1039,6 +1038,9 @@ export function useCatalog(deps: UseCatalogDeps) {
     showAccessGateOnDenied = false,
     playbackOptions: { forRoomCapture?: boolean; preserveCurrentPosition?: boolean; mediaDeadlineMs?: number } = {}
   ): Promise<TrackSelectionResult> {
+    if (track.active === false || (isPolicyManagedTrack(track) && track.accessMode !== 'free' && preparationIdentityRef.current !== preparationIdentity)) {
+      return { playbackMode: 'full', audioSource: null, preparationFailed: true };
+    }
     const continuation =
       playbackOptions.preserveCurrentPosition && selectedTrackIdRef.current === track.id ? captureAudioContinuation(localAudioRef.current, '') : null;
     const selectionStartedAt = nowMs();
@@ -1055,11 +1057,10 @@ export function useCatalog(deps: UseCatalogDeps) {
     // Transfer ownership before pausing the outgoing element triggers speculative
     // cancellation. A protected candidate still requires a live W34 grant.
     const canAdopt =
-      track.active !== false &&
-      (!isPolicyManagedTrack(track) ||
-        (track.encrypted &&
-          (track.accessMode === 'free' ||
-            readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), keyRequestPurposeRef.current)?.access === 'allowed')));
+      !isPolicyManagedTrack(track) ||
+      (track.encrypted &&
+        (track.accessMode === 'free' ||
+          readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), keyRequestPurposeRef.current)?.access === 'allowed'));
     const warmSource = canAdopt ? standbyAudio.take(standbyIdentity(track), selection.controller.signal) : null;
     if (!canAdopt) standbyAudio.clear();
     publishHostAudioStartupMetric({
@@ -1109,14 +1110,8 @@ export function useCatalog(deps: UseCatalogDeps) {
 
       selectedTrackIdRef.current = track.id;
       setSelectedTrackId(track.id);
-      setTitle(track.title);
-      setArtistName(track.artist);
-      setDescription(track.description);
       setCoverSource(track.imageRef);
       internalSetFileHash(track.hash);
-      setAccessMode(track.accessMode);
-      setPriceDot(track.priceDot);
-      setPersonhoodLevel(track.personhoodLevel);
       setTrackInfo(createTrackInfoFromCatalog(track));
       setPlayerState(null);
       setAccessGate(null);
@@ -1169,7 +1164,8 @@ export function useCatalog(deps: UseCatalogDeps) {
           // access explanation is the direct result of that explicit action.
           // Solo browsing stays calm until the listener presses the cover CTA.
           if (usesCatalogApi) void refreshReleasePolicy(track);
-          if (showAccessGateOnDenied) setAccessGate(buildAccessGateInfo(track));
+          if (artistReleaseIds.has(track.id)) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
+          else if (showAccessGateOnDenied) setAccessGate(buildAccessGateInfo(track));
           setAudioStartupStatus(null);
         }
       }
@@ -1228,7 +1224,10 @@ export function useCatalog(deps: UseCatalogDeps) {
         if (!audioUrl && track.encrypted) {
           // Access is granted but the key, the audio, or decryption failed. The
           // player names the cause and offers a retry in place.
-          if (freeKeyChecksAccess && failureKind === 'access-not-confirmed') void refreshReleasePolicy(track);
+          if (failureKind === 'access-not-confirmed') {
+            if (freeKeyChecksAccess) void refreshReleasePolicy(track);
+            else if (artistReleaseIds.has(track.id)) setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: false }));
+          }
           setPlaybackFailure({ trackId: track.id, kind: failureKind ?? 'unknown' });
           setAudioStartupStatus(null);
         }
@@ -1258,7 +1257,9 @@ export function useCatalog(deps: UseCatalogDeps) {
         // streams nothing (kept on the wire for protocol compatibility).
         socketEmit('room:playback-mode', { playbackMode: 'full' });
       }
-      return { playbackMode: 'full', audioSource: audioUrl, preparationFailed: hasAccess && !audioUrl };
+      // A host may complete a listener purchase from a gated room. The
+      // original artist has no purchase step, so stay on the retry instead.
+      return { playbackMode: 'full', audioSource: audioUrl, preparationFailed: (hasAccess || artistReleaseIds.has(track.id)) && !audioUrl };
     } catch (error) {
       reportSelectionFailure('selection-failed');
       throw error;
@@ -1308,6 +1309,13 @@ export function useCatalog(deps: UseCatalogDeps) {
     readOnly = false
   ) {
     if (pilotEnabled || track.accessMode !== 'classic' || track.active === false || supportBusyRef.current) return;
+    // A stale receipt must never start a payment for the account that
+    // published the release, even if its latest access read failed.
+    if (supportAccountRef.current !== supportAccount) return;
+    if (listenerEvmAddress && track.artistAddress?.toLowerCase() === listenerEvmAddress.toLowerCase()) {
+      setAccessGate(null);
+      return;
+    }
     supportBusyRef.current = true;
     try {
       await performTrackSupport(track, socketEmit, setLocalStreamReady, closeHostPeers, readOnly);
@@ -1459,7 +1467,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       showPaymentFeedback({
         tone: 'error',
         title: 'Review listening access',
-        message: 'The current price or access settings could not be confirmed. Reopen this release to check the latest terms. No payment was sent.'
+        message: 'The current price or access settings could not be confirmed. Reopen this track to check the latest terms. No payment was sent.'
       });
       return;
     }
@@ -1550,6 +1558,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     const snapshots = await reader.listRuntimeTracks(runtimeAddress);
     const tracks = snapshots.map((snapshot: RuntimeTrackSnapshot): RegistryCatalogTrack => {
       const { hash, record: track } = snapshot;
+      if (track.artist?.toLowerCase() !== artistAddress.toLowerCase()) throw new Error('The release artist does not match the registered account.');
       const imageRef = resolveVisualAssetRef(track.imageRef, track.title);
       const encrypted = isEncryptedAudioRef(track.audioRef);
       const localUrl = resolveAudioAssetRef(track.audioRef);
@@ -1559,7 +1568,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         hash,
         title: track.title,
         artist: track.artistName,
-        artistAddress: track.artist || artistAddress,
+        artistAddress: track.artist,
         audioRef: track.audioRef,
         imageRef,
         priceDot: formatEther(track.pricePlanck),
@@ -1592,11 +1601,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     const normalizedTracks = allTracks.map(normalizeCatalogTrackDisplay);
     const nextCatalog = normalizedTracks.filter(track => track.active !== false);
     setAllCatalogTracks(normalizedTracks);
-    setSelectedTrackId(previous => {
-      const preferredTrack = preferredTrackHash ? nextCatalog.find(track => track.hash.toLowerCase() === preferredTrackHash.toLowerCase()) : null;
-      if (preferredTrack) return preferredTrack.id;
-      return nextCatalog.some(track => track.id === previous) ? previous : (nextCatalog[0]?.id ?? '');
-    });
+    setSelectedTrackId(previous => selectionAfterRefresh(nextCatalog, previous, preferredTrackHash));
     setCatalogStatus(status);
     setCatalogIsAuthoritative(authoritative);
     return nextCatalog;
@@ -1650,11 +1655,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     if (isClassicUnlockE2e || isArtistPublishE2e || isRoomJoinE2e) {
       const nextCatalog = getDeterministicE2eCatalogTracks().map(normalizeCatalogTrackDisplay);
       setAllCatalogTracks(nextCatalog);
-      setSelectedTrackId(previous => {
-        const preferredTrack = preferredTrackHash ? (nextCatalog.find(track => track.hash.toLowerCase() === preferredTrackHash.toLowerCase()) ?? null) : null;
-        if (preferredTrack) return preferredTrack.id;
-        return nextCatalog.some(track => track.id === previous) ? previous : (nextCatalog[0]?.id ?? '');
-      });
+      setSelectedTrackId(previous => selectionAfterRefresh(nextCatalog, previous, preferredTrackHash));
       setCatalogAccessByTrackId(
         Object.fromEntries(
           nextCatalog.map(track => [
@@ -1805,6 +1806,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       // Retire both indications before painting the next account's collection.
       setCatalogAccessByTrackId({});
       setCatalogPaidAccessByTrackId({});
+      if (listenerEvmAddress) setAccessGate(null);
       // Prepared grants are cleared by WalletProvider. A URL/decoder already
       // opened by the old account must end too, before a late key can attach.
       const selection = activeTrackSelectionRef.current;
@@ -1815,9 +1817,14 @@ export function useCatalog(deps: UseCatalogDeps) {
         setAudioRecovery(null);
         setAudioStartupStatus(null);
         setAccessGate(null);
-        setPlaybackFailure({ trackId: selection.source, kind: listenerEvmAddress ? 'account-changed' : 'account-required' });
+        setPlaybackFailure(
+          artistReleaseIds.has(selection.source) ? null : { trackId: selection.source, kind: listenerEvmAddress ? 'account-changed' : 'account-required' }
+        );
       } else if (listenerEvmAddress) {
-        setPlaybackFailure(previous => (previous?.kind === 'account-required' ? { ...previous, kind: 'account-changed' } : previous));
+        setPlaybackFailure(previous => {
+          if (previous && artistReleaseIds.has(previous.trackId)) return null;
+          return previous?.kind === 'account-required' ? { ...previous, kind: 'account-changed' } : previous;
+        });
       }
     }
     const lifetime = new AbortController();
@@ -1937,6 +1944,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     // State
     catalogTracks,
     allCatalogTracks,
+    artistReleaseIds,
     catalogStatus,
     catalogIsAuthoritative,
     freshTerms: usesCatalogApi ? freshTerms : (true as const),
@@ -1969,22 +1977,14 @@ export function useCatalog(deps: UseCatalogDeps) {
     trackInfo,
     setTrackInfo,
     coverSource,
-    setCoverSource,
     playerState,
     setPlayerState,
     accessGate,
     setAccessGate,
     fileHash,
-    setFileHash: internalSetFileHash,
-    audioCID,
-    setAudioCID,
-    coverCID,
-    setCoverCID,
     // Refs
     objectUrlsRef,
     resolvedAudioSourcesRef,
-    audioUploadRef,
-    coverUploadRef,
     localAudioRef,
     // Functions
     selectTrack,

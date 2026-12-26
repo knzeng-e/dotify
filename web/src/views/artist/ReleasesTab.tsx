@@ -1,3 +1,5 @@
+import { trackCountLabel } from '../../i18n/trackCount';
+import { useStudioCopy } from '../../i18n/studioViews';
 import { ReleaseAccessEditor } from './ReleaseAccessEditor';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
@@ -58,6 +60,7 @@ export function ReleasesTab({
   onRefreshEarnings,
   arrivedReleaseId = null
 }: ReleasesTabProps) {
+  const t = useStudioCopy();
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<CatalogTrack | null>(null);
   const visibleTracks = searchCatalog(artistTracks, search);
@@ -107,14 +110,14 @@ export function ReleasesTab({
     <section className='content-grid releases-grid release-console-grid' data-task={mode}>
       <aside className='doc-panel releases-panel release-list-panel'>
         {editing && <ReleaseMetadataEditor key={editing.id} track={editing} onClose={() => setEditing(null)} />}
-        <PanelTitle icon={Library} title='My releases' meta={artistTracks.length === 1 ? '1 release' : `${artistTracks.length} releases`} />
+        <PanelTitle icon={Library} title={t('My tracks')} meta={search.trim() ? trackCountLabel(t, visibleTracks.length) : undefined} />
         {(artistTracks.length > 1 || search) && (
-          <MusicSearchField label='Search releases' clearLabel='Clear release search' value={search} onChange={setSearch} />
+          <MusicSearchField label={t('Search tracks')} clearLabel={t('Clear track search')} value={search} onChange={setSearch} />
         )}
         <div
           className='release-tabs'
           role={visibleTracks.length ? 'tablist' : undefined}
-          aria-label={visibleTracks.length ? 'Published releases' : undefined}
+          aria-label={visibleTracks.length ? t('Published tracks') : undefined}
           aria-orientation={visibleTracks.length ? (compact ? 'horizontal' : 'vertical') : undefined}
         >
           {visibleTracks.length > 0 ? (
@@ -158,21 +161,21 @@ export function ReleasesTab({
                   </span>
                   <span className='release-tab-access'>
                     {track.active === false
-                      ? 'Inactive'
+                      ? t('Inactive')
                       : track.accessMode === 'subscription'
-                        ? 'Artist subscription'
+                        ? t('Artist subscription')
                         : track.accessMode === 'classic'
-                          ? `${track.priceDot} ${nativePaymentSymbol}`
+                          ? `${t.decimal(track.priceDot)} ${nativePaymentSymbol}`
                           : track.accessMode === 'free'
-                            ? 'Free'
-                            : 'Verified humans'}
+                            ? t('Free')
+                            : t('Verified humans')}
                   </span>
                 </button>
               );
             })
           ) : (
             <div className='studio-empty' role='status'>
-              {search ? 'No releases match this search.' : 'No published releases for this artist account yet.'}
+              {search ? t('No tracks match this search.') : t('Your first track will appear here.')}
             </div>
           )}
         </div>
@@ -192,21 +195,21 @@ export function ReleasesTab({
               <CoverImage src={selectedRelease.imageRef} alt='' fallbackLabel={selectedRelease.title} />
             </div>
             <div className='release-focus-copy'>
-              <span className='release-kicker'>{selectedReleaseActive ? 'Published release' : 'Inactive release'}</span>
+              <span className='release-kicker'>{selectedReleaseActive ? t('Published track') : t('Inactive track')}</span>
               <h2>{selectedRelease.title}</h2>
               <p className='release-artist-line'>{selectedRelease.artist}</p>
               <div className='access-badges'>
                 <span className='access-chip'>
                   {selectedRelease.accessMode === 'subscription'
-                    ? 'Artist subscription'
+                    ? t('Artist subscription')
                     : selectedRelease.accessMode === 'classic'
-                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      ? `${t.decimal(selectedRelease.priceDot)} ${nativePaymentSymbol}`
                       : selectedRelease.accessMode === 'free'
-                        ? 'Free'
-                        : 'Free with human verification'}
+                        ? t('Free')
+                        : t('Free with human verification')}
                 </span>
                 <span className='access-chip' data-tone={selectedReleaseActive ? 'ready' : 'locked'}>
-                  {selectedReleaseActive ? 'Active' : 'Inactive'}
+                  {selectedReleaseActive ? t('Active') : t('Inactive')}
                 </span>
               </div>
             </div>
@@ -214,7 +217,7 @@ export function ReleasesTab({
             {mode === 'releases' && (
               <div className='release-actions release-primary-actions'>
                 <button className='secondary-action compact-action' type='button' onClick={() => setEditing(selectedRelease)} disabled={isBusy}>
-                  <Pencil size={15} /> Edit details
+                  <Pencil size={15} /> {t('Edit details')}
                 </button>
                 <button
                   className='secondary-action compact-action'
@@ -223,7 +226,7 @@ export function ReleasesTab({
                   disabled={!selectedReleaseActive || isBusy}
                 >
                   <Play size={15} fill='currentColor' />
-                  Open track
+                  {t('Open track')}
                 </button>
                 {onManageRights && (
                   <button
@@ -234,7 +237,7 @@ export function ReleasesTab({
                       onManageRights();
                     }}
                   >
-                    <ShieldCheck size={15} /> Manage rights
+                    <ShieldCheck size={15} /> {t('Manage rights')}
                   </button>
                 )}
               </div>
@@ -243,9 +246,9 @@ export function ReleasesTab({
 
           {retryUpdate && (
             <div className='release-split-note' role='status'>
-              <p>Update not yet confirmed. Check again to see the latest settings. No new signature is needed.</p>
+              <p>{t('Update not yet confirmed. Check again to see the latest settings. No new signature is needed.')}</p>
               <button type='button' className='secondary-action compact-action' disabled={Boolean(releaseActionId)} onClick={retryUpdate}>
-                Check update
+                {t('Check update')}
               </button>
             </div>
           )}
@@ -254,33 +257,33 @@ export function ReleasesTab({
             <div>
               {historyStatus === 'stale' && (
                 <p className='earnings-freshness' role='status'>
-                  Update delayed. Showing the last complete reading.
+                  {t('Update delayed. Showing the last complete reading.')}
                 </p>
               )}
               {selectedEarnings && (historyStatus === 'ready' || historyStatus === 'stale') ? (
                 <dl className='release-earnings-totals'>
                   <div>
-                    <dt>Generated</dt>
-                    <dd>{`${formatWeiAsDot(selectedEarnings.generatedWei)} ${nativePaymentSymbol}`}</dd>
+                    <dt>{t('Generated')}</dt>
+                    <dd>{`${t.decimal(formatWeiAsDot(selectedEarnings.generatedWei))} ${nativePaymentSymbol}`}</dd>
                   </div>
                   <div>
-                    <dt>Received by you</dt>
-                    <dd>{`${formatWeiAsDot(selectedEarnings.receivedWei)} ${nativePaymentSymbol}`}</dd>
+                    <dt>{t('Received by you')}</dt>
+                    <dd>{`${t.decimal(formatWeiAsDot(selectedEarnings.receivedWei))} ${nativePaymentSymbol}`}</dd>
                   </div>
                   <div>
-                    <dt>Payments</dt>
+                    <dt>{t('Payments')}</dt>
                     <dd>{selectedEarnings.payments}</dd>
                   </div>
                 </dl>
               ) : (
                 <div className='release-earnings-status'>
                   {historyStatus === 'loading' ? (
-                    <span role='status'>Checking earnings…</span>
+                    <span role='status'>{t('Checking earnings…')}</span>
                   ) : (
                     <>
-                      <span role='status'>Earnings for this release are unavailable.</span>
+                      <span role='status'>{t('Earnings for this track are unavailable.')}</span>
                       <button type='button' className='text-action' onClick={onRefreshEarnings} disabled={refreshing}>
-                        {refreshing ? 'Checking…' : 'Refresh earnings'}
+                        {refreshing ? t('Checking…') : t('Refresh earnings')}
                       </button>
                     </>
                   )}
@@ -308,8 +311,8 @@ export function ReleasesTab({
                 />
               )}
               <details className='release-availability' open={!selectedReleaseActive || undefined}>
-                <summary>{selectedReleaseActive ? 'Deactivate this release' : 'Reactivate this release'}</summary>
-                <p>Deactivating stops new listening access. Previous buyers regain access when you reactivate the release.</p>
+                <summary>{selectedReleaseActive ? t('Deactivate this track') : t('Reactivate this track')}</summary>
+                <p>{t('Deactivating stops new listening access. Previous buyers regain access when you reactivate the track.')}</p>
                 <button
                   className='secondary-action compact-action'
                   type='button'
@@ -317,7 +320,7 @@ export function ReleasesTab({
                   onClick={() => onSetReleaseActive(selectedRelease, !selectedReleaseActive)}
                 >
                   {selectedReleaseActive ? <PowerOff size={15} /> : <Power size={15} />}
-                  {isActiveBusy ? 'Updating…' : selectedReleaseActive ? 'Deactivate' : 'Reactivate'}
+                  {isActiveBusy ? t('Updating…') : selectedReleaseActive ? t('Deactivate') : t('Reactivate')}
                 </button>
               </details>
               <RightsWorksheet track={selectedRelease} />
@@ -325,63 +328,66 @@ export function ReleasesTab({
           )}
 
           <details className='studio-technical'>
-            <summary>Release records</summary>
+            <summary>{t('Track references')}</summary>
             <div className='release-detail-grid'>
               <EndpointRow
-                label='Access'
+                label={t('Access')}
                 value={
                   selectedRelease.accessMode === 'subscription'
-                    ? 'Artist subscription'
+                    ? t('Artist subscription')
                     : selectedRelease.accessMode === 'classic'
-                      ? `${selectedRelease.priceDot} ${nativePaymentSymbol}`
+                      ? `${t.decimal(selectedRelease.priceDot)} ${nativePaymentSymbol}`
                       : selectedRelease.accessMode === 'free'
-                        ? 'Free for everyone'
+                        ? t('Free for everyone')
                         : selectedRelease.personhoodLevel === 'DIM2'
-                          ? 'Free with extended human verification'
-                          : 'Free with basic human verification'
+                          ? t('Free with extended human verification')
+                          : t('Free with basic human verification')
                 }
               />
               <EndpointRow
-                label='Payment split'
-                value={selectedRelease.accessMode === 'free' ? 'Not used for free access' : formatRoyaltyPercent(selectedRelease.royaltyBps)}
+                label={t('Payment split')}
+                value={selectedRelease.accessMode === 'free' ? t('Not used for free access') : formatRoyaltyPercent(selectedRelease.royaltyBps)}
               />
-              <EndpointRow label='Registered block' value={selectedRelease.registeredAtBlock ? selectedRelease.registeredAtBlock.toString() : 'unknown'} />
-              <EndpointRow label='Encrypted audio' value={selectedRelease.encrypted ? 'yes' : 'no'} />
-              <EndpointRow label='Status' value={selectedReleaseActive ? 'active' : 'inactive'} />
-              <EndpointRow label='Content hash' value={<code className='release-ref-code'>{selectedRelease.hash}</code>} />
               <EndpointRow
-                label='Directory runtime'
+                label={t('Registered block')}
+                value={selectedRelease.registeredAtBlock ? selectedRelease.registeredAtBlock.toString() : t('unknown')}
+              />
+              <EndpointRow label={t('Encrypted audio')} value={selectedRelease.encrypted ? t('yes') : t('no')} />
+              <EndpointRow label={t('Status')} value={selectedReleaseActive ? t('active') : t('inactive')} />
+              <EndpointRow label={t('Content hash')} value={<code className='release-ref-code'>{selectedRelease.hash}</code>} />
+              <EndpointRow
+                label={t('Directory runtime')}
                 value={
                   runtimeAddress ? (
                     <a className='verify-link' href={getBlockscoutAddressUrl(runtimeAddress)} target='_blank' rel='noreferrer'>
                       {shorten(runtimeAddress, 12)}
                     </a>
                   ) : (
-                    'not indexed'
+                    t('not indexed')
                   )
                 }
               />
               <EndpointRow
-                label='Original artist'
+                label={t('Original artist')}
                 value={
                   selectedRelease.artistAddress ? (
                     <a className='verify-link' href={getBlockscoutAddressUrl(selectedRelease.artistAddress)} target='_blank' rel='noreferrer'>
                       {shorten(selectedRelease.artistAddress, 12)}
                     </a>
                   ) : (
-                    'not indexed'
+                    t('not indexed')
                   )
                 }
               />
-              <EndpointRow label='Release record' value={<code className='release-ref-code'>{selectedRelease.metadataRef || 'not published'}</code>} />
-              <EndpointRow label='Audio ref' value={<code className='release-ref-code'>{selectedRelease.audioRef || 'not published'}</code>} />
+              <EndpointRow label={t('Catalog entry')} value={<code className='release-ref-code'>{selectedRelease.metadataRef || t('not published')}</code>} />
+              <EndpointRow label={t('Audio ref')} value={<code className='release-ref-code'>{selectedRelease.audioRef || t('not published')}</code>} />
             </div>
           </details>
 
           {mode === 'rights' && (
             <details className='studio-technical release-splits'>
-              <summary>Listening payment split</summary>
-              <p className='release-split-note'>The shares you set at publication are fixed. Changing listening access keeps those shares in place.</p>
+              <summary>{t('Listening payment split')}</summary>
+              <p className='release-split-note'>{t('The shares you set at publication are fixed. Changing listening access keeps those shares in place.')}</p>
               {selectedRelease.royaltySplits.length > 0 ? (
                 selectedRelease.royaltySplits.map(split => (
                   <div className='release-split-row' key={`${selectedRelease.id}-${split.recipient}-${split.bps}`}>
@@ -394,7 +400,7 @@ export function ReleasesTab({
                   </div>
                 ))
               ) : (
-                <span>The shares for this release are currently unavailable.</span>
+                <span>{t('The shares for this track are currently unavailable.')}</span>
               )}
             </details>
           )}

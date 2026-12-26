@@ -1,9 +1,9 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { useId } from 'react';
 import { Globe, Link2, Radar } from 'lucide-react';
-import { PREVIEW_MS } from '../../shared/room-preview.mjs';
 import { NEARBY_RADII } from '../../shared/nearby-v2.mjs';
 
-export type RoomVisibilityChoice = { visibleNearby: boolean; worldwide?: boolean; previews?: boolean; radiusKm: number };
+export type RoomVisibilityChoice = { visibleNearby: boolean; worldwide?: boolean; radiusKm: number };
 export const NEARBY_MAX_RADIUS_KM = NEARBY_RADII[NEARBY_RADII.length - 1];
 
 export function NearbyRadius({
@@ -17,13 +17,14 @@ export function NearbyRadius({
   label?: string;
   disabled?: boolean;
 }) {
+  const t = useConversationCopy();
   const id = useId();
 
   return (
     <div className='nearby-radius'>
       <div className='nearby-radius-label'>
-        <label htmlFor={id}>{label}</label>
-        <output htmlFor={id}>About {value} km</output>
+        <label htmlFor={id}>{t.known(label)}</label>
+        <output htmlFor={id}>{t('About {value} km', { value })}</output>
       </div>
       <input
         id={id}
@@ -33,7 +34,7 @@ export function NearbyRadius({
         max={NEARBY_MAX_RADIUS_KM}
         step={1}
         value={value}
-        aria-valuetext={`About ${value} kilometres`}
+        aria-valuetext={t('About {value} kilometres', { value })}
         disabled={disabled}
         onChange={event => onChange(Number(event.target.value))}
       />
@@ -68,6 +69,7 @@ export function DiscoveryChoice({
   disabled?: boolean;
   unavailable?: Partial<Record<DiscoveryMode, boolean>>;
 }) {
+  const t = useConversationCopy();
   const name = useId();
   return (
     <div className='discovery-choice' role='radiogroup' aria-labelledby={labelledBy}>
@@ -85,10 +87,10 @@ export function DiscoveryChoice({
           />
           <Icon size={18} aria-hidden='true' />
           <span className='discovery-option-label' id={`${name}-${mode}-label`}>
-            {label}
+            {t(label)}
           </span>
           <span className='discovery-option-hint' id={`${name}-${mode}`}>
-            {hint}
+            {t(hint)}
           </span>
         </label>
       ))}
@@ -96,39 +98,24 @@ export function DiscoveryChoice({
   );
 }
 
-export function RoomPreviewChoice({ checked, onChange, status }: { checked: boolean; onChange: (next: boolean) => void; status?: string }) {
-  const id = useId();
-  if (typeof globalThis.RTCPeerConnection !== 'function') return null;
-  return (
-    <label className='room-preview-choice'>
-      <input type='checkbox' checked={checked} aria-labelledby={id} aria-describedby={id + '-info'} onChange={event => onChange(event.currentTarget.checked)} />
-      <span>
-        <strong id={id}>Allow {PREVIEW_MS / 1000}-second previews</strong>
-        <small id={id + '-info'}>People who find this room can sample the music before joining. A direct connection may reveal your IP address to them.</small>
-        {checked && status && <small role='status'>{status}</small>}
-      </span>
-    </label>
-  );
-}
-
 /** A choice only: permission and publication start after opening the room. */
 export function NearbyVisibility({ value, onChange }: { value: RoomVisibilityChoice; onChange: (value: RoomVisibilityChoice) => void }) {
+  const t = useConversationCopy();
   const id = useId();
   const mode: DiscoveryMode = value.worldwide ? 'everyone' : value.visibleNearby ? 'nearby' : 'link';
   return (
     <section className='nearby-visibility' aria-labelledby={`${id}-title`}>
-      <h3 id={`${id}-title`}>Who can find this room?</h3>
+      <h3 id={`${id}-title`}>{t('Who can find this room?')}</h3>
       <DiscoveryChoice
         value={mode}
         labelledBy={`${id}-title`}
-        onChange={next => onChange({ ...value, visibleNearby: next === 'nearby', worldwide: next === 'everyone', previews: false })}
+        onChange={next => onChange({ ...value, visibleNearby: next === 'nearby', worldwide: next === 'everyone' })}
       />
-      {mode !== 'link' && <p className='nearby-hint'>The artist can also find your public room, wherever they are.</p>}
-      {mode !== 'link' && <RoomPreviewChoice checked={!!value.previews} onChange={previews => onChange({ ...value, previews })} />}
+      {mode !== 'link' && <p className='nearby-hint'>{t('The artist can also find your public room, wherever they are.')}</p>}
       {value.visibleNearby && (
         <>
-          <NearbyRadius value={value.radiusKm} onChange={radiusKm => onChange({ ...value, radiusKm, previews: false })} label='Visibility range' />
-          <p className='nearby-hint'>We will ask for your location when the room opens. Your exact position stays on this device.</p>
+          <NearbyRadius value={value.radiusKm} onChange={radiusKm => onChange({ ...value, radiusKm })} label={t('Visibility range')} />
+          <p className='nearby-hint'>{t('We will ask for your location when the room opens. Your exact position stays on this device.')}</p>
         </>
       )}
     </section>

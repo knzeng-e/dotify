@@ -19,13 +19,19 @@ export function classicUnlockE2eScenario(): string {
   return typeof window === 'undefined' ? '' : (new URLSearchParams(window.location.search).get('e2eClassic') ?? '');
 }
 const bulletinSourceScenario = isClassicUnlockE2e && classicUnlockE2eScenario().startsWith('bulletin-');
+const originalArtist = isClassicUnlockE2e && typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('e2eAuthor') : null;
 
 export const E2E_CLASSIC_TRACK: CatalogTrack = {
   id: `${E2E_CLASSIC_RUNTIME}:${E2E_CLASSIC_HASH}`,
   zone: 'E2E',
   title: 'Deterministic Classic Unlock',
   artist: 'Dotify Test Artist',
-  artistAddress: '0x0000000000000000000000000000000000000a71',
+  artistAddress:
+    originalArtist === 'first'
+      ? E2E_CLASSIC_LISTENER
+      : originalArtist === 'second'
+        ? '0x0000000000000000000000000000000000001002'
+        : '0x0000000000000000000000000000000000000a71',
   audioRef: bulletinSourceScenario
     ? 'dotify:enc:v3:key-v2:ipfs://bafykbzacec2bpys6cfd23kbnvg4p7fidf6laimhd5afshs32sgilt74gkybhw'
     : 'dotify:enc:v3:key-v2:ipfs://Qm5xzsjUGVDnGMtfq5NAwBBGxVEJnkiYjMtHPTtv9qz855',
@@ -84,6 +90,7 @@ export function getClassicUnlockE2eState(): ClassicUnlockE2eState {
 }
 
 export function classicUnlockE2eHasAccess(listener: string | null): boolean {
+  if (originalArtist && listener?.toLowerCase() === E2E_CLASSIC_TRACK.artistAddress) return classicUnlockE2eScenario() !== 'bulletin-artist-denied';
   return listener?.toLowerCase() === E2E_CLASSIC_LISTENER.toLowerCase() && getClassicUnlockE2eState().accessGranted;
 }
 

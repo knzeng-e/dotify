@@ -1,3 +1,5 @@
+import { withRoomCredit } from '../features/player/playbackPresentation';
+import { useAppCopy } from '../i18n/app';
 import { listeningTerms } from '../features/catalog/listeningTerms';
 import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET } from '../features/payments/paymentModel';
 import { pilotEnabled } from '../features/artist-month/pilot';
@@ -59,6 +61,7 @@ const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
 const apiConfigured = Boolean((import.meta.env.VITE_DOTIFY_API_URL as string | undefined)?.trim());
 
 export function ListenerShell() {
+  const t = useAppCopy();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { playback, openTrack, prepareLocalStream, requestRoomExit, exitConfirmedRoomForSwitch } = useLibraryPlayback();
@@ -129,7 +132,7 @@ export function ListenerShell() {
   const connectedWallet = walletState.status === 'connected' ? walletState.wallet : null;
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
   const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
-  const { catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, freshTerms } = catalog;
+  const { catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, artistReleaseIds, freshTerms } = catalog;
   const terms = useMemo(
     () =>
       Object.fromEntries(
@@ -141,11 +144,12 @@ export function ListenerShell() {
             verifiedSymbol,
             freshTerms === true || freshTerms.has(track.id),
             isRoomGuest,
-            catalogPaidAccessByTrackId[track.id]
+            catalogPaidAccessByTrackId[track.id],
+            artistReleaseIds.has(track.id)
           )
         ])
       ),
-    [catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, verifiedSymbol, freshTerms, isRoomGuest]
+    [catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, artistReleaseIds, verifiedSymbol, freshTerms, isRoomGuest]
   );
 
   useEffect(() => {
@@ -210,7 +214,7 @@ export function ListenerShell() {
     (track: CatalogTrack) => {
       const action = terms[track.id];
       if (!action) return;
-      if (isRoomGuest || (lagonEnabled && (roomId || action.status !== 'known' || (listening && !action.canPlay)))) inspectRelease(track);
+      if (isRoomGuest || (lagonEnabled && (roomId || (!action.canPlay && (action.status !== 'known' || listening))))) inspectRelease(track);
       else openTrack(track);
     },
     [isRoomGuest, roomId, terms, listening, inspectRelease, openTrack]
@@ -238,7 +242,6 @@ export function ListenerShell() {
     const onCreated =
       visibility.visibleNearby || visibility.worldwide
         ? (roomId: string) => {
-            session.previewHost.allow(visibility.previews ? roomId : '');
             session.enableNearbyForRoom(roomId, visibility.radiusKm, visibility.worldwide);
           }
         : undefined;
@@ -362,30 +365,30 @@ export function ListenerShell() {
     navigateToView(view);
     if (view === 'rooms') session.requestOpenRooms(true);
   }
-  const navItems = NAV_ITEMS.map(item => ({ ...item, onSelect: () => handleNavSelect(item.view) }));
+  const navItems = NAV_ITEMS.map(item => ({ ...item, label: t.known(item.label), onSelect: () => handleNavSelect(item.view) }));
   const roomFocused = activeView === 'player' && Boolean(session.roomId) && !publicArtistName;
   const roomShellRef = useRoomViewport(roomFocused);
   useRoomArrival(roomShellRef, lagonEnabled && roomFocused, session);
 
   return (
     <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
-      {pilotEnabled && <p className='sr-only'>Rehearsal only. Manage simulated funds under You.</p>}
+      {pilotEnabled && <p className='sr-only'>{t('Rehearsal only. Manage simulated funds under You.')}</p>}
       <AuraBackground />
       <a className='skip-link' href='#main-content'>
-        Skip to content
+        {t('Skip to content')}
       </a>
-      <TopBar brandHref='#main-content' brandAriaLabel='Dotify home' onBrandClick={() => handleNavSelect('listen')} navAriaLabel='Primary navigation'>
+      <TopBar brandHref='#main-content' brandAriaLabel={t('Dotify home')} onBrandClick={() => handleNavSelect('listen')} navAriaLabel={t('Primary navigation')}>
         <DesktopNav items={navItems} activeView={activeView} />
         {lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms') && (
           <div className='lagon-shortcuts'>
-            <button type='button' aria-label='Search music' aria-keyshortcuts='/' onClick={() => search.setOpen(true)}>
+            <button type='button' aria-label={t('Search music')} aria-keyshortcuts='/' onClick={() => search.setOpen(true)}>
               <Search size={18} aria-hidden='true' />
-              <span>Search</span>
+              <span>{t('Search')}</span>
             </button>
             {activeView === 'listen' && featured && !roomId && (
-              <button type='button' aria-label='Open a room' onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
+              <button type='button' aria-label={t('Open a room')} onClick={() => showCreateRoom()} disabled={session.sessionAction !== 'idle'}>
                 <Plus size={18} aria-hidden='true' />
-                <span>Open a room</span>
+                <span>{t('Open a room')}</span>
               </button>
             )}
           </div>
@@ -494,16 +497,19 @@ export function ListenerShell() {
                     roomId
                       ? {
                           id: roomId,
-                          track: catalog.trackInfo,
-                          host: isRoomGuest ? roomHostDisplayName(session.hostName) : null,
+                          track: withRoomCredit(catalog.trackInfo, session.roomArtist),
+                          host: roomHostDisplayName(session.hostName || (isRoomGuest ? '' : session.displayName)),
+                          listing: discovery.rooms.find(room => room.roomId === roomId),
+                          artistPresent: !!session.roomArtist,
                           hosting: !isRoomGuest,
-                          people: session.socketStatus === 'online' ? roomPresenceCount(session.listenerCount, true) : null
+                          people:
+                            session.socketStatus === 'online' && session.sessionStatus !== 'Host reconnecting'
+                              ? roomPresenceCount(session.listenerCount, true)
+                              : null
                         }
                       : undefined
                   }
                   onJoinByLink={showJoinRoom}
-                  worldwide={discovery.worldwide.state.phase}
-                  locationDenied={discovery.locationDenied}
                   joining={session.sessionAction === 'joining'}
                   recentTrackIds={playback.recentTrackIds}
                   onClearRecent={playback.clearRecentPlays}
@@ -538,6 +544,7 @@ export function ListenerShell() {
                   onStartRoom={() => showCreateRoom()}
                   inRoom={!!session.roomId}
                   ownRoomId={session.mode === 'host' ? session.roomId : undefined}
+                  currentRoomId={session.roomId || undefined}
                   onOpenOwnRoom={() => navigateToView('player')}
                 />
               )}
@@ -549,7 +556,7 @@ export function ListenerShell() {
                     navigateToView('listen');
                   }}
                   walletState={walletState}
-                  artistName={artistName || getStoredArtistName(activeEvmAddress) || 'Your artist space'}
+                  artistName={artistName || getStoredArtistName(activeEvmAddress) || t('Your artist space')}
                   artistRuntimeAddress={artistConsole.artistRuntimeAddress}
                   artistReleaseCount={artistTracks.length}
                   onInspectTrack={inspectRelease}
@@ -614,7 +621,7 @@ export function ListenerShell() {
           )}
 
           {!lagonEnabled && session.sessionLink && (
-            <button hidden={roomFocused} className='floating-link' type='button' aria-label='Return to your room' onClick={() => navigateToView('player')}>
+            <button hidden={roomFocused} className='floating-link' type='button' aria-label={t('Return to your room')} onClick={() => navigateToView('player')}>
               <LinkIcon size={15} />
               {session.roomId}
             </button>

@@ -4,6 +4,7 @@
 // room feels populated and people stay distinguishable.
 
 import type { CSSProperties } from 'react';
+import { UserRound } from 'lucide-react';
 import { roomHostDisplayName } from '../features/rooms/roomState';
 import { hashHue, initialsFor } from '../shared/utils/aura';
 
@@ -28,7 +29,7 @@ export function Avatar({ name, size = 34, host = false, you = false }: AvatarPro
       title={name || undefined}
       aria-hidden='true'
     >
-      {isAnonymous ? <span className='ava-anonymous-mark' /> : <span className='ava-initials'>{initialsFor(name)}</span>}
+      {isAnonymous ? <UserRound className='ava-anonymous-mark' size='60%' strokeWidth={1.7} /> : <span className='ava-initials'>{initialsFor(name)}</span>}
     </span>
   );
 }

@@ -41,11 +41,11 @@ test('room queue and release details share a sheet without dropping drafts, memb
   await expect(search).toHaveValue('A thought to keep');
   await sheet.press('Escape');
   await expect(sheet).toBeHidden();
-  await page.getByRole('button', { name: 'About this release', exact: true }).click();
-  const details = page.getByRole('dialog', { name: 'About this release', exact: true });
+  await page.getByRole('button', { name: 'Track info', exact: true }).click();
+  const details = page.getByRole('dialog', { name: 'Track info', exact: true });
   await expect(details).toHaveClass(/listening-sheet/);
   await page.screenshot({ path: info.outputPath('release-sheet.png') });
-  await details.getByRole('button', { name: 'Collapse release details', exact: true }).click();
+  await details.getByRole('button', { name: 'Collapse track details', exact: true }).click();
   await expect(details).toHaveCount(0);
   await expect(page.getByTestId('room-code')).toHaveText(code);
   expect(

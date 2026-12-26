@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { ChevronDown, ChevronLeft, ChevronRight, Music2, Plus, Search } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import type { CatalogTrack } from '../shared/types';
@@ -21,10 +22,11 @@ export function RoomTrackSearch({
   onQueryChange: (value: string) => void;
   onPick: (track: CatalogTrack) => void;
   label: string;
-  action: string;
+  action: 'Add to queue' | 'Suggest';
   disabled?: boolean;
   selected?: boolean;
 }) {
+  const t = useConversationCopy();
   const id = useId();
   const [expanded, setExpanded] = useState(() => Boolean(query.trim()));
   const [page, setPage] = useState(0);
@@ -50,7 +52,7 @@ export function RoomTrackSearch({
             setExpanded(Boolean(event.target.value.trim()));
             onQueryChange(event.target.value);
           }}
-          placeholder={label}
+          placeholder={t('Title or artist')}
           autoComplete='off'
           disabled={disabled}
         />
@@ -58,7 +60,7 @@ export function RoomTrackSearch({
           type='button'
           className='quiet-action room-track-browse'
           disabled={disabled}
-          aria-label='Browse catalog'
+          aria-label={t('Browse catalog')}
           aria-expanded={showResults}
           aria-controls={showResults ? `${id}-results` : undefined}
           onClick={() => {
@@ -72,7 +74,7 @@ export function RoomTrackSearch({
       </div>
       {showResults && (
         <>
-          <ul id={`${id}-results`} className='room-track-results' key={currentPage} aria-label={`${label} results`}>
+          <ul id={`${id}-results`} className='room-track-results' key={currentPage} aria-label={t('{label} results', { label })}>
             {pageTracks.map(track => (
               <li key={track.id}>
                 <button
@@ -83,7 +85,7 @@ export function RoomTrackSearch({
                     setExpanded(false);
                     onPick(track);
                   }}
-                  aria-label={`${action} ${track.title} by ${track.artist}`}
+                  aria-label={t('{action} {title} by {artist}', { action: t(action), title: track.title, artist: track.artist })}
                 >
                   <CoverImage src={track.imageRef} alt='' fallbackLabel={track.title} sizes='40px' />
                   <span>
@@ -98,15 +100,19 @@ export function RoomTrackSearch({
           <div className='room-search-footer'>
             <p className='room-track-search-hint' role='status'>
               {matches.length
-                ? `${first + 1}–${first + pageTracks.length} of ${matches.length} ${matches.length === 1 ? 'track' : 'tracks'}`
-                : 'No matching track in the available catalog. Try another title or artist.'}
+                ? t(matches.length === 1 ? '{start}–{end} of {count} track' : '{start}–{end} of {count} tracks', {
+                    start: first + 1,
+                    end: first + pageTracks.length,
+                    count: matches.length
+                  })
+                : t('No matching track in the available catalog. Try another title or artist.')}
             </p>
             {lastPage > 0 && (
-              <div className='room-search-pages' role='group' aria-label='Catalog result pages'>
-                <button type='button' disabled={disabled || currentPage === 0} aria-label='Previous results' onClick={() => setPage(currentPage - 1)}>
+              <div className='room-search-pages' role='group' aria-label={t('Catalog result pages')}>
+                <button type='button' disabled={disabled || currentPage === 0} aria-label={t('Previous results')} onClick={() => setPage(currentPage - 1)}>
                   <ChevronLeft size={18} aria-hidden='true' />
                 </button>
-                <button type='button' disabled={disabled || currentPage === lastPage} aria-label='Next results' onClick={() => setPage(currentPage + 1)}>
+                <button type='button' disabled={disabled || currentPage === lastPage} aria-label={t('Next results')} onClick={() => setPage(currentPage + 1)}>
                   <ChevronRight size={18} aria-hidden='true' />
                 </button>
               </div>

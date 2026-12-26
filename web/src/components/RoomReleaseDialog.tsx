@@ -1,3 +1,5 @@
+import { localizedListeningTerms, useCatalogCopy } from '../i18n/catalog';
+import { useConversationCopy } from '../i18n/conversation';
 import { X } from 'lucide-react';
 import { CoverImage } from './CoverImage';
 import { ListeningSheet } from './ListeningSheet';
@@ -19,6 +21,9 @@ export function RoomReleaseDialog({
   onClose: () => void;
   onLeaveAndOpen: () => void;
 }) {
+  const t = useConversationCopy();
+  const catalogCopy = useCatalogCopy();
+  const localizedTerms = localizedListeningTerms(catalogCopy, terms);
   return (
     <ListeningSheet
       listeningAnchor={<ListeningNowPlaying />}
@@ -26,13 +31,13 @@ export function RoomReleaseDialog({
       labelledBy='room-release-title'
       describedBy='room-release-context'
       onClose={onClose}
-      handleLabel='Collapse release details'
+      handleLabel={t('Collapse track details')}
     >
       {close => (
         <>
           <div className='modal-header'>
-            <span className='modal-eyebrow'>Release details</span>
-            <button className='modal-close' type='button' onClick={close} aria-label='Close release details'>
+            <span className='modal-eyebrow'>{t('Track details')}</span>
+            <button className='modal-close' type='button' onClick={close} aria-label={t('Close track details')}>
               <X size={18} />
             </button>
           </div>
@@ -41,21 +46,21 @@ export function RoomReleaseDialog({
             <div>
               <h2 id='room-release-title'>{track.title}</h2>
               <p>{track.artist}</p>
-              <p className='room-release-terms'>{terms.status === 'known' ? terms.short : terms.description}</p>
+              <p className='room-release-terms'>{localizedTerms.status === 'known' ? localizedTerms.short : localizedTerms.description}</p>
             </div>
           </div>
           <FavoriteButton track={track} />
           {track.description && <p className='room-release-description'>{track.description}</p>}
           <p id='room-release-context' className='room-release-description'>
-            {hostName ? 'You’re in ' + hostName + '’s room.' : 'You’re in the room.'} Leave the room to open this release on your own. Saving keeps a bookmark
-            only.
+            {hostName ? t('You’re in {host}’s room.', { host: hostName }) : t('You’re in the room.')}{' '}
+            {t('Leave the room to listen to this track on your own. Saving keeps a bookmark only.')}
           </p>
           <div className='modal-actions'>
             <button className='secondary-action' type='button' onClick={close}>
-              Stay in room
+              {t('Stay in room')}
             </button>
             <button className='primary-action' type='button' onClick={onLeaveAndOpen}>
-              Leave and open release
+              {t('Leave and open track')}
             </button>
           </div>
         </>

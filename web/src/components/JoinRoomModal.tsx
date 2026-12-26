@@ -1,3 +1,4 @@
+import { useConversationCopy } from '../i18n/conversation';
 import { ArrowRight, Disc3, Headphones, Radio, Users, X } from 'lucide-react';
 import { useRef, useState, type FormEvent } from 'react';
 import { Dialog } from './Dialog';
@@ -36,6 +37,7 @@ export function JoinRoomModal({
   onRetry,
   onClose
 }: JoinRoomModalProps) {
+  const t = useConversationCopy();
   const entryField = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
   const isJoining = sessionAction === 'joining';
@@ -63,44 +65,48 @@ export function JoinRoomModal({
   }
 
   const eyebrow = isFull
-    ? 'Room full'
+    ? t('Room full')
     : room
-      ? 'Live room'
+      ? t('Live room')
       : isResolving
-        ? 'Finding room'
+        ? t('Finding room')
         : isServiceUnavailable
-          ? 'Connection interrupted'
+          ? t('Connection interrupted')
           : isRoomUnavailable
-            ? 'Room unavailable'
-            : 'Join a room';
+            ? t('Room unavailable')
+            : t('Join a room');
   const title = isFull
-    ? `${hostDisplayName ?? 'This room'} is at capacity`
+    ? hostDisplayName
+      ? t('{name} is at capacity', { name: hostDisplayName })
+      : t('This room is at capacity')
     : room
       ? hostDisplayName
-        ? `${hostDisplayName} welcomes you`
-        : 'A listening room welcomes you'
+        ? t('{name} welcomes you', { name: hostDisplayName })
+        : t('A listening room welcomes you')
       : isResolving
-        ? 'Finding this room'
+        ? t('Finding this room')
         : isServiceUnavailable
-          ? "We can't reach this room yet"
+          ? t("We can't reach this room yet")
           : isRoomUnavailable
-            ? 'This room is unavailable'
+            ? t('This room is unavailable')
             : thresholdState === 'ready'
-              ? 'Join this listening room'
-              : 'Join a room';
+              ? t('Join this listening room')
+              : t('Join a room');
   const description = room
     ? isFull
-      ? `${peopleHere} ${peopleHere === 1 ? 'person is' : 'people are'} here, which is the current listener cap.`
-      : 'Enter your name or nickname to join the chat and listen.'
+      ? t(peopleHere === 1 ? '{count} person is here, which is the current listener cap.' : '{count} people are here, which is the current listener cap.', {
+          count: peopleHere
+        })
+      : t('Enter your name or nickname to join the chat and listen.')
     : isResolving
-      ? 'Loading host, track, and presence.'
+      ? t('Loading host, track, and presence.')
       : isServiceUnavailable
-        ? 'The room may still be live. Reconnect before trying again.'
+        ? t('The room may still be live. Reconnect before trying again.')
         : isRoomUnavailable
-          ? 'This room may have ended or expired.'
+          ? t('This room may have ended or expired.')
           : thresholdState === 'ready'
-            ? 'Enter your name or nickname to join and listen.'
-            : 'Paste a room code or link.';
+            ? t('Enter your name or nickname to join and listen.')
+            : t('Paste a room code or link.');
 
   return (
     <Dialog
@@ -112,7 +118,7 @@ export function JoinRoomModal({
     >
       <div className='modal-header'>
         <div className='modal-icon'>{isThreshold ? <Radio size={20} /> : <Headphones size={20} />}</div>
-        <button className='modal-close' type='button' onClick={onClose} aria-label='Close'>
+        <button className='modal-close' type='button' onClick={onClose} aria-label={t('Close')}>
           <X size={16} />
         </button>
       </div>
@@ -125,20 +131,23 @@ export function JoinRoomModal({
       </div>
 
       {room && (
-        <section className='room-threshold-preview' aria-label={hostDisplayName ? `Room hosted by ${hostDisplayName}` : 'Listening room preview'}>
+        <section
+          className='room-threshold-preview'
+          aria-label={hostDisplayName ? t('Room hosted by {name}', { name: hostDisplayName }) : t('Listening room preview')}
+        >
           <div className='room-threshold-art' aria-hidden='true'>
             {roomTrack?.imageRef ? <CoverImage src={roomTrack.imageRef} alt='' fallbackLabel={roomTrack.title} /> : <Disc3 size={40} />}
           </div>
           <div className='room-threshold-copy'>
             <span className='room-threshold-live'>
-              <i className='live-dot' data-online='true' aria-hidden='true' /> Live now
+              <i className='live-dot' data-online='true' aria-hidden='true' /> {t('Live now')}
             </span>
-            <strong>{roomTrack?.title ?? 'A shared listening moment'}</strong>
-            <span>{roomTrack?.artist ?? 'Live on Dotify'}</span>
+            <strong>{roomTrack?.title ?? t('A shared listening moment')}</strong>
+            <span>{roomTrack?.artist ?? t('Live on Dotify')}</span>
             <span className='room-threshold-presence'>
               <AvatarStack names={roomPresenceNames(room.hostName, room.listenerCount, room.roomId)} max={4} size={26} />
               <span>
-                <Users size={14} aria-hidden='true' /> {isFull ? `${peopleHere} here · full` : `${peopleHere} here`}
+                <Users size={14} aria-hidden='true' /> {t(isFull ? '{count} here · full' : '{count} here', { count: peopleHere })}
               </span>
             </span>
           </div>
@@ -149,14 +158,14 @@ export function JoinRoomModal({
         {!isServiceUnavailable && !isRoomUnavailable && (
           <>
             <label className='create-room-label' htmlFor='join-room-name'>
-              Your name or nickname
+              {t('Your name or nickname')}
             </label>
             <input
               id='join-room-name'
               className='field'
               value={hasChosenName ? displayName : ''}
               onChange={event => onSetDisplayName(event.target.value)}
-              placeholder='e.g. Alex'
+              placeholder={t('e.g. Alex')}
               maxLength={32}
               autoComplete='nickname'
               ref={hasPrefilledCode ? entryField : undefined}
@@ -167,7 +176,7 @@ export function JoinRoomModal({
         {!isThreshold && (
           <>
             <label className='create-room-label' htmlFor='join-room-code'>
-              Room code or link
+              {t('Room code or link')}
             </label>
             <input
               id='join-room-code'
@@ -177,7 +186,7 @@ export function JoinRoomModal({
                 setInvalid(false);
                 onSetJoinCode(event.target.value);
               }}
-              placeholder='ABC234 or a room link'
+              placeholder={t('ABC234 or a room link')}
               aria-invalid={invalid}
               aria-describedby={invalid ? 'join-room-code-error' : undefined}
               spellCheck={false}
@@ -186,7 +195,7 @@ export function JoinRoomModal({
             />
             {invalid && (
               <p id='join-room-code-error' role='alert'>
-                {invalidRoomInvitation}
+                {t(invalidRoomInvitation)}
               </p>
             )}
           </>
@@ -195,7 +204,7 @@ export function JoinRoomModal({
         <div className='create-room-actions'>
           {isServiceUnavailable ? (
             <button className='primary-action wide' type='button' onClick={onRetry}>
-              <Radio size={16} /> Try again
+              <Radio size={16} /> {t('Try again')}
             </button>
           ) : (
             <button
@@ -205,20 +214,20 @@ export function JoinRoomModal({
             >
               {isJoining || isResolving ? <Disc3 size={16} className='spin' /> : <ArrowRight size={16} />}
               {isJoining
-                ? 'Joining...'
+                ? t('Joining...')
                 : isResolving
-                  ? 'Finding room...'
+                  ? t('Finding room...')
                   : isRoomUnavailable
-                    ? 'Room unavailable'
+                    ? t('Room unavailable')
                     : isFull
-                      ? 'Room full'
+                      ? t('Room full')
                       : isThreshold
-                        ? 'Join and listen'
-                        : 'Join room'}
+                        ? t('Join and listen')
+                        : t('Join room')}
             </button>
           )}
           <button className='secondary-action' type='button' onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { usePlayerCopy } from '../i18n/player';
 // The Stage (Constellation phase A) - the catalog as a stage rail: covers on a
 // shallow arc, an aura-colored lamp cone that lights the hovered/focused track
 // while the rest of the rail dims, and a holographic glare reserved for tracks
@@ -31,6 +32,7 @@ const ARC_TILT_DEG = 5;
 const ARC_SCALE_LOSS = 0.07;
 
 export function StageRail({ tracks, accessByTrackId, selectedTrackId, nativePaymentSymbol, onOpenTrack }: StageRailProps) {
+  const t = usePlayerCopy();
   const railRef = useRef<HTMLDivElement>(null);
   const lampRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef(0);
@@ -94,7 +96,7 @@ export function StageRail({ tracks, accessByTrackId, selectedTrackId, nativePaym
   return (
     <section
       className='stage'
-      aria-label='Catalog on stage'
+      aria-label={t('Catalog on stage')}
       data-testid='stage-rail'
       style={{ '--lamp-a': litAura.a, '--lamp-b': litAura.b, '--lamp-accent': litAura.accent } as React.CSSProperties}
       onMouseLeave={() => setLitId(null)}
@@ -116,7 +118,7 @@ export function StageRail({ tracks, accessByTrackId, selectedTrackId, nativePaym
               data-unlocked={unlocked}
               data-testid='stage-card'
               style={{ '--card-a': aura.a, '--card-accent': aura.accent } as React.CSSProperties}
-              aria-label={`Open ${track.title} by ${track.artist}`}
+              aria-label={t('Open {title} by {name}', { title: track.title, name: track.artist })}
               onMouseEnter={() => setLitId(track.id)}
               onFocus={() => setLitId(track.id)}
               onClick={() => onOpenTrack(track)}
@@ -128,7 +130,7 @@ export function StageRail({ tracks, accessByTrackId, selectedTrackId, nativePaym
               <span className='stage-copy'>
                 <strong>{track.title}</strong>
                 <span>{track.artist}</span>
-                <small data-access={unlocked ? 'granted' : 'locked'}>{unlocked ? 'Access available' : catalogAccessLabel(track, nativePaymentSymbol)}</small>
+                <small data-access={unlocked ? 'granted' : 'locked'}>{unlocked ? t('Access available') : catalogAccessLabel(track, nativePaymentSymbol)}</small>
               </span>
             </button>
           );

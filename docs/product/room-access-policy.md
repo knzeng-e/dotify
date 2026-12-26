@@ -27,29 +27,15 @@ Room playback is **host-access based**.
 
 ## Live discovery previews
 
-In the candidate a host can separately offer a short excerpt of what is
-already playing in a discoverable room. The artist and collaborator setup
-forms describe the preview duration alongside shared listening consent.
-The host still needs access to the track, and each visitor must choose to
-listen. Link-only rooms cannot offer excerpts.
+The candidate retires audio before admission. A listed room shares public
+metadata. It gives visitors no connection to the host. Hearing the room
+requires choosing to join and being admitted. Shared listening consent
+describes playback for participants. It grants no new rights to store or
+redistribute samples. Existing listening rights, per-track solo access and
+artist-controlled publication remain unchanged.
 
-The candidate uses the existing room listening policy. It does not record a
-new approval for previously registered artists or provide a per-release
-preview switch. Review that scope before enabling previews for an existing
-catalogue.
-
-The host lends the current audio capture to a one-way WebRTC connection.
-The visitor receives up to 12 seconds of live output per request. A preview
-grants no room membership, listening entitlement, source, content key,
-microphone access or playback control. This path never substitutes a sample
-for a failed unlock. The retired percentage-based playback mode remains
-unrelated.
-
-This is a limit on a live connection. It cannot prevent recording or identify
-the same visitor across connections. As with room playback, the client
-enforces host access and the server cannot attest to the media a modified
-client sends. See [discovery privacy](../design/dotify-nearby-discovery-privacy.md#live-audio-previews)
-for consent, visibility and network exposure.
+See [discovery privacy](../design/dotify-nearby-discovery-privacy.md#live-audio-previews)
+for the trust boundary and compatibility with earlier clients.
 
 ## Room metadata
 

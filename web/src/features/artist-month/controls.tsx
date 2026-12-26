@@ -1,8 +1,11 @@
+import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
+import { currentLanguage } from '../../i18n/language';
 import { useState } from 'react';
 import { change } from './pilot';
-export const date = (ms: number) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+export const date = (ms: number) => new Date(ms).toLocaleString(currentLanguage() === 'fr' ? 'fr-FR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
 export const label = { free: 'Everyone · free', classic: 'Single purchase', 'human-free': 'Verified humans', subscription: 'Artist subscription' };
 export function useOperation() {
+  const copy = useArtistMonthCopy();
   const [message, set] = useState('');
   function run(action: Parameters<typeof change>[0], success = '') {
     try {
@@ -14,7 +17,7 @@ export function useOperation() {
       return false;
     }
   }
-  return { run, status: message && <p role='status'>{message}</p> };
+  return { run, status: message && <p role='status'>{localizedMonthStatus(copy, message)}</p> };
 }
 
 export function toggle(items: string[], key: string) {

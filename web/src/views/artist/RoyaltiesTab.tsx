@@ -1,3 +1,7 @@
+import { useWalletReceipts } from '../../features/wallet/walletReceiptsContext';
+import { listeningReceiptId } from '../../features/artist-studio/dashboard';
+import { trackCountLabel } from '../../i18n/trackCount';
+import { useStudioCopy } from '../../i18n/studioViews';
 import { formatEther } from 'viem';
 import { ChevronDown, Disc3, Wallet } from 'lucide-react';
 import { EndpointRow } from '../../shared/ui/EndpointRow';
@@ -40,6 +44,8 @@ export function RoyaltiesTab({
   onSetExpandedRoyaltyPaymentId,
   onClaimRoyalties
 }: RoyaltiesTabProps) {
+  const t = useStudioCopy();
+  const receipts = useWalletReceipts();
   const unavailableBalanceCount = royaltyRuntimeSummaries.filter(summary => summary.claimableWei === null).length;
   const hasRoyaltyRuntime = Boolean(artistRuntimeAddress || royaltyRuntimeSummaries.length > 0);
 
@@ -72,8 +78,8 @@ export function RoyaltiesTab({
       {releases.length > 0 && (
         <section>
           <div className='studio-section-head'>
-            <h2>By release</h2>
-            <span>{releases.length} releases</span>
+            <h2>{t('By track')}</h2>
+            <span>{trackCountLabel(t, releases.length)}</span>
           </div>
           <ReleaseEarningsList rows={releases} known={earnings.updatedAt !== null} symbol={nativePaymentSymbol} onOpen={onOpenRelease} />
         </section>
@@ -81,16 +87,16 @@ export function RoyaltiesTab({
       <section className='royalties-panel'>
         <NativeRoyaltyRecovery key={artistRuntimeAddress ?? 'collaborations'} onSynced={earnings.onRefresh} />
         <div className='royalty-toolbar'>
-          <h2>Payment history</h2>
+          <h2>{t('Payment history')}</h2>
           {(isClaimingRoyalties || claimableRoyaltyWei > 0n || unavailableBalanceCount > 0) && (
             <div className='royalty-toolbar-actions'>
               <button className='secondary-action compact-action' type='button' onClick={onClaimRoyalties} disabled={isClaimingRoyalties}>
                 {isClaimingRoyalties ? <Disc3 size={16} className='spin' /> : <Wallet size={16} />}
                 {isClaimingRoyalties
-                  ? 'Claiming…'
+                  ? t('Claiming…')
                   : unavailableBalanceCount > 0
-                    ? 'Check and claim'
-                    : `Claim ${formatEther(claimableRoyaltyWei)} ${nativePaymentSymbol}`}
+                    ? t('Check and claim')
+                    : t('Claim {amount} {symbol}', { amount: t.decimal(formatEther(claimableRoyaltyWei)), symbol: nativePaymentSymbol })}
               </button>
             </div>
           )}
@@ -98,18 +104,18 @@ export function RoyaltiesTab({
 
         {royaltyRuntimeSummaries.length > 0 && (
           <details className='studio-technical royalty-runtime-list'>
-            <summary>Balance sources and verification</summary>
-            <p>{royaltyStatus}</p>
+            <summary>{t('Balance sources and verification')}</summary>
+            <p>{t.known(royaltyStatus)}</p>
             {royaltyRuntimeSummaries.map(summary => (
               <div className='royalty-runtime-row' key={summary.runtimeAddress}>
                 <div>
                   <strong>{summary.artistName}</strong>
                   <span>
-                    {summary.trackCount} release{summary.trackCount === 1 ? '' : 's'} - runtime {shorten(summary.runtimeAddress, 10)}
+                    {trackCountLabel(t, summary.trackCount)} {t('- runtime')} {shorten(summary.runtimeAddress, 10)}
                   </span>
                 </div>
                 <a className='verify-link' href={getBlockscoutAddressUrl(summary.runtimeAddress)} target='_blank' rel='noreferrer'>
-                  {summary.claimableWei === null ? 'Balance unavailable' : `${formatWeiAsDot(summary.claimableWei)} ${nativePaymentSymbol}`}
+                  {summary.claimableWei === null ? t('Balance unavailable') : `${t.decimal(formatWeiAsDot(summary.claimableWei))} ${nativePaymentSymbol}`}
                 </a>
               </div>
             ))}
@@ -129,7 +135,10 @@ export function RoyaltiesTab({
                     type='button'
                     aria-expanded={isExpanded}
                     aria-controls={`royalty-details-${payment.id}`}
-                    onClick={() => onSetExpandedRoyaltyPaymentId(isExpanded ? null : payment.id)}
+                    onClick={() => {
+                      if (!isExpanded) receipts.review([listeningReceiptId(payment)]);
+                      onSetExpandedRoyaltyPaymentId(isExpanded ? null : payment.id);
+                    }}
                   >
                     <div className='royalty-row-main'>
                       <strong>{payment.trackTitle}</strong>
@@ -138,10 +147,10 @@ export function RoyaltiesTab({
                     <div className='royalty-row-side'>
                       <strong>
                         {payment.settlement === 'paid' || payment.settlement === 'claimed' ? '+' : ''}
-                        {payment.amountDot} {nativePaymentSymbol}
+                        {t.decimal(payment.amountDot)} {nativePaymentSymbol}
                       </strong>
                       <span>
-                        {label}
+                        {t.known(label)}
                         <ChevronDown size={15} />
                       </span>
                     </div>
@@ -149,10 +158,10 @@ export function RoyaltiesTab({
 
                   {isExpanded && (
                     <div className='royalty-details' id={`royalty-details-${payment.id}`}>
-                      <EndpointRow label={eventDateLabel(payment)} value={formatPaymentDate(payment.paidAtMs)} />
-                      <EndpointRow label='Settlement' value={label} />
+                      <EndpointRow label={t.known(eventDateLabel(payment))} value={formatPaymentDate(payment.paidAtMs)} />
+                      <EndpointRow label={t('Settlement')} value={t.known(label)} />
                       <EndpointRow
-                        label='Listener wallet'
+                        label={t('Listener wallet')}
                         value={
                           <a className='verify-link' href={getBlockscoutAddressUrl(payment.listener)} target='_blank' rel='noreferrer'>
                             {shorten(payment.listener, 14)}
@@ -160,7 +169,7 @@ export function RoyaltiesTab({
                         }
                       />
                       <EndpointRow
-                        label='Recipient wallet'
+                        label={t('Recipient wallet')}
                         value={
                           <a className='verify-link' href={getBlockscoutAddressUrl(payment.recipient)} target='_blank' rel='noreferrer'>
                             {shorten(payment.recipient, 14)}
@@ -168,13 +177,13 @@ export function RoyaltiesTab({
                         }
                       />
                       {payment.settlement === 'claimable' && payment.pendingTotalWei !== undefined && (
-                        <EndpointRow label='Pending total' value={`${formatWeiAsDot(payment.pendingTotalWei)} ${nativePaymentSymbol}`} />
+                        <EndpointRow label={t('Pending total')} value={`${t.decimal(formatWeiAsDot(payment.pendingTotalWei))} ${nativePaymentSymbol}`} />
                       )}
                       {payment.settlement === 'claimed' && payment.claimedAtMs !== undefined && (
-                        <EndpointRow label='Claimed at' value={formatPaymentDate(payment.claimedAtMs)} />
+                        <EndpointRow label={t('Claimed at')} value={formatPaymentDate(payment.claimedAtMs)} />
                       )}
                       <EndpointRow
-                        label='Block'
+                        label={t('Block')}
                         value={
                           <a className='verify-link' href={getBlockscoutBlockUrl(payment.blockNumber)} target='_blank' rel='noreferrer'>
                             {payment.blockNumber.toString()}
@@ -182,7 +191,7 @@ export function RoyaltiesTab({
                         }
                       />
                       <EndpointRow
-                        label='Track hash'
+                        label={t('Track hash')}
                         value={
                           <div className='endpoint-link-stack'>
                             <code>{shorten(payment.trackHash, 18)}</code>
@@ -192,13 +201,13 @@ export function RoyaltiesTab({
                               target='_blank'
                               rel='noreferrer'
                             >
-                              Source event
+                              {t('Source event')}
                             </a>
                           </div>
                         }
                       />
                       <EndpointRow
-                        label='Transaction receipt'
+                        label={t('Transaction receipt')}
                         value={
                           <a className='verify-link' href={getTransactionProofUrl(payment.transactionHash, payment.proofKind)} target='_blank' rel='noreferrer'>
                             {shorten(payment.transactionHash, 14)}
@@ -206,7 +215,7 @@ export function RoyaltiesTab({
                         }
                       />
                       <EndpointRow
-                        label='Artist runtime'
+                        label={t('Artist runtime')}
                         value={
                           <a className='verify-link' href={getBlockscoutAddressUrl(payment.runtimeAddress)} target='_blank' rel='noreferrer'>
                             {shorten(payment.runtimeAddress, 14)}
@@ -215,7 +224,7 @@ export function RoyaltiesTab({
                       />
                       {payment.claimTransactionHash && (
                         <EndpointRow
-                          label='Claim receipt'
+                          label={t('Claim receipt')}
                           value={
                             <a
                               className='verify-link'
@@ -228,7 +237,7 @@ export function RoyaltiesTab({
                           }
                         />
                       )}
-                      <EndpointRow label='Log index' value={payment.logIndex.toString()} />
+                      <EndpointRow label={t('Log index')} value={payment.logIndex.toString()} />
                     </div>
                   )}
                 </article>
@@ -237,31 +246,31 @@ export function RoyaltiesTab({
           ) : (
             <div className='studio-empty'>
               {!hasRoyaltyRuntime
-                ? 'Create an artist profile before tracking payments.'
+                ? t('Create an artist profile before tracking payments.')
                 : earnings.updatedAt
-                  ? 'No payments to this account recorded yet.'
+                  ? t('No payments to this account recorded yet.')
                   : earnings.historyState === 'unavailable'
-                    ? 'Payment history is unavailable. Refresh to try again.'
-                    : 'Checking payment history...'}
+                    ? t('Payment history is unavailable. Refresh to try again.')
+                    : t('Checking payment history...')}
             </div>
           )}
         </div>
       </section>
 
       <details className='studio-technical royalties-context-panel'>
-        <summary>What if a payment fails?</summary>
+        <summary>{t('What if a payment fails?')}</summary>
         <div className='principle-list'>
           <div>
-            <strong>Listening continues</strong>
-            <span>If a share cannot reach its recipient, the listener keeps access to the release.</span>
+            <strong>{t('Listening continues')}</strong>
+            <span>{t('If a share cannot reach its recipient, the listener keeps access to the track.')}</span>
           </div>
           <div>
-            <strong>Claim your share</strong>
-            <span>Your share stays available until you successfully claim it with the receiving account.</span>
+            <strong>{t('Claim your share')}</strong>
+            <span>{t('Your share stays available until you successfully claim it with the receiving account.')}</span>
           </div>
           <div>
-            <strong>Check the receipt</strong>
-            <span>Open a payment to see its status and verify it on the network.</span>
+            <strong>{t('Check the receipt')}</strong>
+            <span>{t('Open a payment to see its status and verify it on the network.')}</span>
           </div>
         </div>
       </details>

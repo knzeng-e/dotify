@@ -1,12 +1,25 @@
-/* A static, non-interactive centre. Keep the inline mark for forced colours. */
+/* One inline mark in every contrast mode. Only the light belongs to the radar. */
+html[data-dotify-preview='lagon'] .radar-logo {
+  width: clamp(52px, 16%, 100px);
+  pointer-events: none;
+}
 @media (forced-colors: none) {
   html[data-dotify-preview='lagon'] .radar-logo {
-    width: clamp(94px, 32%, 200px);
-    background: url('../assets/lagon/bioluminescence.svg') center / contain no-repeat;
+    isolation: isolate;
+    border-radius: 50%;
+    background: radial-gradient(circle at 45% 24%, #24525c, #0b2e3a 55%, #051923);
+    box-shadow: 0 1px 0 1px #88fff87a, inset 0 2px 12px #64f4dd29, 0 0 34px #37f9dc30;
     filter: none;
-    pointer-events: none;
   }
-  html[data-dotify-preview='lagon'] .radar-logo .brand-mark { visibility: hidden; }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark {
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 5%;
+  }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark-core { fill: transparent; }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark-note { fill: #ecfffd; filter: drop-shadow(0 0 3px #a4ffed77); }
+  html[data-dotify-preview='lagon'] .radar-logo .brand-mark-orbit { fill: #72f6e3; filter: drop-shadow(0 0 3px #3be7d18c); }
   html[data-dotify-preview='lagon'] .radar-ring-three { display: none; }
 }
 

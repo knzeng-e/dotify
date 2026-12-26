@@ -59,7 +59,7 @@ describe('access promise copy', () => {
     const gate = buildAccessGate({ track: track({ active: false }), connected: true, nativePaymentAsset });
 
     expect(gate.actionType).toBe('none');
-    expect(gate.title).toBe('Release unavailable');
+    expect(gate.title).toBe('Track unavailable');
     expect(gate.message).toContain('currently unavailable');
     expect(gate.message).toContain('does not guarantee');
     expect(gate.hint).toContain('No payment will be sent');
@@ -98,11 +98,11 @@ describe('access promise copy', () => {
       },
       {
         label: 'Access after changes',
-        value: 'Your paid access stays valid through access-setting changes while this release is active'
+        value: 'Your paid access stays valid through access-setting changes while this track is active'
       },
       {
         label: 'Availability',
-        value: 'The access record has no fixed expiry, but the artist may later withdraw the release'
+        value: 'The access record has no fixed expiry, but the artist may later withdraw the track'
       }
     ]);
     expect(receipt.recipients).toEqual([
@@ -128,7 +128,7 @@ describe('access promise copy', () => {
     const unverified = buildIncludedPaymentUnverifiedMessage({ attempts: 3, error: 'still denies access', productCdm: false });
 
     expect(success.title).toBe('Access verified');
-    expect(success.message).toContain('while the release remains available');
+    expect(success.message).toContain('while the track remains available');
     expect(success.message).toContain('paid access is kept when access settings change');
     expect(success.facts).toContainEqual({ label: 'Amount', value: '0.5 PAS' });
     expect(success.facts).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Settlement', value: expect.stringContaining('claim') })]));

@@ -60,30 +60,20 @@ Exact coordinates are not published in discovery. Distance labels describe
 approximate bands; the radar is not a geographic map. Link-only rooms can
 contribute to private artist activity totals without exposing their identity.
 
-## Sample a live room
+## Browse live rooms
 
-In the Web and Product candidate, **Music** shows one invitation at a time.
-When several rooms are open, the bar above the invitation shows when the next
-one will appear. Swipe, use the arrows or select **Pause slideshow** to stay
-with a room. With reduced motion, advance manually.
+In the current candidate, browse invitations in **Music**. **Live** means
+the room is open now. The progress bars show when the next invitation will
+appear. Swipe, use the arrows or choose **Pause slideshow** to stay with one.
+With reduced motion, advance manually.
 
-- As a host, choose **Everyone** or **Nearby**, then **Allow 12-second previews**
-  when opening the room or later in **People**. This is optional and starts off.
-  It applies to the music you play in this room. Uncheck it to stop sharing
-  previews immediately. Changing the audience or range clears the choice.
-- As a visitor, tap **Preview** to listen without appearing in the room.
-  Both devices connect directly and may see each other's IP addresses.
-  The slideshow and your solo music pause. **Stop preview** returns to your
-  track. After a preview ends, another room stays silent until you choose it.
-- The Polkadot app may ask you to allow live audio and a room connection.
-  If you decline, your music resumes and you can still browse. The invitation
-  tells you which permission is missing. Tap **Preview** to try again.
-  **Cancel preview** stops this attempt even if an earlier prompt is still open.
-- **Join the room** opens the usual invitation. If the preview cannot connect,
-  you can still try joining. Some browsers and networks only support the
-  regular room connection.
+Browse without sending a request to the host or interrupting your music.
+Choose **Join the room** to enter the conversation and hear the song. In a
+room already? Look for **Listening here** or **You’re hosting**. **Back to room**
+reopens the session and **Switch rooms** asks before you leave.
 
-Sampling never unlocks a solo replay. See the [listening policy](../product/room-access-policy.md#live-discovery-previews).
+The older speaker button is retired. See the
+[reason for this change](../design/dotify-nearby-discovery-privacy.md#live-audio-previews).
 
 ## Follow a song in Lagon
 
@@ -99,8 +89,11 @@ to look nearby. With no live invitation, **Join by link** is beside **Open a roo
    A bookmark grants no listening rights. Choose **Stay in room** to keep
    listening together.
 4. Choose **Back to listening**. Find **New messages**, finish the draft
-   and send once. When you browse Music, **Resume room view** also takes
-   you back. **React in room** shares a reaction with the people there.
+   and send once. When you browse Music, look for **You’re hosting** or
+   **Listening here** and choose **Back to room**. Your messages sit on the
+   right, others on the left. Pick a reaction beside the composer or open
+   the smiley for more. The system’s reduced motion setting keeps reactions
+   still.
 
 Your unsent text stays in memory in the same Room under the same identity.
 Leaving, switching identities or reloading clears it. If delivery is uncertain,

@@ -8,6 +8,7 @@
 // joined with. This is a shared wishlist the host curates: it is intent,
 // not playback, and the UI never claims a request plays itself.
 
+import { useConversationCopy } from '../i18n/conversation';
 import { ListMusic, Plus, Send, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useCatalogContext, usePlaybackContext, useSessionContext } from '../app/providers';
@@ -19,6 +20,7 @@ import { formatClockTime } from '../shared/utils/format';
 import { Avatar } from './Presence';
 
 export function RoomRequests() {
+  const t = useConversationCopy();
   const session = useSessionContext();
   const catalog = useCatalogContext();
   const { playback } = usePlaybackContext();
@@ -52,21 +54,21 @@ export function RoomRequests() {
     <div className='doc-panel room-chat-panel room-requests-panel' data-host={isHost}>
       <PanelTitle
         icon={ListMusic}
-        title='Track suggestions'
-        meta={isHost ? 'from your listeners' : 'the host chooses what plays'}
+        title={t('Track suggestions')}
+        meta={isHost ? t('from your listeners') : t('the host chooses what plays')}
         action={
           isHost && requestQueue.length > 0 ? (
             <button className='room-req-clear' type='button' disabled={!connected} onClick={() => clearRoomRequests()}>
-              Clear suggestions
+              {t('Clear suggestions')}
             </button>
           ) : undefined
         }
       />
 
-      <div className='room-chat-list' role='group' aria-live='polite' aria-label='Track requests'>
+      <div className='room-chat-list' role='group' aria-live='polite' aria-label={t('Track requests')}>
         {requestQueue.length === 0 ? (
           <p className='room-chat-empty'>
-            {isHost ? 'Suggestions from your listeners will appear here.' : 'What should we hear next? Find a track below and suggest it to the host.'}
+            {isHost ? t('Suggestions from your listeners will appear here.') : t('What should we hear next? Find a track below and suggest it to the host.')}
           </p>
         ) : (
           requestQueue.map(request => {
@@ -78,12 +80,16 @@ export function RoomRequests() {
                 <div className='room-chat-body'>
                   <span className='room-chat-meta'>
                     <span className='room-chat-name'>{request.senderName}</span>
-                    <span className='room-chat-time'>{formatClockTime(request.ts)}</span>
+                    <span className='room-chat-time'>{formatClockTime(request.ts, t.locale)}</span>
                   </span>
                   <span className='room-chat-text'>{request.text}</span>
                   {isHost && (
                     <small className='room-track-search-hint'>
-                      {queued ? 'Added to Up next' : !track ? 'Not matched to an available track' : `Suggested by ${request.senderName}`}
+                      {queued
+                        ? t('Added to Up next')
+                        : !track
+                          ? t('Not matched to an available track')
+                          : t('Suggested by {name}', { name: request.senderName })}
                     </small>
                   )}
                 </div>
@@ -93,8 +99,8 @@ export function RoomRequests() {
                       <button
                         type='button'
                         className='room-req-add'
-                        aria-label={`Add ${track.title} to Up next`}
-                        title='Add to Up next'
+                        aria-label={t('Add {title} to Up next', { title: track.title })}
+                        title={t('Add to Up next')}
                         disabled={!connected || !!queued || track.id === catalog.selectedTrackId || session.roomLineup.length >= ROOM_LINEUP_LIMIT}
                         onClick={() => playback.addToLineup(track)}
                       >
@@ -106,8 +112,8 @@ export function RoomRequests() {
                       type='button'
                       disabled={!connected}
                       onClick={() => removeRoomRequest(request.id)}
-                      aria-label={`Remove request from ${request.senderName}`}
-                      title='Remove'
+                      aria-label={t('Remove request from {name}', { name: request.senderName })}
+                      title={t('Remove')}
                     >
                       <X size={14} />
                     </button>
@@ -121,7 +127,7 @@ export function RoomRequests() {
 
       {!isHost && (!connected || sendError) && (
         <p className='room-chat-connection' role='status'>
-          {!connected ? 'Reconnecting. Your draft stays here.' : sendError}
+          {!connected ? t('Reconnecting. Your draft stays here.') : t.known(sendError)}
         </p>
       )}
       {!isHost && (
@@ -129,7 +135,7 @@ export function RoomRequests() {
           <RoomTrackSearch
             tracks={catalog.catalogTracks}
             query={draft}
-            label='Request a track'
+            label={t('Request a track')}
             action='Suggest'
             disabled={sending || !connected}
             selected={!!selected}
@@ -143,8 +149,8 @@ export function RoomRequests() {
               setDraft(roomTrackRequestText(track));
             }}
           />
-          <button className='primary-action' type='submit' disabled={!selected || sending || !connected} aria-label='Send request'>
-            <Send size={16} /> {sending ? 'Sending…' : 'Suggest this track'}
+          <button className='primary-action' type='submit' disabled={!selected || sending || !connected} aria-label={t('Send request')}>
+            <Send size={16} /> {sending ? t('Sending…') : t('Suggest this track')}
           </button>
         </form>
       )}

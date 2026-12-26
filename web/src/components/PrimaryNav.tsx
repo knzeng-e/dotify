@@ -1,3 +1,4 @@
+import { useAppCopy } from '../i18n/app';
 // Primary navigation is rendered as calm inline navigation on desktop and a
 // thumb-reachable bottom bar on mobile. Both variants share the same real view
 // model and accessible names.
@@ -8,8 +9,9 @@ import type { View } from '../shared/types';
 export type PrimaryNavItem = { view: View; label: string; icon: LucideIcon; onSelect: () => void };
 
 export function DesktopNav({ items, activeView }: { items: readonly PrimaryNavItem[]; activeView: View }) {
+  const t = useAppCopy();
   return (
-    <div className='desktop-nav' role='group' aria-label='Main sections'>
+    <div className='desktop-nav' role='group' aria-label={t('Main sections')}>
       {items.map(item => (
         <button
           key={item.view}
@@ -28,8 +30,9 @@ export function DesktopNav({ items, activeView }: { items: readonly PrimaryNavIt
 }
 
 export function BottomNav({ items, activeView }: { items: readonly PrimaryNavItem[]; activeView: View }) {
+  const t = useAppCopy();
   return (
-    <nav className='bottom-nav' aria-label='Main navigation'>
+    <nav className='bottom-nav' aria-label={t('Main navigation')}>
       {items.map(item => (
         <button
           key={item.view}

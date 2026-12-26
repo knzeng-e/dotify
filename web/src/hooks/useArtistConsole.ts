@@ -1,3 +1,7 @@
+import { useDraftPreparation } from '../features/artist-studio/useDraftPreparation';
+import { releaseScopeFor, type DraftAudio } from '../features/artist-studio/releaseDraft';
+import { useArtistIdentity } from '../features/artist-studio/useArtistIdentity';
+import { studioLabel, studioText } from '../i18n/studio';
 import { assertClassicPrice } from '../features/runtime/nativePrice';
 import { nativeRoyaltyApiUrl } from '../features/runtime/nativePaymentHistory';
 import { audioReferenceForMetadata } from '../shared/utils/protectedAudio';
@@ -77,6 +81,8 @@ import type { ConnectedWallet } from './useWallet';
 import { runSerializedRefresh, type RefreshGate } from './useVisibleRefresh';
 import { createReleaseUpdates, type RefreshRelease, type ReleaseUpdateState } from '../features/artist-studio/releaseUpdate';
 import { usePublicationConfirmation } from '../features/artist-studio/usePublicationConfirmation';
+import { usePublicationSession } from '../features/artist-studio/usePublicationSession';
+import { storeArtistName } from '../features/artist-studio/artistCredit';
 
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
 const productHostConfig = resolveProductHostConfig(import.meta.env);
@@ -84,7 +90,7 @@ const productHostConfig = resolveProductHostConfig(import.meta.env);
 const runtimeBootstrapSteps = [
   {
     label: 'Claim your artist space',
-    detail: 'Create the home where your music and release choices will live.'
+    detail: 'Create a home for your music and choose how to share it.'
   },
   {
     label: 'Make the space findable',
@@ -107,12 +113,12 @@ const runtimeBootstrapSteps = [
     detail: 'Enable free, paid, and human-free access choices for each track.'
   },
   {
-    label: 'Care for your release details',
-    detail: 'Keep the ability to correct titles, stories, and artwork without replacing a release.'
+    label: 'Keep your tracks up to date',
+    detail: 'Correct titles, stories, and artwork without publishing the music again.'
   },
   {
     label: 'Own the artist space',
-    detail: 'Make your artist account responsible for the whole space and its releases.'
+    detail: 'Make your artist account responsible for the whole space and its tracks.'
   }
 ] as const;
 
@@ -135,11 +141,11 @@ function artistRuntimeBootstrapRoadmap(
 
 function normalizeRoyaltyBps(value: number, label: string): number {
   if (!Number.isFinite(value)) {
-    throw new Error(`${label} royalty share must be a number.`);
+    throw new Error(studioText('{label} royalty share must be a number.', { label }));
   }
   const bps = Math.trunc(value);
   if (bps < 0 || bps > 10_000) {
-    throw new Error(`${label} royalty share must be between 0% and 100%.`);
+    throw new Error(studioText('{label} royalty share must be between 0% and 100%.', { label }));
   }
   return bps;
 }
@@ -156,19 +162,19 @@ function resolveRoyaltySplits(primaryRecipient: `0x${string}`, primaryBps: numbe
     const emptyDraft = !recipient && bps === 0;
     if (emptyDraft) continue;
     if (!recipient) {
-      throw new Error(`${label} needs an EVM address.`);
+      throw new Error(studioText('{label} needs an EVM address.', { label }));
     }
     if (!isAddress(recipient)) {
-      throw new Error(`${label} has an invalid EVM address.`);
+      throw new Error(studioText('{label} has an invalid EVM address.', { label }));
     }
     if (bps === 0) {
-      throw new Error(`${label} needs a royalty share above 0%, or remove the row.`);
+      throw new Error(studioText('{label} needs a royalty share above 0%, or remove the row.', { label }));
     }
     recipients.push(getAddress(recipient));
     shares.push(bps);
   }
 
-  if (recipients.length > 16) throw new Error('A release can share payments with up to 16 recipients, including the artist.');
+  if (recipients.length > 16) throw new Error('Payments for a track can be shared by up to 16 recipients, including the artist.');
   const totalBps = shares.reduce((total, bps) => total + bps, 0);
   if (totalBps <= 0) {
     throw new Error('Royalty split must reserve at least 0.01%.');
@@ -188,31 +194,14 @@ export function resolveReleaseRoyaltySplits(
   return resolveRoyaltySplits(primaryRecipient, primaryBps, additionalSplits);
 }
 
-function getStoredArtistName(address: `0x${string}`) {
-  try {
-    return window.localStorage.getItem(getArtistNameStorageKey(address));
-  } catch {
-    return null;
-  }
-}
-
-function storeArtistName(address: `0x${string}`, name: string) {
-  try {
-    window.localStorage.setItem(getArtistNameStorageKey(address), name);
-  } catch {
-    // ignore storage failures in private browsing or restricted environments
-  }
-}
-
-function getArtistNameStorageKey(address: `0x${string}`) {
-  return `dotify:artist-name:${address.toLowerCase()}`;
-}
-
 function preparedAudioRuntimeMismatchMessage(uploadRuntime: `0x${string}`, publicationRuntime: `0x${string}`): string {
-  return `The prepared audio upload was encrypted for ${shorten(uploadRuntime, 10)}, but this release is being published to ${shorten(publicationRuntime, 10)}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.`;
+  return studioText(
+    'The prepared audio upload was encrypted for {original}, but this track is being published to {target}. Dotify will not register audio under a different runtime than the one that derived its content key. Select the audio file again and retry.',
+    { original: shorten(uploadRuntime, 10), target: shorten(publicationRuntime, 10) }
+  );
 }
 
-export { getStoredArtistName, storeArtistName };
+export { getStoredArtistName, storeArtistName } from '../features/artist-studio/artistCredit';
 
 export type UseArtistConsoleDeps = {
   activeEvmAddress: `0x${string}`;
@@ -221,7 +210,8 @@ export type UseArtistConsoleDeps = {
   currentChainId: number | null;
   factoryAddress: `0x${string}` | undefined;
   directoryAddress: `0x${string}` | undefined;
-  fileHash: `0x${string}` | '';
+  draftAudio: DraftAudio | null;
+  draftBlocked: boolean;
   title: string;
   artistName: string;
   description: string;
@@ -232,14 +222,10 @@ export type UseArtistConsoleDeps = {
   personhoodLevel: PersonhoodLevel;
   royaltyBps: number;
   additionalRoyaltySplits: ReleaseRoyaltySplitDraft[];
-  audioSource: string | null;
   coverFile: File | null;
-  audioCID: string;
-  coverCID: string;
-  coverSource: string;
   artistTracks: CatalogTrack[];
   transactionFeedback?: TransactionFeedback | null;
-  onReleasePublished?: (account: `0x${string}`) => void;
+  onReleasePublished?: (account: `0x${string}`, hash: `0x${string}`, canNavigate: boolean) => void;
   onReviewPreparedRelease?: (release: PreparedRelease) => void;
   setTransactionFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
   refreshCatalogFromRegistry: RefreshRelease;
@@ -257,7 +243,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     currentChainId,
     factoryAddress,
     directoryAddress,
-    fileHash,
+    draftAudio,
     title,
     artistName,
     description,
@@ -268,7 +254,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     personhoodLevel,
     royaltyBps,
     additionalRoyaltySplits,
-    audioSource,
     coverFile,
     artistTracks,
     transactionFeedback,
@@ -281,11 +266,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   } = deps;
 
   const runtimeReader = useMemo(() => createRuntimeReader({ ethRpcUrl, config: runtimeAdapterConfig }), [ethRpcUrl]);
-  const [artistRuntimeAddress, setArtistRuntimeAddress] = useState<`0x${string}` | null>(null);
   const [artistRegistrationStatus, setArtistRegistrationStatus] = useState('Checking artist registration');
   const [isRegisteringArtist, setIsRegisteringArtist] = useState(false);
   const [isRefreshingArtistRuntime, setIsRefreshingArtistRuntime] = useState(false);
-  const [rightsStatus, setRightsStatus] = useState('No audio file selected');
   const [royaltyPayments, setRoyaltyPayments] = useState<RoyaltyPayment[]>([]);
   const [allRoyaltyPayments, setAllRoyaltyPayments] = useState<RoyaltyPayment[]>([]);
   const [royaltyHistoryState, setRoyaltyHistoryState] = useState<EarningsHistoryState>('idle');
@@ -294,9 +277,10 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   const [royaltyRuntimeSummaries, setRoyaltyRuntimeSummaries] = useState<RoyaltyRuntimeSummary[]>([]);
   const [royaltyStatus, setRoyaltyStatus] = useState('No artist profile selected');
   const [isRefreshingRoyalties, setIsRefreshingRoyalties] = useState(false);
-  const [isClaimingRoyalties, setIsClaimingRoyalties] = useState(false);
+  const activeClaims = useRef(new Set<string>());
+  const [claimingScopes, setClaimingScopes] = useState<ReadonlySet<string>>(() => new Set());
+  const claimFeedback = useRef<TransactionFeedback | null>(null);
   const [expandedRoyaltyPaymentId, setExpandedRoyaltyPaymentId] = useState<string | null>(null);
-  const [isRegistering, setIsRegistering] = useState(false);
   const [releaseState, setReleaseState] = useState<ReleaseUpdateState>({ releaseActionId: null, retries: new Map() });
   const latestRefresh = useRef(refreshCatalogFromRegistry);
   useLayoutEffect(() => {
@@ -306,17 +290,33 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     () => createReleaseUpdates((hash, options) => latestRefresh.current(hash, options), setTransactionFeedback, setReleaseState),
     [setTransactionFeedback]
   );
-  const releaseScope = JSON.stringify([
-    activeEvmAddress.toLowerCase(),
-    connectedWallet?.evmAddress.toLowerCase(),
-    connectedWallet?.method,
-    connectedWallet?.chainId,
-    currentChainId,
-    directoryAddress,
-    ethRpcUrl
-  ]);
+  const releaseScope = releaseScopeFor(deps);
+  const isClaimingRoyalties = claimingScopes.has(releaseScope);
+  const profileFeedback = useRef<TransactionFeedback | null>(null);
+  const profileBusy = useRef(false);
+  useLayoutEffect(() => {
+    profileBusy.current = false;
+    setIsRegisteringArtist(false);
+    return () => {
+      const outgoingProfile = profileFeedback.current;
+      const outgoingClaim = claimFeedback.current;
+      profileFeedback.current = null;
+      claimFeedback.current = null;
+      // Clear only this artist's dialog, never another operation that took over.
+      if (outgoingProfile || outgoingClaim) setTransactionFeedback(previous => (previous === outgoingProfile || previous === outgoingClaim ? null : previous));
+    };
+  }, [releaseScope, setTransactionFeedback]);
+  const artistIdentity = useArtistIdentity(releaseScope);
+  const { address: artistRuntimeAddress, setAddress: setArtistRuntimeAddress } = artistIdentity;
+  useLayoutEffect(() => {
+    setArtistRegistrationStatus('Checking artist registration');
+    setIsRefreshingArtistRuntime(false);
+  }, [releaseScope]);
   useLayoutEffect(() => () => releaseUpdates.reset(), [releaseUpdates, releaseScope]);
+  const { rightsStatus, setRightsStatus, isRegistering, begin: beginPublication } = usePublicationSession(releaseScope);
+  const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, setTransactionFeedback, setRightsStatus);
   const publication = usePublicationConfirmation({
+    scope: releaseScope,
     tracks: artistTracks,
     refresh: refreshCatalogFromRegistry,
     setFeedback: setTransactionFeedback,
@@ -327,7 +327,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
   // Earnings combine public EVM events with verified native receipts. This reader
   // cannot sign, grant access, or replace the configured contract writer.
-  const nativeHistoryApiUrl = nativeRoyaltyApiUrl();
+  const [nativeHistoryApiUrl] = useState(nativeRoyaltyApiUrl);
   const royaltyHistoryReader = useMemo(
     () =>
       createViemRuntimeReader({
@@ -337,27 +337,27 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     [ethRpcUrl, nativeHistoryApiUrl]
   );
   const royaltyScope = JSON.stringify([
-    activeEvmAddress.toLowerCase(),
-    currentChainId,
-    ethRpcUrl,
+    releaseScope,
     artistRuntimeAddress,
-    Boolean(connectedWallet),
     listKnownRoyaltyRuntimeCandidates(artistTracks, activeEvmAddress, artistRuntimeAddress).map(candidate => candidate.runtimeAddress.toLowerCase())
   ]);
-  const publicationAttemptRef = useRef<object | null>(null);
   const latestRegisterRights = useRef(registerRights);
   useLayoutEffect(() => {
     latestRegisterRights.current = registerRights;
   });
+  const currentRoyaltyScope = useRef(royaltyScope);
   const royaltyAttemptRef = useRef<object | null>(null);
   const royaltyRefreshGateRef = useRef<RefreshGate>({ current: null });
   useLayoutEffect(() => {
+    currentRoyaltyScope.current = royaltyScope;
     royaltyAttemptRef.current = null;
     royaltyRefreshGateRef.current.current = null;
     setRoyaltyPayments([]);
     setAllRoyaltyPayments([]);
     setClaimableRoyaltyWei(0n);
     setRoyaltyRuntimeSummaries([]);
+    setExpandedRoyaltyPaymentId(null);
+    setRoyaltyStatus('No artist profile selected');
     setRoyaltyHistoryState('idle');
     setRoyaltyUpdatedAt(null);
     setIsRefreshingRoyalties(false);
@@ -385,6 +385,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       throw new Error('Artist publishing still requires an EVM wallet while Dotify contracts are being ported to the Product DevNet host signer.');
     }
     const chain = await resolveEvmChain(ethRpcUrl);
+    if (!artistIdentity.isCurrent()) throw new Error('Reconnect your artist account');
     if (connectedWallet.chainId !== undefined && connectedWallet.chainId !== chain.id) {
       throw new Error(chainMismatchMessage(chain.id, connectedWallet.chainId));
     }
@@ -412,8 +413,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
   async function getUploadIdentity(): Promise<BackendUploadIdentity | undefined> {
     if (!isBackendConfigured()) return undefined;
-    if (!connectedWallet) throw new Error('Connect your artist account before uploading release assets.');
+    if (!connectedWallet) throw new Error('Connect your artist account before uploading track assets.');
     const chainId = currentChainId ?? connectedWallet.chainId ?? (await resolveEvmChain(ethRpcUrl)).id;
+    if (!preparation.ready()) return undefined;
     if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner };
     return { chainId, walletClient: await getActiveWalletClient() };
   }
@@ -434,12 +436,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function refreshArtistRuntime(showBusy = false) {
+    if (!artistIdentity.isCurrent()) return null;
     if (isArtistPublishE2e) {
       if (showBusy) {
         setIsRefreshingArtistRuntime(true);
       }
       setArtistRegistrationStatus('Checking your artist space');
       await new Promise(resolve => window.setTimeout(resolve, 10));
+      if (!artistIdentity.isCurrent()) return null;
       const state = getArtistPublishE2eState();
       if (state.runtimeCreated) {
         setArtistRuntimeAddress(E2E_ARTIST_RUNTIME);
@@ -471,6 +475,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
     try {
       const directoryExists = await runtimeReader.ensureContract(directoryAddress!);
+      if (!artistIdentity.isCurrent()) return null;
       if (!directoryExists) {
         setArtistRuntimeAddress(null);
         setArtistRegistrationStatus('Artist registration is unavailable');
@@ -478,6 +483,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
 
       const runtimeAddress = await runtimeReader.resolveArtistRuntime(directoryAddress!, activeEvmAddress);
+      if (!artistIdentity.isCurrent()) return null;
 
       if (!runtimeAddress) {
         setArtistRuntimeAddress(null);
@@ -489,26 +495,38 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setArtistRegistrationStatus('Artist space ready');
       return runtimeAddress;
     } catch (runtimeError) {
+      if (!artistIdentity.isCurrent()) return null;
       const message = runtimeError instanceof Error ? runtimeError.message : 'Unable to check your artist space';
       setArtistRuntimeAddress(null);
       setArtistRegistrationStatus(message);
       return null;
     } finally {
-      if (showBusy) {
+      if (showBusy && artistIdentity.isCurrent()) {
         setIsRefreshingArtistRuntime(false);
       }
     }
   }
 
   async function registerArtist() {
+    if (!artistIdentity.isCurrent() || profileBusy.current) return;
+    function showSetup(feedback: TransactionFeedback) {
+      if (!artistIdentity.isCurrent()) return;
+      profileFeedback.current = feedback;
+      setTransactionFeedback(feedback);
+    }
+    function markRegistering(busy: boolean) {
+      if (!artistIdentity.isCurrent()) return;
+      profileBusy.current = busy;
+      setIsRegisteringArtist(busy);
+    }
     if (artistPublicationQuarantined) {
       setArtistRegistrationStatus(artistPublicationSafety.reason);
-      setTransactionFeedback({ tone: 'error', title: 'Artist publishing paused', message: artistPublicationSafety.reason });
+      showSetup({ tone: 'error', title: 'Artist publishing paused', message: artistPublicationSafety.reason });
       return;
     }
 
-    if (!connectedWallet) {
-      setTransactionFeedback({
+    if (!connectedWallet || connectedWallet.evmAddress.toLowerCase() !== activeEvmAddress.toLowerCase()) {
+      showSetup({
         tone: 'error',
         title: 'Account required',
         message: 'Connect your account before creating an artist space.'
@@ -521,7 +539,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const networkError = getArtistPublishE2eNetworkError(connectedWallet);
       if (networkError) {
         setArtistRegistrationStatus(networkError);
-        setTransactionFeedback({
+        showSetup({
           tone: 'error',
           title: 'Network mismatch',
           message: networkError
@@ -529,15 +547,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         return;
       }
 
-      setIsRegisteringArtist(true);
+      markRegistering(true);
       try {
         setArtistRegistrationStatus('Creating your artist space');
         await new Promise(resolve => window.setTimeout(resolve, 20));
+        if (!artistIdentity.isCurrent()) return;
         markArtistPublishRuntimeCreated();
         setArtistRuntimeAddress(E2E_ARTIST_RUNTIME);
         setArtistRegistrationStatus('Artist space ready');
-        setRightsStatus('Artist space ready. Add music to publish your first release.');
-        setTransactionFeedback({
+        setRightsStatus('Artist space ready. Add music to publish your first track.');
+        showSetup({
           tone: 'success',
           title: 'Artist registered',
           message: 'Your artist space is ready. You can now prepare and publish music.',
@@ -545,13 +564,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           txHash: E2E_ARTIST_PROFILE_TX_HASH
         });
       } finally {
-        setIsRegisteringArtist(false);
+        markRegistering(false);
       }
       return;
     }
 
     if (!artistRegistrationAvailable) {
-      setTransactionFeedback({
+      showSetup({
         tone: 'error',
         title: 'Artist registration unavailable',
         message: 'The publishing service is not configured yet. Technical details are available to the operator.'
@@ -559,13 +578,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    setIsRegisteringArtist(true);
+    markRegistering(true);
     let pendingRuntime: `0x${string}` | null = null;
 
     try {
       const existingRuntime = await refreshArtistRuntime();
+      if (!artistIdentity.isCurrent()) return;
       if (existingRuntime) {
-        setTransactionFeedback({
+        showSetup({
           tone: 'success',
           title: 'Artist already registered',
           message: 'This account already has an artist space and can publish music.'
@@ -574,8 +594,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
 
       const factoryExists = await runtimeReader.ensureContract(factoryAddress!);
+      if (!artistIdentity.isCurrent()) return;
       if (!factoryExists) {
-        setTransactionFeedback({
+        showSetup({
           tone: 'error',
           title: 'Publishing service unavailable',
           message: 'Dotify cannot reach the artist publishing service. Try again later or check Advanced for technical details.'
@@ -586,23 +607,28 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const runtimeWriter = getRuntimeWriter();
 
       pendingRuntime = await runtimeReader.pendingRuntimeOf(factoryAddress!, activeEvmAddress);
+      if (!artistIdentity.isCurrent()) return;
 
       let txHash: `0x${string}` | undefined;
       const confirmedBootstrapTxHashes: Partial<Record<number, `0x${string}`>> = {};
 
       if (!pendingRuntime) {
         setArtistRegistrationStatus(runtimeBootstrapSteps[0].label);
-        setTransactionFeedback({
+        showSetup({
           tone: 'pending',
           title: 'Review artist registration',
-          message: `Your artist space is created through ${runtimeBootstrapSteps.length} clear approvals. Each one adds a precise commitment you can review before continuing.`,
+          message: studioText(
+            'Your artist space is created through {count} clear approvals. Each one adds a precise commitment you can review before continuing.',
+            { count: runtimeBootstrapSteps.length }
+          ),
           technicalFacts: artistSpaceTechnicalFacts(pendingRuntime),
           steps: artistRuntimeBootstrapRoadmap(0, 'active')
         });
 
         txHash = await runtimeWriter.createRuntime(factoryAddress!);
+        if (!artistIdentity.isCurrent()) return;
 
-        setTransactionFeedback({
+        showSetup({
           tone: 'pending',
           title: 'Registering artist',
           message: 'Your artist space is being created. The next approval will appear after confirmation.',
@@ -612,60 +638,72 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         });
 
         await runtimeWriter.waitForTransaction(txHash);
+        if (!artistIdentity.isCurrent()) return;
         confirmedBootstrapTxHashes[0] = txHash;
       } else {
         const pendingStage = await runtimeReader.pendingRuntimeStageOf(factoryAddress!, activeEvmAddress);
+        if (!artistIdentity.isCurrent()) return;
         const pendingStepIndex = Math.max(1, Math.min(runtimeBootstrapSteps.length - 1, pendingStage));
-        setTransactionFeedback({
+        showSetup({
           tone: 'pending',
           title: 'Resuming artist registration',
-          message: `Continuing setup for ${shorten(pendingRuntime, 10)}. The next commitment is shown below.`,
+          message: studioText('Continuing setup for {address}. The next commitment is shown below.', { address: shorten(pendingRuntime, 10) }),
           technicalFacts: artistSpaceTechnicalFacts(pendingRuntime),
           steps: artistRuntimeBootstrapRoadmap(pendingStepIndex, 'active')
         });
       }
 
       pendingRuntime = await runtimeReader.pendingRuntimeOf(factoryAddress!, activeEvmAddress);
+      if (!artistIdentity.isCurrent()) return;
 
       while (pendingRuntime) {
         const currentStage = await runtimeReader.pendingRuntimeStageOf(factoryAddress!, activeEvmAddress);
+        if (!artistIdentity.isCurrent()) return;
         const stepIndex = Math.max(1, Math.min(runtimeBootstrapSteps.length - 1, currentStage));
         const step = runtimeBootstrapSteps[stepIndex];
 
         setArtistRegistrationStatus(step.label);
-        setTransactionFeedback({
+        showSetup({
           tone: 'pending',
           title: 'Review artist registration',
-          message: `Approval ${stepIndex + 1}/${runtimeBootstrapSteps.length}: ${step.detail}`,
+          message: studioText('Approval {index}/{total}: {detail}', {
+            index: stepIndex + 1,
+            total: runtimeBootstrapSteps.length,
+            detail: studioLabel(step.detail)
+          }),
           technicalFacts: artistSpaceTechnicalFacts(pendingRuntime),
           steps: artistRuntimeBootstrapRoadmap(stepIndex, 'active', confirmedBootstrapTxHashes)
         });
 
         txHash = await runtimeWriter.installRuntimeStep(factoryAddress!);
+        if (!artistIdentity.isCurrent()) return;
 
-        setTransactionFeedback({
+        showSetup({
           tone: 'pending',
           title: 'Registering artist',
-          message: `${step.label} is being confirmed. The next approval will appear when this is done.`,
+          message: studioText('{label} is being confirmed. The next approval will appear when this is done.', { label: studioLabel(step.label) }),
           txHash,
           technicalFacts: artistSpaceTechnicalFacts(pendingRuntime),
           steps: artistRuntimeBootstrapRoadmap(stepIndex, 'submitted', confirmedBootstrapTxHashes)
         });
 
         await runtimeWriter.waitForTransaction(txHash);
+        if (!artistIdentity.isCurrent()) return;
         confirmedBootstrapTxHashes[stepIndex] = txHash;
 
         pendingRuntime = await runtimeReader.pendingRuntimeOf(factoryAddress!, activeEvmAddress);
+        if (!artistIdentity.isCurrent()) return;
       }
 
       const runtimeAddress = await refreshArtistRuntime();
+      if (!artistIdentity.isCurrent()) return;
 
       if (!runtimeAddress) {
         throw new Error('Your artist space was not available after confirmation');
       }
 
-      setRightsStatus('Artist space ready. Add music to publish your first release.');
-      setTransactionFeedback({
+      setRightsStatus('Artist space ready. Add music to publish your first track.');
+      showSetup({
         tone: 'success',
         title: 'Artist registered',
         message: 'Your artist space is ready. You can now prepare and publish music.',
@@ -674,6 +712,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: artistRuntimeBootstrapRoadmap(runtimeBootstrapSteps.length - 1, 'complete', confirmedBootstrapTxHashes)
       });
     } catch (registrationError) {
+      if (!artistIdentity.isCurrent()) return;
       if (registrationError instanceof ArtistRuntimeStorageFundsError) {
         const fundingAddress =
           connectedWallet.method === 'product-host' && connectedWallet.evmAddress.toLowerCase() === activeEvmAddress.toLowerCase()
@@ -681,7 +720,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             : undefined;
         const cause = registrationError.cause;
         setArtistRegistrationStatus('Add test PAS to continue artist setup.');
-        setTransactionFeedback({
+        showSetup({
           tone: 'error',
           title: 'Add test PAS to continue',
           message: fundingAddress
@@ -708,7 +747,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
       const message = describeArtistRegistrationError(registrationError);
       setArtistRegistrationStatus(message);
-      setTransactionFeedback({
+      showSetup({
         tone: 'error',
         title: 'Artist registration failed',
         message,
@@ -718,7 +757,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         ]
       });
     } finally {
-      setIsRegisteringArtist(false);
+      markRegistering(false);
     }
   }
 
@@ -731,32 +770,36 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     return readRoyaltyRuntimeBalances(candidates, runtimeAddress => runtimeReader.getRoyaltyClaimable(runtimeAddress, activeEvmAddress));
   }
 
-  async function refreshArtistRoyalties(showBusy = false, rerunAfterActive = false) {
-    if (!connectedWallet) return;
+  async function refreshArtistRoyalties(showBusy = false, rerunAfterActive = false, purpose: 'earnings' | 'receipts' = 'earnings') {
+    const earnings = purpose === 'earnings';
+    if (!connectedWallet || !artistIdentity.isCurrent()) return;
     await runSerializedRefresh(
       royaltyRefreshGateRef.current,
       async () => {
+        if (!artistIdentity.isCurrent() || currentRoyaltyScope.current !== royaltyScope) return;
         const attempt = {};
         royaltyAttemptRef.current = attempt;
-        const isCurrent = () => royaltyAttemptRef.current === attempt;
+        const isCurrent = () => artistIdentity.isCurrent() && royaltyAttemptRef.current === attempt;
         setIsRefreshingRoyalties(true);
         if (!royaltyUpdatedAt) setRoyaltyHistoryState('loading');
-        if (showBusy || !royaltyUpdatedAt) setRoyaltyStatus('Checking release earnings...');
+        if (earnings && (showBusy || !royaltyUpdatedAt)) setRoyaltyStatus('Checking track earnings...');
 
         try {
           const candidates = getKnownRoyaltyRuntimeCandidates();
           if (candidates.length === 0) {
+            if (!earnings) return;
             setRoyaltyPayments([]);
             setAllRoyaltyPayments([]);
             setClaimableRoyaltyWei(0n);
             setRoyaltyRuntimeSummaries([]);
             setRoyaltyHistoryState('ready');
             setRoyaltyUpdatedAt(Date.now());
-            setRoyaltyStatus('No release earnings recorded for this account.');
+            setRoyaltyStatus('No track earnings recorded for this account.');
             return;
           }
 
           const historyChainId = await getPublicClient(ethRpcUrl).getChainId();
+          if (!isCurrent()) return;
           if (!currentChainId || historyChainId !== currentChainId) throw new Error('The earnings source could not be matched to your network.');
 
           const trackByRuntimeHash = new Map(
@@ -766,7 +809,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             })
           );
           const [summaries, runtimeResults] = await Promise.all([
-            readRoyaltyRuntimeBalances(candidates, address => royaltyHistoryReader.getRoyaltyClaimable(address, activeEvmAddress)),
+            // The wallet needs public settled logs only. Keep account-specific
+            // balance reads in the Studio and leave its last balances intact.
+            earnings ? readRoyaltyRuntimeBalances(candidates, address => royaltyHistoryReader.getRoyaltyClaimable(address, activeEvmAddress)) : null,
             Promise.all(
               candidates.map(async candidate => {
                 try {
@@ -782,9 +827,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             )
           ]);
           if (!isCurrent()) return;
-          const claimableWei = summaries.reduce((total, summary) => total + (summary.claimableWei ?? 0n), 0n);
-          setClaimableRoyaltyWei(claimableWei);
-          setRoyaltyRuntimeSummaries(summaries);
           const logs = runtimeResults.flatMap(result => result.logs);
           const payments = logs
             .map(log => {
@@ -827,10 +869,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           } else {
             setRoyaltyHistoryState(royaltyUpdatedAt ? 'stale' : 'unavailable');
           }
+          if (!summaries) return;
+          const claimableWei = summaries.reduce((total, summary) => total + (summary.claimableWei ?? 0n), 0n);
+          setClaimableRoyaltyWei(claimableWei);
+          setRoyaltyRuntimeSummaries(summaries);
           const unavailableBalanceCount = summaries.filter(summary => summary.claimableWei === null).length;
           if (unavailableBalanceCount > 0) {
+            const extra = failedHistoryRuntimeCount > 0 ? studioText('; detailed payment history is also incomplete') : '';
             setRoyaltyStatus(
-              `${unavailableBalanceCount} royalty balance${unavailableBalanceCount === 1 ? ' is' : 's are'} unavailable. Refresh to check again${failedHistoryRuntimeCount > 0 ? '; detailed payment history is also incomplete' : ''}.`
+              unavailableBalanceCount === 1
+                ? studioText('1 royalty balance is unavailable. Refresh to check again{extra}.', { extra })
+                : studioText('{count} royalty balances are unavailable. Refresh to check again{extra}.', { count: unavailableBalanceCount, extra })
             );
           } else if (failedHistoryRuntimeCount > 0) {
             setRoyaltyStatus(
@@ -838,14 +887,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             );
           } else {
             setRoyaltyStatus(
-              payments.length > 0 || claimableWei > 0n ? 'Release payments checked against on-chain records.' : 'No access payments recorded yet.'
+              payments.length > 0 || claimableWei > 0n ? 'Track payments checked against on-chain records.' : 'No access payments recorded yet.'
             );
           }
         } catch (royaltyError) {
           if (!isCurrent()) return;
           const message = royaltyError instanceof Error ? royaltyError.message : 'Unable to load royalty payments';
           setRoyaltyHistoryState(royaltyUpdatedAt ? 'stale' : 'unavailable');
-          setRoyaltyStatus(`Earnings could not be refreshed. ${message}`);
+          if (earnings) setRoyaltyStatus(studioText('Earnings could not be refreshed. {reason}', { reason: studioLabel(message) }));
         } finally {
           if (isCurrent()) {
             royaltyAttemptRef.current = null;
@@ -905,34 +954,42 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     setTransactionFeedback({
       tone: 'error',
       title: 'Subscription rehearsal only',
-      message: 'Monthly releases need verified payments and access. No change was submitted.'
+      message: 'Subscription tracks need verified payments and access. No change was submitted.'
     });
     return true;
   }
 
   async function registerRights() {
+    if (!artistIdentity.isCurrent() || publication.pending || !preparation.ready()) return;
     if (blockUnverifiedOffer(accessMode)) return;
-    if (publication.pending || publicationAttemptRef.current) return;
     if (artistPublicationQuarantined) {
       setRightsStatus('Artist publishing temporarily paused');
-      setTransactionFeedback({ tone: 'error', title: 'Artist publishing paused', message: artistPublicationSafety.reason });
+      setTransactionFeedback({ operationKind: 'publication', tone: 'error', title: 'Artist publishing paused', message: artistPublicationSafety.reason });
       return;
     }
 
     if (!connectedWallet) {
       setRightsStatus('Connect your account before publishing');
       setTransactionFeedback({
+        operationKind: 'publication',
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before publishing a release.'
+        message: 'Connect your artist account before publishing a track.'
       });
       return;
     }
 
-    if (!fileHash) {
+    if (
+      !draftAudio?.file ||
+      !draftAudio.hash ||
+      draftAudio.scope !== releaseScope ||
+      connectedWallet.evmAddress.toLowerCase() !== activeEvmAddress.toLowerCase()
+    ) {
       setRightsStatus('Select an audio file');
       return;
     }
+
+    const { file, hash: fileHash } = draftAudio;
 
     // Validate before runtime reads, signatures, encoding or storage. Keep any
     // prepared upload refs intact so correcting text never discards the music.
@@ -941,9 +998,10 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     if (detailsError) {
       setRightsStatus(detailsError);
       setTransactionFeedback({
+        operationKind: 'publication',
         tone: 'error',
-        title: 'Complete your release details',
-        message: `${detailsError} Open Details to make the change. Your music and cover stay saved.`
+        title: 'Complete your track details',
+        message: studioText('{reason} Open Details to make the change. Your music and cover stay saved.', { reason: studioLabel(detailsError) })
       });
       return;
     }
@@ -952,6 +1010,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     if (royaltySplitError) {
       setRightsStatus(royaltySplitError);
       setTransactionFeedback({
+        operationKind: 'publication',
         tone: 'error',
         title: 'Payment split incomplete',
         message: royaltySplitError,
@@ -961,23 +1020,32 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    const attempt = {};
-    publicationAttemptRef.current = attempt;
+    const finishPublication = beginPublication();
+    if (!finishPublication) return;
     let preparingAssets = true;
     const operationId = `publication:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`;
-    const setPublicationFeedback = (feedback: TransactionFeedback, start = false) =>
+    preparation.start(operationId);
+    const setPublicationFeedback = (feedback: TransactionFeedback, start = false) => {
+      if (!artistIdentity.isCurrent()) return;
+      const action = feedback.recoveryAction;
+      const recoveryAction = action && {
+        ...action,
+        run: () => {
+          if (artistIdentity.isCurrent() && preparation.ready()) action.run();
+        }
+      };
       setTransactionFeedback(previous => {
         // Reducing this modal lets the artist use other tasks. Background
         // progress must not replace another task's approval/status dialog.
         if (!start && previous && previous.operationId !== operationId) return previous;
-        return { ...feedback, operationId, operationKind: 'publication' };
+        return { ...feedback, recoveryAction, operationId, operationKind: 'publication' };
       });
-    setIsRegistering(true);
+    };
     let publicationStage: ReleasePublicationStage = 'assets';
     setPublicationFeedback(
       {
         tone: 'pending',
-        title: 'Preparing your release',
+        title: 'Preparing your track',
         message: 'Dotify is checking your music and the choices you reviewed. Nothing is published yet.',
         technicalFacts: releasePublicationTechnicalFacts(),
         steps: buildReleasePublicationRoadmap(publicationStage)
@@ -986,6 +1054,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     );
 
     let runtimeAddress = artistRuntimeAddress;
+    let requestedApproval = false;
     let submittedRegistrationTxHash: `0x${string}` | undefined;
     let registrationTransactionConfirmed = false;
     try {
@@ -999,11 +1068,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       if (artistRegistrationAvailable) {
         setRightsStatus('Checking artist registration');
         const resolvedRuntime = await refreshArtistRuntime();
+        if (!preparation.ready()) return;
         if (!resolvedRuntime) {
           setPublicationFeedback({
             tone: 'error',
             title: 'Artist space required',
-            message: 'Create your artist space first, then return to publish this release.',
+            message: 'Create your artist space first, then return to publish this track.',
             technicalFacts: releasePublicationTechnicalFacts(null)
           });
           setRightsStatus('Create your artist space before publishing');
@@ -1020,8 +1090,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         );
       }
       publicationStage = 'assets';
+      if (!preparation.ready()) return;
       const showAssetProgress = (title: string, message: string) => {
-        if (!preparingAssets || publicationAttemptRef.current !== attempt) return;
+        if (!preparingAssets || !preparation.ready()) return;
         setRightsStatus(message);
         setPublicationFeedback({
           tone: 'pending',
@@ -1031,23 +1102,26 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           steps: buildReleasePublicationRoadmap('assets')
         });
       };
-      showAssetProgress('Preparing your music', 'Dotify is preparing and protecting the audio for this release.');
+      showAssetProgress('Preparing your music', 'Dotify is preparing and protecting the audio for this track.');
       // Raw audio bytes feed the protected (server-encrypted) upload. Access
       // model v2: everything is encrypted at rest, no preview asset exists - the
       // access mode alone decides who gets the key.
-      const rawAudioBlob = audioSource ? await fetch(audioSource).then(r => r.blob()) : null;
-      const rawAudioBytes = rawAudioBlob ? new Uint8Array(await rawAudioBlob.arrayBuffer()) : null;
+      const rawAudioBytes = new Uint8Array(await file.arrayBuffer());
+      if (!preparation.ready()) return;
       const uploadIdentity = await getUploadIdentity();
+      if (!preparation.ready()) return;
       const serial = Boolean(uploadIdentity);
       let audioResolved = false;
       const uploadAudioForCurrentRuntime = () =>
-        rawAudioBytes
-          ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: rawAudioBlob?.type ?? '' }, fileHash, {
+        preparation.ready()
+          ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: file.type }, fileHash, {
               ...uploadIdentity!,
               onAudioPreparation: (phase, progress) => {
                 if (audioResolved) return;
                 const title = phase === 'publishing' || phase === 'ready' ? 'Saving your audio' : 'Preparing your music';
-                showAssetProgress(title, audioPreparationLabel(phase, progress));
+                const label = audioPreparationLabel(phase, progress);
+                const confirmed = label.match(/^(\d+)% of audio blocks confirmed$/);
+                showAssetProgress(title, confirmed ? studioText('{percent}% of audio blocks confirmed', { percent: confirmed[1] }) : label);
               }
             })
           : Promise.resolve('');
@@ -1059,30 +1133,33 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             ref: audioUploadRef,
             upload: uploadAudioForCurrentRuntime,
             publicationRuntimeAddress: runtimeAddress,
-            canRetry: Boolean(rawAudioBytes),
+            canRetry: true,
             onBeforeRetry: () =>
               showAssetProgress(
                 'Refreshing protected audio',
-                'The prepared audio belongs to another artist space. Dotify is preparing it again for this release.'
+                'The prepared audio belongs to another artist space. Dotify is preparing it again for this track.'
               ),
             mismatchMessage: preparedAudioRuntimeMismatchMessage
           });
           // A delayed audio update must leave the cover status in place.
           audioResolved = true;
           if (serial && coverFile && protectedAudioUploadToRef(audio)) {
-            showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this release.');
+            showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this track.');
           }
           return audio;
         },
-        cover: () =>
-          resolvePreparedUpload(coverUploadRef, () =>
-            coverFile
+        cover: () => {
+          if (!preparation.ready()) return Promise.resolve('');
+          return resolvePreparedUpload(coverUploadRef, () =>
+            coverFile && preparation.ready()
               ? uploadFileToPinata(coverFile, coverFile.name, { app: 'dotify', type: 'cover' }, { ...uploadIdentity!, contentHash: fileHash })
               : Promise.resolve('')
-          )
+          );
+        }
       });
 
       preparingAssets = false;
+      if (!preparation.ready()) return;
       const resolvedAudioRef = resolvedAudioUpload ? protectedAudioUploadToRef(resolvedAudioUpload) : '';
       if (!resolvedAudioRef.trim()) {
         throw new Error('Audio upload did not complete. Select the audio file again and retry.');
@@ -1099,16 +1176,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
       const manifest = createRightsManifest(fileHash, royaltyRecipients, royaltyShares, resolvedAudioCID, resolvedCoverCID, resolvedAudioRef);
 
-      setRightsStatus('Saving release details…');
+      setRightsStatus('Saving track details…');
       publicationStage = 'manifest';
       setPublicationFeedback({
         tone: 'pending',
-        title: 'Saving release details',
-        message: 'Dotify is saving the listening and support choices attached to this release.',
+        title: 'Saving track details',
+        message: 'Dotify is saving the listening and support choices attached to this track.',
         technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
       const metadataCID = await uploadJsonToPinata(manifest, `${manifest.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, uploadIdentity);
+      if (!preparation.ready()) return;
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
 
       if (isArtistPublishE2e) {
@@ -1175,15 +1253,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         }
         registrationTransactionConfirmed = true;
         publicationStage = 'catalog';
-        setRightsStatus('Checking that the release is visible');
-        setPublicationFeedback({
-          tone: 'pending',
-          title: 'Checking your release',
-          message: 'Your approval is confirmed. Dotify is checking the catalog before calling the release published.',
-          technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-          steps: buildReleasePublicationRoadmap('catalog', E2E_ARTIST_RELEASE_TX_HASH),
-          txHash: E2E_ARTIST_RELEASE_TX_HASH
-        });
         publication.confirm({
           account: activeEvmAddress,
           runtime: targetRuntimeAddress,
@@ -1192,7 +1261,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
             operationId,
             operationKind: 'publication',
             tone: 'pending',
-            title: 'Making your release visible',
+            title: 'Adding your track to the catalog',
             message: '',
             technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
             steps: buildReleasePublicationRoadmap('catalog', E2E_ARTIST_RELEASE_TX_HASH),
@@ -1206,8 +1275,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         setRightsStatus('Rights staged');
         setPublicationFeedback({
           tone: 'success',
-          title: 'Release prepared',
-          message: 'The release draft is ready, but the publishing service must be configured before it can become visible.',
+          title: 'Track ready',
+          message: 'The track draft is ready, but the publishing service must be configured before it can become visible.',
           technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
           steps: buildReleasePublicationRoadmap(publicationStage)
         });
@@ -1223,6 +1292,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
       const factoryExists = await runtimeReader.ensureContract(factoryAddress);
+      if (!preparation.ready()) return;
       if (!factoryExists) {
         setRightsStatus('Publishing service unavailable');
         setPublicationFeedback({
@@ -1240,7 +1310,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         setPublicationFeedback({
           tone: 'error',
           title: 'Artist space missing',
-          message: 'Create your artist space before publishing a release.',
+          message: 'Create your artist space before publishing a track.',
           technicalFacts: releasePublicationTechnicalFacts(null),
           steps: buildReleasePublicationRoadmap(publicationStage)
         });
@@ -1257,11 +1327,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setPublicationFeedback({
         tone: 'pending',
         title: 'Approve publication',
-        message: 'Review the publication in your account. Dotify will only call the release published after it appears in the catalog.',
+        message: 'Review the publication in your account. Dotify will confirm it once the track appears in the catalog.',
         technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
 
+      preparation.finish(operationId);
+      requestedApproval = true;
       const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, {
         contentHash: fileHash,
         ...details,
@@ -1289,15 +1361,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       await runtimeWriter.waitForTransaction(txHash);
       registrationTransactionConfirmed = true;
       publicationStage = 'catalog';
-      setRightsStatus('Checking that the release is visible');
-      setPublicationFeedback({
-        tone: 'pending',
-        title: 'Checking your release',
-        message: 'Your approval is confirmed. Dotify is checking the catalog before calling the release published.',
-        txHash,
-        technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-        steps: buildReleasePublicationRoadmap(publicationStage, txHash)
-      });
+      // An already submitted approval can settle after switching accounts.
+      // Store the proof under its original scope. Only that scope can see it.
       publication.confirm({
         account: activeEvmAddress,
         runtime: targetRuntimeAddress,
@@ -1306,7 +1371,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           operationId,
           operationKind: 'publication',
           tone: 'pending',
-          title: 'Making your release visible',
+          title: 'Adding your track to the catalog',
           message: '',
           txHash,
           proofKind: runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction',
@@ -1316,6 +1381,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       });
     } catch (registrationError) {
       preparingAssets = false;
+      if (!preparation.ready() && !requestedApproval) return;
       const message = registrationError instanceof Error ? registrationError.message : 'Registration failed';
       setRightsStatus(message);
       if (registrationError instanceof ProductHostSigningAllowanceError && !submittedRegistrationTxHash) {
@@ -1368,7 +1434,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
               }
             }
           : registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
-            ? { recoveryAction: { label: 'Review prepared release', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
+            ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
             : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
               ? {
                   recoveryAction: {
@@ -1388,12 +1454,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                       run: () => {
                         void registrationError.discard!()
                           .then(() => {
+                            if (!artistIdentity.isCurrent()) return;
                             audioUploadRef.current = null;
                             setRightsStatus('Ready to prepare your music again');
                             setPublicationFeedback({
                               tone: 'success',
                               title: 'Ready to try again',
-                              message: 'Your release draft is unchanged. Publish again to prepare your music.'
+                              message: 'Your track draft is unchanged. Publish again to prepare your music.'
                             });
                           })
                           .catch((error: unknown) =>
@@ -1423,8 +1490,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       });
     } finally {
       preparingAssets = false;
-      if (publicationAttemptRef.current === attempt) publicationAttemptRef.current = null;
-      setIsRegistering(false);
+      preparation.finish(operationId);
+      finishPublication();
     }
   }
 
@@ -1438,15 +1505,15 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setTransactionFeedback({
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before updating this release.'
+        message: 'Connect your artist account before updating this track.'
       });
       return;
     }
     if (track.active === false) {
       setTransactionFeedback({
         tone: 'error',
-        title: 'Release inactive',
-        message: 'Reactivate this release before changing its access policy.'
+        title: 'Track inactive',
+        message: 'Reactivate this track before changing its access policy.'
       });
       return;
     }
@@ -1461,7 +1528,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setTransactionFeedback({
         tone: 'error',
         title: 'Account required',
-        message: 'Connect your artist account before updating this release.'
+        message: 'Connect your artist account before updating this track.'
       });
       return;
     }
@@ -1469,8 +1536,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function claimRoyalties() {
-    if (!connectedWallet) {
-      setTransactionFeedback({
+    // A visit ends on disconnect, account or network change. Even switching
+    // back to the same address cannot resume a prior approval sequence.
+    if (!artistIdentity.isCurrent() || activeClaims.current.has(releaseScope)) return;
+    function showClaim(feedback: TransactionFeedback) {
+      if (!artistIdentity.isCurrent()) return;
+      claimFeedback.current = feedback;
+      setTransactionFeedback(feedback);
+    }
+    if (!connectedWallet || connectedWallet.evmAddress.toLowerCase() !== activeEvmAddress.toLowerCase()) {
+      showClaim({
         tone: 'error',
         title: 'Account required',
         message: 'Connect the recipient account before collecting pending support.'
@@ -1478,10 +1553,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    setIsClaimingRoyalties(true);
+    // Keep an outstanding submission locked only for its original signer.
+    // A second artist may still review their own balance in the meantime.
+    activeClaims.current.add(releaseScope);
+    setClaimingScopes(new Set(activeClaims.current));
     let lastTxHash: `0x${string}` | undefined;
     try {
       const summaries = await readRoyaltyRuntimeSummaries();
+      if (!artistIdentity.isCurrent()) return;
       const claimTargets = summaries.filter(
         (summary): summary is RoyaltyRuntimeSummary & { claimableWei: bigint } => summary.claimableWei !== null && summary.claimableWei > 0n
       );
@@ -1491,7 +1570,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       setClaimableRoyaltyWei(totalClaimableWei);
 
       if (summaries.length === 0) {
-        setTransactionFeedback({
+        showClaim({
           tone: 'error',
           title: 'No support record found',
           message: 'Dotify found no support balance for this account.'
@@ -1501,14 +1580,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
       if (claimTargets.length === 0) {
         if (unreadableBalanceCount > 0) {
-          setTransactionFeedback({
+          showClaim({
             tone: 'error',
             title: 'Royalty balance unavailable',
-            message: `Dotify could not read ${unreadableBalanceCount} known runtime balance${unreadableBalanceCount === 1 ? '' : 's'}. Nothing was submitted. Refresh the ledger before trying again.`
+            message: studioText('Dotify could not read {count} known runtime balance{plural}. Nothing was submitted. Refresh the ledger before trying again.', {
+              count: unreadableBalanceCount,
+              plural: unreadableBalanceCount === 1 ? '' : 's'
+            })
           });
           return;
         }
-        setTransactionFeedback({
+        showClaim({
           tone: 'success',
           title: 'No pending royalties',
           message: 'This account has no support balance ready to collect.'
@@ -1521,25 +1603,31 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const unresolvedRuntimes: string[] = [];
       const unreadableRuntimes: string[] = [];
 
-      setTransactionFeedback({
+      showClaim({
         tone: 'pending',
         title: 'Claiming royalties',
-        message: `Submitting ${claimTargets.length} pending support claim${claimTargets.length === 1 ? '' : 's'}.`
+        message: studioText('Submitting {count} pending support claim{plural}.', { count: claimTargets.length, plural: claimTargets.length === 1 ? '' : 's' })
       });
 
       for (const target of claimTargets) {
+        if (!artistIdentity.isCurrent()) return;
         const txHash = await runtimeWriter.claimRoyalty(target.runtimeAddress, activeEvmAddress);
         lastTxHash = txHash;
-        const warning = runtimeWriter.getRoyaltyReceiptWarning?.(txHash);
-        if (warning) historyWarnings.push({ hash: txHash, block: warning.block?.number });
-        setTransactionFeedback({
+        showClaim({
           tone: 'pending',
           title: 'Royalty claim submitted',
-          message: `Waiting for ${shorten(target.runtimeAddress, 10)} before refreshing the settlement ledger.`,
+          message: studioText('Waiting for {address} before refreshing the settlement ledger.', { address: shorten(target.runtimeAddress, 10) }),
           txHash
         });
+        // The write may already have gone through when the wallet changes.
+        // Always finish observing it, without exposing its proof or prompting
+        // another signature after the original visit ends.
         await runtimeWriter.waitForTransaction(txHash);
+        if (!artistIdentity.isCurrent()) return;
+        const warning = runtimeWriter.getRoyaltyReceiptWarning?.(txHash);
+        if (warning) historyWarnings.push({ hash: txHash, block: warning.block?.number });
         const remainingClaimableWei = await royaltyHistoryReader.getRoyaltyClaimable(target.runtimeAddress, activeEvmAddress).catch(() => null);
+        if (!artistIdentity.isCurrent()) return;
         if (remainingClaimableWei === null) {
           unreadableRuntimes.push(target.runtimeAddress);
         } else if (remainingClaimableWei > 0n) {
@@ -1548,9 +1636,10 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
 
       await refreshArtistRoyalties(false, true);
+      if (!artistIdentity.isCurrent()) return;
 
       if (unreadableRuntimes.length > 0) {
-        setTransactionFeedback({
+        showClaim({
           tone: 'error',
           title: 'Royalty claim readback unavailable',
           message:
@@ -1561,7 +1650,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
 
       if (unresolvedRuntimes.length > 0) {
-        setTransactionFeedback({
+        showClaim({
           tone: 'error',
           title: 'Royalty claim still pending',
           message: 'At least one support balance could not be transferred yet. The amount remains available to collect.',
@@ -1571,32 +1660,36 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
 
       if (unreadableBalanceCount > 0) {
-        setTransactionFeedback({
+        showClaim({
           tone: 'error',
           title: 'Some balances still need checking',
-          message: `Available royalties were claimed, but Dotify could not read ${unreadableBalanceCount} other runtime balance${unreadableBalanceCount === 1 ? '' : 's'}. Refresh the ledger before considering the settlement complete.`,
+          message: studioText(
+            'Available royalties were claimed, but Dotify could not read {count} other runtime balance{plural}. Refresh the ledger before considering the settlement complete.',
+            { count: unreadableBalanceCount, plural: unreadableBalanceCount === 1 ? '' : 's' }
+          ),
           txHash: lastTxHash
         });
         return;
       }
 
-      setTransactionFeedback({
+      showClaim({
         tone: 'success',
         title: historyWarnings.length ? 'Royalties claimed; history needs attention' : 'Royalties claimed',
         message: historyWarnings.length
           ? 'All known pending balances were cleared. Keep these receipts: history could not be saved; sync it without submitting another claim.'
           : 'All known pending royalty balances were cleared.',
         technicalFacts: historyWarnings.map(warning => ({
-          label: warning.block === undefined ? 'Finalized receipt' : `Finalized receipt · block ${warning.block}`,
+          label: warning.block === undefined ? 'Finalized receipt' : studioText('Finalized receipt · block {block}', { block: warning.block }),
           value: warning.hash
         })),
         txHash: lastTxHash
       });
     } catch (claimError) {
       const message = claimError instanceof Error ? claimError.message : 'Royalty claim failed';
-      setTransactionFeedback({ tone: 'error', title: lastTxHash ? 'Some royalty claims need checking' : 'Royalty claim failed', message, txHash: lastTxHash });
+      showClaim({ tone: 'error', title: lastTxHash ? 'Some royalty claims need checking' : 'Royalty claim failed', message, txHash: lastTxHash });
     } finally {
-      setIsClaimingRoyalties(false);
+      activeClaims.current.delete(releaseScope);
+      setClaimingScopes(new Set(activeClaims.current));
     }
   }
 
@@ -1636,7 +1729,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     expandedRoyaltyPaymentId,
     setExpandedRoyaltyPaymentId,
     isRegistering: isRegistering || publication.pending,
-    publicationVisibility: publication.pending ? { checking: publication.checking, check: publication.checkVisibility } : null,
+    publicationVisibility: publication.pending ? { checking: publication.checking, check: publication.checkVisibility, schedule: publication.schedule } : null,
     releaseActionId: releaseState.releaseActionId,
     checkReleaseUpdate: (trackId: string) => releaseState.retries.get(trackId.toLowerCase()) ?? null,
     artistRegistrationAvailable,
@@ -1652,6 +1745,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     setReleaseActive,
     claimRoyalties,
     refreshArtistRoyalties,
+    refreshReceivedRoyalties: () => refreshArtistRoyalties(false, false, 'receipts'),
     createRightsManifest,
     getActiveWalletClient,
     updateArtistName
