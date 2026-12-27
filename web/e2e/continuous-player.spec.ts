@@ -1,3 +1,4 @@
+import { changeLanguage } from './fixtures/change-language';
 import { dragTrack } from './fixtures/dragTrack';
 import { syntheticWav } from './fixtures/syntheticWav';
 import { expect, test, type Page } from '@playwright/test';
@@ -129,6 +130,79 @@ test('a system Pause during source preparation prevents deferred autoplay', asyn
 test.describe('track gestures', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+  test('Previous continues through the catalog after the last song in listening history', async ({ page }) => {
+    await page.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=wide&e2eAutoplay=on');
+    await page.getByRole('button', { name: /^Play Session selection 6 by/ }).click();
+    const seek = page.getByRole('slider', { name: 'Seek' });
+    await expect(seek).toBeEnabled();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await seek.press('Home');
+    const previous = page.getByRole('button', { name: 'Previous track', exact: true });
+    for (const index of [5, 4, 3]) {
+      await previous.tap();
+      await expect(page.locator('.player-track-heading h2')).toHaveText('Session selection ' + index);
+      await expect(seek).toBeEnabled();
+    }
+    await expect(source(page)).toHaveJSProperty('paused', true);
+  });
+
+  test('a host can reverse an unfinished change without chasing the buttons', async ({ page }) => {
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route('**/__dotify_e2e__/room-sequence.wav', async route => {
+      await pending;
+      await route.fulfill({ body: syntheticWav(), contentType: 'audio/wav' });
+    });
+    try {
+      await page.goto(fixture + '&e2eTrackDelay=on&e2eCapture=web-audio');
+      await page.getByRole('button', { name: 'Open a room' }).click();
+      await page.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
+      await page.getByLabel('Your name or nickname').fill('Room host');
+      await page.getByRole('button', { name: 'Open the room' }).click();
+      const seek = page.getByRole('slider', { name: 'Seek' });
+      await expect(seek).toBeEnabled();
+      const previous = page.getByRole('button', { name: 'Previous track', exact: true });
+      const next = page.getByRole('button', { name: 'Next track', exact: true });
+      const heading = page.locator('.player-track-heading h2');
+      // Wait out room entry before recording the finger positions.
+      await previous.tap({ trial: true });
+      const before = (await previous.boundingBox())!;
+      await next.tap();
+      await expect(heading).toHaveText('Second room track');
+      await expect(seek).toBeDisabled();
+      const during = (await previous.boundingBox())!;
+      expect(Math.abs(during.y - before.y)).toBeLessThan(1);
+      expect(Math.abs(during.x - before.x)).toBeLessThan(1);
+      await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height - 5);
+      await expect(heading).toHaveText('E2E Public Room Track');
+      await expect(seek).toBeEnabled();
+    } finally {
+      release();
+    }
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await expect(page.locator('.player-stage .cover')).not.toHaveAttribute('data-swipe-phase');
+  });
+
+  test('a longer title and an access check keep Next under the finger without requesting access', async ({ page }) => {
+    await play(page);
+    await changeLanguage(page, 'fr');
+    const next = page.getByRole('button', { name: 'Titre suivant', exact: true });
+    await next.tap({ trial: true });
+    const before = (await next.boundingBox())!;
+    await page.getByRole('button', { name: 'Titre précédent', exact: true }).tap();
+    await expect(page.getByTestId('locked-player-state')).toBeVisible();
+    await expect(page.getByTestId('player-access-price')).toContainText('PAS');
+    const locked = (await next.boundingBox())!;
+    expect(Math.abs(locked.y - before.y)).toBeLessThanOrEqual(1);
+    await page.touchscreen.tap(before.x + before.width / 2, before.y + 5);
+    await expect(page.locator('.player-track-heading h2')).toHaveText('E2E Public Room Track');
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await expect(page.getByTestId('access-warning')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0)).toBe(0);
+  });
+
   test('cover and mini-player change one track, preserve taps and ignore other gestures', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'CDP dispatches real touch sequences.');
     await play(page);
@@ -249,9 +323,11 @@ test.describe('track gestures', () => {
     await previous.click();
     await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeLessThan(1);
     await expect(heading).toHaveText('Second room track');
+    await expect(cover.getByRole('status')).toHaveText('Back to the start');
     await expect(cover).not.toHaveAttribute('data-swipe-phase');
     await previous.press('Enter');
     await expect(heading).toHaveText('E2E Public Room Track');
+    await expect(cover.locator('.track-restart-cue')).toHaveCount(0);
     await expect.poll(turns).toEqual(['next', 'previous']);
     await expect(cover.locator('img')).toHaveCount(1);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
@@ -268,6 +344,37 @@ test.describe('track gestures', () => {
     await expect(heading).toHaveText('E2E Public Room Track');
     await expect(cover).not.toHaveAttribute('data-swipe-phase');
     expect(await turns()).toEqual(['next', 'previous', 'next']);
+  });
+
+  test('rapid reversals take over the moving sleeve and a touch alone never cancels a turn', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await play(page);
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    const cover = page.locator('.player-stage .cover');
+    // Keep the first transition in flight even on a busy runner. The next
+    // command must not wait for, or be retired by, its predecessor.
+    await page.addStyleTag({ content: '.cover .sleeve-under { animation-duration: 1.4s !important }' });
+    await cover.evaluate(element => {
+      const turns: string[] = [];
+      element.addEventListener('animationstart', event => {
+        if ((event as AnimationEvent).animationName === 'sleeve-throw') turns.push(element.dataset.swipeDirection!);
+      });
+      Reflect.set(window, '__rapidTurns', turns);
+    });
+    const turns = () => page.evaluate(() => Reflect.get(window, '__rapidTurns') as string[]);
+    const expected: string[] = [];
+    for (const direction of ['next', 'previous', 'next', 'previous']) {
+      const next = direction === 'next';
+      await page.getByRole('button', { name: next ? 'Next track' : 'Previous track', exact: true }).tap();
+      expected.push(direction);
+      await expect.poll(turns).toEqual(expected);
+      await expect(page.locator('.player-track-heading h2')).toHaveText(next ? 'Second room track' : 'E2E Public Room Track');
+      await cover.tap();
+      await expect(cover).toHaveAttribute('data-swipe-phase', 'throw');
+    }
+    await expect(cover.locator('img')).toHaveCount(1);
+    expect(await turns()).toEqual(expected);
+    await expect(source(page)).toHaveJSProperty('paused', true);
   });
 
   test('the mini-player shows a new sleeve for overlapping button and system commands without leaving Music', async ({ page }) => {

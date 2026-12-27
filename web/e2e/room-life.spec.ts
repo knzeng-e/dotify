@@ -256,6 +256,8 @@ test('touch swipe replies once while short, vertical and cancelled gestures pres
     }
     for (const [dx, dy, cancel] of [
       [25, 0, false],
+      [-60, 2, false],
+      [64, 60, false],
       [5, -50, false],
       [75, 0, true]
     ] as const) {
@@ -263,7 +265,7 @@ test('touch swipe replies once while short, vertical and cancelled gestures pres
       await expect(page.locator('.room-chat-reply-draft')).toHaveCount(0);
       await expect(page.getByLabel('Message the room')).toHaveValue('My unfinished thought');
     }
-    await swipe(75, 2);
+    await swipe(66, 38);
     await expect(page.locator('.room-chat-reply-draft')).toContainText('Room host');
     await expect(page.getByLabel('Message the room')).toBeFocused();
     await expect(page.getByLabel('Message the room')).toHaveValue('My unfinished thought');

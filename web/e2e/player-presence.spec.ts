@@ -21,6 +21,10 @@ async function expectControlsFit(page: Page) {
       .sort((a, b) => a.left - b.left)
   );
   for (let index = 0; index < boxes.length; index++) {
+    if (page.viewportSize()!.height <= 540) {
+      expect(boxes[index].top).toBeGreaterThanOrEqual(0);
+      expect(boxes[index].bottom).toBeLessThanOrEqual(page.viewportSize()!.height);
+    }
     for (const other of boxes.slice(index + 1)) {
       const box = boxes[index];
       expect(box.right <= other.left + 1 || other.right <= box.left + 1 || box.bottom <= other.top + 1 || other.bottom <= box.top + 1).toBe(true);
@@ -32,6 +36,8 @@ async function expectControlsFit(page: Page) {
 for (const [width, height] of [
   [320, 568],
   [390, 844],
+  [568, 320],
+  [667, 375],
   [844, 390],
   [820, 1180],
   [1435, 833],
@@ -54,7 +60,10 @@ for (const [width, height] of [
     expect(status!.x + status!.width).toBeLessThanOrEqual(cover!.x + cover!.width + 1);
     expect(status!.y).toBeGreaterThanOrEqual(cover!.y);
     expect(status!.y + status!.height).toBeLessThanOrEqual(cover!.y + cover!.height + 1);
-    if (width <= 768) {
+    if (height < width && height <= 540) {
+      const metadata = await stage.locator('.track-copy').boundingBox();
+      expect(metadata!.x).toBeGreaterThanOrEqual(cover!.x + cover!.width);
+    } else if (width <= 768) {
       const metadata = await stage.locator('.track-copy').boundingBox();
       expect(metadata!.y - (cover!.y + cover!.height)).toBeLessThanOrEqual(24);
     }

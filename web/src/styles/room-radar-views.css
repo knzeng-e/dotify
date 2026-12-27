@@ -69,6 +69,9 @@
 .radar-body[data-view='cards'] .discovery-inspect:focus-visible::after {
   outline: 2px solid var(--action);
 }
-.radar-body[data-view='cards'] .nearby-room-menu {
-  bottom: 100%;
+.radar-body[data-view='cards'] .nearby-room > .primary-action { padding-inline: .625rem; }
+.radar-body[data-view='cards'] .nearby-room-actions { padding-inline: .125rem; }
+.radar-body[data-view='cards'] .nearby-room { container: room-card / inline-size; }
+@container room-card (width < 13rem) {
+  .nearby-room > :is(.primary-action, .nearby-room-actions) { grid-column: 1 / -1; }
 }

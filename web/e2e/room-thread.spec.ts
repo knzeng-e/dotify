@@ -253,7 +253,8 @@ for (const change of [false, true]) {
         expect(await host.evaluate(() => Reflect.get(window, 'arrivals'))).toBe(1);
       }
       await draft(guest).fill('Do not send this');
-      await button(guest, 'Leave').click();
+      await button(guest, 'Room menu').click();
+      await button(guest, 'Leave this room').click();
       await button(guest, 'Leave room').click();
       await expect(guest.getByTestId('room-code')).toHaveCount(0);
       await joinFromMusic(guest, code);

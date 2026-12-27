@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject, type PointerEvent, type TouchEvent } from 'react';
 import type { LiveRoom } from './roomDiscoveryPresentation';
 import { revealAbovePlayer } from '../../shared/ui/listeningViewport';
+import { horizontalDrag, type HorizontalDrag } from '../../shared/ui/horizontalDrag';
 
 export const ROOM_SLIDE_MS = 8500;
 
@@ -13,7 +14,7 @@ export function useRoomSlides(rooms: LiveRoom[], section: RefObject<HTMLElement>
   const [offscreen, outside] = useState(false);
   const swiped = useRef(false);
   const [reduced, reduce] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const touch = useRef<{ x: number; y: number; roomId: string } | null>(null);
+  const touch = useRef<{ x: number; y: number; roomId: string; width: number; drag?: HorizontalDrag } | null>(null);
   const index = Math.max(
     0,
     available.findIndex(room => room.roomId === selected)
@@ -103,7 +104,19 @@ export function useRoomSlides(rooms: LiveRoom[], section: RefObject<HTMLElement>
         }
       },
       onTouchStart: (e: TouchEvent) => {
-        touch.current = multiple && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, roomId: featured.roomId } : null;
+        const point = e.touches[0];
+        touch.current =
+          multiple && e.touches.length === 1 && point.clientX >= 20 && point.clientX <= window.innerWidth - 20
+            ? { x: point.clientX, y: point.clientY, roomId: featured.roomId, width: section.current?.clientWidth ?? window.innerWidth }
+            : null;
+      },
+      onTouchMove: (e: TouchEvent) => {
+        const start = touch.current;
+        if (!start || e.touches.length !== 1) return;
+        const point = e.touches[0];
+        const drag = horizontalDrag(point.clientX - start.x, point.clientY - start.y, start.width, start.drag);
+        if (drag === 'scroll') touch.current = null;
+        else if (drag !== 'pending') start.drag = drag;
       },
       onTouchEnd: (e: TouchEvent) => {
         const start = touch.current;
@@ -111,9 +124,10 @@ export function useRoomSlides(rooms: LiveRoom[], section: RefObject<HTMLElement>
         if (!start || start.roomId !== featured?.roomId || !e.changedTouches.length) return;
         const dx = e.changedTouches[0].clientX - start.x;
         const dy = e.changedTouches[0].clientY - start.y;
-        if (Math.abs(dx) > 48 && Math.abs(dx) > 2 * Math.abs(dy)) {
+        const drag = horizontalDrag(dx, dy, start.width, start.drag);
+        if (typeof drag === 'object' && drag.ready) {
           swiped.current = true;
-          move(dx > 0 ? -1 : 1);
+          move(drag.direction === 'previous' ? -1 : 1);
         }
       },
       onClickCapture: (event: React.MouseEvent) => {

@@ -232,12 +232,22 @@ test('Back and Escape cancel room exit without changing the source or membership
     .first()
     .evaluate(node => Reflect.set(node, '__motionIdentity__', true));
   for (const cancel of ['back', 'escape']) {
+    const options = page.getByRole('button', { name: 'Room menu', exact: true });
+    await options.click();
+    const sheet = page.getByRole('dialog', { name: 'Room menu', exact: true });
+    await expect(sheet).toBeFocused();
+    if (cancel === 'back') await page.goBack();
+    else await page.keyboard.press('Escape');
+    await expect(options).toBeFocused();
+    await expect(sheet).toHaveCount(0);
+    await options.click();
     await page.getByRole('button', { name: 'Close room', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Close this room?' });
     await expect(dialog).toBeFocused();
     if (cancel === 'back') await page.goBack();
     else await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    await expect(options).toBeFocused();
     await expect(page.getByTestId('room-code')).toHaveText(code);
     await expectSource(page);
   }

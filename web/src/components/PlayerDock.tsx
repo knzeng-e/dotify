@@ -12,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { ListMusic, LockKeyhole, Maximize2, Pause, Play, Radio, Repeat1, Shuffle, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { CoverImage } from './CoverImage';
+import { TrackRestartCue } from './TrackRestartCue';
 import { AvatarStack } from './Presence';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { type PlaybackControls } from '../hooks/usePlayback';
@@ -108,6 +109,7 @@ export function PlayerDock({
             title={roomId && lagonEnabled ? t('Return to your room') : undefined}
           >
             <CoverImage draggable={false} src={cover} alt='' fallbackLabel={title} loading='eager' sizes='64px' />
+            {swipe.restarted && <TrackRestartCue />}
           </button>
           <button
             className='player-dock-meta'

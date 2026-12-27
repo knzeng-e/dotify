@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { encodeAbiParameters, encodeEventTopics, pad, parseAbiItem, toEventSelector, toFunctionSelector, toHex, zeroAddress, zeroHash } from 'viem';
 
 import { musicRoyaltiesAbi } from '../src/generated/contracts/musicRoyalties';
+import { changeLanguage } from './fixtures/change-language';
 
 const account = '0x000000000000000000000000000000000000a711';
 const runtime = '0x000000000000000000000000000000000000a712';
@@ -125,6 +126,32 @@ async function openStudio(
 // The simulated internal RPC error triggers two retries after 1 s and 2 s.
 // Allow the browser to process the final response and render the status under load.
 const historyFailureTimeout = 12_000;
+
+test('Studio tabs and the connected wallet stay legible at large text sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openStudio(page);
+  for (const language of ['en', 'fr'] as const) {
+    await changeLanguage(page, language);
+    for (const [width, zoom] of [[390, 150], [320, 200]]) {
+      await page.setViewportSize({ width, height: 768 });
+      await page.evaluate(size => (document.documentElement.style.fontSize = size + '%'), zoom);
+      await page.evaluate(() => document.fonts.ready);
+      const tabs = page.locator('.console-tabs');
+      await expect(tabs.getByRole('tab')).toHaveCount(4);
+      expect(await tabs.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      const wallet = page.locator('.wallet-pill-open');
+      await expect(wallet).toHaveAccessibleName(/.+/);
+      await wallet.click();
+      const dialog = page.locator('.wallet-modal');
+      await expect(dialog.locator('.modal-close')).toBeInViewport({ ratio: 0.99 });
+      const name = dialog.locator('.wallet-identity strong');
+      await expect(name).toBeVisible();
+      expect(await name.evaluate(el => el.clientWidth / parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(5);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    }
+  }
+});
 
 test('overview loads real event-shaped earnings, refreshes automatically, and preserves last amounts on failure', async ({ page }) => {
   // This scenario also waits for the 15 s automatic refresh before inducing the failure.
@@ -630,6 +657,36 @@ test('a profile gift follows the artist into French without counting a pending t
   await expect(wallet).toHaveAccessibleDescription('Versement non lu');
 });
 
+test('one unread count follows the wallet into the room menu without marking payments read', async ({ page }) => {
+  await openStudio(page, { nativeSupport: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?e2eRoom=public&e2eSync=on&e2eArtist=happy&e2eNativeHistory=on');
+  await page.getByRole('button', { name: 'Open a room', exact: true }).click();
+  await page.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
+  await page.getByLabel('Your name or nickname').fill('Mina');
+  await page.getByRole('button', { name: 'Open the room', exact: true }).click();
+  const menu = page.getByRole('button', { name: 'Room menu', exact: true });
+  const badges = page.locator('.receipt-badge:visible');
+  await expect(menu.locator('.receipt-badge')).toHaveText('2');
+  await expect(menu).toHaveAccessibleDescription('2 unread payments');
+  await expect(badges).toHaveCount(1);
+  await page.setViewportSize({ width: 320, height: 810 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const bars = (await menu.locator('svg').boundingBox())!;
+  expect(bars.x + bars.width).toBeLessThan((await badges.boundingBox())!.x);
+  await menu.click();
+  const wallet = page.getByRole('dialog').getByRole('button', { name: /Wallet/ });
+  await expect(wallet.locator('.receipt-badge')).toHaveText('2');
+  await expect(badges).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await expect(menu.locator('.receipt-badge')).toHaveText('2');
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  await page.setViewportSize({ width: 1440, height: 920 });
+  await expect(page.locator('.wallet-pill-open:visible .receipt-badge')).toHaveText('2');
+  await expect(badges).toHaveCount(1);
+});
+
 test('only the wallet signals unread payments, keeps older unread items and bounds read history', async ({ page }, info) => {
   const control = await openStudio(page, { nativeSupport: true });
   const wallet = page.locator('.wallet-pill-open:visible').first();
@@ -691,11 +748,17 @@ test('a long inbox keeps the exact accessible count and opens older entries in b
   await page.reload();
   await expect(wallet.locator('.receipt-badge')).toHaveText('99+');
   await expect(wallet).toHaveAccessibleDescription('101 unread payments');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  const icon = (await wallet.locator('svg').boundingBox())!;
+  expect(icon.x + icon.width).toBeLessThan((await wallet.locator('.receipt-badge').boundingBox())!.x);
   await wallet.click();
   const inbox = page.locator('.received-payments');
   await inbox.locator('summary').click();
   const rows = inbox.getByRole('listitem');
   await expect(rows).toHaveCount(20);
+  const title = rows.first().locator('.receipt-copy');
+  expect(await title.evaluate(el => el.clientWidth / parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(6);
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
   for (const count of [40, 60, 80, 100, 101]) {
     const start = await rows.count();
     await inbox.getByRole('button', { name: 'Earlier payments' }).click();

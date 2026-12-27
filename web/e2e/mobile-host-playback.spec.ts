@@ -354,6 +354,7 @@ for (const paused of [false, true]) {
       Reflect.set(window, '__continuingAudio', element);
     });
     if (paused) await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await page.getByRole('button', { name: 'Room menu', exact: true }).click();
     await page.getByRole('button', { name: 'Close room', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Close this room?' });
     await expect(dialog).toBeVisible();

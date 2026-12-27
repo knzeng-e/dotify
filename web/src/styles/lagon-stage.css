@@ -48,7 +48,7 @@ html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { 
       align-self: stretch;
       align-content: stretch;
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: 'artwork' 'metadata' 'transport' 'access';
+      grid-template-areas: 'artwork' 'metadata' 'access' 'transport';
       grid-template-rows: minmax(10rem, 1fr) auto auto auto;
       gap: .4rem;
       padding: clamp(.625rem, 1.6vh, 1.25rem);
@@ -196,7 +196,8 @@ html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { 
       }
     }
     .room-release-details-trigger > svg { transform: none; }
-    .player-stage > .access-badges { grid-area: access; }
+    .player-stage > :is(.access-badges, .listening-choice) { grid-area: access; }
+    .player-stage > .listening-choice { margin: 0; width: min(100%, 32rem); justify-self: center; }
     .room-panel-switch, .room-conversation-pane, .session-panel {
       background: #111823;
       border: 1px solid var(--line);
@@ -252,15 +253,38 @@ html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .aura-bg { 
   html[data-dotify-preview='lagon'] .room-panel-switch button[aria-selected='true'] { text-decoration: underline; }
 }
 
-html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode .transport-progress input:enabled { height: 44px; }
+/* Loading disables seeking. Keep the host's next tap at the same coordinates. */
+html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode .player-transport:has(.transport-skip) .transport-progress input { height: 44px; }
 
 /* The header owns presence. Chat owns reactions. The record can be saved privately. */
 html[data-dotify-preview='lagon'] .player-room-mode {
   --touch-target: 44px;
   .room-header {
+    container: room-toolbar / inline-size;
     background: transparent;
     border-color: transparent;
     align-items: center;
+    flex-wrap: nowrap;
+  }
+  .room-header .room-options-trigger {
+    flex: none;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: .375rem;
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 .375rem;
+    font-weight: 650;
+    font-size: .875rem;
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink);
+  }
+  .room-header .room-options-trigger:is(:hover, :focus-visible, [aria-expanded='true']) {
+    background: var(--action-soft);
+    color: var(--action);
   }
   .room-social-context.room-header-meta {
     display: flex;
@@ -347,32 +371,91 @@ html[data-dotify-preview='lagon'] .player-room-mode {
   .room-chat-empty { margin: auto; text-align: center; }
   .room-chat-empty > svg { margin-inline: auto; }
   .room-chat-messages:has(.room-chat-empty) { margin: auto; }
+  /* An empty conversation must not open scrolled halfway down its own
+     invitation. Keep the space for the first message and the composer. */
+  .room-chat-stream:has(.room-chat-empty) { container: empty-chat / size; }
+  @container empty-chat (height < 8.5rem) {
+    .room-chat-panel .room-chat-messages, .room-chat-empty { padding-block: 0; }
+    .room-chat-empty { line-height: 1.3; }
+    .room-chat-empty > :is(svg, p) { display: none; }
+  }
+}
+
+/* Use the space inside the room, including text enlargement and safe areas.
+   The same commands move into the sheet without querying the device type. */
+@container room-toolbar (width < 54rem) {
+  html[data-dotify-preview='lagon'] .player-room-mode .room-header {
+    > :is(.room-edit-trigger, .room-exit-trigger, .player-account-trigger) { display: none; }
+    .room-options-trigger { display: inline-flex; }
+  }
+}
+
+/* Actions that change the session are separated from sharing and browsing. */
+html[data-dotify-preview='lagon'] .room-options {
+  .room-option-list { display: grid; margin-block-start: .5rem; }
+  .room-option-list > button {
+    display: flex;
+    align-items: center;
+    gap: .875rem;
+    width: 100%;
+    min-width: 0;
+    min-height: 56px;
+    padding: .875rem .5rem;
+    border-radius: .875rem;
+    background: transparent;
+    color: var(--ink);
+    text-align: start;
+    line-height: 1.35;
+    font-size: 1rem;
+    font-weight: 650;
+  }
+  .room-option-list > button:is(:hover, :focus-visible, :active) { background: var(--surface-soft); }
+  .room-option-list > button > span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .room-option-list small {
+    display: block;
+    margin-block-start: .125rem;
+    font-size: .875rem;
+    font-weight: 450;
+    color: var(--ink-soft);
+  }
+  .room-option-list svg { flex: none; }
+  .room-option-list svg:first-child { color: var(--action); }
+  .room-option-list svg:last-child { color: var(--ink-soft); }
+  .room-option-list .room-exit-trigger {
+    position: relative;
+    margin-block-start: 1rem;
+    color: var(--danger);
+    &::before {
+      content: '';
+      position: absolute;
+      inset: -.5rem .5rem auto;
+      border-block-start: 1px solid var(--line);
+    }
+    svg { color: inherit; }
+  }
 }
 
 @media (max-width: 768px), (max-height: 639px) {
   html[data-dotify-preview='lagon'] .player-room-mode {
-    .room-header { gap: 2px; }
+    .room-header { gap: 6px; }
     .room-panel-switch button[id='room-tab-people'] { flex: 1; min-width: 44px; gap: 0; }
-    .room-header .room-back, .room-header .room-exit-trigger {
-      flex-direction: column;
+    .room-header .room-back {
       justify-content: center;
       align-items: center;
       display: inline-flex;
       border: 0;
       padding: 0;
       background: transparent;
-      gap: 0;
       min-height: 44px;
-      width: max-content;
-      min-width: 44px;
-      font-size: .75rem;
-      line-height: 1.35;
+      width: 44px;
     }
-    .room-back-label, .room-exit-label { display: inline; }
-    .room-exit-scope, .room-back-wide { display: none; }
+    .room-back-label, .room-back-wide, .room-share-label { display: none; }
     .room-back-compact { display: block; }
-    .room-header .room-share-trigger { min-width: 44px; min-height: 44px; padding: 10px; }
-    .room-header .player-account-trigger { width: 44px; padding: 0; }
+    .room-header .room-share-trigger { width: 44px; min-height: 44px; height: 44px; padding: 0; justify-content: center; }
     .room-header .room-presence-copy { min-width: 0; }
     .room-social-context .ava-stack { flex-shrink: 0; }
     .room-social-context .ava-more { display: none; }
@@ -381,7 +464,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .room-presence-copy { flex-direction: column; gap: 0; align-items: start; }
     .room-social-context.room-header-meta { gap: .25rem; padding-inline: 3px; }
     .room-social-context .room-live-chip { gap: 0; max-width: 100%; font-size: .875rem; }
-    .room-header:has(.room-edit-trigger) .room-presence-label:has(bdi) {
+    .room-presence-label:has(bdi) {
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
@@ -389,8 +472,6 @@ html[data-dotify-preview='lagon'] .player-room-mode {
       white-space: normal;
       overflow-wrap: anywhere;
     }
-    .room-header:has(.room-edit-trigger) .room-social-context:has(bdi) .ava-stack { display: none; }
-    .room-header .room-exit-trigger { margin-inline: 0; }
     .room-chat-panel { padding: 0 .25rem .25rem; }
     .room-chat-form { margin-top: .125rem; }
     .room-chat-panel .room-chat-status { font-size: .8125rem; }
@@ -406,6 +487,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
       padding: .75rem;
     }
     .player-cover-column { align-self: center; width: 100%; }
+    .player-main-column { container: room-track / inline-size; }
     .cover-card .cover { width: 100%; height: auto; aspect-ratio: 1; }
     .track-copy:has(.room-release-details-trigger) {
       grid-template-columns: minmax(84px, max-content) minmax(0, 1fr) 44px;
@@ -441,7 +523,19 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     }
     .player-track-heading .favorite-action > span { display: inline; }
     .track-copy:has(.favorite-action) .track-attribution .contribution-action { grid-column: 2 / 4; }
-    .track-copy .listening-choice { grid-column: 1 / -1; }
+    .player-stage > .listening-choice { grid-column: 1 / -1; margin: .25rem 0; }
+    .track-copy:has(.room-release-details-trigger) .track-attribution:has(.player-artist-credit) .player-artist-link {
+      padding-block-end: 1.25rem;
+      line-height: 1.25;
+    }
+    .track-copy:has(.room-release-details-trigger) .player-artist-credit {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      align-self: end;
+      justify-self: start;
+      line-height: 1.25rem;
+      pointer-events: none;
+    }
     .player-transport:has(.transport-cluster[data-listener]) {
       grid-template-columns: 44px minmax(0, 1fr) 44px;
       grid-template-rows: auto;
@@ -454,7 +548,7 @@ html[data-dotify-preview='lagon'] .player-room-mode {
   }
   html[data-dotify-preview='lagon'] .app-shell[data-composing='true'] .player-room-mode {
     .player-track-heading .favorite-action, .room-reaction-dock, .player-account-trigger,
-    .room-header .room-back, .room-header .room-exit-trigger { display: none; }
+    .room-header .room-back, .room-header .room-options-trigger, .room-header .room-share-trigger { display: none; }
     .room-social-context.room-header-meta { display: flex; }
     /* The compact two-line credit is a single 44px artist target.
        Release details and sound remain in separate columns. */
@@ -482,9 +576,6 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .room-header-meta .ava-stack { display: none; }
     .room-header .room-live-chip { font-size: .8125rem; }
     .room-header { gap: .125rem; }
-    .room-header:has(.room-edit-trigger) { margin-inline: -8px; gap: 1px; }
-    .room-header:has(.room-edit-trigger) .room-social-context { padding-inline: 1px; }
-    .room-header:has(.room-edit-trigger) .live-dot { margin-inline: 2px 5px; }
     .player-track-heading .favorite-action { font-size: .8125rem; padding-inline: .125rem; }
   }
 }
@@ -502,8 +593,9 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     gap: 4px;
     .room-header { min-height: 44px; }
     .room-header .ava-stack, .room-back-label, .room-share-label { display: none; }
+    .room-header .room-options-trigger { padding: 0; gap: 6px; }
+    .room-options-trigger > span { display: none; }
     .room-header .room-back { width: 44px; }
-    .room-header .room-exit-trigger { width: auto; min-width: 44px; }
     .room-panel-switch button > .sr-only {
       position: absolute;
       width: 1px;
@@ -514,28 +606,47 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .room-chat-status { flex-wrap: wrap; }
     .room-chat-status .room-chat-activity-toggle { margin-inline-start: auto; }
     .room-chat-form textarea.field { min-height: max(44px, 1.6em); padding: 2px 8px; }
-    .player-lower-grid { min-height: 9rem; }
+    .player-lower-grid { min-height: max(215px, 7.5rem); }
     .transport-progress { grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px; }
     .transport-progress input { height: 44px; }
   }
   html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode {
     .player-stage { padding: 6px; gap: 0 8px; grid-template-columns: 60px minmax(0, 1fr); }
     .track-copy:has(.room-release-details-trigger) h2 { -webkit-line-clamp: 2; }
-    .player-track-heading .favorite-action,
-    .track-copy:has(.room-release-details-trigger) .track-attribution .contribution-action { padding-inline: 2px; gap: 4px; }
-    .track-copy:has(.favorite-action) .track-attribution .contribution-action { margin-inline-start: 10px; }
-    .track-copy:has(.room-release-details-trigger) { grid-template-columns: minmax(0, 1fr) 58px 44px; }
-    .player-track-heading .favorite-action { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
     .player-transport:has(.transport-cluster[data-listener]) { gap: 4px; }
   }
 }
 
-@container lagon-room (width < 13rem) {
+/* With only back, share and menu beside presence, a single line of
+   controls still fits at 200% text on a 390px phone. */
+@container lagon-room (width < 12.5rem) {
+  html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode .room-header:has(.room-options-trigger .receipt-badge) {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    .room-social-context.room-header-meta { flex-basis: 100%; order: 1; }
+    .room-presence-copy { flex-direction: row; gap: 8px; align-items: center; }
+  }
+}
+@container lagon-room (width < 10rem) {
   html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode {
     .room-header { flex-wrap: wrap; justify-content: space-between; }
     .room-social-context.room-header-meta { flex-basis: 100%; order: 1; }
     .room-presence-copy { flex-direction: row; gap: 8px; align-items: center; }
   }
+}
+/* Measure beside the cover. In landscape the chat can take half the phone.
+   Reserve two full tap targets even when French labels no longer fit. */
+@container room-track (width < calc(9rem + 48px)) {
+  html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode {
+    .track-copy:has(.room-release-details-trigger) { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+    .player-track-heading .favorite-action > span { display: none; }
+    .player-track-heading .favorite-action,
+    .track-copy:has(.room-release-details-trigger) .track-attribution .contribution-action { min-width: 44px; padding-inline: 2px; gap: 4px; }
+    .track-copy:has(.favorite-action) .track-attribution .contribution-action { margin-inline-start: 8px; }
+  }
+}
+@container room-track (width < calc(5.5rem + 80px)) {
+  html[data-dotify-preview='lagon'] .player-room-mode .track-attribution .contribution-action .contribution-action-short { display: none; }
 }
 
 /* On a short phone Browse remains the exit to navigation. Spend the lower
@@ -578,7 +689,8 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .content { padding-inline: max(.375rem, env(safe-area-inset-left)) max(.375rem, env(safe-area-inset-right)); }
     .player-room-mode {
       display: grid;
-      grid-template-columns: minmax(0, .9fr) minmax(0, 1fr);
+      /* Six 44px controls plus the inset fit on one row. */
+      grid-template-columns: minmax(min(280px, 55%), .9fr) minmax(0, 1fr);
       grid-template-rows: auto auto auto minmax(0, 1fr);
       grid-template-areas: 'header header' 'notice notice' 'player tabs' 'player conversation';
       column-gap: 12px;
@@ -588,13 +700,30 @@ html[data-dotify-preview='lagon'] .player-room-mode {
     .player-stage { grid-area: player; align-self: start; }
     .room-panel-switch { grid-area: tabs; }
     .player-lower-grid { grid-area: conversation; min-height: 0; }
-    .room-panel-switch button > .sr-only { position: absolute; width: 1px; height: 1px; clip: rect(0,0,0,0); }
+  }
+}
+/* On a short landscape phone use the inactive seek row for the offer.
+   Playback controls stay reachable while access is being checked. */
+@media (min-width: 550px) and (max-height: 360px) {
+  html[data-dotify-preview='lagon'] .app-shell:not([data-composing='true']) .player-room-mode[data-access-required] {
+    .player-stage { grid-template-areas: 'artwork metadata' 'access access' 'transport transport'; }
+    .player-stage > .listening-choice { grid-area: access; }
+    .transport-progress { display: none; }
   }
 }
 @media (min-width: 550px) and (max-height: 540px) {
+  html[data-dotify-preview='lagon'] .player-room-mode .room-panel-switch { container: room-tabs / inline-size; }
+  @container room-tabs (width < 20rem) {
+    html[data-dotify-preview='lagon'] .player-room-mode .room-panel-switch button > .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
   @container lagon-room (width < 29rem) {
     html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true'] .player-room-mode {
-      grid-template-columns: minmax(0, .95fr) minmax(0, 1fr);
+      grid-template-columns: minmax(min(280px, 55%), .95fr) minmax(0, 1fr);
       .player-lower-grid { min-height: 8rem; }
       .room-chat-activity-toggle { padding-inline: 0; }
       .room-chat-activity-toggle > svg { display: none; }
@@ -609,7 +738,6 @@ html[data-dotify-preview='lagon'] .player-room-mode {
   @container lagon-room (width < 22rem) {
     html[data-dotify-preview='lagon'] .app-shell[data-room-focus='true']:not([data-composing='true']) .player-room-mode {
       .player-stage { grid-template-columns: 48px minmax(0, 1fr); }
-      .track-copy:has(.room-release-details-trigger) { grid-template-columns: minmax(0, 1fr) 46px 44px; }
       .track-copy:has(.room-release-details-trigger) .track-attribution .contribution-action svg { width: 20px; height: 20px; }
     }
   }

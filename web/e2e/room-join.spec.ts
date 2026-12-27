@@ -105,7 +105,12 @@ test('room release discovery follows the live track without leaving or requestin
     await guest.getByRole('button', { name: 'Return to your room', exact: true }).click();
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
-    await guest.getByRole('button', { name: 'Leave', exact: true }).click();
+    await guest.getByRole('button', { name: 'Room menu', exact: true }).click();
+    const options = guest.getByRole('dialog', { name: 'Room menu', exact: true });
+    await expect(options.getByRole('button', { name: 'Edit room' })).toHaveCount(0);
+    await expect(options.getByRole('button', { name: 'Close room', exact: true })).toHaveCount(0);
+    await expectRemoteAudioPlaying(guest);
+    await options.getByRole('button', { name: 'Leave this room', exact: true }).click();
     await guest.getByRole('button', { name: 'Leave room', exact: true }).click();
     await expect.poll(async () => (await readMediaSessionProbe(guest)).album ?? '').toBe('');
     await expect.poll(async () => (await readMediaSessionProbe(host)).album).toBe('Dotify');
@@ -217,11 +222,12 @@ test('only host swipes change the shared track and a guest keeps their draft', a
     await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
     await dragTrack(guest.locator('.player-stage .cover'), -59);
     await expect(host.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
-    await dragTrack(cover, -59);
+    // The host can reach Next with a curved thumb gesture on a small cover.
+    await dragTrack(cover, -42, 23);
     await expect(title).toHaveText('Second room track', { timeout: 15000 });
     const draft = guest.getByLabel('Message the room');
     await draft.fill('Can we hear that first song again?');
-    await dragTrack(cover, 68);
+    await dragTrack(cover, 38, -7);
     await expect(title).toHaveText(PUBLIC_TITLE, { timeout: 15000 });
     await expect(draft).toHaveValue('Can we hear that first song again?');
   } finally {

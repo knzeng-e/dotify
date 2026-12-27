@@ -35,15 +35,28 @@ for the current checks. Use the
   options, then visit an artist and return to the same row. Exercise the
   [recorded payment check](../how-to/recover-a-payment.md#classic-listening-access)
   from the mini-player. On a phone, disconnect inside the wallet.
-- As a host use **Edit** beside the room name or **Room name and description**
-  in People. The visibility control has its own purpose. As a guest, verify
-  the new invitation and the absence of host editing and transport controls.
+- As a host use **Menu → Edit room** on a narrow screen, **Edit room** in a
+  wide header or **Room name and description** in People. Confirm the share
+  button stays visible and the wallet remains reachable with enlarged text.
+  Close the menu and cancel an exit with Back or Escape. Check focus, the
+  chat draft and uninterrupted playback. As a guest, verify the new invitation
+  and the absence of host editing and transport controls.
 - In solo playback or as host, swipe across the cover or the mini-player
   title. Try the buttons, a horizontal trackpad gesture and a vertical scroll.
   Let a song end. Expect one animation per new track, including for a guest.
-  Restarting the current song keeps its cover still. With reduced motion, the
+  Reverse direction during a transition and while the next song loads.
+  Check that the controls stay under the finger. Restarting the current song
+  keeps its cover still and shows a rewind symbol. With reduced motion, the
   new cover appears immediately. A track change should leave
   an open library or Studio task in place.
+- Check the narrowest layout at 320 CSS pixels and double the text size.
+  Keep search terms, track titles, Studio tabs and wallet amounts readable.
+  Open the full catalog. Check that the artist and track actions still fit
+  when the grid switches to a single column. In chat, try swiping right on
+  a message with an unfinished draft. Only **Send** should send it.
+  A large unread count must leave each control reachable. Try a track with
+  changing access terms and check that the retry button stays under the
+  finger without requesting a payment.
 
 ## Language, Studio and received payments
 
@@ -84,7 +97,8 @@ Dotify looks again. Catalog visibility has no guaranteed arrival time. After
 check without approving the same track again. Confirmation requires an
 active catalog entry for the same artist, artist space and audio hash.
 
-A rose badge appears only on the visible wallet control. The count covers
+A single rose badge follows the wallet. In a compact room header it sits
+on **Menu** until the sheet opens, then on **Wallet**. The count covers
 unread incoming listening payments, gifts and tips. The amount is the recipient’s confirmed share.
 Pending, legacy payments without confirmed settlement and self-payments stay
 out of the count. On first use, known receipts start unread. Open a row or its
@@ -108,7 +122,11 @@ four cards. A segmented bar shows time left for the current invitation.
 Hover, leaving the viewport or a hidden page suspends the timer. A press, keyboard focus
 or manual navigation pauses rotation. Resume with the rotation control.
 Reduced motion keeps navigation manual. A withdrawn target cannot redirect a
-press to its replacement. **All rooms** opens the radar with Hide and Report.
+press to its replacement. Swipe across the banner to browse invitations.
+The current room and its audio stay in place until you confirm a switch.
+**All rooms** opens the radar. In its list, open **Options** and check
+that **Hide** and **Report** fit on screen. Dismissing the choices should
+leave the room visible.
 With no rooms the catalogue follows the listening canvas directly. The empty
 Rooms panel belongs only in Rooms. A rose **Live** cue identifies a live
 invitation. A disconnected session loses its live cue.

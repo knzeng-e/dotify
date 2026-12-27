@@ -80,6 +80,8 @@
 }
 .you-settings .settings-trigger { min-height: 44px; min-width: 44px; }
 .listening-settings .modal-header { margin-bottom: 1rem; }
+.listening-settings h2 { font-size: clamp(1rem, 7vw, 1.5rem); }
+.listening-settings .language-choice { padding-inline: min(1rem, 16px); }
 .listening-settings fieldset { margin: 0; padding: 0; border: none; min-width: 0; }
 .listening-settings legend {
   display: flex;

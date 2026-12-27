@@ -165,6 +165,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await expect(guest.getByLabel('Message the room')).toBeInViewport();
     await host.bringToFront();
     await host.setViewportSize({ width: 390, height: 844 });
+    await host.getByRole('button', { name: 'Room menu', exact: true }).click();
     await host.getByRole('button', { name: 'Edit room', exact: true }).click();
     const editor = host.getByRole('dialog', { name: 'Edit room', exact: true });
     await expect(editor.getByLabel('Room name (optional)')).toHaveValue('Riverlight sessions');

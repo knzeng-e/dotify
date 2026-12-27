@@ -11,11 +11,11 @@ signature or access payment is required just to hear the host's stream.
 2. Enter **Your name or nickname**. Optionally give the room a name and a short
    invitation so people can recognize its purpose when the music changes.
 3. Choose who can find it. **Link only** is the default.
-4. Select **Open the room**, then use **Invite** to share its link or QR code.
+4. Select **Open the room**, then use the share button to send its link or QR code.
 
-In the Studio and discovery candidate, the host can select the pencil marked
-**Edit** or **Edit room** beside the room name. Change the name or description
-and select **Save changes**. You can also open **Room name and description**
+As host, choose **Menu → Edit room** on a small screen or **Edit room** in
+the wider header. Change the name or description and select **Save changes**.
+You can also open **Room name and description**
 in **People**. The link stays the same. **Who can find this room?** controls
 visibility separately. To change only the name people see next to your own
 messages, use **Your name or nickname** in **People**.
@@ -81,7 +81,8 @@ In the **Le fil** client candidate, you can stay quiet or join the conversation.
 Music shows Worldwide invitations without asking for location. Open **Rooms**
 to look nearby. With no live invitation, **Join by link** is beside **Open a room**.
 
-1. In Chat, open a message’s actions and choose **Reply**. Start typing.
+1. In Chat, swipe right on a message or open its actions and choose
+   **Reply**. Your draft stays in the composer until you send it.
 2. Tap the artist credit above the conversation. Choose **Save** beside the
    release to keep it in favorites. The bookmark is private to this browser
    profile. **In session** means it will disappear when you reload.
@@ -106,17 +107,22 @@ pause their own audio; the host controls the shared track. Browsing Music or
 Rooms keeps the session available through the compact player. The same player
 stays available in the artist studio.
 
-In the candidate, swipe left on the cover or mini-player title to go to the
-next song. Swipe right for the previous song. A horizontal trackpad gesture
-works too. The cover also moves when the buttons or the end of the song
-change tracks. After three seconds, **Previous** restarts the current song
-first and leaves the cover in place. Reduce Motion turns off cover travel.
+When listening solo or hosting, swipe left on the cover or mini-player title
+for the next song. Swipe right for the previous song. Bring your finger back
+to the middle before lifting to cancel. A horizontal trackpad gesture works
+too. The cover also moves when the buttons or the end of the song change
+tracks. After three seconds, **Previous** takes you back to the start.
+A rewind symbol appears on the same cover. Press again to go back a song.
+Once you reach the first song you heard, **Previous** continues backwards
+through the catalog. Reduce Motion turns off cover travel.
 As a guest you follow the host's selection. You can save the song without
 changing it for anyone else.
 
-**Leave** returns to the home screen and stops your room audio. **Close room**
-ends a hosted room; when others are listening, the host confirms first. If the
-host closes the room, guests return home with a short explanation.
+On a small screen, use the down arrow to browse while listening. The share
+button stays beside **Menu**. Open **Menu** for your wallet, **Leave this room**
+as a guest or **Close room** as host. On a wider screen, these actions are in
+the header. Leaving stops your own room audio. Closing ends the room for
+everyone after confirmation. Guests return home with a short explanation.
 
 Use the mini-player's **Close mini-player** button to stop listening and hide
 it. In a room, a confirmation explains whether you are leaving as a guest or
@@ -125,10 +131,12 @@ music again reopens playback. Browsing or opening the artist studio by itself
 does not close the room. To prepare a new artist release, leave the live room
 first; the release draft is preserved and uploaded drafts do not autoplay.
 
+In the room list, choose **Options** beside a room to see **Hide** and
+**Report**. Select **Options** again or press Escape to dismiss the choices.
 **Hide** affects your own discovery view during this visit. Restore it through
-**Hidden rooms** then **Show again**, if it is still available. **Report** also
-hides the room and records an aggregate safety counter; it does not create a
-durable moderation case, close the room or change access.
+**Hidden rooms** then **Show again**, if it is still available. Choosing a
+reason under **Report** also hides the room and adds to an aggregate safety
+counter. It leaves access unchanged and creates no moderation case.
 See the [discovery privacy contract](../design/dotify-nearby-discovery-privacy.md).
 
 Tips are voluntary and separate from listening access. Connect when prompted;

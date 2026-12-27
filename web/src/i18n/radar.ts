@@ -78,6 +78,7 @@ export const useRadarCopy = createCopy({
   '{host} hosts': 'Avec {host}',
   Open: 'Ouvrir',
   'Options for {title}': 'Options de {title}',
+  Options: 'Options',
   'Room options': 'Options de la salle',
   Hide: 'Masquer',
   Report: 'Signaler',

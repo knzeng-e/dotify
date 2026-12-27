@@ -58,7 +58,7 @@ export function DiscoverySearch({
   return (
     <Dialog historyDismiss labelledBy='discovery-search-title' onClose={onClose} className='discovery-search'>
       <h2 id='discovery-search-title'>{t('Search')}</h2>
-      <MusicSearchField label={t('Find a room, track or artist')} clearLabel={t('Clear search')} value={query} onChange={setQuery} />
+      <MusicSearchField label={t('Find a room, track or artist')} placeholder='' clearLabel={t('Clear search')} value={query} onChange={setQuery} />
       <button className='library-close' type='button' onClick={onClose} aria-label={t('Close search')}>
         <X size={20} />
       </button>

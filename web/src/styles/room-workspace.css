@@ -30,7 +30,7 @@
 .room-share-trigger {
   flex-shrink: 0;
 }
-/* Leaving is one tap from anywhere in the room; the label joins the icon when there is width for it. */
+/* Wide headers show the exit action directly. */
 .room-exit-trigger {
   display: inline-flex;
   align-items: center;

@@ -186,7 +186,7 @@ export function JoinRoomModal({
                 setInvalid(false);
                 onSetJoinCode(event.target.value);
               }}
-              placeholder={t('ABC234 or a room link')}
+              placeholder='ABC234'
               aria-invalid={invalid}
               aria-describedby={invalid ? 'join-room-code-error' : undefined}
               spellCheck={false}

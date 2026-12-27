@@ -69,7 +69,7 @@ html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet
     --header-height: min(4.25rem, 76px);
     --mobile-nav-height: min(3.5rem, 76px);
     .brand, .bottom-nav-item, button.wallet-pill { min-height: 44px; }
-    .topbar-inner { gap: min(.75rem, 12px); }
+    .topbar-inner { container: navigation / inline-size; gap: min(.75rem, 12px); }
     button.wallet-pill { padding-inline: min(.75rem, 12px); }
     .bottom-nav-item svg { width: min(1.25rem, 24px); height: min(1.25rem, 24px); }
   }
@@ -77,6 +77,16 @@ html[data-dotify-preview='lagon'] :is(.modal, .listening-sheet, .discovery-sheet
     width: 2.5rem;
     background-image: url('../assets/lagon/logo.svg');
   }
+}
+@container navigation (width < 17rem) {
+  .artist-portal-topbar .artist-entry-link { min-height: 44px; }
+  .topbar-inner .wallet-pill[data-tone='green'] { min-height: 44px; }
+  .wallet-pill .wallet-pill-open { justify-content: center; padding: 0; width: 44px; }
+  .wallet-pill-open span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@container navigation (width >= 20rem) or (13rem <= width < 17rem) {
+  .artist-portal-topbar .artist-entry-link { display: inline-flex; width: auto; padding-inline: .5rem; flex-shrink: 0; }
+  .artist-portal-topbar .artist-entry-label { display: inline; }
 }
 @media (max-width: 380px) {
   html[data-dotify-preview='lagon'] .brand { width: 6.125rem; }

@@ -112,10 +112,16 @@ test('an unknown payment unit can be rechecked in place without a wallet or a so
   const sheet = page.getByRole('dialog', { name: locked });
   await expect(sheet).toContainText('Listening terms not confirmed');
   await expect(sheet).not.toContainText(/3\.72|UNIT/);
-  await sheet.getByRole('button', { name: 'Check current terms' }).click();
-  await expect(sheet).toContainText('Terms are still unavailable');
+  const retry = sheet.getByRole('button', { name: 'Check current terms' });
+  // Measure the retry action after the sheet has finished opening.
+  await sheet.evaluate(el => Promise.all(el.getAnimations().map(motion => motion.finished)).then(() => undefined));
+  await retry.hover();
+  const before = (await retry.boundingBox())!;
+  await retry.click();
+  await expect(sheet.getByRole('status')).toContainText('Terms are still unavailable');
+  expect(Math.abs((await retry.boundingBox())!.y - before.y)).toBeLessThan(1);
   checks.restore();
-  await sheet.getByRole('button', { name: 'Check current terms' }).click();
+  await page.mouse.click(before.x + before.width / 2, before.y + before.height - 4);
   await expect(sheet).toContainText('3.72 PAS');
   await page.keyboard.press('Escape');
   await expect(action).toHaveAccessibleDescription(/3\.72 PAS/);

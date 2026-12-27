@@ -1,9 +1,10 @@
 import { grantFixtureLocation } from './fixtures/nearby-location';
+import { changeLanguage } from './fixtures/change-language';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 const PUBLIC_TITLE = 'E2E Public Room Track';
 const fix = { latitude: 0.392, longitude: 9.454, accuracy: 100 };
-async function hostRoom(browser: Browser) {
+async function hostRoom(browser: Browser, scope: 'Nearby' | 'Everyone' = 'Nearby') {
   const context = await browser.newContext({ geolocation: fix });
   const host = await context.newPage();
   await grantFixtureLocation(host);
@@ -11,11 +12,11 @@ async function hostRoom(browser: Browser) {
   await host.getByRole('button', { name: 'Open a room' }).click();
   await host.getByRole('button', { name: `Select ${PUBLIC_TITLE}` }).click();
   await host.getByLabel('Your name or nickname').fill('Discovery host');
-  await host.getByRole('radio', { name: 'Nearby', exact: true }).check();
+  await host.getByRole('radio', { name: scope, exact: true }).check();
   await host.getByRole('button', { name: 'Open the room' }).click();
   await expect(host.getByTestId('room-code')).toHaveText(/[A-Z2-9]{6}/, { timeout: 15_000 });
   await host.getByRole('tab', { name: /People/ }).click();
-  await expect(host.getByRole('region', { name: 'Room visibility' })).toContainText('Visible nearby');
+  await expect(host.getByRole('region', { name: 'Room visibility' })).toContainText(scope === 'Nearby' ? 'Visible nearby' : 'Visible worldwide');
   return {
     roomId: (await host.getByTestId('room-code').textContent())!.trim(),
     close: async () => {
@@ -40,6 +41,8 @@ async function openNearby(page: Page) {
   await page.getByRole('button', { name: 'Rooms', exact: true }).click();
   const radar = page.getByRole('region', { name: 'Room galaxy' });
   await expect(radar.getByRole('heading', { name: PUBLIC_TITLE })).toBeVisible({ timeout: 20_000 });
+  // Another worker can have a worldwide host live on the same signal server.
+  await radar.getByRole('button', { name: 'Nearby', exact: true }).click();
   return radar;
 }
 
@@ -100,6 +103,38 @@ test('reduced motion keeps room actions usable and clears hidden results', async
     await radar.getByRole('button', { name: 'Hide', exact: true }).click();
     await expect(radar.getByRole('heading', { name: PUBLIC_TITLE })).toHaveCount(0);
     await expect(radar.getByRole('button', { name: /^Inspect / })).toHaveCount(0);
+  } finally {
+    await room.close();
+  }
+});
+
+test('room options stay on screen and Escape cancels a report without hiding the room', async ({ browser, page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const room = await hostRoom(browser, 'Everyone');
+  try {
+    await page.goto('/?e2eRoom=listener');
+    await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+    await expect(page.getByRole('heading', { name: PUBLIC_TITLE })).toBeVisible({ timeout: 20_000 });
+    await changeLanguage(page, 'fr');
+    const listing = page.locator('.nearby-room').filter({ hasText: 'Discovery host' });
+    const options = listing.getByRole('button', { name: 'Options de ' + PUBLIC_TITLE });
+    for (const zoom of ['100%', '200%']) {
+      await page.evaluate(size => (document.documentElement.style.fontSize = size), zoom);
+      await options.click();
+      await expect(options).toHaveAttribute('aria-expanded', 'true');
+      const report = listing.getByRole('button', { name: 'Signaler', exact: true });
+      for (const action of [listing.getByRole('button', { name: 'Masquer', exact: true }), report]) {
+        await action.scrollIntoViewIfNeeded();
+        await expect(action).toBeInViewport({ ratio: 0.99 });
+        expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+      await report.click();
+      await expect(report).toHaveAttribute('aria-expanded', 'true');
+      await report.press('Escape');
+      await expect(options).toBeFocused();
+      await expect(options).toHaveAttribute('aria-expanded', 'false');
+      await expect(page.locator('.nearby-report')).toHaveCount(0);
+    }
   } finally {
     await room.close();
   }
