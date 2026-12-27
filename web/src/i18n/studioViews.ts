@@ -83,7 +83,7 @@ export const useStudioCopy = createCopy({
   'Choose the account that will approve publication.': 'Choisis le compte qui approuvera tes publications.',
   'Use my account': 'Utiliser mon compte',
   'Artist name': 'Nom d’artiste',
-  'The name listeners will see': 'Le nom que le public verra',
+  'The name listeners will see': 'Ton nom public',
   'We found {tracks} for this account. Check for an existing profile before creating one.':
     'Dotify a trouvé {tracks} pour ce compte. Vérifie si ton profil existe déjà avant d’en créer un.',
   'Wallet address': 'Adresse du portefeuille',

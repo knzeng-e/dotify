@@ -1,4 +1,5 @@
 .wallet-modal {
+  container: wallet / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
@@ -170,8 +171,17 @@
   .wallet-modal .wallet-identity strong { font-size: 1rem; }
 }
 
+@container wallet (width < 17rem) {
+  .wallet-modal .modal-header h2 { font-size: 1rem; }
+  .wallet-identity, .wallet-option, .wallet-collection { gap: 10px; }
+  .wallet-identity .wallet-record { display: none; }
+  .wallet-identity button { width: 44px; padding: 0; }
+  .wallet-collection, .wallet-option { padding-inline: 12px; }
+  .wallet-collection > svg:first-child { display: none; }
+  .wallet-modal .wallet-disconnect { padding-inline: 0; gap: 6px; }
+}
 /* Settled receipts use the rose of Dotify’s wordmark. Mint stays with room life. */
-.wallet-pill-open, .player-account-trigger { position: relative; }
+.wallet-pill-open, .player-account-trigger, .room-options-trigger { position: relative; }
 .receipt-badge {
   display: inline-grid;
   place-items: center;
@@ -188,19 +198,13 @@
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
-.player-account-trigger .receipt-badge,
 .wallet-pill-open .receipt-badge {
-  position: absolute;
-  z-index: 1;
-  right: -4px;
-  top: -3px;
-}
-.wallet-pill-open .receipt-badge {
-  right: auto;
-  left: -0.3125rem;
-  top: -0.125rem;
   min-width: 1.125rem;
   height: 1.125rem;
+}
+.player-account-trigger:has(.receipt-badge) { width: auto; flex-basis: auto; gap: 6px; min-width: 44px; }
+@container navigation (width < 17rem) {
+  .wallet-pill .wallet-pill-open:has(.receipt-badge) { width: auto; padding-inline: 8px; gap: 6px; }
 }
 .player-account-trigger:has(.receipt-badge)::after { display: none; }
 /* One arrival count. The player takes over when the main header is hidden. */
@@ -208,9 +212,9 @@
   .app-shell[data-player-focus='true'] .player-account-trigger .receipt-badge { display: none; }
 }
 @media (min-width: 769px) and (min-height: 800px) {
-  .app-shell[data-room-focus='true'] .player-account-trigger .receipt-badge { display: none; }
+  .app-shell[data-room-focus='true'] :is(.player-account-trigger, .room-options-trigger) .receipt-badge { display: none; }
 }
-body:has(.wallet-modal) :is(.wallet-pill-open, .player-account-trigger) .receipt-badge { visibility: hidden; }
+body:has(.wallet-modal, .room-options) :is(.wallet-pill-open, .player-account-trigger, .room-options-trigger) .receipt-badge { visibility: hidden; }
 .received-payments {
   container-type: inline-size;
   border: 1px solid #ff80b63d;
@@ -322,4 +326,34 @@ body:has(.wallet-modal) :is(.wallet-pill-open, .player-account-trigger) .receipt
     row-gap: .2rem;
   }
   .receipt-preview b { justify-self: start; text-align: start; max-width: 100%; }
+}
+
+/* On large type, put the amount below the title and let the whole row
+   carry the unread cue. The accessible name always includes its state. */
+@container wallet (width < 15rem) {
+  .received-payments summary { gap: 6px; flex-wrap: wrap; padding: 12px; }
+  .received-payments summary strong { flex-basis: calc(100% - 24px); }
+  .received-payments summary > svg:first-child { display: none; }
+  .received-payments summary .receipt-badge { order: 1; }
+  .receipt-actions { margin: 0 12px 12px; }
+  .received-payments ol { padding: 0 12px; }
+  .receipt-preview {
+    grid-template-columns: minmax(0, 1fr) 16px;
+    grid-template-areas: "copy chevron" "amount amount";
+    column-gap: 6px;
+    padding-block: 12px;
+  }
+  .receipt-preview .receipt-symbol { display: none; }
+  .received-payments [data-unread='true'] .receipt-copy strong::before {
+    content: "";
+    display: inline-block;
+    width: .32em;
+    height: .32em;
+    margin-right: .4em;
+    vertical-align: middle;
+    border-radius: 50%;
+    background: #ff5496;
+  }
+  .receipt-detail:not([hidden]) { margin: 0; }
+  .receipt-scroll { max-height: min(52dvh, 18rem); }
 }

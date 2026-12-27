@@ -12,7 +12,7 @@
 .artist-console .studio-id-sub { margin-top: .25rem; }
 .artist-console .studio-id h1 { margin-top: .1rem; line-height: 1.15; }
 .artist-console .studio-publish { padding: .75rem 1rem; }
-.artist-console .console-tabs-shell { margin-bottom: .375rem; }
+.artist-console .console-tabs-shell { container: studio-nav / inline-size; margin-bottom: .375rem; }
 .artist-console .console-tabs { gap: clamp(.625rem, 2vw, 2rem); }
 .artist-console .console-tabs button { min-height: 48px; }
 .artist-console .studio-overview { gap: 1.75rem; }
@@ -247,9 +247,11 @@
   .artist-console .release-earnings-totals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .artist-console .release-earnings-totals > :last-child { grid-column: 1 / -1; }
 }
+@container studio-nav (width < 20.5rem) {
+  .artist-console .console-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .artist-console .console-tabs button { min-width: 0; padding: .5rem .125rem; }
+}
 @media (max-width: 22.5rem) {
-  .artist-console .console-tabs { flex-wrap: wrap; }
-  .artist-console .console-tabs button { flex: 1 0 42%; }
   .artist-console .release-tabs .release-tab { grid-template-columns: minmax(0, 1fr); }
   .artist-console .release-tabs .release-tab img { grid-row: auto; }
   .artist-console .release-tabs .release-tab-access { grid-column: 1; }

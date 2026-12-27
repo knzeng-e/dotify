@@ -49,6 +49,7 @@ const PROTECTED_TITLE = 'E2E Protected Room Track';
 const PUBLIC_TITLE = 'E2E Public Room Track';
 
 test('room release discovery follows the live track without leaving or requesting a guest key', async ({ browser }, testInfo) => {
+  test.setTimeout(45_000);
   const hostContext = await browser.newContext();
   const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   try {
@@ -57,7 +58,10 @@ test('room release discovery follows the live track without leaving or requestin
     await installMediaSessionProbe(guestContext);
     const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { catalogSequence: true, captureMode: 'web-audio', autoplay: true, sync: true });
     const guest = await joinAsListener(guestContext, roomId, { storedDisplayName: 'Discoverer' });
-    await expectRemoteAudioPlaying(guest);
+    // ontrack can attach a playing element before there's a route. Give the
+    // normal single reconnect a chance before timing the system controls.
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
     await expect.poll(async () => (await readMediaSessionProbe(guest)).album).toBe('Dotify');
     await expect.poll(async () => (await readMediaSessionProbe(guest)).artwork[0]?.src).toMatch(/^data:image\/png;base64,/);
     expect((await readMediaSessionProbe(guest)).artist).toBe('Dotify Room Host');
@@ -105,7 +109,12 @@ test('room release discovery follows the live track without leaving or requestin
     await guest.getByRole('button', { name: 'Return to your room', exact: true }).click();
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
-    await guest.getByRole('button', { name: 'Leave', exact: true }).click();
+    await guest.getByRole('button', { name: 'Room menu', exact: true }).click();
+    const options = guest.getByRole('dialog', { name: 'Room menu', exact: true });
+    await expect(options.getByRole('button', { name: 'Edit room' })).toHaveCount(0);
+    await expect(options.getByRole('button', { name: 'Close room', exact: true })).toHaveCount(0);
+    await expectRemoteAudioPlaying(guest);
+    await options.getByRole('button', { name: 'Leave this room', exact: true }).click();
     await guest.getByRole('button', { name: 'Leave room', exact: true }).click();
     await expect.poll(async () => (await readMediaSessionProbe(guest)).album ?? '').toBe('');
     await expect.poll(async () => (await readMediaSessionProbe(host)).album).toBe('Dotify');
@@ -217,11 +226,12 @@ test('only host swipes change the shared track and a guest keeps their draft', a
     await expect(guest.locator('.player-stage .cover')).not.toHaveAttribute('data-track-swipe');
     await dragTrack(guest.locator('.player-stage .cover'), -59);
     await expect(host.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
-    await dragTrack(cover, -59);
+    // The host can reach Next with a curved thumb gesture on a small cover.
+    await dragTrack(cover, -42, 23);
     await expect(title).toHaveText('Second room track', { timeout: 15000 });
     const draft = guest.getByLabel('Message the room');
     await draft.fill('Can we hear that first song again?');
-    await dragTrack(cover, 68);
+    await dragTrack(cover, 38, -7);
     await expect(title).toHaveText(PUBLIC_TITLE, { timeout: 15000 });
     await expect(draft).toHaveValue('Can we hear that first song again?');
   } finally {
@@ -313,13 +323,21 @@ async function expectRoomGuestAccessBoundary(page: Page) {
   await expect(page.locator('.access-badges')).toContainText('Live room stream');
 }
 
-async function expectRemoteAudioPlaying(page: Page) {
+async function expectRemoteAudioPlaying(page: Page, { requireOutput = false } = {}) {
   await expect
-    .poll(async () =>
-      page.evaluate(() => {
+    .poll(() =>
+      page.evaluate(checkOutput => {
         const audio = document.querySelectorAll<HTMLAudioElement>('audio.native-player-source')[1];
-        return Boolean(audio?.srcObject && !audio.paused && !audio.ended);
-      })
+        if (!(audio?.srcObject instanceof MediaStream) || audio.paused || audio.ended) return false;
+        // A paused host still streams silence. Only require enabled output
+        // when this scenario is actively playing a track.
+        const tracks = audio.srcObject.getAudioTracks();
+        return (
+          tracks.length > 0 &&
+          tracks.every(track => track.readyState === 'live' && !track.muted) &&
+          (!checkOutput || (!audio.muted && tracks.every(track => track.enabled)))
+        );
+      }, requireOutput)
     )
     .toBe(true);
 }
@@ -355,6 +373,7 @@ test('a guest with a track but no network route stays connecting and recovers on
   const hostContext = await browser.newContext();
   const listenerContext = await browser.newContext();
   try {
+    await installMediaSessionProbe(listenerContext);
     // Receive the real offer and ontrack, but give only the first peer no
     // possible route. The ordinary retry must use the existing membership.
     await listenerContext.addInitScript(() => {
@@ -378,8 +397,10 @@ test('a guest with a track but no network route stays connecting and recovers on
     await expect.poll(async () => (await readRoomQuality(guest))?.events.some(event => event.phase === 'remote-track')).toBe(true);
     await expect(status).toHaveText('Connecting audio');
     expect((await readRoomQuality(guest))?.latestRemoteAudioMs).toBeNull();
+    expect((await readMediaSessionProbe(guest)).album).toBeNull();
     await expect(status).toHaveText('In sync', { timeout: 20_000 });
-    await expectRemoteAudioPlaying(guest);
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
+    await expect.poll(async () => (await readMediaSessionProbe(guest)).album).toBe('Dotify');
     await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__receivedRoomAudio')())).toBe(true);
     const quality = await readRoomQuality(guest);
     expect(quality?.events.filter(event => event.phase === 'retry-requested')).toHaveLength(1);

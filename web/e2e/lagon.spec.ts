@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { changeLanguage } from './fixtures/change-language';
 
 const fixture = '/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eAutoplay=on';
 for (const width of [320, 390, 768, 1440]) {
@@ -130,6 +131,93 @@ test('opening a link-only room from the playing work is reversible and keeps its
   expect(await page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(0);
 });
 
+test('the French room menu preserves presence, wallet access and the chat draft as text grows', async ({ page }, info) => {
+  await page.setViewportSize({ width: 367, height: 768 });
+  await page.goto(fixture);
+  await page.getByRole('button', { name: 'Open a room' }).click();
+  await page.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
+  await page.getByLabel('Your name or nickname').fill('Maëlle');
+  await page.getByRole('button', { name: 'Open the room' }).click();
+  const draft = page.getByRole('textbox', { name: 'Message the room' });
+  await draft.fill('On écoute ensemble ?');
+  await draft.blur();
+  await changeLanguage(page, 'fr');
+  const menu = page.getByRole('button', { name: 'Menu de la salle', exact: true });
+  const share = page.getByRole('button', { name: 'Partager la salle' });
+  const presence = page.locator('.room-presence-label');
+  await expect(presence).toHaveText('Tu animes');
+  await expect(menu.getByText('Menu')).toBeVisible();
+  await expect(share).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Fermer la salle' })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('room-host-fr.png'), animations: 'disabled' });
+  await menu.click();
+  const sheet = page.getByRole('dialog', { name: 'Menu de la salle' });
+  await expect(sheet.getByRole('button', { name: 'Modifier la salle' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Fermer la salle' })).toBeVisible();
+  await page.screenshot({ path: info.outputPath('room-menu-fr.png'), animations: 'disabled' });
+  await sheet.getByRole('button', { name: /Portefeuille.*Connexion/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator('.wallet-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  // Layout can switch after focus has already returned to the opener.
+  // Exercise that order in both directions, without relying on frame timing.
+  await page.setViewportSize({ width: 932, height: 362 });
+  await expect(menu).toBeHidden();
+  await expect(share).toBeFocused();
+  const edit = page.getByRole('button', { name: 'Modifier la salle', exact: true });
+  await edit.focus();
+  await expect(edit).toBeFocused();
+  await page.setViewportSize({ width: 430, height: 932 });
+  await expect(edit).toBeHidden();
+  await expect(share).toBeFocused();
+  // Rotating a large phone can replace the opener with direct actions.
+  // Keep the keyboard in the room header, even after handing off to Wallet.
+  for (const wallet of [false, true]) {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await menu.click();
+    await expect(sheet).toBeVisible();
+    if (wallet) {
+      await sheet.getByRole('button', { name: /Portefeuille.*Connexion/ }).click();
+      await expect(page.locator('.wallet-modal')).toBeVisible();
+    }
+    await page.setViewportSize({ width: 932, height: 362 });
+    await page.keyboard.press('Escape');
+    await expect(share).toBeFocused();
+    await expect(menu).toBeHidden();
+  }
+  await expect(page.getByRole('textbox', { name: 'Écrire à la salle' })).toHaveValue('On écoute ensemble ?');
+  await expect(page.locator('audio').first()).toHaveJSProperty('paused', false);
+  for (const [width, scale, height = 768] of [
+    [320, 100, 640],
+    [367, 150],
+    [367, 200],
+    [320, 200],
+    [720, 150, 450],
+    [1024, 150]
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(size => {
+      document.documentElement.style.fontSize = size + '%';
+    }, scale);
+    await expect(menu).toBeVisible();
+    await expect.poll(() => presence.evaluate(label => label.clientWidth > 0 && label.scrollWidth <= label.clientWidth)).toBe(true);
+    const header = page.locator('.room-header');
+    await expect.poll(() => header.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    const tip = page.locator('.player-stage .contribution-action');
+    await expect(tip).toBeVisible();
+    await expect
+      .poll(() => tip.evaluate(button => button.getBoundingClientRect().right <= button.closest('.player-stage')!.getBoundingClientRect().right))
+      .toBe(true);
+    if (height === 640) await expect(page.getByRole('log').locator('.room-chat-empty')).toBeInViewport({ ratio: 0.99 });
+    if (scale === 200) {
+      const input = page.getByRole('textbox', { name: 'Écrire à la salle' });
+      await input.scrollIntoViewIfNeeded();
+      await expect(input).toBeInViewport({ ratio: 0.99 });
+    }
+  }
+});
+
 test('classic development comparison applies to one URL only', async ({ page }) => {
   await page.goto(fixture + '&ui=classic', { waitUntil: 'domcontentloaded' });
   await expect(page.getByTestId('track-card').first()).toBeVisible();
@@ -158,6 +246,67 @@ test('cover hover reveals the correct action and respects reduced motion', async
   await expect(locked.locator('.lucide-arrow-right')).toBeVisible();
   await expect(locked.locator('img')).toHaveCSS('transform', 'none');
   await expect(cover.locator('.track-artwork-action')).toHaveCSS('opacity', '0');
+});
+
+test('the catalogue leaves room for titles, artists and options as text grows', async ({ page }) => {
+  await page.setViewportSize({ width: 367, height: 705 });
+  await page.goto(fixture);
+  const card = page.getByTestId('track-card').filter({ hasText: 'E2E Public Room Track' });
+  await expect(card).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const enlarged of [false, true]) {
+    if (enlarged) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+      await page.getByRole('button', { name: 'Show all tracks' }).click();
+      await expect(page.locator('.catalogue-grid')).toHaveCSS('grid-template-columns', /^[\d.]+px$/);
+    }
+    await card.scrollIntoViewIfNeeded();
+    const title = card.getByTestId('track-card-open');
+    await expect(title).toHaveText('E2E Public Room Track');
+    expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    for (const selector of ['.catalogue-card-open', '.artist-text-button', '.catalogue-options']) {
+      const bounds = (await card.locator(selector).boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      expect(bounds.height).toBeGreaterThanOrEqual(44);
+      expect(bounds.x + bounds.width).toBeLessThanOrEqual(enlarged ? 320 : 367);
+    }
+  }
+});
+
+test('French search, track options and settings keep a readable title and a reachable close control', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(fixture);
+  await expect(page.getByTestId('track-card').first()).toBeVisible();
+  await changeLanguage(page, 'fr');
+  await page.evaluate(() => (document.documentElement.style.fontSize = '200%'));
+  await page.evaluate(() => document.fonts.ready);
+  for (const trigger of ['.lagon-shortcuts button', '.catalogue-options', '.settings-trigger']) {
+    if (trigger === '.settings-trigger') await page.getByRole('button', { name: 'Moi', exact: true }).click();
+    await page.locator(trigger).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const close = dialog.locator('.library-close, .modal-close');
+    await expect(close).toBeInViewport({ ratio: 0.99 });
+    const lines = await dialog
+      .locator('h2')
+      .first()
+      .evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
+    expect(lines).toBeLessThanOrEqual(trigger === '.catalogue-options' ? 4 : 1);
+    await close.click();
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.setViewportSize({ width: 367, height: 768 });
+  await page.evaluate(() => (document.documentElement.style.fontSize = ''));
+  const name = page.locator('#listener-alias');
+  await name.fill('Lou');
+  await page.locator('.listening-profile form button').click();
+  await expect(name).toHaveValue('Lou');
 });
 
 test('Lagon track options keep favorites local and search across artists and tracks', async ({ page }, info) => {

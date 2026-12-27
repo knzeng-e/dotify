@@ -79,7 +79,8 @@ for (const width of [320, 390, 430, 1440]) {
       await host.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
       await expect(guest.locator('.track-copy h2')).toHaveText('E2E Public Room Track');
       if (width <= 768) await guest.getByRole('tab', { name: /People/ }).click();
-      await guest.getByRole('button', { name: 'Leave', exact: true }).click();
+      if (width <= 768) await guest.getByRole('button', { name: 'Room menu', exact: true }).click();
+      await guest.getByRole('button', { name: width <= 768 ? 'Leave this room' : 'Leave', exact: true }).click();
       await guest.getByRole('button', { name: 'Leave room', exact: true }).click();
       await expect(guest.getByRole('heading', { name: 'Listen together.', exact: true })).toBeVisible();
       await expect(guest.locator('.player-dock')).toHaveCount(0);

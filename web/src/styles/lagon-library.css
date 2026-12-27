@@ -27,22 +27,29 @@ html[data-dotify-preview='lagon'] .catalogue-card[data-selected='true'] .catalog
 html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout] .catalogue-card-copy {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;
-  align-content: start;
+  grid-template-rows: auto auto 1fr;
   align-items: center;
   padding: .375rem 0 0;
+  container: track-heading / inline-size;
 }
 html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout] .catalogue-card-open,
 html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
-  display: block;
-  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  border-radius: 4px;
+  line-height: 1.35;
   text-align: left;
-  min-height: 2rem;
+  min-height: 44px;
   max-width: 100%;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  white-space: normal;
+  text-wrap: pretty;
   overflow: hidden;
   padding: 0;
   margin: 0;
+}
+@container track-heading (width < 9.5rem) {
+  html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout] .catalogue-card-open { -webkit-line-clamp: 3; }
 }
 html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   grid-column: 1 / -1;
@@ -89,6 +96,8 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   padding: 1.5rem;
   overflow-wrap: anywhere;
 }
+.discovery-search h2 { padding-right: 44px; font-size: clamp(1rem, 7vw, 1.5rem); margin-bottom: .75rem; }
+.discovery-search > p { margin-top: .75rem; color: var(--lagon-muted); }
 .library-close { position: absolute; top: .65rem; right: .65rem; }
 .modal-card.track-options {
   text-align: center;
@@ -96,7 +105,11 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   flex-direction: column;
   overflow: hidden;
 }
+.track-options { container: track-options / inline-size; }
 .track-options .library-close { z-index: 1; background: var(--lagon-panel); }
+@container track-options (width < 15rem) {
+  .track-options .library-close { position: static; align-self: flex-end; flex: none; }
+}
 .track-options .options-content {
   min-height: 0;
   overflow-y: auto;
@@ -117,9 +130,20 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   .track-options .options-identity .options-art { width: 100%; }
   .track-options .options-identity h2 { margin: 0 0 .2rem; font-size: 1.15rem; }
 }
+@container track-options (width < 15rem) {
+  .track-options .options-identity { display: block; padding: 0; text-align: center; }
+  .track-options .options-identity .options-art { width: min(40%, 92px); }
+  .track-options .options-identity h2 { font-size: 1.125rem; margin-top: .25rem; }
+  .modal-card.track-options .options-actions button { flex-direction: row; flex-basis: 100%; min-height: 44px; justify-content: start; text-align: left; }
+}
 .track-options h2 { margin: 1rem 0 .25rem; letter-spacing: -.025em; }
 .track-options .options-art { width: min(50%,10rem); aspect-ratio: 1; border-radius: 14px; object-fit: cover; margin: auto; }
 .track-options .primary-action { width: 100%; margin: .625rem 0; }
+.track-options .primary-action:hover:not(:disabled) { transform: none; }
+/* Reserve exactly the translated retry message, even when it wraps. */
+.options-terms [data-retry] { display: grid; font-weight: bold; }
+.options-terms [data-retry]::before { content: attr(data-retry); visibility: hidden; }
+.options-terms [data-retry]::before, .options-terms [data-retry] strong { grid-area: 1 / 1; font-weight: inherit; }
 .track-options .options-about { display: inline-flex; }
 .track-options .options-terms {
   display: grid;
@@ -194,7 +218,7 @@ html[data-dotify-preview='lagon'] .catalogue-card-copy .artist-text-button {
   .player-dock-meta .player-dock-presence { display: none; }
 }
 @media (max-width: 430px) {
-  .modal-card.track-options, .modal-card.discovery-search { padding: 1rem; }
+  .modal-card.track-options, .modal-card.discovery-search { padding: min(1rem, 16px); }
   .track-options .options-actions button { flex-basis: 4rem; }
 }
 /* Keep the shelf compact until someone filters the catalogue. The search
@@ -222,6 +246,7 @@ html[data-dotify-preview='lagon'] .catalog-browser-tools .music-search:not(:focu
 html[data-dotify-preview='lagon'] .catalogue-section .catalogue-card-copy .catalogue-card-footer {
   border: none;
   grid-column: 1 / -1;
+  align-self: end;
   background: transparent;
   justify-content: space-between;
   align-items: center;
@@ -261,5 +286,6 @@ html[data-dotify-preview='lagon'] .listening-profile input { flex: 0 1 12rem; }
 @media (max-width: 800px) {
   html[data-dotify-preview='lagon'] .listening-profile form { justify-content: start; }
   html[data-dotify-preview='lagon'] .listening-profile label { flex-basis: 100%; }
-  html[data-dotify-preview='lagon'] .listening-profile input { flex: 1 1 7rem; font-size: 1rem; }
+  html[data-dotify-preview='lagon'] .listening-profile input { flex: 1 1 8rem; font-size: 1rem; }
+  html[data-dotify-preview='lagon'] .listening-profile form button { flex: 1 0 auto; max-width: 100%; white-space: normal; }
 }

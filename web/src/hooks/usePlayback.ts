@@ -115,7 +115,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
   const clearRecentPlays = useCallback(() => setRecentTrackIds([]), []);
   const [remotePausedByUser, setRemotePausedByUser] = useState(false);
   const [soloLineup, setSoloLineup] = useState<RoomLineupItem[]>([]);
-  const [lastStep, setLastStep] = useState<{ from: string; to: string; direction: 'previous' | 'next' }>();
+  const [lastStep, setLastStep] = useState<{ from: string; to: string; direction: 'previous' | 'next'; restart?: boolean }>();
   const lineup = roomId ? roomLineup : soloLineup;
 
   const roomClock = useRoomClock(playerState, mode === 'listener' && remoteReady);
@@ -196,7 +196,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
     [catalogTracks, selectedTrackId, shuffleEnabled]
   );
   const neighborsRef = useRef(neighbors);
-  useEffect(() => {
+  useLayoutEffect(() => {
     neighborsRef.current = neighbors;
   }, [neighbors]);
   usePlaybackPrefetch(
@@ -570,7 +570,9 @@ export function usePlayback(deps: UsePlaybackDeps) {
         const track = catalogTracks.find(item => item.id === decision.trackId && item.active !== false);
         if (track) return { action: 'open' as const, track, history: decision.history };
       }
-      return { action: 'open' as const, track: getCatalogSkipTrack('previous'), history: null };
+      // We are walking past the oldest playable entry. Its id is now ahead
+      // of us. Keeping it would bounce Previous back to the song we just left.
+      return { action: 'open' as const, track: getCatalogSkipTrack('previous'), history: [] };
     },
     [catalogTracks, getCatalogSkipTrack, selectedTrackId]
   );
@@ -606,12 +608,16 @@ export function usePlayback(deps: UsePlaybackDeps) {
         if (decision.action === 'restart') {
           if (!audio) return;
           audio.currentTime = 0;
+          const id = selectedTrackIdRef.current;
+          setLastStep({ from: id, to: id, direction, restart: true });
           syncFromAudio(audio);
           onEmitPlayerState(true);
           return;
         }
-        if (decision.history) commitPlaybackHistory(decision.history);
-        if (decision.track) openPlaybackTrack(decision.track, { direction: 'previous' });
+        if (decision.track) {
+          commitPlaybackHistory(decision.history);
+          openPlaybackTrack(decision.track, { direction: 'previous' });
+        }
         return;
       }
 

@@ -110,9 +110,9 @@
   .canvas-scene::after {
     background: linear-gradient(180deg, #030c19a8, transparent 12%, transparent 45%, #071420d9 64%, #071420 86%);
   }
-  .lagon-hero[data-canvas='true'] .lagon-lead { flex: none; padding: 0 1.25rem 1.25rem; }
+  .lagon-hero[data-canvas='true'] .lagon-lead { flex: none; padding: 0 min(1.25rem, 20px) 1.25rem; }
   .listen-home-focused .lagon-hero[data-canvas='true'] h1 {
-    font-size: clamp(1.8125rem, 8.5vw, 2.8125rem);
+    font-size: clamp(min(1.8125rem, 15vw), 8.5vw, 2.8125rem);
     margin: 6px 0 10px;
   }
   .listen-home-focused .lagon-hero[data-canvas='true'] .now-intro-copy { max-width: 40ch; }

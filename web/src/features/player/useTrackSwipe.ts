@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import type { PlaybackControls } from '../../hooks/usePlayback';
 import type { CatalogTrack, TrackInfo } from '../../shared/types';
+import { horizontalDrag, type SwipeDirection as Direction, type HorizontalDrag } from '../../shared/ui/horizontalDrag';
 
-const threshold = 48;
-type Direction = 'previous' | 'next';
 type Sleeve = { id: string; title: string; imageRef?: string };
 export type TrackSwipeScene = {
   phase: 'pull' | 'throw' | 'return';
@@ -14,7 +13,7 @@ export type TrackSwipeScene = {
   fromRest?: boolean;
 };
 
-type Gesture = { id: number; x: number; y: number; width: number; direction?: Direction; animate: boolean };
+type Gesture = { id: number; x: number; y: number; width: number; drag?: HorizontalDrag; animate: boolean };
 
 function onControl(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('button:not(.player-dock-meta, .player-dock-art), a, input, [role="slider"]');
@@ -37,7 +36,7 @@ function isSleeveAnimation(animation: Animation) {
 // at press, then write compositor inputs without re-rendering the player.
 function pose(element: HTMLElement, dx: number, dy: number, width: number) {
   const x = Math.sign(dx) * Math.min(Math.abs(dx), width * 1.1);
-  const pull = Math.min(1, Math.abs(dx) / Math.max(width * 0.55, threshold));
+  const pull = Math.min(1, Math.abs(dx) / Math.max(width * 0.55, 42));
   const y = Math.max(-12, Math.min(12, dy * 0.42)) - pull * Math.min(5, width * 0.03);
   element.style.setProperty('--swipe-x', x + 'px');
   element.style.setProperty('--swipe-y', y + 'px');
@@ -75,6 +74,15 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
   const scene =
     motion?.roomId === roomId && (motion.phase === 'throw' ? motion.to.id === current?.id : enabled && motion.from.id === current?.id) ? motion : null;
 
+  // Previous can take the song back to zero. Acknowledge that command once,
+  // without fabricating a song change or repeating it when the player opens.
+  const restarted = !!(enabled && lastStep?.restart && lastStep.to === current?.id && lastStep !== shown.lastStep);
+  useEffect(() => {
+    if (!restarted) return;
+    const timer = window.setTimeout(() => setShown(previous => ({ ...previous, lastStep })), 1100);
+    return () => window.clearTimeout(timer);
+  }, [restarted, lastStep]);
+
   useLayoutEffect(() => {
     if (scene?.fromRest && ref.current) pose(ref.current, 0, 0, 1);
   }, [scene]);
@@ -92,7 +100,7 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
     if (!gesture.current) return;
     gesture.current = null;
     if (ref.current) delete ref.current.dataset.dragTrack;
-    setMotion(previous => (previous?.phase === 'pull' ? { ...previous, phase: 'return' } : null));
+    setMotion(previous => (previous?.phase === 'pull' ? { ...previous, phase: 'return' } : previous));
   }
 
   useLayoutEffect(() => {
@@ -170,7 +178,8 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
       blockClick.current = false;
       if (!enabled || event.button !== 0 || onControl(event.target) || event.ctrlKey || event.metaKey) return;
       if (event.clientX < 20 || event.clientX > window.innerWidth - 20) return;
-      setMotion(null);
+      // Touching the player again is not a new swipe yet. Let the previous
+      // cover finish travelling until the new finger actually takes over.
       gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width: event.currentTarget.offsetWidth, animate: motionAllowed() };
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
@@ -178,42 +187,45 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
       if (!active || event.pointerId !== active.id) return;
       const dx = event.clientX - active.x;
       const dy = event.clientY - active.y;
-      if (!active.direction) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (Math.abs(dx) <= 2 * Math.abs(dy)) return cancel();
+      const drag = horizontalDrag(dx, dy, active.width, active.drag);
+      if (drag === 'pending') return;
+      if (drag === 'scroll') return cancel();
+      if (!active.drag) {
         blockClick.current = true;
         event.currentTarget.setPointerCapture(active.id);
       }
-      const direction = dx < 0 ? 'next' : 'previous';
       if (active.animate) {
         pose(event.currentTarget, dx, dy, active.width);
-        if (active.direction !== direction) draw(direction, 'pull');
+        if (active.drag?.direction !== drag.direction) draw(drag.direction, 'pull');
       }
-      active.direction = direction;
-      event.currentTarget.dataset.dragTrack = Math.abs(dx) < threshold ? 'moving' : direction;
+      active.drag = drag;
+      event.currentTarget.dataset.dragTrack = drag.ready ? drag.direction : 'moving';
     },
     onPointerUp(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
       if (!active || event.pointerId !== active.id) return;
       const dx = event.clientX - active.x;
       const dy = event.clientY - active.y;
-      if (!enabled || Math.abs(dx) < threshold || Math.abs(dx) <= 2 * Math.abs(dy)) return cancel();
+      const drag = horizontalDrag(dx, dy, active.width, active.drag);
+      if (!enabled || typeof drag !== 'object' || !drag.ready) return cancel();
       gesture.current = null;
       delete event.currentTarget.dataset.dragTrack;
       blockClick.current = true;
-      const direction = dx < 0 ? 'next' : 'previous';
+      const { direction } = drag;
       if (active.animate) {
         pose(event.currentTarget, dx, dy, active.width);
         draw(direction, 'throw');
       }
       skip(direction, 'swipe');
     },
-    onPointerCancel: cancel,
+    onPointerCancel(event: PointerEvent<HTMLDivElement>) {
+      if (event.pointerId === gesture.current?.id) cancel();
+    },
     onLostPointerCapture(event: PointerEvent<HTMLDivElement>) {
-      if (event.target === event.currentTarget) cancel();
+      if (event.target === event.currentTarget && event.pointerId === gesture.current?.id) cancel();
     },
     onPointerLeave(event: PointerEvent<HTMLDivElement>) {
-      if (event.pointerType === 'mouse' && !gesture.current?.direction) cancel();
+      if (event.pointerType === 'mouse' && !gesture.current?.drag) cancel();
     },
     onClickCapture(event: MouseEvent<HTMLDivElement>) {
       if (!event.detail || !blockClick.current) return;
@@ -222,5 +234,5 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
       event.stopPropagation();
     }
   };
-  return { bind, scene };
+  return { bind, scene, restarted: restarted && !scene };
 }

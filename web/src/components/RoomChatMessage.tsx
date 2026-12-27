@@ -36,7 +36,7 @@ export const RoomChatMessage = memo(function RoomChatMessage({
     setActionsOpen(false);
     onReply(message);
   };
-  const { offset, ...swipe } = useSwipeReply(reply);
+  const { offset, replyReady, ...swipe } = useSwipeReply(reply);
   useEffect(() => {
     if (!actionsOpen) return;
     function outside(event: globalThis.PointerEvent) {
@@ -81,7 +81,7 @@ export const RoomChatMessage = memo(function RoomChatMessage({
         }
       }}
     >
-      {offset > 0 && <Reply className='room-chat-swipe-cue' size={18} aria-hidden='true' data-ready={offset >= 52} />}
+      {offset > 0 && <Reply className='room-chat-swipe-cue' size={18} aria-hidden='true' data-ready={replyReady} />}
       {!self && <Avatar name={name} size={26} />}
       <div className='room-chat-body'>
         <div className={continuation || (self && !message.artist) ? 'sr-only' : 'room-chat-heading'}>

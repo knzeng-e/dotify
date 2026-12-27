@@ -62,6 +62,8 @@ export function TrackOptionsDialog({
     return (
       <ReleaseDetailsDialog track={track} termsKnown={terms.status === 'known'} ownRelease={terms.ownRelease} nativePaymentSymbol={symbol} onClose={onClose} />
     );
+  const retryMessage = !guest && terms.status === 'unconfirmed' ? t('Terms are still unavailable. No payment was sent.') : undefined;
+  const termsText = terms.status === 'known' && !terms.paymentRecorded && !terms.ownRelease ? t('Solo listening') + ' · ' + terms.short : terms.description;
   const onAbout = () => setDetails(true);
   const title = normalizeDisplayText(track.title);
   const artist = normalizeDisplayText(track.artist);
@@ -85,9 +87,9 @@ export function TrackOptionsDialog({
               </div>
             </div>
             <div className='options-terms'>
-              <strong>
-                {terms.status === 'known' && !terms.paymentRecorded && !terms.ownRelease ? t('Solo listening') + ' · ' + terms.short : terms.description}
-              </strong>
+              <div role='status' data-retry={retryMessage}>
+                <strong>{retryMessage && refresh === 'checked' ? retryMessage : termsText}</strong>
+              </div>
               <button type='button' className='options-about' onClick={onAbout}>
                 <Info size={16} aria-hidden='true' />
                 {t('Track info')}
@@ -98,12 +100,9 @@ export function TrackOptionsDialog({
                 {t('View solo options')}
               </button>
             ) : terms.status === 'unconfirmed' ? (
-              <>
-                <button type='button' className='primary-action' disabled={refresh === 'checking'} onClick={() => void checkTerms()}>
-                  {refresh === 'checking' ? t('Checking the artist’s terms…') : t('Check current terms')}
-                </button>
-                {refresh === 'checked' && <p role='status'>{t('Terms are still unavailable. No payment was sent.')}</p>}
-              </>
+              <button type='button' className='primary-action' disabled={refresh === 'checking'} onClick={() => void checkTerms()}>
+                {refresh === 'checking' ? t('Checking the artist’s terms…') : t('Check current terms')}
+              </button>
             ) : inRoom && !terms.canPlay ? (
               <p>{t('You need your own access to play this in your room.')}</p>
             ) : (

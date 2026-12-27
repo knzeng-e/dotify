@@ -101,7 +101,7 @@ export function RoomsView({
                 setInvalid(false);
                 onSetJoinCode(event.target.value);
               }}
-              placeholder={conversation('ABC234 or a room link')}
+              placeholder='ABC234'
               aria-invalid={invalid}
               aria-describedby={invalid ? 'room-code-error' : undefined}
               autoComplete='off'

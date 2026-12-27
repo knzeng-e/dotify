@@ -73,6 +73,11 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
     } else list.scrollTop = list.scrollHeight;
   }, [view, messages, active, memory]);
 
+  function clearScrollInput() {
+    if (inputFrame.current !== null) cancelAnimationFrame(inputFrame.current);
+    inputFrame.current = null;
+  }
+
   useLayoutEffect(() => {
     const list = listRef.current;
     if (!list || !active) return;
@@ -86,17 +91,18 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
     return () => {
       observer.disconnect();
       measured.current = null;
-      if (inputFrame.current !== null) cancelAnimationFrame(inputFrame.current);
-      inputFrame.current = null;
+      clearScrollInput();
     };
   }, [active]);
 
-  // The browser can report both a layout clamp and a reader's scroll before
-  // ResizeObserver runs. A gesture only identifies the current scroll frame.
+  // The compositor can deliver a scroll one frame after the input. Keep
+  // only the latest gesture until that scroll or the next paint.
   function noteScrollInput() {
-    if (inputFrame.current !== null) return;
+    clearScrollInput();
     inputFrame.current = requestAnimationFrame(() => {
-      inputFrame.current = null;
+      inputFrame.current = requestAnimationFrame(() => {
+        inputFrame.current = null;
+      });
     });
   }
 
@@ -106,7 +112,8 @@ export function useChatReading(memory: RoomChatMemory, messages: RoomChatMessage
     const previous = measured.current;
     // Keep following through automatic reflow (e.g. closing the message
     // actions), but let a reader move into history during that same resize.
-    if (inputFrame.current === null && previous && (previous.height !== list.clientHeight || previous.content !== list.firstElementChild?.clientHeight)) return;
+    if (inputFrame.current !== null) clearScrollInput();
+    else if (previous && (previous.height !== list.clientHeight || previous.content !== list.firstElementChild?.clientHeight)) return;
     const distance = list.scrollHeight - list.scrollTop - list.clientHeight;
     if (distance > 2) anchor.current = capture(list);
     else if (anchor.current) follow();

@@ -14,6 +14,7 @@ import { RoomShareDialog } from '../components/RoomShareDialog';
 import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfileDialog';
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
+import { RoomHeaderActions } from '../components/RoomHeaderActions';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
 import { ArtistPresenceBadge } from '../components/ArtistPresenceBadge';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
@@ -33,18 +34,17 @@ import {
   ArrowUpRight,
   Library,
   Music2,
-  LogOut,
   Pause,
   Play,
   Radio,
   RefreshCw,
-  Share2,
   ShieldCheck,
   X
 } from 'lucide-react';
 import { PanelTitle } from '../shared/ui/PanelTitle';
 import { EndpointRow } from '../shared/ui/EndpointRow';
 import { PlayerSleeves } from '../components/PlayerSleeves';
+import { TrackRestartCue } from '../components/TrackRestartCue';
 import { Avatar, AvatarStack } from '../components/Presence';
 import { AccessGateOverlay, RecordedAccessCheck } from '../components/AccessGateOverlay';
 import { RoomChat } from '../components/RoomChat';
@@ -154,7 +154,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const streamArtist = announcedArtist?.name || currentTrack?.artist || '';
   const selectedTrackHasAccess = selectedTrack ? trackHasAccess(selectedTrack, catalog.catalogAccessByTrackId) : false;
 
-  const onLeaveSession = () => requestRoomExit();
   const onSetDisplayName = session.setDisplayName;
   const onUpdateDisplayName = session.updateDisplayName;
   const onRetryRoomAudio = session.requestRoomAudio;
@@ -311,6 +310,12 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         )}
       </div>
     ));
+  const ownerCredit = ownRelease && (
+    <span className='player-artist-credit'>
+      <Music2 size={15} aria-hidden='true' />
+      {t('Your track')}
+    </span>
+  );
   const startSelected =
     !isRoomGuest &&
     !selectedTrackInactive &&
@@ -352,7 +357,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     if (tab && tab.getClientRects().length > 0) setRoomPanel('people');
     else document.getElementById('room-panel-people')?.scrollIntoView({ block: 'nearest' });
   };
-  const onExitRoom = onLeaveSession;
   const passiveSignalFailure = !roomId && sessionAction === 'idle' && sessionStatus === 'Ready' && session.socketStatus !== 'online';
   const soloRoomRecoveryIsJoin = mode === 'listener' || /room closed|expired|host left/i.test(`${sessionStatus} ${error ?? ''}`);
 
@@ -458,7 +462,15 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         </div>
       )}
       {roomId && (
-        <div className='room-header'>
+        <div
+          className='room-header'
+          onBlur={({ target, currentTarget, relatedTarget }) => {
+            // A rotation can finish after a dialog has returned focus. If
+            // layout hides that button, keep the keyboard on the toolbar.
+            if (relatedTarget || target.parentElement !== currentTarget || target.getClientRects().length) return;
+            currentTarget.querySelector<HTMLButtonElement>('[data-dialog-fallback]')?.focus({ preventScroll: true });
+          }}
+        >
           {/* Minimizes the room: the music keeps playing in the dock. The chevron
               reads as "collapse" on a phone; a wide screen gets an arrow and a word. */}
           <button
@@ -563,65 +575,15 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           <span className='sr-only' data-testid='room-code'>
             {roomId}
           </span>
-          {hostedRoomId && (
-            <span id='room-update-status' role='status' className='sr-only'>
-              {hostedProfile.saved && t('Room updated. Visibility unchanged.')}
-            </span>
-          )}
-          {hostedRoomId && (
-            <button
-              type='button'
-              className='room-edit-trigger'
-              aria-label={t('Edit room')}
-              aria-describedby={hostedProfile.saved ? 'room-update-status' : undefined}
-              aria-haspopup='dialog'
-              title={t('Edit room name and description')}
-              onClick={() => editRoom(hostedRoomId)}
-            >
-              <RoomEditIcon size={17} color={hostedProfile.saved ? 'var(--success)' : undefined} aria-hidden='true' />
-              <span>
-                {t('Edit')}
-                <span className='room-edit-scope'> {t('room')}</span>
-              </span>
-            </button>
-          )}
-          <button
-            className='icon-action room-exit-trigger'
-            type='button'
-            onClick={onExitRoom}
-            aria-label={mode === 'host' ? t('Close room') : t('Leave')}
-            aria-description={mode === 'host' ? t('Close this room for everyone') : t('Leave this room on your own')}
-            title={mode === 'host' ? t('Close this room for everyone') : t('Leave this room')}
-          >
-            <LogOut size={20} />
-            <span className='room-exit-label'>
-              {mode === 'host' ? (
-                <>
-                  {t('Close')}
-                  <span className='room-exit-scope'> {t('room')}</span>
-                </>
-              ) : (
-                t('Leave')
-              )}
-            </span>
-          </button>
-          <button
-            className='icon-action room-share-trigger'
-            type='button'
-            data-invite={mode === 'host' || undefined}
-            data-alone={hostIsAlone || undefined}
-            onClick={() => setShareOpen(true)}
-            aria-label={t('Share room')}
-            title={t('Share room')}
-          >
-            <Share2 size={20} />
-            {mode === 'host' && (
-              <span className='room-share-label' aria-hidden='true'>
-                {t('Invite')}
-              </span>
-            )}
-          </button>
-          <PlayerAccountButton />
+          <RoomHeaderActions
+            key={roomId}
+            onEdit={hostedRoomId ? () => editRoom(hostedRoomId) : undefined}
+            saved={hostedProfile.saved}
+            alone={hostIsAlone}
+            onShare={() => setShareOpen(true)}
+            onExit={() => requestRoomExit()}
+            accessGateOpen={accessGateOpen}
+          />
         </div>
       )}
       {hostedRoomId && editingRoom === hostedRoomId && (
@@ -735,6 +697,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 canSkip={playback.canSkip}
                 light={roomId && lagonEnabled ? roomLight : undefined}
               />
+              {swipe.restarted && <TrackRestartCue />}
               {roomId && lagonEnabled && session.socketStatus === 'online' && <RoomOrbit {...presence} />}
               {announcedArtist && (
                 <span className='on-stage-artist'>
@@ -755,7 +718,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               </span>
             )}
             <div className='player-track-heading'>
-              <h2>{streamTitle}</h2>
+              <h2 title={streamTitle}>{streamTitle}</h2>
               {roomId && roomDetailsTrack && (
                 <button
                   className='room-release-details-trigger'
@@ -785,12 +748,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                   {streamArtist}
                 </button>
               )}
-              {ownRelease && (
-                <span className='player-artist-credit'>
-                  <Music2 size={15} aria-hidden='true' />
-                  {t('Your track')}
-                </span>
-              )}
+              {(roomId || !lagonEnabled) && ownerCredit}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
               {trackInfo && contribution.state !== 'ready' && (
                 <button
@@ -819,7 +777,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               {mode === 'host' ? t('Now playing') : visibleHostName ? t('With {name}', { name: visibleHostName }) : t('Listening together')}
             </span>
 
-            {accessPrompt}
+            {(!roomId || !lagonEnabled) && accessPrompt}
+            {!roomId && lagonEnabled && ownerCredit}
             {!roomId && !ownRelease && !showUnlockAction && (
               <div className='access-badges' data-needs-access={needsTrackAccess}>
                 {(selectedTrackInactive || needsTrackAccess) && (
@@ -892,6 +851,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           onOpenQueue={!roomId ? () => setQueueOpen(true) : undefined}
           onOpenDetails={!roomId && selectedTrack ? () => setDetailsId(selectedTrack.id) : undefined}
         />
+        {roomId && lagonEnabled && accessPrompt}
         {roomId && !lagonEnabled && <RoomReactions key={roomId} selfId={ownSocketId} />}
         {roomId && !ownRelease && !showUnlockAction && (
           <div className='access-badges' data-needs-access={needsTrackAccess}>

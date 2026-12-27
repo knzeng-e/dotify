@@ -36,7 +36,9 @@ async function hostRoom(page: Page, fixture = '') {
 }
 
 async function expectConversationFits(page: Page) {
-  for (const name of ['Connect account', 'Track info']) {
+  const options = page.getByRole('button', { name: 'Room menu', exact: true });
+  const compact = await options.isVisible();
+  for (const name of [compact ? 'Room menu' : 'Connect account', 'Track info', 'Share room', 'Keep listening and browse']) {
     const control = page.getByRole('button', { name, exact: true });
     await expect(control).toBeVisible();
     const box = (await control.boundingBox())!;
@@ -136,7 +138,22 @@ for (const [width, height] of [
     if (await page.getByRole('button', { name: 'Close room queue', exact: true }).isVisible())
       await page.getByRole('button', { name: 'Close room queue', exact: true }).click();
     await page.getByRole('tab', { name: /People/ }).click();
+    const options = page.getByRole('button', { name: 'Room menu', exact: true });
+    if (width <= 960) {
+      await options.click();
+      const sheet = page.getByRole('dialog', { name: 'Room menu' });
+      await expect(sheet).toBeVisible();
+      for (const name of ['Edit room', 'Wallet Connect account', 'Close room']) {
+        const action = sheet.getByRole('button', { name, exact: true });
+        await expect(action).toBeInViewport();
+        expect((await action.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    } else await expect(options).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Close room', exact: true })).toBeVisible();
+    if (width <= 960) {
+      await page.getByRole('button', { name: 'Close menu', exact: true }).click();
+      await expect(options).toBeFocused();
+    }
     await expect(page.locator('.host-contributions')).toBeVisible();
     if (await page.getByRole('button', { name: 'Close room queue', exact: true }).isVisible())
       await page.getByRole('button', { name: 'Close room queue', exact: true }).click();
@@ -243,7 +260,7 @@ for (const [width, height] of [
     const reactions = page.locator('.room-reaction-dock');
     await expect(status).toBeVisible();
     await expect(reactions.getByRole('button', { name: 'React heart' })).toBeVisible();
-    const offer = page.locator('.track-copy .listening-choice');
+    const offer = page.locator('.player-stage .listening-choice');
     await expect(offer).toContainText('Access needed to play');
     await expect(offer.getByRole('button', { name: 'Unlock listening' })).toBeEnabled();
     const offerBounds = (await offer.boundingBox())!;
@@ -256,6 +273,11 @@ for (const [width, height] of [
     await expect(page.locator('.host-lineup summary')).toContainText('Nothing queued');
     await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
     await page.screenshot({ path: testInfo.outputPath(`protected-room-${width}.png`) });
+    if (width === 390) {
+      await page.setViewportSize({ width: 568, height: 320 });
+      await expect(offer.getByRole('button', { name: 'Unlock listening' })).toBeInViewport({ ratio: 1 });
+      await expect(page.getByRole('button', { name: 'Next track', exact: true })).toBeInViewport({ ratio: 1 });
+    }
   });
 }
 

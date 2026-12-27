@@ -22,6 +22,8 @@ async function startHosting(host: Page, visibility: 'Nearby' | 'Everyone' | unde
 }
 async function editVisibility(host: Page, mode: 'Nearby' | 'Everyone' | 'Link only', name?: string) {
   if (name) {
+    const options = host.getByRole('button', { name: 'Room menu', exact: true });
+    if (await options.isVisible()) await options.click();
     await host.getByRole('button', { name: 'Edit room', exact: true }).click();
     const editor = host.getByRole('dialog', { name: 'Edit room', exact: true });
     await editor.getByLabel('Room name (optional)', { exact: true }).fill(name);
@@ -463,6 +465,8 @@ test('cover galaxies show exact live people and distinguish my room from an iden
         await page.keyboard.press('Escape');
         const dock = page.getByRole('button', { name: 'Room live', exact: true });
         if (await dock.isVisible()) await dock.click();
+        const options = page.getByRole('button', { name: 'Room menu', exact: true });
+        if (await options.isVisible()) await options.click();
         const close = page.getByRole('button', { name: 'Close room', exact: true });
         if (!(await close.isVisible())) continue;
         await close.click();
@@ -780,6 +784,24 @@ test('Lagon keeps other invitations visible while listening and requires an expl
     await host.setViewportSize({ width: 320, height: 800 });
     await expect(host.locator('html')).toHaveJSProperty('scrollWidth', 320);
     await expectTrackSpace(navigation);
+    // The same curved, small-screen gesture as on a sleeve only changes
+    // the invitation. It must not change songs, join or switch rooms.
+    const touch = await host.context().newCDPSession(host);
+    async function slide(dx: number, dy: number) {
+      const box = (await invitation.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx, y: y + dy }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    const selected = await invitation.innerText();
+    await slide(-44, 24);
+    await expect(invitation).not.toHaveText(selected);
+    await slide(44, -24);
+    await expect(invitation).toHaveText(selected);
+    await expect(host.getByRole('dialog')).toHaveCount(0);
+    await expect(host.locator('.player-dock-title')).toHaveText(title);
     const switchRooms = hero.getByRole('button', { name: 'Switch rooms' });
     await navigation.getByRole('button', { name: 'Next room' }).click();
     await navigation.getByRole('button', { name: 'Next room' }).focus();

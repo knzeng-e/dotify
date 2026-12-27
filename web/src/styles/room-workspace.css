@@ -30,7 +30,7 @@
 .room-share-trigger {
   flex-shrink: 0;
 }
-/* Leaving is one tap from anywhere in the room; the label joins the icon when there is width for it. */
+/* Wide headers show the exit action directly. */
 .room-exit-trigger {
   display: inline-flex;
   align-items: center;
@@ -955,7 +955,9 @@
   display: none;
 }
 @media (max-width: 768px), (max-height: 799px) {
-  .app-shell[data-room-focus='true'] {
+  /* At rest the fixed shell follows rotation immediately, before a dialog
+     returns focus. Only a keyboard needs the measured visual viewport. */
+  .app-shell[data-room-focus='true'][data-composing='true'] {
     left: var(--room-viewport-left, 0px);
     right: auto;
     width: var(--room-viewport-width, 100%);

@@ -198,16 +198,23 @@ html[data-dotify-preview='lagon'] .home-room-join {
   }
 }
 
+/* Choose the column count with enough room for names at the reader’s text size. */
+html[data-dotify-preview='lagon'] .catalog-browser { container: catalogue / inline-size; }
+@container catalogue (width < 17.5rem) {
+  html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='grid'] { grid-template-columns: minmax(0, 1fr); }
+}
 @media (min-width: 1151px) {
   html[data-dotify-preview='lagon'] .home-room-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='grid'] { grid-template-columns: repeat(6,minmax(0,1fr)); }
-  html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='row']:has(.catalogue-card) {
-    grid-auto-columns: calc((100% - 4.25rem) / 6);
+  @container catalogue (width >= 56rem) {
+    html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='grid'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='row']:has(.catalogue-card) {
+      grid-auto-columns: calc((100% - 4.25rem) / 6);
+    }
   }
 }
 @media (max-width: 768px) {
   .listen-home-focused > .now-intro.lagon-hero {
-    padding: 1.25rem;
+    padding: min(1.25rem, 20px);
     min-height: 20.25rem;
     align-content: end;
     background-position: center, center, 77% center;
@@ -217,7 +224,7 @@ html[data-dotify-preview='lagon'] .home-room-join {
       url('../assets/lagon/sunset.webp');
     border-radius: 19px;
   }
-  .listen-home-focused .lagon-hero h1 { font-size: clamp(2.15rem, 8.35vw, 3.25rem); }
+  .listen-home-focused .lagon-hero h1 { font-size: clamp(min(2.15rem, 15vw), 8.35vw, 3.25rem); }
   .lagon-invite { margin-top: 0.875rem; gap: 0.625rem; }
   .lagon-invite .primary-action { min-height: 46px; padding-inline: 1rem; }
   .listen-home-focused > .lagon-hero[data-featured='true'] {
@@ -257,7 +264,7 @@ html[data-dotify-preview='lagon'] .home-room-join {
 }
 @media (max-width: 768px) {
   html[data-dotify-preview='lagon'] .catalogue-section .catalogue-grid[data-layout='row']:has(.catalogue-card) {
-    grid-auto-columns: clamp(10rem, 44vw, 13rem);
+    grid-auto-columns: min(100%, clamp(10rem, 44vw, 13rem));
     scroll-snap-type: x proximity;
   }
 }
@@ -440,6 +447,12 @@ html[data-dotify-preview='lagon'] .home-room-join {
   .lagon-choice :is(.lagon-all, .room-slides) { position: static; grid-row: 1; justify-self: end; }
   .lagon-hero[data-featured='true'] .lagon-choice .lagon-now { grid-row: 2; justify-self: start; max-width: 100%; }
   .lagon-choice .lagon-lead { grid-row: 3; }
+}
+@container room-invite (width < 13rem) {
+  .lagon-choice .lagon-all { padding: .25rem 10px; gap: 6px; border-radius: 16px; }
+  .lagon-choice .lagon-now { gap: 8px; padding: 8px; }
+  .lagon-choice .lagon-now img { width: 44px; height: 44px; }
+  .lagon-choice .lagon-invite .primary-action { padding-inline: 12px; }
 }
 @media (max-width: 374px) {
   .lagon-hero .lagon-invite { gap: .375rem; }

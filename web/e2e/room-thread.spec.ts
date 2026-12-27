@@ -214,6 +214,20 @@ for (const change of [false, true]) {
         const history = guest.getByRole('log');
         await expect.poll(endDistance).toBeLessThanOrEqual(1);
         await history.hover();
+        const reading = () => history.evaluate(el => Math.round(el.scrollTop));
+        // A compositor may deliver the scroll one frame after the wheel.
+        // Start at the live edge so a missed gesture would snap back there.
+        const delayedHeight = await history.evaluate(el => {
+          const height = `${el.clientHeight - 8}px`;
+          el.addEventListener('scroll', () => el.style.setProperty('height', height), { capture: true, once: true });
+          el.dispatchEvent(new WheelEvent('wheel', { deltaY: 72 - el.scrollTop, bubbles: true }));
+          requestAnimationFrame(() => {
+            el.scrollTop = 72;
+          });
+          return height;
+        });
+        await expect(history).toHaveCSS('height', delayedHeight);
+        await expect.poll(reading).toBe(72);
         // Resize the log in the same frame as an actual scroll, before
         // React handles it. Returning from the artist restores the full size.
         const { from, height } = await history.evaluate(el => {
@@ -224,7 +238,6 @@ for (const change of [false, true]) {
         expect(from).toBeGreaterThan(45);
         await guest.mouse.wheel(0, 45 - from);
         await expect(history).toHaveCSS('height', height);
-        const reading = () => history.evaluate(el => Math.round(el.scrollTop));
         await expect.poll(reading).toBe(45);
         await guest.locator('.player-artist-link').click();
         await send(host, 'And again.');
@@ -253,7 +266,8 @@ for (const change of [false, true]) {
         expect(await host.evaluate(() => Reflect.get(window, 'arrivals'))).toBe(1);
       }
       await draft(guest).fill('Do not send this');
-      await button(guest, 'Leave').click();
+      await button(guest, 'Room menu').click();
+      await button(guest, 'Leave this room').click();
       await button(guest, 'Leave room').click();
       await expect(guest.getByTestId('room-code')).toHaveCount(0);
       await joinFromMusic(guest, code);
