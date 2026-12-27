@@ -122,7 +122,13 @@ async function openStudio(
   return control;
 }
 
+// The simulated internal RPC error triggers two retries after 1 s and 2 s.
+// Allow the browser to process the final response and render the status under load.
+const historyFailureTimeout = 12_000;
+
 test('overview loads real event-shaped earnings, refreshes automatically, and preserves last amounts on failure', async ({ page }) => {
+  // This scenario also waits for the 15 s automatic refresh before inducing the failure.
+  test.setTimeout(45_000);
   const control = await openStudio(page);
   const summary = page.getByRole('region', { name: 'All earnings' });
   await expect(summary).toContainText('4.2 PAS');
@@ -132,8 +138,9 @@ test('overview loads real event-shaped earnings, refreshes automatically, and pr
   await expect(summary).toContainText('3.528 PAS');
   control.failed = true;
   await page.getByRole('button', { name: 'Refresh all earnings' }).click();
-  await expect(summary).toContainText('Update delayed');
-  await expect(summary).toContainText('8.4 PAS');
+  await expect(summary.getByRole('status')).toHaveText('Update delayed', { timeout: historyFailureTimeout });
+  await expect(summary.locator('[data-metric=generated]')).toContainText('8.4 PAS');
+  await expect(summary.locator('[data-metric=received]')).toContainText('3.528 PAS');
   await page.getByRole('tab', { name: 'Earnings', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'By track' })).toBeVisible();
   await expect(page.locator('.earnings-release-row').first()).toContainText('2 payments');
@@ -144,7 +151,7 @@ test('unavailable history is never displayed as zero earned', async ({ page }) =
   control.failed = true;
   await page.reload();
   const summary = page.getByRole('region', { name: 'All earnings' });
-  await expect(summary).toContainText('History unavailable');
+  await expect(summary.getByRole('status')).toHaveText('History unavailable', { timeout: historyFailureTimeout });
   await expect(summary.locator('[data-metric=generated]')).toContainText('Unavailable');
   await expect(summary.locator('[data-metric=generated]')).not.toContainText('0 PAS');
   await expect(page.locator('.earnings-release-amount')).toHaveCount(0);
@@ -548,7 +555,7 @@ test('the wallet counts settled shares and reads only the receipts actually open
   await expect(badge).toHaveText('1');
   control.failed = true;
   await page.getByRole('button', { name: 'Refresh all earnings' }).click();
-  await expect(page.getByRole('region', { name: 'All earnings' })).toContainText('Update delayed');
+  await expect(page.getByRole('region', { name: 'All earnings' }).getByRole('status')).toHaveText('Update delayed', { timeout: historyFailureTimeout });
   await expect(badge).toHaveText('1');
   control.failed = false;
   await page.reload();

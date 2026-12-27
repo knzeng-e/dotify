@@ -1,6 +1,39 @@
 {
   "items": [
     {
+      "id": "0xA481234c83Ca2EA3e231b121cF19819c7F53a6EB:0x34c852decafab4884ccbf96ea4e4e8823a8b4b9a62d44f234f2d03b04159444b",
+      "hash": "0x34c852decafab4884ccbf96ea4e4e8823a8b4b9a62d44f234f2d03b04159444b",
+      "runtimeAddress": "0xA481234c83Ca2EA3e231b121cF19819c7F53a6EB",
+      "artistAddress": "0x96Ac02f9876c2D889456f178fe0C0a673F6B5Ab5",
+      "title": "Wakanda Anthem",
+      "artist": "Black Panther ☥",
+      "description": "Black Panther Anthem, by Movaizhaleine",
+      "imageRef": "ipfs://bafykbzacedkn3434glr32ntnw2eaopqkwdiio7mhk2k4uqbgqkd5cgaoukxz6/cover/640.webp",
+      "coverVariants": [
+        "ipfs://bafykbzacedkn3434glr32ntnw2eaopqkwdiio7mhk2k4uqbgqkd5cgaoukxz6/cover/640.webp"
+      ],
+      "audioRef": "dotify:enc:v3:key-v6:ipfs://bafykbzacecftry7z43nof4pabbtoqqdcod6ietvxxralvufk4uy35uewaokau",
+      "metadataRef": "ipfs://bafykbzacebl7ijzpypl4c4pg5ovwmbadekfimevp7qlmudp2vq45vag4jqte4/release.json",
+      "bulletinRef": "",
+      "artistContractRef": "dotify:self-certified:0x34c852decafab4884ccbf96ea4e4e8823a8b4b9a62d44f234f2d03b04159444b",
+      "accessMode": "classic",
+      "priceWei": "2100000000000000000",
+      "priceDot": "2.1",
+      "personhoodLevel": "DIM1",
+      "active": true,
+      "encrypted": true,
+      "royaltyBps": 10000,
+      "royaltySplits": [
+        {
+          "label": "Primary recipient",
+          "recipient": "0x96Ac02f9876c2D889456f178fe0C0a673F6B5Ab5",
+          "bps": 10000
+        }
+      ],
+      "registeredAtBlock": 17463082,
+      "sourceBlock": 17463082
+    },
+    {
       "id": "0x51CD1fd92883b4712d604A3fb07298b7f56Aa463:0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320",
       "hash": "0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320",
       "runtimeAddress": "0x51CD1fd92883b4712d604A3fb07298b7f56Aa463",
@@ -16,9 +49,9 @@
       "metadataRef": "ipfs://bafykbzaceam7szckluwlz62xqskw4waz533u6uvs6n7jecp7k3xtfldlb64iw/release.json",
       "bulletinRef": "",
       "artistContractRef": "dotify:self-certified:0x1dc2c2eada02140c456ba49d9c9fa073ed37e1c84e0614372e50922b2a53b320",
-      "accessMode": "classic",
-      "priceWei": "4210000000000000000",
-      "priceDot": "4.21",
+      "accessMode": "free",
+      "priceWei": "0",
+      "priceDot": "0",
       "personhoodLevel": "DIM1",
       "active": true,
       "encrypted": true,
@@ -83,19 +116,27 @@
       "releaseCount": 2,
       "activeReleaseCount": 2,
       "latestReleaseBlock": 17363451
+    },
+    {
+      "artistAddress": "0x96Ac02f9876c2D889456f178fe0C0a673F6B5Ab5",
+      "runtimeAddress": "0xA481234c83Ca2EA3e231b121cF19819c7F53a6EB",
+      "name": "Black Panther ☥",
+      "releaseCount": 1,
+      "activeReleaseCount": 1,
+      "latestReleaseBlock": 17463082
     }
   ],
   "pagination": {
     "limit": 100,
     "nextCursor": null,
-    "total": 2
+    "total": 3
   },
   "meta": {
     "state": "fresh",
     "cacheAvailable": true,
-    "indexedAt": "2026-12-23T02:51:23.008Z",
-    "lastIndexedBlock": 17381948,
-    "chainHeadBlock": 17381950,
+    "indexedAt": "2026-12-26T13:04:10.900Z",
+    "lastIndexedBlock": 17527726,
+    "chainHeadBlock": 17527728,
     "blockLag": 2,
     "staleAfterMs": 60000,
     "lastErrorCode": null
