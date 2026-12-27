@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "revision": 2,
+  "revision": 3,
   "web": {
-    "version": "0.1.110",
-    "date": "2026-12-26",
-    "source": "48d8b1553edccf1769bb6b9fce463444fcde3429",
-    "pullRequest": 562,
+    "version": "0.1.111",
+    "date": "2026-12-27",
+    "source": "f4287ce1c965561e3e719686bfe90403a3463b47",
+    "pullRequest": 564,
     "summary": {
-      "en": "Switch between French and English in Settings. Browse live rooms in silence and join when you’re ready to listen.",
-      "fr": "Passe du français à l’anglais dans les réglages. Découvre les salles en silence et rejoins celle que tu veux écouter."
+      "en": "Swipe the cover to change tracks. You can change direction while the cover is still moving.",
+      "fr": "Balaye la pochette pour changer de titre. Tu peux inverser le sens du geste pendant l’animation."
     },
     "verification": {
       "en": "All 28 Web files matched the build. A direct link opened Studio.",
@@ -16,13 +16,13 @@
     }
   },
   "product": {
-    "version": "0.1.110",
-    "date": "2026-12-26",
-    "source": "48d8b1553edccf1769bb6b9fce463444fcde3429",
-    "pullRequest": 562,
+    "version": "0.1.111",
+    "date": "2026-12-27",
+    "source": "f4287ce1c965561e3e719686bfe90403a3463b47",
+    "pullRequest": 564,
     "summary": {
-      "en": "Follow a track from Studio to the catalogue. Open your wallet to see the payments and tips you’ve received.",
-      "fr": "Suis la publication de ton titre depuis le Studio. Ouvre ton portefeuille pour retrouver les versements et les pourboires reçus."
+      "en": "On a phone, open Menu to edit your room or reach your wallet. The share button stays beside it.",
+      "fr": "Sur téléphone, ouvre le menu pour modifier ta salle ou accéder à ton portefeuille. Le bouton de partage reste à côté."
     },
     "verification": {
       "en": "All 79 client files matched the build at dotify-test01.dot. The gateway displayed all three tracks.",
@@ -30,7 +30,7 @@
     }
   },
   "next": {
-    "en": "Before the public pilot, artists need to be able to publish independently. We’re also checking playback on phones, storage renewals and what artists receive after a payment.",
-    "fr": "Avant le pilote public, nous vérifions que chaque artiste peut publier en autonomie, que la musique continue sur mobile, que le stockage se renouvelle et que les paiements arrivent aux bonnes personnes."
+    "en": "Two listeners will check track changes, chat and reconnection on their devices. The pilot also needs independent artist publication, storage renewal and verified payments.",
+    "fr": "Deux personnes vont tester les changements de titre, la discussion et la reconnexion sur leurs appareils. Avant le pilote, il reste à vérifier la publication autonome, le renouvellement du stockage et les paiements."
   }
 }
