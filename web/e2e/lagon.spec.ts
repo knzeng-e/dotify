@@ -160,6 +160,17 @@ test('the French room menu preserves presence, wallet access and the chat draft 
   await expect(page.locator('.wallet-modal')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
+  // Layout can switch after focus has already returned to the opener.
+  // Exercise that order in both directions, without relying on frame timing.
+  await page.setViewportSize({ width: 932, height: 362 });
+  await expect(menu).toBeHidden();
+  await expect(share).toBeFocused();
+  const edit = page.getByRole('button', { name: 'Modifier la salle', exact: true });
+  await edit.focus();
+  await expect(edit).toBeFocused();
+  await page.setViewportSize({ width: 430, height: 932 });
+  await expect(edit).toBeHidden();
+  await expect(share).toBeFocused();
   // Rotating a large phone can replace the opener with direct actions.
   // Keep the keyboard in the room header, even after handing off to Wallet.
   for (const wallet of [false, true]) {
@@ -278,11 +289,14 @@ test('French search, track options and settings keep a readable title and a reac
     await expect(dialog).toBeVisible();
     const close = dialog.locator('.library-close, .modal-close');
     await expect(close).toBeInViewport({ ratio: 0.99 });
-    const lines = await dialog.locator('h2').first().evaluate(el => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      return range.getClientRects().length;
-    });
+    const lines = await dialog
+      .locator('h2')
+      .first()
+      .evaluate(el => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getClientRects().length;
+      });
     expect(lines).toBeLessThanOrEqual(trigger === '.catalogue-options' ? 4 : 1);
     await close.click();
     await expect(dialog).toHaveCount(0);

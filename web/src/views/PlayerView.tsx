@@ -462,7 +462,15 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         </div>
       )}
       {roomId && (
-        <div className='room-header'>
+        <div
+          className='room-header'
+          onBlur={({ target, currentTarget, relatedTarget }) => {
+            // A rotation can finish after a dialog has returned focus. If
+            // layout hides that button, keep the keyboard on the toolbar.
+            if (relatedTarget || target.parentElement !== currentTarget || target.getClientRects().length) return;
+            currentTarget.querySelector<HTMLButtonElement>('[data-dialog-fallback]')?.focus({ preventScroll: true });
+          }}
+        >
           {/* Minimizes the room: the music keeps playing in the dock. The chevron
               reads as "collapse" on a phone; a wide screen gets an arrow and a word. */}
           <button
