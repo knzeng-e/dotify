@@ -98,6 +98,7 @@ export function RoomHeaderActions({ onEdit, saved, alone, onShare, onExit, acces
       <button
         className='icon-action room-share-trigger'
         type='button'
+        data-dialog-fallback=''
         data-invite={!!onEdit || undefined}
         data-alone={alone || undefined}
         onClick={onShare}

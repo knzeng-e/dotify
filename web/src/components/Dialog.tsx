@@ -130,8 +130,13 @@ export function Dialog({
       } else {
         appRoot?.setAttribute('aria-hidden', previousAriaHidden);
       }
-      const target = previousActive?.isConnected ? previousActive : fallbackTarget;
-      target?.focus({ preventScroll: true });
+      previousActive?.focus({ preventScroll: true });
+      // Rotation can hide the opener without removing it. A responsive
+      // toolbar can nominate a sibling that remains visible in both layouts.
+      if (document.activeElement !== previousActive) {
+        const target = fallbackTarget ?? previousActive?.parentElement?.querySelector<HTMLElement>(':scope > [data-dialog-fallback]');
+        target?.focus({ preventScroll: true });
+      }
     };
   }, [open, dismissible, initialFocus, fallbackFocus]);
 

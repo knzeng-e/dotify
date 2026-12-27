@@ -143,10 +143,11 @@ test('the French room menu preserves presence, wallet access and the chat draft 
   await draft.blur();
   await changeLanguage(page, 'fr');
   const menu = page.getByRole('button', { name: 'Menu de la salle', exact: true });
+  const share = page.getByRole('button', { name: 'Partager la salle' });
   const presence = page.locator('.room-presence-label');
   await expect(presence).toHaveText('Tu animes');
   await expect(menu.getByText('Menu')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Partager la salle' })).toBeVisible();
+  await expect(share).toBeVisible();
   await expect(page.getByRole('button', { name: 'Fermer la salle' })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('room-host-fr.png'), animations: 'disabled' });
   await menu.click();
@@ -159,6 +160,21 @@ test('the French room menu preserves presence, wallet access and the chat draft 
   await expect(page.locator('.wallet-modal')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toBeFocused();
+  // Rotating a large phone can replace the opener with direct actions.
+  // Keep the keyboard in the room header, even after handing off to Wallet.
+  for (const wallet of [false, true]) {
+    await page.setViewportSize({ width: 430, height: 932 });
+    await menu.click();
+    await expect(sheet).toBeVisible();
+    if (wallet) {
+      await sheet.getByRole('button', { name: /Portefeuille.*Connexion/ }).click();
+      await expect(page.locator('.wallet-modal')).toBeVisible();
+    }
+    await page.setViewportSize({ width: 932, height: 362 });
+    await page.keyboard.press('Escape');
+    await expect(share).toBeFocused();
+    await expect(menu).toBeHidden();
+  }
   await expect(page.getByRole('textbox', { name: 'Écrire à la salle' })).toHaveValue('On écoute ensemble ?');
   await expect(page.locator('audio').first()).toHaveJSProperty('paused', false);
   for (const [width, scale, height = 768] of [
