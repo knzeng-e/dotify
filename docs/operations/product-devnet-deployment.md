@@ -1,5 +1,12 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.112 · Mini-player touch
+
+The [December 28 delivery](../backlog/implementation/evidence/product-0.1.112-rollout-2026-12-28.md)
+records both verified clients. For the [Lagon device checks](../backlog/lagon.md#review-the-listening-journey),
+match the source in About and tap the mini-player during a transition.
+Check that it opens once. Keep the 0.1.111 packages and signaling v5 for recovery.
+
 ## Product 0.1.111 · Player and room controls
 
 The [December 27 delivery](../backlog/implementation/evidence/product-0.1.111-rollout-2026-12-27.md)
