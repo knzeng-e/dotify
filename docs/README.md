@@ -206,6 +206,7 @@ media and native payment acceptance.
 - [Verify deployment configuration](operations/deployment-configuration.md): identify affected components, compare settings and validate delivery.
 - [Deployment history](operations/deployment-configuration-history.md): preserved dated checkpoints, outside the operating procedure.
 - [Product publication](operations/product-devnet-deployment.md): package identity, signer boundary, publish and rollback.
+- [Check Bulletin conservation](operations/bulletin-conservation.md) for catalog dependencies, the Product package and each writer’s renewal reserve.
 - [Quality gates](operations/dev-quality-gates.md): automated verification.
 - [Generated Bulletin resource envelope](operations/bulletin-resource-envelope.md): real encoding and standard/compact readback inside bounded local containers; hosted capacity remains separate.
 - [Data-only custody checkpoint](operations/bulletin-custody-checkpoint.md): inspect a settled store, copy an exact plan and verify private data without keys or writer activation; operational use remains separate.
