@@ -13,7 +13,7 @@ export type TrackSwipeScene = {
   fromRest?: boolean;
 };
 
-type Gesture = { id: number; x: number; y: number; width: number; drag?: HorizontalDrag; animate: boolean };
+type Gesture = { id: number; x: number; y: number; width: number; drag?: HorizontalDrag; animate: boolean; tapTarget?: Element | null };
 
 function onControl(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('button:not(.player-dock-meta, .player-dock-art), a, input, [role="slider"]');
@@ -46,7 +46,12 @@ function pose(element: HTMLElement, dx: number, dy: number, width: number) {
 
 /** A gesture borrows the ordinary transport. The release, never an animation
  * callback, selects the next song. A cancelled drag cannot start playback. */
-export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackControls, roomId: string, track: CatalogTrack | TrackInfo | null | undefined) {
+export function useTrackSwipe(
+  { canSkip, skip, peekSkip, lastStep }: PlaybackControls,
+  roomId: string,
+  track: CatalogTrack | TrackInfo | null | undefined,
+  onDockTap?: () => void
+) {
   const current = useMemo(() => track && ('id' in track ? track : { id: track.hash, title: track.title, imageRef: track.imageRef }), [track]);
   const ref = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture | null>(null);
@@ -180,7 +185,16 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
       if (event.clientX < 20 || event.clientX > window.innerWidth - 20) return;
       // Touching the player again is not a new swipe yet. Let the previous
       // cover finish travelling until the new finger actually takes over.
-      gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, width: event.currentTarget.offsetWidth, animate: motionAllowed() };
+      const tapTarget =
+        onDockTap && event.pointerType === 'touch' && event.target instanceof Element ? event.target.closest('.player-dock-meta, .player-dock-art') : null;
+      gesture.current = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        width: event.currentTarget.offsetWidth,
+        animate: motionAllowed(),
+        tapTarget
+      };
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
@@ -207,6 +221,14 @@ export function useTrackSwipe({ canSkip, skip, peekSkip, lastStep }: PlaybackCon
       const dx = event.clientX - active.x;
       const dy = event.clientY - active.y;
       const drag = horizontalDrag(dx, dy, active.width, active.drag);
+      // Following pointer capture, a browser may omit the compatibility
+      // click. Resolve a touch on the same dock button at release instead.
+      if (drag === 'pending' && active.tapTarget && active.tapTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) {
+        gesture.current = null;
+        blockClick.current = true;
+        onDockTap?.();
+        return;
+      }
       if (!enabled || typeof drag !== 'object' || !drag.ready) return cancel();
       gesture.current = null;
       delete event.currentTarget.dataset.dragTrack;

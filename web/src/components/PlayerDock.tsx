@@ -76,7 +76,7 @@ export function PlayerDock({
   const credit = mode === 'listener' ? favoriteTrack : track;
   const ownRelease = Boolean(credit && artistReleaseIds.has(credit.id));
   const artist = visit?.name || currentTrack?.artist;
-  const swipe = useTrackSwipe(playback, roomId, currentTrack);
+  const swipe = useTrackSwipe(playback, roomId, currentTrack, onOpenPlayer);
   if (!title) return null;
 
   const { transport, status } = playback;
