@@ -1,5 +1,5 @@
 import { changeLanguage } from './fixtures/change-language';
-import { dragTrack } from './fixtures/dragTrack';
+import { coverTouch, dragTrack } from './fixtures/dragTrack';
 import { syntheticWav } from './fixtures/syntheticWav';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -254,6 +254,99 @@ test.describe('track gestures', () => {
     await expect(heading).toHaveText('Second room track');
     await expect(page.locator('html')).not.toHaveAttribute('data-player-motion');
     expect(await page.evaluate(() => history.length)).toBe(historySize + 1);
+    await expect(source(page)).toHaveJSProperty('paused', false);
+  });
+
+  test('repeated solo swipes change the song, artwork and audio even when capture ends early', async ({ page, browserName }) => {
+    await page.setViewportSize({ width: 390, height: 740 });
+    const downloads = new Map<number, number>();
+    await page.route('**/__dotify_e2e__/solo-*', route => {
+      const url = route.request().url();
+      const index = Number(url.match(/solo-(\d+)\./)![1]);
+      if (route.request().resourceType() === 'fetch') downloads.set(index, (downloads.get(index) ?? 0) + 1);
+      if (url.endsWith('.wav')) return route.fulfill({ contentType: 'audio/wav', body: syntheticWav(20 + index, 440 + 20 * index) });
+      return route.fulfill({
+        contentType: 'image/svg+xml',
+        body: `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><text fill="white" x="45" y="52">${index}</text></svg>`
+      });
+    });
+    await page.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=wide&e2eAutoplay=on&e2eTrackMedia=distinct');
+    await page.getByRole('button', { name: /^Play Session selection 2 by/ }).click();
+    const cover = page.locator('.player-stage .cover');
+    const heading = page.locator('.player-track-heading h2');
+    const playing = async (index: number) => {
+      await expect(heading).toHaveText('Session selection ' + index);
+      await expect(cover.locator('img[data-current-cover]')).toHaveAttribute('src', '/__dotify_e2e__/solo-' + index + '.svg');
+      // The player creates a blob URL. Each fixture has a unique decoded duration.
+      await expect(source(page)).toHaveAttribute('src', /^blob:/);
+      await expect(source(page)).toHaveJSProperty('duration', 20 + index);
+      await expect(source(page)).toHaveJSProperty('paused', false);
+      await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeGreaterThan(0);
+      expect(downloads.get(index)).toBe(1);
+    };
+    await playing(2);
+    const swipe = (dx: number, dy: number) => (browserName === 'chromium' ? dragTrack(cover, dx, dy) : coverTouch(cover, 'release', dx, dy));
+    if (browserName === 'chromium')
+      await cover.evaluate((element: HTMLDivElement) => {
+        // The scrolling solo surface can lose capture while the finger is
+        // still down. Release it after the cue, before the final movement.
+        const release = (event: PointerEvent) => {
+          if (element.getAttribute('data-drag-track') !== 'next' || !element.hasPointerCapture(event.pointerId)) return;
+          element.removeEventListener('pointermove', release);
+          element.addEventListener('lostpointercapture', () => (element.dataset.lostAt = element.dataset.dragTrack ?? 'none'), { once: true });
+          element.releasePointerCapture(event.pointerId);
+        };
+        element.addEventListener('pointermove', release);
+      });
+    for (const [index, dx, dy] of [
+      [3, -156, 18],
+      [4, -62, -13],
+      [5, -98, 36],
+      [6, -142, -16]
+    ]) {
+      await swipe(dx, dy);
+      if (browserName === 'chromium' && index === 3) await expect(cover).toHaveAttribute('data-lost-at', 'next');
+      await playing(index);
+    }
+    await source(page).evaluate(audio => {
+      audio.currentTime = 14;
+    });
+    await swipe(148, -12);
+    await playing(5);
+  });
+
+  test('returning from a Room keeps the solo cover responsive to the next swipe', async ({ page, browserName }) => {
+    await page.goto(fixture + '&e2eCapture=web-audio');
+    await page.getByRole('button', { name: 'Open a room', exact: true }).click();
+    await page.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
+    await page.getByLabel('Your name or nickname').fill('Returning host');
+    await page.getByRole('button', { name: 'Open the room', exact: true }).click();
+    const cover = page.locator('.player-stage .cover');
+    await expect(cover).toHaveAttribute('data-live', 'true');
+    await page.getByRole('button', { name: 'Room menu', exact: true }).click();
+    await page.getByRole('button', { name: 'Close room', exact: true }).click();
+    await page.getByRole('button', { name: 'Close room and keep listening', exact: true }).click();
+    await page.locator('.player-dock-art').tap();
+    await expect(cover).toHaveAttribute('data-track-swipe', 'true');
+    await expect(page.locator('html')).not.toHaveAttribute('data-player-motion');
+    if (browserName === 'chromium') await dragTrack(cover, -148, 18);
+    else await coverTouch(cover, 'release');
+    await expect(page.locator('.player-track-heading h2')).toHaveText('Second room track');
+    await expect(source(page)).toHaveJSProperty('paused', false);
+    await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeGreaterThan(0);
+  });
+
+  test('only the final horizontal touch can commit a solo change', async ({ page }) => {
+    await play(page);
+    const cover = page.locator('.player-stage .cover');
+    const heading = page.locator('.player-track-heading h2');
+    for (const outcome of ['scroll', 'withdraw', 'cancel', 'pinch', 'suspend', 'other finger'] as const) {
+      expect(await coverTouch(cover, outcome)).toEqual([outcome === 'scroll', outcome === 'scroll']);
+      await expect(heading).toHaveText('E2E Public Room Track');
+      await expect(cover).not.toHaveAttribute('data-drag-track');
+    }
+    await coverTouch(cover, 'release');
+    await expect(heading).toHaveText('Second room track');
     await expect(source(page)).toHaveJSProperty('paused', false);
   });
 

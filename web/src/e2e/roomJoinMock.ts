@@ -160,11 +160,18 @@ export function getRoomJoinE2eTracks(): CatalogTrack[] {
   }
   const tracks = [protectedTrack, publicTrack];
   if (params?.get('e2eCatalog') === 'wide') {
+    // Let the gesture test serve different, identifiable media for each song.
+    const distinct = params.get('e2eTrackMedia') === 'distinct';
     for (let index = 1; index <= 10; index++) {
       tracks.push({
         ...E2E_ROOM_PUBLIC_TRACK,
         id: `e2e-selection-${index}`,
         title: `Session selection ${index}`,
+        ...(distinct && {
+          audioRef: `dotify:local:e2e-selection-${index}`,
+          localUrl: `/__dotify_e2e__/solo-${index}.wav`,
+          imageRef: `/__dotify_e2e__/solo-${index}.svg`
+        }),
         hash: `0x${(index + 16).toString(16).padStart(64, '0')}`
       });
     }

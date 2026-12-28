@@ -275,6 +275,7 @@ export function useSession(deps: UseSessionDeps) {
   // fallback.
   const capturedAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const capturedSourceRef = useRef<string | null>(null);
+  const captureReads = useRef(new WeakSet<HTMLAudioElement>());
   const captureStartedPausedRef = useRef(false);
   // Counts consecutive capture attempts that produced no live track for a
   // source, so a genuinely trackless asset (unsupported codec, silent file)
@@ -1065,11 +1066,20 @@ export function useSession(deps: UseSessionDeps) {
     return destination.stream;
   }
 
-  async function ensureCapturableAudioSource(source: string) {
+  function ownsCaptureSource(audio: HTMLAudioElement, source: string) {
+    return modeRef.current === 'host' && localAudioRef.current === audio && audio.getAttribute('src') === source;
+  }
+
+  async function ensureCapturableAudioSource(audio: HTMLAudioElement, source: string) {
     if (!shouldMaterializeRemoteSource(source)) {
       return source;
     }
 
+    // loadedmetadata, play and playing can all arrive before the first
+    // download finishes. Only the first call may replace this element.
+    // A replay of the same URL on a new element owns a separate attempt.
+    if (captureReads.current.has(audio)) return null;
+    captureReads.current.add(audio);
     const cachedSource = resolvedAudioSourcesRef.current?.get(source);
     if (cachedSource) {
       return cachedSource;
@@ -1081,6 +1091,10 @@ export function useSession(deps: UseSessionDeps) {
     }
 
     const blob = await response.blob();
+    if (!ownsCaptureSource(audio, source)) {
+      captureReads.current.delete(audio);
+      return null;
+    }
     const objectUrl = URL.createObjectURL(blob);
     objectUrlsRef.current?.add(objectUrl);
     resolvedAudioSourcesRef.current?.set(source, objectUrl);
@@ -1098,12 +1112,16 @@ export function useSession(deps: UseSessionDeps) {
       }
       return;
     }
-    if (!currentAudioSource) return;
+    if (!currentAudioSource || !ownsCaptureSource(audio, currentAudioSource)) return;
 
     try {
-      const capturableSource = await ensureCapturableAudioSource(currentAudioSource);
+      const capturableSource = await ensureCapturableAudioSource(audio, currentAudioSource);
       // A slow fetch must never publish a source superseded by another Next.
-      if (modeRef.current !== 'host' || localAudioRef.current !== audio || audio.getAttribute('src') !== currentAudioSource) return;
+      if (!capturableSource) return;
+      if (!ownsCaptureSource(audio, currentAudioSource)) {
+        captureReads.current.delete(audio);
+        return;
+      }
       if (capturableSource !== currentAudioSource) {
         setSessionStatus('Preparing source');
         setAudioSource(capturableSource);
@@ -1172,6 +1190,8 @@ export function useSession(deps: UseSessionDeps) {
       // generations may already be retired by PersistentAudio; this cleanup
       // also covers captures that outlive a mode transition.
     } catch (streamError) {
+      captureReads.current.delete(audio);
+      if (!ownsCaptureSource(audio, currentAudioSource)) return;
       setError(streamError instanceof Error ? streamError.message : 'Audio capture unavailable in this browser');
       setSessionStatus('Capture unavailable');
     }
