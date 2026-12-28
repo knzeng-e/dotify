@@ -144,7 +144,8 @@
     animation: sleeve-withdraw 245ms ease both;
   }
 
-  /* In the dock only the art and title travel. Keep Save and Play in place. */
+  /* Keep the buttons under the finger when a tap follows a swipe. Only
+     their contents travel, and cannot intercept a neighbouring action. */
   .player-dock-track[data-swipe-phase] { position: relative; overflow: clip; }
   .player-dock-track[data-drag-track='next'] { mask-image: linear-gradient(to right, transparent, black 26px); }
   .player-dock-track .dock-swipe-hint {
@@ -168,19 +169,25 @@
   .dock-swipe-hint img { position: absolute; width: 100%; height: 100%; object-fit: cover; opacity: .62; }
   .dock-swipe-hint svg { position: relative; filter: drop-shadow(0 1px 3px #081321); }
   .player-dock-track[data-swipe-phase] .favorite-action { position: relative; background: var(--night-raised); }
-  .player-dock-track[data-swipe-phase] :is(.player-dock-art, .player-dock-meta) {
+  .player-dock-track[data-swipe-phase] .player-dock-art {
+    overflow: visible;
+    background: transparent;
+  }
+  .player-dock-track[data-swipe-phase] :is(.player-dock-art > img, .player-dock-meta > span) {
     --hand: translateX(calc(var(--swipe-x) * .68));
     transform: var(--hand);
     opacity: calc(1 - var(--swipe-pull) * .62);
+    pointer-events: none;
   }
-  .player-dock-track[data-swipe-phase] .player-dock-art {
+  .player-dock-track[data-swipe-phase] .player-dock-art > img {
     --hand: translateX(calc(var(--swipe-x) * .68)) rotate(var(--swipe-angle));
+    border-radius: inherit;
   }
-  .player-dock-track[data-swipe-phase='return'] :is(.player-dock-art, .player-dock-meta) {
+  .player-dock-track[data-swipe-phase='return'] :is(.player-dock-art > img, .player-dock-meta > span) {
     animation: sleeve-return 360ms cubic-bezier(.22,.88,.23,1) both;
     opacity: 1;
   }
-  .player-dock-track[data-swipe-phase='throw'] :is(.player-dock-art, .player-dock-meta) {
+  .player-dock-track[data-swipe-phase='throw'] :is(.player-dock-art > img, .player-dock-meta > span) {
     animation: dock-arrive 335ms cubic-bezier(.22,.86,.23,1) both;
   }
 }

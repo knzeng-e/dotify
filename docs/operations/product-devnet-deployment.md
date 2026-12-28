@@ -1,5 +1,12 @@
 # Deploy Dotify To Product DevNet
 
+## Product 0.1.111 · Player and room controls
+
+The [December 27 delivery](../backlog/implementation/evidence/product-0.1.111-rollout-2026-12-27.md)
+records the verified Web and Product packages. Use the [Lagon device checks](../backlog/lagon.md#review-the-listening-journey)
+for repeated skips, a curved swipe and the compact room menu. Match the source
+in About on each device. Keep the 0.1.110 packages and signaling v5 for recovery.
+
 ## Product 0.1.110 · French and English
 
 The [December 26 delivery](../backlog/implementation/evidence/product-0.1.110-rollout-2026-12-26.md)
