@@ -134,9 +134,9 @@
   "meta": {
     "state": "fresh",
     "cacheAvailable": true,
-    "indexedAt": "2026-12-27T21:11:14.771Z",
-    "lastIndexedBlock": 17584729,
-    "chainHeadBlock": 17584731,
+    "indexedAt": "2026-12-28T09:51:56.560Z",
+    "lastIndexedBlock": 17607303,
+    "chainHeadBlock": 17607305,
     "blockLag": 2,
     "staleAfterMs": 60000,
     "lastErrorCode": null
