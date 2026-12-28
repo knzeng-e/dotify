@@ -1,14 +1,14 @@
 {
   "schemaVersion": 1,
-  "revision": 3,
+  "revision": 4,
   "web": {
-    "version": "0.1.111",
-    "date": "2026-12-27",
-    "source": "f4287ce1c965561e3e719686bfe90403a3463b47",
-    "pullRequest": 564,
+    "version": "0.1.112",
+    "date": "2026-12-28",
+    "source": "95aed1ed226c6e5b11eeef3c3b1017880c5dd8cb",
+    "pullRequest": 565,
     "summary": {
-      "en": "Swipe the cover to change tracks. You can change direction while the cover is still moving.",
-      "fr": "Balaye la pochette pour changer de titre. Tu peux inverser le sens du geste pendant l’animation."
+      "en": "Tap the mini-player to open it while the next title slides into place.",
+      "fr": "Touche le mini-lecteur pour l’ouvrir dès que le titre suivant arrive à l’écran."
     },
     "verification": {
       "en": "All 28 Web files matched the build. A direct link opened Studio.",
@@ -16,13 +16,13 @@
     }
   },
   "product": {
-    "version": "0.1.111",
-    "date": "2026-12-27",
-    "source": "f4287ce1c965561e3e719686bfe90403a3463b47",
-    "pullRequest": 564,
+    "version": "0.1.112",
+    "date": "2026-12-28",
+    "source": "95aed1ed226c6e5b11eeef3c3b1017880c5dd8cb",
+    "pullRequest": 565,
     "summary": {
-      "en": "On a phone, open Menu to edit your room or reach your wallet. The share button stays beside it.",
-      "fr": "Sur téléphone, ouvre le menu pour modifier ta salle ou accéder à ton portefeuille. Le bouton de partage reste à côté."
+      "en": "A tap on the mini-player opens it once, even during a track change.",
+      "fr": "Un seul toucher suffit pour ouvrir le mini-lecteur, même en plein changement de titre."
     },
     "verification": {
       "en": "All 79 client files matched the build at dotify-test01.dot. The gateway displayed all three tracks.",
