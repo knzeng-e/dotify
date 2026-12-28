@@ -226,10 +226,17 @@ test.describe('track gestures', () => {
     const dock = page.locator('.player-dock-meta');
     await expect(dock).toBeVisible();
     await expect(dock.locator('..')).toHaveAttribute('data-track-swipe', 'true');
+    // Keep the arrival at its first frame so the tap lands while the
+    // title is still travelling. Use the original target, as a finger would.
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.addStyleTag({ content: ".player-dock-track[data-swipe-phase='throw'] * { animation-delay: 1.5s; }" });
+    await dock.tap({ trial: true });
+    const target = (await dock.boundingBox())!;
     await dragTrack(dock, -80);
     await expect(dock.locator('.player-dock-title')).toHaveText('Second room track');
     await expect(cover).toHaveCount(0);
-    await dock.tap();
+    await expect(dock.locator('..')).toHaveAttribute('data-swipe-phase', 'throw');
+    await page.touchscreen.tap(target.x + 13, target.y + target.height / 2);
     await expect(heading).toHaveText('Second room track');
   });
 
