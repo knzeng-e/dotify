@@ -683,7 +683,7 @@ export function NewReleaseTab({
                   : accessMode === 'free'
                     ? t('Everyone can listen without an account or payment.')
                     : accessMode === 'human-free'
-                      ? t('Local demo only. Lite checks a device. Full verifies a person.')
+                      ? t('Local demo only. Lite confirms an account. Full verifies a person.')
                       : t('Listeners see the access price and recipients before they confirm payment.')}
               </div>
             )}

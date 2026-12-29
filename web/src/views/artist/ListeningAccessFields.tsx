@@ -61,7 +61,7 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
             disabled={disabled || !personhoodRehearsal}
             onChange={event => onLevel(event.target.value as PersonhoodLevel)}
           >
-            <option value='DIM1'>{t('Lite or Full · verified device')}</option>
+            <option value='DIM1'>{t('Lite or Full · attested account')}</option>
             <option value='DIM2'>{t('Full · verified person')}</option>
           </select>
         </label>

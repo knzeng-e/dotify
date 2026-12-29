@@ -65,7 +65,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         </>
       ) : proof ? (
         <p>
-          {copy(review.release.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · verified device or person.')}{' '}
+          {copy(review.release.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · attested account or verified person.')}{' '}
           {copy('This rehearsal uses a simulated check. No identity data or payment is requested.')}
         </p>
       ) : (

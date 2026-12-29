@@ -54,7 +54,7 @@ export const useArtistMonthCopy = createCopy({
   '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.':
     '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Un titre retiré n’est plus accessible. Si l’activation échoue, vérifie la demande en cours.',
   'Polkadot Full · verified person.': 'Polkadot Full · personne vérifiée.',
-  'Polkadot Lite or Full · verified device or person.': 'Polkadot Lite ou Full · appareil ou personne vérifiée.',
+  'Polkadot Lite or Full · attested account or verified person.': 'Polkadot Lite ou Full · compte attesté ou personne vérifiée.',
   'This rehearsal uses a simulated check. No identity data or payment is requested.':
     'La démo simule la vérification. Elle ne demande ni donnée d’identité ni paiement.',
   'You can already listen this month. Your monthly plan stays unchanged.': 'Tu peux déjà écouter ce titre ce mois-ci. Ton abonnement reste inchangé.',

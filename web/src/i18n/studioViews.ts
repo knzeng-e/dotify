@@ -138,7 +138,7 @@ export const useStudioCopy = createCopy({
   'Polkadot verification · on hold': 'Vérification Polkadot · en pause',
   'Artist subscription · rehearsal only': 'Abonnement à l’artiste · essai',
   'Polkadot status': 'Statut Polkadot',
-  'Lite or Full · verified device': 'Lite ou Full · appareil vérifié',
+  'Lite or Full · attested account': 'Lite ou Full · compte attesté',
   'Full · verified person': 'Full · personne vérifiée',
   Price: 'Prix',
   'Anyone who can play this track can host it live. Guests need their own access to replay it alone.':
@@ -433,7 +433,7 @@ export const useStudioCopy = createCopy({
   'rights holder': 'ayant droit',
   'You receive 100%': 'Tu reçois 100 %',
   'Everyone can listen without an account or payment.': 'Tout le monde peut écouter sans compte ni paiement.',
-  'Local demo only. Lite checks a device. Full verifies a person.': 'Démo locale. Lite vérifie un appareil. Full vérifie une personne.',
+  'Local demo only. Lite confirms an account. Full verifies a person.': 'Démo locale. Lite confirme un compte. Full vérifie une personne.',
   'Listeners see the access price and recipients before they confirm payment.':
     'Le public voit le prix d’accès et les bénéficiaires avant de confirmer le paiement.',
   'artist name needed': 'nom d’artiste à renseigner',
