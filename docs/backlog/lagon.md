@@ -49,6 +49,11 @@ for the current checks. Use the
   keeps its cover still and shows a rewind symbol. With reduced motion, the
   new cover appears immediately. A track change should leave
   an open library or Studio task in place.
+- On the scrollable solo player, start a long swipe in the middle of the
+  artwork. Keep moving past its edge, lift, then reverse on the new song.
+  Check one change per lift, including **Previous** well into the song.
+  Pulling back to the middle, scrolling down, pinching or leaving the app
+  mid-gesture should keep the same song. Repeat after leaving a Room.
 - Check the narrowest layout at 320 CSS pixels and double the text size.
   Keep search terms, track titles, Studio tabs and wallet amounts readable.
   Open the full catalog. Check that the artist and track actions still fit

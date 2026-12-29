@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type TouchEvent as ReactTouchEvent
+} from 'react';
 import type { PlaybackControls } from '../../hooks/usePlayback';
 import type { CatalogTrack, TrackInfo } from '../../shared/types';
 import { horizontalDrag, type SwipeDirection as Direction, type HorizontalDrag } from '../../shared/ui/horizontalDrag';
@@ -13,7 +23,22 @@ export type TrackSwipeScene = {
   fromRest?: boolean;
 };
 
-type Gesture = { id: number; x: number; y: number; width: number; drag?: HorizontalDrag; animate: boolean; tapTarget?: Element | null };
+type Point = { clientX: number; clientY: number };
+type Gesture = {
+  source: 'pointer' | 'touch';
+  id: number;
+  x: number;
+  y: number;
+  width: number;
+  drag?: HorizontalDrag;
+  animate: boolean;
+  tapTarget?: Element | null;
+};
+
+function startGesture(element: HTMLElement, point: Point, source: Gesture['source'], id: number): Gesture | null {
+  if (point.clientX < 20 || point.clientX > window.innerWidth - 20) return null;
+  return { source, id, x: point.clientX, y: point.clientY, width: element.offsetWidth, animate: motionAllowed() };
+}
 
 function onControl(target: EventTarget | null) {
   return target instanceof Element && !!target.closest('button:not(.player-dock-meta, .player-dock-art), a, input, [role="slider"]');
@@ -60,6 +85,7 @@ export function useTrackSwipe(
   const running = useRef<Animation[]>([]);
   const [motion, setMotion] = useState<TrackSwipeScene | null>(null);
   const enabled = canSkip && !!current;
+  const soloCover = !roomId && !onDockTap;
   const [shown, setShown] = useState(() => ({ roomId, card: current && sleeve(current), lastStep }));
   const from = shown.card;
   // Reconcile before committing the new image. A transport command, natural
@@ -101,12 +127,84 @@ export function useTrackSwipe(
     [current, peekSkip, roomId]
   );
 
-  function cancel() {
+  const cancel = useCallback(() => {
     if (!gesture.current) return;
     gesture.current = null;
     if (ref.current) delete ref.current.dataset.dragTrack;
     setMotion(previous => (previous?.phase === 'pull' ? { ...previous, phase: 'return' } : previous));
+  }, []);
+
+  const move = useCallback(
+    (element: HTMLDivElement, active: Gesture, point: Point) => {
+      const dx = point.clientX - active.x;
+      const dy = point.clientY - active.y;
+      const drag = horizontalDrag(dx, dy, active.width, active.drag);
+      if (drag === 'pending') return;
+      if (drag === 'scroll') return cancel();
+      if (!active.drag) {
+        blockClick.current = true;
+        if (active.source === 'pointer') element.setPointerCapture(active.id);
+      }
+      if (active.animate) {
+        pose(element, dx, dy, active.width);
+        if (active.drag?.direction !== drag.direction) draw(drag.direction, 'pull');
+      }
+      active.drag = drag;
+      element.dataset.dragTrack = drag.ready ? drag.direction : 'moving';
+    },
+    [cancel, draw]
+  );
+
+  function release(element: HTMLDivElement, active: Gesture, point: Point) {
+    const dx = point.clientX - active.x;
+    const dy = point.clientY - active.y;
+    const drag = horizontalDrag(dx, dy, active.width, active.drag);
+    // Following pointer capture, a browser may omit the compatibility
+    // click. Resolve a touch on the same dock button at release instead.
+    if (drag === 'pending' && active.tapTarget?.contains(document.elementFromPoint(point.clientX, point.clientY))) {
+      gesture.current = null;
+      blockClick.current = true;
+      onDockTap?.();
+      return;
+    }
+    if (!enabled || typeof drag !== 'object' || !drag.ready) return cancel();
+    gesture.current = null;
+    delete element.dataset.dragTrack;
+    blockClick.current = true;
+    if (active.animate) {
+      pose(element, dx, dy, active.width);
+      draw(drag.direction, 'throw');
+    }
+    skip(drag.direction, 'swipe');
   }
+
+  // The solo page scrolls. A Host can end pointer capture while it still
+  // delivers the original touch to the cover. Follow that contact through
+  // touchend and reserve only horizontal movement, leaving scroll and zoom
+  // to the browser. React's delegated touchmove listener is passive.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!enabled || !soloCover || !element) return;
+    const moveTouch = (event: TouchEvent) => {
+      const active = gesture.current;
+      if (active?.source !== 'touch') return;
+      const point = event.touches[0];
+      if (event.touches.length !== 1 || point.identifier !== active.id) return cancel();
+      // The first move can be the last one the browser lets us cancel.
+      // Reserve a clear sideways start even before the artwork starts moving.
+      const dx = Math.abs(point.clientX - active.x);
+      const sidewaysStart = dx >= 4 && dx > 2 * Math.abs(point.clientY - active.y);
+      move(element, active, point);
+      if ((active.drag || sidewaysStart) && event.cancelable) event.preventDefault();
+    };
+    element.addEventListener('touchmove', moveTouch, { passive: false });
+    // The Host may suspend the page without delivering the final touch.
+    document.addEventListener('visibilitychange', cancel);
+    return () => {
+      element.removeEventListener('touchmove', moveTouch);
+      document.removeEventListener('visibilitychange', cancel);
+    };
+  }, [enabled, soloCover, move, cancel]);
 
   useLayoutEffect(() => {
     const element = ref.current;
@@ -178,76 +276,51 @@ export function useTrackSwipe(
     'data-track-swipe': enabled || undefined,
     'data-swipe-phase': scene?.phase,
     'data-swipe-direction': scene?.direction,
+    onTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
+      if (!soloCover || !enabled) return;
+      if (event.touches.length !== 1 || onControl(event.target) || event.ctrlKey || event.metaKey) return cancel();
+      const point = event.touches[0];
+      blockClick.current = false;
+      gesture.current = startGesture(event.currentTarget, point, 'touch', point.identifier);
+    },
+    onTouchEnd(event: ReactTouchEvent<HTMLDivElement>) {
+      const active = gesture.current;
+      if (active?.source !== 'touch') return;
+      const point = event.changedTouches[0];
+      if (event.touches.length || point?.identifier !== active.id) return cancel();
+      release(event.currentTarget, active, point);
+    },
+    onTouchCancel() {
+      if (gesture.current?.source === 'touch') cancel();
+    },
     onPointerDown(event: PointerEvent<HTMLDivElement>) {
       if (!event.isPrimary) return cancel();
+      if (gesture.current?.source === 'touch') return;
       blockClick.current = false;
       if (!enabled || event.button !== 0 || onControl(event.target) || event.ctrlKey || event.metaKey) return;
-      if (event.clientX < 20 || event.clientX > window.innerWidth - 20) return;
       // Touching the player again is not a new swipe yet. Let the previous
       // cover finish travelling until the new finger actually takes over.
-      const tapTarget =
-        onDockTap && event.pointerType === 'touch' && event.target instanceof Element ? event.target.closest('.player-dock-meta, .player-dock-art') : null;
-      gesture.current = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        width: event.currentTarget.offsetWidth,
-        animate: motionAllowed(),
-        tapTarget
-      };
+      gesture.current = startGesture(event.currentTarget, event, 'pointer', event.pointerId);
+      if (gesture.current && onDockTap && event.pointerType === 'touch' && event.target instanceof Element) {
+        gesture.current.tapTarget = event.target.closest('.player-dock-meta, .player-dock-art');
+      }
     },
     onPointerMove(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
-      if (!active || event.pointerId !== active.id) return;
-      const dx = event.clientX - active.x;
-      const dy = event.clientY - active.y;
-      const drag = horizontalDrag(dx, dy, active.width, active.drag);
-      if (drag === 'pending') return;
-      if (drag === 'scroll') return cancel();
-      if (!active.drag) {
-        blockClick.current = true;
-        event.currentTarget.setPointerCapture(active.id);
-      }
-      if (active.animate) {
-        pose(event.currentTarget, dx, dy, active.width);
-        if (active.drag?.direction !== drag.direction) draw(drag.direction, 'pull');
-      }
-      active.drag = drag;
-      event.currentTarget.dataset.dragTrack = drag.ready ? drag.direction : 'moving';
+      if (active?.source === 'pointer' && event.pointerId === active.id) move(event.currentTarget, active, event);
     },
     onPointerUp(event: PointerEvent<HTMLDivElement>) {
       const active = gesture.current;
-      if (!active || event.pointerId !== active.id) return;
-      const dx = event.clientX - active.x;
-      const dy = event.clientY - active.y;
-      const drag = horizontalDrag(dx, dy, active.width, active.drag);
-      // Following pointer capture, a browser may omit the compatibility
-      // click. Resolve a touch on the same dock button at release instead.
-      if (drag === 'pending' && active.tapTarget && active.tapTarget.contains(document.elementFromPoint(event.clientX, event.clientY))) {
-        gesture.current = null;
-        blockClick.current = true;
-        onDockTap?.();
-        return;
-      }
-      if (!enabled || typeof drag !== 'object' || !drag.ready) return cancel();
-      gesture.current = null;
-      delete event.currentTarget.dataset.dragTrack;
-      blockClick.current = true;
-      const { direction } = drag;
-      if (active.animate) {
-        pose(event.currentTarget, dx, dy, active.width);
-        draw(direction, 'throw');
-      }
-      skip(direction, 'swipe');
+      if (active?.source === 'pointer' && event.pointerId === active.id) release(event.currentTarget, active, event);
     },
     onPointerCancel(event: PointerEvent<HTMLDivElement>) {
-      if (event.pointerId === gesture.current?.id) cancel();
+      if (gesture.current?.source === 'pointer' && event.pointerId === gesture.current.id) cancel();
     },
     onLostPointerCapture(event: PointerEvent<HTMLDivElement>) {
-      if (event.target === event.currentTarget && event.pointerId === gesture.current?.id) cancel();
+      if (event.target === event.currentTarget && gesture.current?.source === 'pointer' && event.pointerId === gesture.current.id) cancel();
     },
     onPointerLeave(event: PointerEvent<HTMLDivElement>) {
-      if (event.pointerType === 'mouse' && !gesture.current?.drag) cancel();
+      if (event.pointerType === 'mouse' && gesture.current?.source === 'pointer' && !gesture.current.drag) cancel();
     },
     onClickCapture(event: MouseEvent<HTMLDivElement>) {
       if (!event.detail || !blockClick.current) return;
