@@ -80,10 +80,26 @@ secret, CORS, mount or scaling setting changes in this source scope.
 Before presenting HumanFree as available, verify the target runtime exposes the
 expected precompile and exact declared response ABI, then retain commit-bound
 readback for known None, unavailable and unsupported/malformed evidence where
-the target test environment permits it. Confirm supported DIM1/DIM2 proof and
+the target test environment permits it. Confirm Lite and Full status and
 address/context binding through the intended chain/Host. Local mock success
 must not substitute for real-proof or physical-device acceptance. Record
 unavailable capabilities as remaining gates; never enable a manual fallback.
+
+For the [W17 control](../backlog/implementation/evidence/W17.md), run
+`npm run smoke:personhood-reader` in `web` with the pinned Node version.
+This only queries the zero address on the configured Products Devnet profile
+and compares both reader layers at a canonical finalized hash. Keep the
+[Studio verification offer](../research/proof-of-personhood-integration.md)
+unavailable outside local development until the positive journey passes.
+No new environment variables, secrets, permissions or contract changes.
+
+## Bulletin renewal account review
+
+The [optional operator check](bulletin-conservation.md#test-a-separate-renewal-account)
+accepts a public payer address on the command line. It runs outside the
+application, installs no job, changes no deployment settings and writes
+nothing to Bulletin. Keep the app and music budgets separate. Do not change
+the configured publisher or reduce the admission reserve based on this check.
 
 ## Paid release access (A05)
 

@@ -1,5 +1,9 @@
 # Storage choices for an artist release on Polkadot
 
+For the later Host, writer and renewal account checks, see the
+[29 December role decision](bulletin-roles-2026-12-29.md). The observations
+below refer to the earlier build.
+
 Research for Studio, custody and player maintainers, 6 December 2026. Dotify implementation baseline `a8de5fee` on `dev`. The user reported successful publication and solo and Room playback on Product 0.1.94. That establishes one journey. The alternatives and acceptance criteria below are proposals. This review used documentation and source code and made no chain writes.
 
 ## What survives when an allowance expires?

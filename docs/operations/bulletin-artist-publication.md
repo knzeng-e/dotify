@@ -46,8 +46,14 @@ prepares the audio. When saved audio is ready for the selected artist space,
 **Saving your cover** identifies the cover step on the hosted path. **Saving
 release details** follows once both uploads have settled.
 
-- For **Bulletin storage needs a refill**, copy the request from the dialog and
-  send it to the operator of the named publishing account. Check the network
+- In the Studio candidate, **Music storage needs authorization** identifies a
+  missing or short-lived grant. **More space is needed for music** identifies
+  a capacity shortfall. In earlier builds both can appear as **Bulletin storage
+  needs a refill**. Use **Copy storage request** to share the public account,
+  network and required headroom with the music operator. An artist’s wallet,
+  a Host allowance and the Product deployment pool have
+  [separate roles](../research/bulletin-roles-2026-12-29.md).
+  Check the network
   genesis, finalized authorization and retained renewal reserve. Use the
   [Bulletin authorization guide](https://docs.polkadot.com/reference/apps/infrastructure/bulletin-chain/authorization/)
   to choose the refill for that network. The shortfall is a minimum at the

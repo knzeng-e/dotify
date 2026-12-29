@@ -6,6 +6,14 @@ Track the full dependency graph for the active Product and retained releases. Mo
 
 #523 owns admission and the draft refill experience. #407 owns publication latency. #524 tracks the Capacity provider comparison. Existing duties to retain published data continue while those items are evaluated.
 
+## Separate renewal payer — 29 December 2026
+
+The [read-only check](../../operations/bulletin-conservation.md#test-a-separate-renewal-account)
+compares a designated payer with all declared dependencies. The
+[Product and metadata results](evidence/bulletin-roles-2026-12-29.md) cover
+eligibility only. Next follow the [synthetic two-account exercise](listening-and-publication-readiness.md#storage-roles-and-verification)
+before relying on registration or recurring retention.
+
 ## Listening controls published in 0.1.74, 2026-11-05
 
 [Web and Product 0.1.74](evidence/product-0.1.74-rollout-2026-11-05.md) deliver merged #389 from frozen source `e8d3be90`.

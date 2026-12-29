@@ -1523,14 +1523,15 @@
               <dt>Access</dt>
               <dd>
                 <h3>Solo listening</h3>
-                <p>An artist can make a track free to play or set a Classic price. The test network uses PAS. Access based on proof of personhood depends on network and device support.</p>
+                <p>An artist can make a track free to play or set a price in test PAS. Listening with Polkadot verification is still being tested.</p>
                 <details class="reading-notes">
                   <summary>Access policies and earlier purchases</summary>
                   <p>
                   Free and paid Classic access are explicit product policies. Classic support records wallet access without promising perpetual media
                   availability. The <a href="reference/paid-release-access.md">paid-access candidate</a> keeps earlier buyers authorized through access-setting changes while the release is active;
-                  the artist can still withdraw it. Human-free access for new listeners remains future work until real, privacy-respecting Proof of Personhood is integrated.
-                  The <a href="reference/personhood-status-policy.md">candidate access policy</a> refuses unsupported or malformed identity evidence rather than treating it as a stronger proof.
+                  the artist can still withdraw it. A Polkadot Lite account and a Full personhood check offer different assurances.
+                  Our <a href="research/proof-of-personhood-integration.md">verification study</a> keeps that choice on hold in the Studio candidate.
+                  A guest can still join the room without proving their identity.
                 </p>
                 </details>
               </dd>
@@ -1601,8 +1602,9 @@
               <div class="trust-row">
                 <dt>Publication</dt>
                 <dd>
-                  Dotify can store encrypted music on Bulletin separately from the cover and release details.
-                  Operators still manage key delivery, room signaling and storage renewal.
+                  The artist sets the terms. Dotify stores encrypted audio separately from public artwork and credits.
+                  <a href="research/bulletin-roles-2026-12-29.md">Keeping the files available</a> gives no one permission to unlock them.
+                  Dotify still operates key delivery and room signaling.
                 </dd>
               </div>
             </dl>
@@ -1668,11 +1670,22 @@
                 </p>
               </li>
               <li>
+                <p class="horizon-label">Next · toward 1.2.0</p>
+                <h3>Keep a song within reach</h3>
+                <p>
+                  A song should still play when the artist goes offline. In our
+                  <a href="backlog/implementation/evidence/bulletin-roles-2026-12-29.md">first read-only check</a>,
+                  another account qualified to renew two pieces of public track information.
+                  Next we’ll test a whole sample track, from its cover to the last note,
+                  after the uploader’s storage permission expires.
+                </p>
+              </li>
+              <li>
                 <p class="horizon-label">Before a public pilot</p>
                 <h3>Repeat the journey on real devices</h3>
                 <p>
                   Two listeners need to check sound through interruptions and reconnects. The
-                  <a href="backlog/implementation/listening-and-publication-readiness.md">test plan</a> also covers independent artists,
+                  <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
                   storage renewal, payment receipts and recovery. Live CASH subscriptions remain unavailable.
                 </p>
               </li>
