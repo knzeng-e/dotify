@@ -75,6 +75,10 @@ export async function assessRenewalAccount(
   // where the native transaction counter is a priority signal.
   const operationsFit = grantActive && authorization.remainingTransactions >= requiredRenewalReserve.transactions;
   const fits = accountBytesFit && chainBytesFit && operationsFit && counts.eligible === blocks.length;
+  const firstExpiry = inventory.earliestBlockExpiry;
+  const nextDeadline = authorization && firstExpiry !== null ? Math.min(authorization.expiresAt, firstExpiry) : null;
+  const declaredBytes = blocks.reduce((sum, block) => sum + BigInt(block.bytes), 0n);
+  const shortfall = (available: bigint) => (requiredBytes > available ? requiredBytes - available : 0n).toString();
   return {
     schema: 'dotify.bulletin.renewal-check.v1',
     scope: 'one-window-declared-dependencies',
@@ -85,12 +89,33 @@ export async function assessRenewalAccount(
     blockHash,
     writes: 0,
     bytesRetrievabilityTested: false,
+    // Per-source counts include shared CIDs. Only the distinct totals below
+    // describe the cost of the declared set, before applying the reserve floor.
+    inventory: {
+      sources: plan.sources.map(source => ({
+        id: source.id,
+        kind: source.kind,
+        root: source.root,
+        otherBlocks: source.blocks.length - 1
+      })),
+      uniqueBlocks: blocks.length,
+      bytes: declaredBytes.toString()
+    },
     severity: fits ? inventory.severity : 'critical',
-    earliestBlockExpiry: inventory.earliestBlockExpiry,
+    earliestBlockExpiry: firstExpiry,
+    nextKnownDeadline: nextDeadline,
+    warningAt: nextDeadline === null ? null : Math.max(0, nextDeadline - plan.warningBlocks),
     authorization,
     requiredRenewalReserve,
+    // Null means the payer has no confirmed active authorization. Never
+    // report a zero deficit in that case, or suggest topping up a chain cap.
+    shortfall: {
+      dotifyOperations: grantActive ? Math.max(0, requiredRenewalReserve.transactions - authorization.remainingTransactions) : null,
+      payerRenewBytes: grantActive ? shortfall(BigInt(authorization.remainingRenewBytes)) : null,
+      chainRenewBytes: shortfall(chainRemaining)
+    },
     remainingChainRenewBytes: chainRemaining.toString(),
-    checks: { grantConfirmedActive: grantActive, accountBytesFit, chainBytesFit, operationsFit, allEligible: counts.eligible === blocks.length },
+    checks: { grantConfirmedActive: grantActive, accountBytesFit, chainBytesFit, operationsFit, individuallyEligible: counts.eligible === blocks.length },
     counts,
     blocks
   };

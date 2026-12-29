@@ -96,6 +96,12 @@ test('renewal checks only the proposed payer, pins all reads and counts shared d
   assert.equal(result.writes, 0);
   assert.equal(result.bytesRetrievabilityTested, false);
   assert.equal(result.counts.eligible, 1);
+  assert.equal(result.inventory.uniqueBlocks, 1);
+  assert.equal(result.inventory.bytes, '117');
+  assert.deepEqual(result.inventory.sources.map(s => s.otherBlocks), [0, 0]);
+  assert.equal(result.nextKnownDeadline, Math.min(f.control.auth.expires_at, result.earliestBlockExpiry!));
+  assert.equal(result.warningAt, result.nextKnownDeadline! - f.input.warningBlocks);
+  assert.deepEqual(result.shortfall, { dotifyOperations: 0, payerRenewBytes: '0', chainRenewBytes: '0' });
   assert.equal(result.blocks[0].sources.length, 2);
   assert.equal(result.remainingChainRenewBytes, '2000');
   assert.deepEqual(f.control.hashes, [f.digest]);
@@ -110,14 +116,19 @@ test('one individually eligible block cannot consume a larger reserve or bypass 
   f.control.auth.bytes_permanent_used = 101n;
   const result = await f.check();
   assert.equal(result.severity, 'critical');
-  assert.equal(result.checks.allEligible, true);
+  assert.equal(result.checks.individuallyEligible, true);
+  assert.deepEqual(result.shortfall, { dotifyOperations: 1, payerRenewBytes: '1', chainRenewBytes: '1' });
   assert.equal(result.checks.accountBytesFit, false);
   assert.equal(result.checks.chainBytesFit, false);
   assert.equal(result.checks.operationsFit, false);
   f.control.auth.expires_at = f.state.head;
   assert.equal((await f.check()).checks.grantConfirmedActive, false);
   f.control.granted = false;
-  assert.equal((await f.check()).severity, 'critical');
+  const missing = await f.check();
+  assert.equal(missing.severity, 'critical');
+  assert.equal(missing.nextKnownDeadline, null);
+  assert.equal(missing.warningAt, null);
+  assert.deepEqual(missing.shortfall, { dotifyOperations: null, payerRenewBytes: null, chainRenewBytes: '1' });
 });
 
 test('two individually eligible entries can exceed the remaining global and account capacity together', async () => {
@@ -138,6 +149,9 @@ test('two individually eligible entries can exceed the remaining global and acco
   f.control.auth.bytes_permanent_used = 2100n - 233n;
   const result = await f.check();
   assert.equal(result.counts.eligible, 2);
+  assert.equal(result.inventory.uniqueBlocks, 2);
+  assert.equal(result.inventory.sources[0].otherBlocks, 1);
+  assert.equal(result.inventory.bytes, '234');
   assert.equal(result.blocks[0].cid, cid);
   assert.deepEqual(result.requiredRenewalReserve, { transactions: 2, bytes: '234' });
   assert.equal(result.checks.accountBytesFit, false);
