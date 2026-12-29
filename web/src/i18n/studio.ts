@@ -493,7 +493,8 @@ export const studioMessages = {
   'Statement Store rejected the sign-in request (noAllowance).': 'Statement Store a refusé la connexion (noAllowance).',
   'Retry with this draft': 'Réessayer avec ce brouillon',
   'Check capacity and retry': 'Vérifier la capacité et réessayer',
-  'Bulletin storage needs a refill': 'Stockage Bulletin à recharger',
+  'Music storage needs authorization': 'Stockage en attente d’autorisation',
+  'More space is needed for music': 'Capacité de publication insuffisante',
   'Your artist account has reached its track limit': 'Limite de titres atteinte pour ton compte artiste',
   'No space for new tracks': 'Aucune place disponible pour un nouveau titre',
   'The upload limit has been reached': 'Limite d’envoi atteinte',
@@ -503,12 +504,12 @@ export const studioMessages = {
     'Demande à l’équipe Dotify de revoir la limite de ton compte artiste. Garde ce brouillon pour réessayer dès que ce sera possible.',
   'Ask the Dotify operator to make room for another track in your artist space, then retry with this draft.':
     'Demande à l’équipe Dotify de libérer une place pour ton espace artiste, puis réessaie avec ce brouillon.',
-  'The publishing account needs a valid Bulletin storage authorization. Share the refill details with the account operator, then retry.':
-    'Le compte de publication doit avoir une autorisation de stockage Bulletin valide. Partage les détails de la recharge avec la personne qui gère le compte, puis réessaie.',
-  'These amounts restore the storage reserved for earlier tracks. Share the details with the publishing account operator, then check what your track needs.':
-    'Ces quantités couvrent le stockage réservé aux titres précédents. Partage les détails avec la personne qui gère le compte de publication, puis vérifie les besoins de ton titre.',
-  'Share these minimum amounts with the publishing account operator to refill Bulletin storage. You can retry with the same draft after the refill.':
-    'Pour recharger le stockage Bulletin, partage ces minimums avec la personne qui gère le compte de publication. Tu pourras ensuite réessayer avec le même brouillon.',
+  'Dotify needs storage authorization for music. Share the request with our team and keep this draft open. Your wallet needs no top-up.':
+    'Dotify doit obtenir l’autorisation de stocker les titres. Transmets la demande à notre équipe et garde ce brouillon ouvert. Rien à verser sur ton portefeuille.',
+  'Dotify needs to reserve space for earlier tracks first. Share the request with our team, then check this draft again. Your wallet needs no top-up.':
+    'Dotify doit d’abord réserver de la place pour les titres déjà publiés. Transmets la demande à notre équipe, puis revérifie ce brouillon. Rien à verser sur ton portefeuille.',
+  'Dotify needs more storage for tracks. Share the request with our team and retry with this draft when space is available. Your wallet needs no top-up.':
+    'Dotify manque de place pour les titres. Transmets la demande à notre équipe et reprends ce brouillon dès que la place est disponible. Rien à verser sur ton portefeuille.',
   'Artist track limit request': 'Demande de places pour d’autres titres',
   'Request for another track': 'Demande de place pour un titre',
   'Artist space and audio fingerprint': 'Espace artiste et empreinte audio',
@@ -522,8 +523,10 @@ export const studioMessages = {
   'Extra storage bytes': 'Octets de stockage supplémentaires',
   'Extra renewal bytes': 'Octets de renouvellement supplémentaires',
   'Bulletin network genesis': 'Bloc d’origine du réseau Bulletin',
-  'Refill details': 'Détails de la recharge',
-  'Copy Bulletin refill request': 'Copier la demande de recharge Bulletin',
+  'Music storage account': 'Compte de stockage des titres',
+  'For Dotify support': 'Pour l’équipe Dotify',
+  'Storage request': 'Demande de stockage',
+  'Copy storage request': 'Copier la demande de stockage',
   'Bulletin storage': 'Stockage Bulletin',
   'How to request authorization': 'Comment demander une autorisation',
   'Preparation is saved': 'Préparation enregistrée',
