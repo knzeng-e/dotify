@@ -14,7 +14,7 @@ export const useCatalogCopy = createCopy({
   'Payment recorded · Access not verified': 'Paiement enregistré · Accès à confirmer',
   'Solo listening': 'Écoute solo',
   'Free for everyone': 'Gratuit pour tout le monde',
-  'Free for verified humans': 'Gratuit après vérification humaine',
+  'Polkadot verification': 'Vérification Polkadot',
   'Artist subscription': 'Abonnement à l’artiste',
   Free: 'Gratuit',
   Included: 'Inclus',
@@ -58,9 +58,10 @@ export const useCatalogCopy = createCopy({
   '"{title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.':
     '« {title} » est indisponible pour le moment. Un achat ne garantit pas que le titre restera en ligne indéfiniment.',
   'The current listening conditions for “{title}” could not be confirmed.': 'Impossible de confirmer les conditions d’écoute de « {title} ».',
-  '"{title}" is free for verified humans. Connect to check your access, including any previous purchase.':
-    '« {title} » est gratuit après vérification humaine. Connecte-toi pour vérifier ton accès et tes éventuels achats.',
-  '"{title}" is free for verified humans while the track remains active.': '« {title} » est gratuit après vérification humaine tant qu’il reste en ligne.',
+  '"{title}" requires Polkadot verification. Connect to check your access, including any previous purchase.':
+    '« {title} » demande une vérification Polkadot. Connecte-toi pour retrouver ton accès et tes éventuels achats.',
+  '"{title}" requires Polkadot verification. You can’t get verified in Dotify yet.':
+    '« {title} » demande une vérification Polkadot. Elle n’est pas encore proposée dans Dotify.',
   'Unlocking "{title}" costs {amount}. See who receives it, then connect the account you want to pay with.':
     'L’accès à « {title} » coûte {amount}. Consulte la répartition, puis connecte le compte de ton choix.',
   'Unlocking "{title}" costs {amount}. Full playback opens after payment and access verification.':
@@ -198,8 +199,8 @@ export const useCatalogCopy = createCopy({
   'Single purchase · see the artist’s offer': 'Achat unique · voir l’offre de l’artiste',
   'Listening price unavailable': 'Tarif d’écoute indisponible',
   'Listening terms unavailable': 'Conditions d’écoute indisponibles',
-  'Free with extended human verification': 'Gratuit après vérification humaine renforcée',
-  'Free with basic human verification': 'Gratuit après vérification humaine simple',
+  'Free with Polkadot Full': 'Gratuit avec le statut Polkadot Full',
+  'Free with Polkadot Lite or Full': 'Gratuit avec le statut Polkadot Lite ou Full',
   'Album / project': 'Album ou projet',
   Genres: 'Genres',
   Languages: 'Langues',
@@ -463,8 +464,8 @@ export function localizedAccessMessage(t: CatalogCopy, gate: AccessGate, amount?
   if (track.accessMode === 'human-free') {
     return t(
       actionType === 'signin'
-        ? '"{title}" is free for verified humans. Connect to check your access, including any previous purchase.'
-        : '"{title}" is free for verified humans while the track remains active.',
+        ? '"{title}" requires Polkadot verification. Connect to check your access, including any previous purchase.'
+        : '"{title}" requires Polkadot verification. You can’t get verified in Dotify yet.',
       { title }
     );
   }

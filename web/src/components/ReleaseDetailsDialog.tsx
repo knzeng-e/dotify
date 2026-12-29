@@ -63,8 +63,8 @@ export function ReleaseDetailsDialog({
             : track.accessMode !== 'human-free'
               ? t('Listening terms unavailable')
               : track.personhoodLevel === 'DIM2'
-                ? t('Free with extended human verification')
-                : t('Free with basic human verification');
+                ? t('Free with Polkadot Full')
+                : t('Free with Polkadot Lite or Full');
 
   useEffect(() => {
     if (!track.metadataRef) {

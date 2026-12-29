@@ -199,7 +199,7 @@ for (const reducedMotion of ['reduce', 'no-preference'] as const) {
     await expect(sheet).toContainText('Behind the music');
     await expect(sheet.getByRole('button', { name: 'Explore this artist' })).toBeVisible();
     await sheet.getByText('Listening & support', { exact: true }).click();
-    await expect(sheet).toContainText('Free with basic human verification');
+    await expect(sheet).toContainText('Free with Polkadot Lite or Full');
     await expect(sheet.locator('.release-story')).toHaveText('A deterministic public track used by the room-join e2e flow.');
     await page.screenshot({ path: testInfo.outputPath('release-discovery.png'), animations: 'disabled' });
     await sheet.getByRole('button', { name: 'Explore this artist' }).click();
