@@ -90,3 +90,23 @@ Next, rehearse a separately authorized synthetic graph with a dedicated
 renewal account. Capture finalized receipts, future expiry movement, cold
 byte validation, authorized playback and denial. Keep publication,
 renewal and recovery evidence distinct.
+
+## Local compatibility checks
+
+At `7d34bf0ffd7128795b7102ffc18ace887bf2e925`, two independent
+`git merge-tree --write-tree` checks produced clean trees. Each was tested
+in isolation with Node 22.13.1. Neither branch was changed or deployed.
+
+- [#568](https://github.com/knzeng-e/dotify/pull/568) at
+  `8fc3582675c7443e0b2cbc9755ea3ca0594ddebd`. API typecheck and build
+  passed. The first local archive omitted the shared Bulletin receipt
+  fixture. After including `research/bulletin-prototype/fixtures` from the
+  same tree, all 32 conservation, catalog and Product inventory tests passed.
+- [#567](https://github.com/knzeng-e/dotify/pull/567) at
+  `ecebc28e23298ff0d2dfbca6c34adfa2f5d156b2`. Chromium passed all 16
+  `continuous-player.spec.ts` cases with synthetic audio. Physical
+  device acceptance remains separate.
+
+On the candidate alone, Web lint and format checks passed. The visible
+[roadmap](../../../index.html) fit 320, 390 and 1,440 CSS pixel widths
+in local Chromium and WebKit with external requests blocked.
