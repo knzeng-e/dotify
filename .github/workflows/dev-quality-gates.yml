@@ -258,6 +258,9 @@ jobs:
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
+      - name: Rehearse artist recovery on an independent reader
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
+
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
 
@@ -330,6 +333,12 @@ jobs:
       - name: Compile contracts
         run: npm run compile
 
+      - name: Exercise signed listening against local runtimes with simulated personhood
+        working-directory: services/api
+        run: |
+          npm ci
+          npm run test:personhood-journey
+
       - name: Run tests
         run: npm test
 
@@ -348,6 +357,12 @@ jobs:
             git diff -- web/src/generated/contracts services/api/src/generated
             exit 1
           fi
+
+      - name: Read an exported runtime inventory through an artist session
+        working-directory: services/api
+        run: |
+          if [ ! -x node_modules/.bin/tsx ]; then npm ci; fi
+          npm run test:artist-inventory
 
   product-devnet-build:
     name: W01 / Product DevNet build
