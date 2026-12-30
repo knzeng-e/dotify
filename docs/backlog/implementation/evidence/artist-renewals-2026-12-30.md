@@ -52,3 +52,9 @@ Web passed 1,561 unit tests, lint, formatting and build. The 36 ordinary Studio 
 The complete API run passed 747 tests with local HTTP sockets enabled. The API build and typecheck passed.
 
 The local combined review at `15788a2c1dd72e9576bc0e183486064cdd124ffd` passed 1,572 Web tests, ten album and subscription browser journeys and the frozen Product build. This covers source compatibility with the local edition experiment on `feat/artist-editions-568`. The storage estimate is advisory. The approved signer, actual Product slot, real storage charge, recurring registration and subsequent renewal still need a paired Host and chain test.
+
+## Reservation, reminder and health rehearsal
+
+The [planning](../../../operations/artist-renewals.md#plan-a-track-in-studio) and [monitor](../../../operations/artist-renewals.md#check-the-last-observation) changes through `fbed358a774bfe7d5e07f179f347d1f2f5b2fd7e` passed API typecheck, build and all 756 tests. The 24 focused artist cases included competition for a shared budget, a second owner, an interruption, a lost registration, a shared digest, a stalled finalized head and a remaining term after extension. A separate local run of the compiled health command against synthetic state returned exit codes 1, 0, 2, 3 and 1 for initialization, a fresh pass, a reminder, a blocker and a failed pass. The output omitted test accounts and paths. No external alert was sent.
+
+Web passed 1,564 unit tests, lint, formatting, build and the frozen Product build. The two opt-in Chromium cases at 375 and 320 px tested the first allowance check and an explicit hold and release with a mocked API. The signed-in artist stayed on the draft. No upload or wallet charge occurred. Bundle size warnings remain. Physical devices, backend mounts, actual Product signer selection, quota replenishment, monitoring cadence and an alert destination need separate checks.
