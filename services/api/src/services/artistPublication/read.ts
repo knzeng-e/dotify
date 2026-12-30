@@ -10,6 +10,7 @@ import { checkBulletinRenewal } from '../bulletinConservationRpc.js';
 import { integer } from '../bulletinMediaState.js';
 import { bulletinBytes, bulletinHex, createBulletinCodecs } from '../bulletinReceipt.js';
 import type { BulletinRpc } from '../bulletinTransport.js';
+import { batchSnapshot } from './batch.js';
 import { anchor, hash, approvedMetadata, type Anchor, type Inclusion } from './protocol.js';
 
 export type Position = {
@@ -25,9 +26,19 @@ export type Position = {
 export type Reading = Grant & Anchor & { blocks: Position[] };
 export type Location = Pick<Inclusion, 'at' | 'height' | 'index'>;
 
+export function archive(request: BulletinRpc, signal: AbortSignal) {
+  return createArchive(request, signal, false);
+}
+
+// Opt in only on a trusted archive with complete state_queryStorageAt
+// support. Unsupported or incomplete batches must never retry as scalar reads.
+export function batchArchive(request: BulletinRpc, signal: AbortSignal) {
+  return createArchive(request, signal, true);
+}
+
 // The signed envelope, runtime calls and account nonce share the same
 // reviewed metadata version and finalized block.
-export function archive(request: BulletinRpc, signal: AbortSignal) {
+function createArchive(request: BulletinRpc, signal: AbortSignal, batched: boolean) {
   const read = async (method: string, params: unknown[], owner = signal) => {
     const deadline = AbortSignal.any([signal, owner, AbortSignal.timeout(15000)]);
     deadline.throwIfAborted();
@@ -38,27 +49,32 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
   async function finalizedHead(owner: AbortSignal) {
     return hash.parse(await read('chain_getFinalizedHead', [], owner));
   }
-  async function runtime(at: string) {
+  async function runtime(at: string, owner = signal) {
     const option = Option(Bytes());
-    const raw = bulletinBytes(await read('state_call', ['Metadata_metadata_at_version', bulletinHex(u32.enc(16)), at]), 1048584);
+    const raw = bulletinBytes(await read('state_call', ['Metadata_metadata_at_version', bulletinHex(u32.enc(16)), at], owner), 1048584);
     const meta = option.dec(raw);
     assert.ok(meta);
     assert.deepEqual(option.enc(meta), raw);
     approvedMetadata(meta);
     return createBulletinCodecs(meta);
   }
-  async function observe(plan: ConservationPlan): Promise<Reading> {
+  async function snapshot(plan: ConservationPlan, rpc: BulletinRpc, owner = signal): Promise<Reading> {
+    if (batched) owner.throwIfAborted();
     const account = plan.identity.account;
-    const view = await checkBulletinRenewal(plan, account, request, signal, { version: 16, verify: approvedMetadata });
+    const batch = batched ? batchSnapshot(plan, rpc) : null;
+    const view = await checkBulletinRenewal(plan, account, batch?.rpc ?? rpc, owner, { version: 16, verify: batch?.verify ?? approvedMetadata });
     const key = bulletinHex(AccountId(42).enc(account));
-    const bytes = bulletinBytes(await read('state_call', ['AccountNonceApi_account_nonce', key, view.blockHash]), 4);
+    const bytes = bulletinBytes(await read('state_call', ['AccountNonceApi_account_nonce', key, view.blockHash], owner), 4);
     const nonce = u32.dec(bytes);
     assert.deepEqual(u32.enc(nonce), bytes);
     const point = anchor.parse({ head: view.head, blockHash: view.blockHash, nonce });
     const blocks: Position[] = view.blocks;
     const absent = blocks.filter(b => b.state === 'missing' || b.state === 'expired');
-    if (absent.length) {
-      const { builder } = await runtime(view.blockHash);
+    if (batch) {
+      for (const b of blocks) assert.ok(b.state !== 'unknown' && b.state !== 'invalid' && b.renewal !== 'unknown', 'Invalid batch observation');
+      for (const item of absent) item.absenceConfirmed = batch.absent(item.cid, view.blockHash);
+    } else if (absent.length) {
+      const { builder } = await runtime(view.blockHash, owner);
       const registrations = builder.buildStorage('DataRenewal', 'Renewals');
       let next = 0;
       await Promise.all(
@@ -66,7 +82,7 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
           while (next < absent.length) {
             const item = absent[next++];
             const digest = bulletinHex(CID.parse(item.cid).multihash.digest);
-            const value = await read('state_getStorage', [registrations.keys.enc(digest), view.blockHash]);
+            const value = await read('state_getStorage', [registrations.keys.enc(digest), view.blockHash], owner);
             item.absenceConfirmed = value === null;
           }
         })
@@ -74,16 +90,38 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
     }
     return { ...view, ...point, blocks };
   }
+  const observe = (plan: ConservationPlan, owner?: AbortSignal) => snapshot(plan, request, owner ? AbortSignal.any([signal, owner]) : signal);
+  async function canonical(at: string, height: number) {
+    const tip = await finalizedHead(signal);
+    const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await read('chain_getHeader', [tip]));
+    assert.ok(BigInt(header.number) >= height, 'Waiting for finality');
+    if (BigInt(header.number) === BigInt(height)) assert.equal(tip, at, 'Different canonical block');
+    assert.equal(hash.parse(await read('chain_getBlockHash', [height])), at, 'Different canonical block');
+  }
+  async function observeAt(plan: ConservationPlan, location: Pick<Location, 'at' | 'height'>) {
+    const { at, height } = z
+      .object({ at: hash, height: integer.min(1) })
+      .strict()
+      .parse(location);
+    await canonical(at, height);
+    // The conservation reader selects one finalized hash, then reads every
+    // header, runtime call and storage key at it. Bind that selection to the
+    // proven inclusion block without changing how a fresh observation works.
+    const view = await snapshot(plan, async (method, params, owner) => {
+      if (method === 'chain_getFinalizedHead') return at;
+      if (method !== 'chain_getBlockHash') assert.equal(params.at(-1), at);
+      return request(method, params, owner);
+    });
+    assert.ok(view.head === height && view.blockHash === at, 'Different historical block');
+    return view;
+  }
   // An index returned by a wallet or copied from a log is only a hint.
   async function included(location: Location): Promise<Inclusion> {
     const { at, height, index } = z
       .object({ at: hash, height: integer.min(1), index: integer.max(4095) })
       .strict()
       .parse(location);
-    const tip = await finalizedHead(signal);
-    const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await read('chain_getHeader', [tip]));
-    assert.ok(BigInt(header.number) >= height, 'Waiting for finality');
-    assert.equal(hash.parse(await read('chain_getBlockHash', [height])), at, 'Different canonical block');
+    await canonical(at, height);
     const block = z
       .object({
         block: z.object({ header: z.object({ parentHash: hash, number: z.string().regex(/^0x[0-9a-f]+$/) }), extrinsics: z.array(z.string()).max(4096) })
@@ -97,5 +135,5 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
     const encoded = bulletinBytes(block.extrinsics[index], 512 * 1024 + 256);
     return { at, height, index, events, encoded };
   }
-  return { observe, finalizedHead, included };
+  return { observe, observeAt, finalizedHead, included };
 }

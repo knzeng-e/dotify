@@ -37,6 +37,7 @@ async function sampleApproval(host, draft, consent) {
   const journal = await host.writer().resume(draft);
   assert.ok(!journal.reconciling && journal.completed === begin && journal.operations === consent.operations);
   assert.ok(journal.storeBytes === consent.storeBytes && journal.renewBytes === consent.renewBytes);
+  assert.deepEqual(journal.term, consent.term);
   assert.ok(!exercised.has(consent.consent), 'Decision already exercised');
   exercised.add(consent.consent);
   const approvedAt = journal.expires - day;
@@ -84,20 +85,21 @@ async function sampleApproval(host, draft, consent) {
   return { port: scoped, run: () => host.writer(scoped).next(draft), revoke: () => stop.abort() };
 }
 
-test('replay one fictional consent per recording and require a new decision after an uncertain send and expiry', async t => {
+async function replay(t, months) {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-studio-consent-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const host = artistHost(dir);
   await host.init();
   const { draft } = await makeDraft(dir, host.who);
   const items = parts(draft);
-  const preview = await host.writer().review(draft, publish);
+  const choice = { kind: 'publish', months };
+  const preview = await host.writer().review(draft, choice);
   assert.equal(preview.stores, items.length);
   assert.equal(preview.prepayments, items.length);
   assert.equal(preview.storeBytes, String(sum(items)));
   assert.equal(preview.renewBytes, String(cap.maxBytes + sum(items)));
   assert.equal(host.state.signed, 0);
-  const accepted = await host.writer().review(draft, publish, preview.consent);
+  const accepted = await host.writer().review(draft, choice, preview.consent);
   const initial = await sampleApproval(host, draft, accepted);
   const point = { head: host.state.head, nonce: host.state.nonce, blockHash: at(host.state.head) };
   const cid = items[0].cid;
@@ -119,10 +121,22 @@ test('replay one fictional consent per recording and require a new decision afte
   host.state.disconnect = false;
   await assert.rejects(initial.run(), /aborted/);
   host.state.clock += day;
+  // The chain kept running while the artist was away. The first cycle
+  // spent the prepayment and later cycles used the artist's allowance.
+  const interval = host.state.retention + 1;
+  const windows = Math.floor(day / (interval * 6000));
+  assert.equal(windows, 14);
+  const prepaid = structuredClone(host.state.grant);
+  for (let i = 0; i < windows; i++) host.cycle();
+  host.state.head += (day / 6000) % interval;
+  assert.equal(host.state.blocks.get(cid).registration.paid, false);
+  assert.equal(host.state.grant.remainingTransactions, prepaid.remainingTransactions - (windows - 1));
+  assert.equal(Number(host.state.grant.remainingRenewBytes), Number(prepaid.remainingRenewBytes) - items[0].bytes * (windows - 1));
   const progress = await host.writer().resume(draft);
   assert.equal(progress.completed, 1);
   assert.equal(progress.reconciling, true);
-  await assert.rejects(host.writer().resume(draft, progress.consent), /Reconcile/);
+  for (const field of ['term', 'consent', 'reasons']) assert.ok(!(field in progress));
+  await assert.rejects(host.writer().resume(draft, preview.consent), /Reconcile/);
   const readOnly = { ...host.port, wallet: () => assert.fail('Unexpected prompt'), broadcast: () => assert.fail('Unexpected send') };
   for (let i = 0; i < 2; ++i) {
     const unavailable = host.writer({ ...readOnly, finalized: async () => null });
@@ -144,10 +158,21 @@ test('replay one fictional consent per recording and require a new decision afte
   for (let i = 2; i < items.length * 2; ++i) assert.equal((await next.run()).completed, i + 1);
   const result = await next.run();
   assert.equal(result.status, 'covered');
-  assert.equal(result.until, termEnd(start + day, 6));
+  assert.equal(result.until, termEnd(start + day, months));
   assert.equal(host.state.signed, items.length * 2);
   assert.equal(new Set(host.state.actions.map(x => x.op + x.cid)).size, host.state.signed);
   await assert.rejects(next.port.wallet(request), /Outside/);
+  return { preview, review, result, retention: host.state.retention, windows, debitBytes: (windows - 1) * items[0].bytes };
+}
+
+test('replay each term and require a new decision after an uncertain send and expiry', async t => {
+  const six = await replay(t, 6);
+  const year = await replay(t, 12);
+  const { preview, result, retention, windows, debitBytes } = six;
+  assert.equal(year.preview.operations, preview.operations);
+  assert.equal(year.preview.storeBytes, preview.storeBytes);
+  assert.ok(year.preview.term.operations > preview.term.operations);
+  assert.equal(year.debitBytes, debitBytes);
   t.diagnostic(
     'Studio sample ' +
       JSON.stringify({
@@ -157,6 +182,14 @@ test('replay one fictional consent per recording and require a new decision afte
         reserveBlocks: cap.maxBlocks,
         reserveBytes: cap.maxBytes,
         operations: preview.operations,
+        retention,
+        windows,
+        debitBytes,
+        firstBytes: debitBytes / (windows - 1),
+        six: preview.term,
+        twelve: year.preview.term,
+        resumedSix: six.review.term,
+        resumedTwelve: year.review.term,
         start: date(start),
         sixMonths: date(termEnd(start, 6)),
         year: date(termEnd(start, 12)),

@@ -1,16 +1,18 @@
 // A caller explicitly requests ONE step. There is deliberately no automatic
 // wallet loop, payer fallback, recovery submission or token transaction.
 import assert from 'node:assert/strict';
-import { termEnd } from '../artistConservation.js';
+import { termEnd, type Term } from '../artistConservation.js';
+import { extensionQuote, checkDecisionTime, type ExtensionDecision } from './termReview.js';
 import { BULLETIN_RPC_READ_MS } from '../bulletinLimits.js';
 import { save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
 import { withDeadline } from '../deadline.js';
-import { accepts, active, allowance, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
+import { accepts, active, allowance, checkPositions, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
 import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
 import { fingerprint, type Prepared } from './recording.js';
 import type { Reading } from './read.js';
+import { fitsReview, projectTerm, reviewedBudget } from './termBudget.js';
 
 export type Port = {
   // Bound to this session. Abort on disconnect or an account change, even
@@ -20,6 +22,7 @@ export type Port = {
   // artist read. The account is never chosen from the draft itself.
   registered(signal: AbortSignal): Promise<Identity>;
   observe(plan: ConservationPlan): Promise<Reading>;
+  observeAt(plan: ConservationPlan, location: Pick<Inclusion, 'at' | 'height'>): Promise<Reading>;
   finalizedHead(signal: AbortSignal): Promise<string>;
   wallet(request: WalletRequest): Promise<Uint8Array | 'declined' | 'unavailable'>;
   broadcast(signed: Uint8Array): Promise<void>;
@@ -68,6 +71,9 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     const view = await port.observe(structuredClone(plan));
     const point = validateReading(view, state, config, plan);
     await current();
+    const observed = clock();
+    assert.ok(Number.isSafeInteger(observed) && observed >= state.lastSeen, 'Invalid observation time');
+    state.lastSeen = observed;
     return { view, point };
   }
   function review(draft: Prepared, choice: Choice, consent?: string) {
@@ -76,7 +82,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       assert.ok(!state.open, 'A recording is waiting for this account');
       const scope = membership(state, draft, selected, config);
       const { view } = await inspect(state, scope.plan);
-      const { program, summary } = quote(view, config, scope, selected, draft);
+      const { program, projection, summary } = quote(view, config, scope, selected, draft, state);
       if (!consent || summary.alreadyEnrolled || summary.reasons.length) return { ...summary, held: false };
       assert.equal(consent, summary.consent, 'Recording or required signatures changed');
       state.lastHead = view.head;
@@ -85,6 +91,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         id: draft.id,
         content: draft.scope.contentHash,
         months: summary.months,
+        budget: projection,
         retention: summary.retention,
         expires: state.lastSeen + day,
         program,
@@ -114,9 +121,20 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       if (job.kind === 'publish') assert.ok(active(entry), 'Incomplete recurring coverage');
       else if (!shared.has(entry.cid) && (job.kind === 'stop' || retiring.has(entry.cid))) assert.ok(unregistered(entry), 'Unconfirmed retirement');
     }
+    // The last inventory can age while the registered owner is checked.
+    // Leave even a fully signed outbox intact for a fresh observation.
+    const tip = await settledHead();
+    session.throwIfAborted();
+    if (tip !== view.blockHash) return { status: 'review-changed' } as const;
     const start = clock();
     assert.ok(start >= state.lastSeen && Number.isSafeInteger(start));
     const until = termEnd(start, job.months);
+    if (job.kind === 'publish') {
+      const actual = projectTerm(view, state.tracks, items, job.months, start);
+      if (start >= job.expires || !fitsReview(job.budget, actual)) return { status: 'review-expired' } as const;
+      const { reasons } = allowance(view, config, items, [], actual);
+      if (reasons.length) return { status: 'blocked', reasons } as const;
+    }
     const record = { id: draft.id, content: draft.scope.contentHash, start, until, months: job.months, sources: draft.sources(), receipts: job.chain };
     if (job.kind === 'publish') state.tracks.push(record);
     else state.tracks = state.tracks.filter(t => t.id !== draft.id);
@@ -132,12 +150,67 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     } as const;
   }
 
+  function registeredPosition(view: Reading) {
+    const item = view.blocks[0];
+    assert.ok(active(item) && item.registration?.own === true && item.registration.recurring === true, 'Unconfirmed artist renewal');
+    // The pinned conservation reader derives expiry from the actual
+    // TransactionByContentHash height and the period at this same hash.
+    const height = item.expiresAt! - view.retention;
+    assert.ok(Number.isSafeInteger(item.expiresAt) && height > 0 && height <= view.head, 'Invalid renewal position');
+    return { height, paid: item.registration.paid };
+  }
+  async function checkPrepayment(state: State, plan: ConservationPlan, proof: Pick<Inclusion, 'at' | 'height'>, nonce: number, observed: Reading) {
+    // The ordinary immediate read can prove both facts at the same block.
+    // Once the tip advances, only the inclusion state proves prepayment.
+    const { at, height } = proof;
+    const same = observed.head === height && observed.blockHash === at;
+    const inclusion = same ? observed : await port.observeAt(structuredClone(plan), { at, height });
+    if (!same) {
+      await current();
+      validateReading(inclusion, state, config, plan);
+      assert.ok(
+        inclusion.head === height && inclusion.blockHash === at && inclusion.nonce > nonce && inclusion.nonce <= observed.nonce,
+        'Wrong inclusion state'
+      );
+    }
+    const initial = registeredPosition(inclusion);
+    // A replacement registration by the same payer can have the same
+    // cadence and content. Do not assign intervening signed work to us.
+    assert.equal(inclusion.nonce, nonce + 1, 'Unexplained artist transaction at inclusion');
+    assert.equal(initial.paid, true, 'No artist prepayment');
+    if (same) return observed;
+
+    // A slow archive response must not conceal a cancellation or a lost
+    // registration. Never advance on a stale or conflicting finalized read.
+    const { view } = await inspect(state, plan);
+    assert.ok(
+      view.head >= observed.head && view.nonce >= observed.nonce && (view.head !== observed.head || view.blockHash === observed.blockHash),
+      'Stale renewal readback'
+    );
+    if (view.head === observed.head)
+      assert.deepEqual([view.nonce, view.retention, view.blocks], [observed.nonce, observed.retention, observed.blocks], 'Conflicting renewal readback');
+    const latest = registeredPosition(view);
+    assert.equal(view.nonce, inclusion.nonce, 'Unexplained artist transaction during recovery');
+    if (latest.paid === true) assert.equal(latest.height, initial.height, 'Changed prepaid position');
+    else {
+      // The pinned runtime renews the obsolete position at period + 1.
+      // A newer head, a longer retention period or ownership alone cannot
+      // establish that the artist's first prepaid cycle ran.
+      const advance = latest.height - initial.height;
+      assert.ok(
+        latest.paid === false && view.retention === inclusion.retention && advance > 0 && advance % (inclusion.retention + 1) === 0,
+        'Unconfirmed prepaid renewal'
+      );
+    }
+    return view;
+  }
+
   async function next(draft: Prepared) {
     return exclusive(config, clock, async (state, persist) => {
       const job = sameDraft(state, draft);
       await current();
       const items = parts(draft);
-      const { shared } = membership(state, draft, selection(job), config);
+      const { shared, plan: all } = membership(state, draft, selection(job), config);
       if (job.cursor === job.program.length) return finish(state, job, draft, persist);
       const { op, index } = job.program[job.cursor];
       const b = items[index];
@@ -146,16 +219,28 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       const step = { op, cid: b.cid };
       const plan = inventory(config, [{ kind: 'diagnostic', id: 'current', blocks: [b], root: b.cid }]);
       const inspectNext = async () => {
-        const { point, view } = await inspect(state, plan);
-        if (job.kind === 'publish' && job.retention !== view.retention) return { point, reasons: ['retention-changed'] };
-        const cost = allowance(view, config, items, job.program.slice(job.cursor));
-        const reasons = cost.reasons.length ? cost.reasons : accepts(op, view.blocks[0], view, config) ? [] : ['position-changed'];
-        return { point, reasons };
+        const remaining = job.program.slice(job.cursor);
+        const { point, view } = await inspect(state, job.kind === 'publish' ? all : plan);
+        if (job.kind !== 'publish') return { point, reasons: accepts(op, view.blocks[0], view, config) ? [] : ['position-changed'] };
+        if (job.retention !== view.retention) return { point, reasons: ['retention-changed'] };
+        const issue = checkPositions(view, config, items, remaining);
+        if (issue) return { point, reasons: [issue] };
+        const priceAt = (time: number) => projectTerm(view, state.tracks, items, job.months, time, remaining);
+        const fresh = priceAt(state.lastSeen);
+        if (!fitsReview(job.budget, fresh)) return { point, reasons: ['term-review-required'] };
+        return {
+          point,
+          reasons: allowance(view, config, items, remaining, fresh).reasons,
+          // A slow journal flush or head read can cross a calendar boundary
+          // even if the chain didn't advance. Never exceed this last quote.
+          stillPriced: (now: number) => fitsReview(fresh, priceAt(now))
+        };
       };
       if (!job.pending) {
         if (clock() >= job.expires) return { status: 'review-expired' } as const;
         const before = await inspectNext();
         if (before.reasons.length) return { status: 'blocked', reasons: before.reasons } as const;
+        if (state.lastSeen >= job.expires) return { status: 'review-expired' } as const;
         const point = before.point;
         const request = wire.request(who.account, point, step, block);
         // Keep a separate copy for envelope validation even if a Host mutates
@@ -186,7 +271,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
           session.throwIfAborted();
           const now = clock();
           if (!Number.isSafeInteger(now) || now < state.lastSeen || now >= job.expires) refusal = 'review-expired';
-          else if (settled !== again.point.blockHash) refusal = 'review-changed';
+          else if (settled !== again.point.blockHash || (again.stillPriced && !again.stillPriced(now))) refusal = 'review-changed';
         } catch (error) {
           job.pending = null;
           await persist();
@@ -210,21 +295,21 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       if (!proof) return { status: 'reconcile' } as const;
       const original = wire.request(who.account, point, step, block);
       wire.inclusion(original, tx, proof);
-      const { view } = await inspect(state, plan);
+      const { at, height, index: receiptIndex } = proof;
+      const { view: observed } = await inspect(state, plan);
       assert.ok(
-        view.head >= proof.height && view.nonce > point.nonce && (view.head !== proof.height || view.blockHash === proof.at),
+        observed.head >= height && observed.nonce > point.nonce && (observed.head !== height || observed.blockHash === at),
         'Waiting for canonical readback'
       );
+      const view = op === 'enable' ? await checkPrepayment(state, plan, { at, height }, point.nonce, observed) : observed;
       const position = view.blocks[0];
       if (op === 'disable') assert.ok(unregistered(position), 'Unconfirmed retirement');
-      else {
+      if (op === 'store') {
         assert.equal(position.state, 'retained');
-        if (op === 'store') {
-          assert.ok(!position.registration, 'Another payer intervened');
-          assert.ok(Buffer.from(block.bytes).equals(await port.read(b.cid)), 'Stored bytes differ');
-        } else assert.ok(active(position) && position.registration?.paid, 'No artist prepayment');
+        assert.ok(!position.registration, 'Another payer intervened');
+        assert.ok(Buffer.from(block.bytes).equals(await port.read(b.cid)), 'Stored bytes differ');
       }
-      const receipt = { previous: job.chain, action: step, point, tx, at: proof.at, height: proof.height, index: proof.index };
+      const receipt = { previous: job.chain, action: step, point, tx, at, height, index: receiptIndex };
       await save(directory, tx + '.json', receipt);
       job.chain = fingerprint(receipt);
       job.pending = null;
@@ -240,27 +325,46 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       const job = sameDraft(state, draft);
       const scope = membership(state, draft, selection(job), config, job.kind !== 'publish');
       const { view } = await inspect(state, scope.plan);
+      // An unknown receipt may already have consumed its allowance.
+      // Show progress only until we can price the exact remaining work.
+      if (job.pending) {
+        assert.ok(!consent, 'Reconcile the remaining plan');
+        return { reconciling: true, kind: job.kind, completed: job.cursor, expires: job.expires } as const;
+      }
       const positions = new Map(view.blocks.map(b => [b.cid, b]));
       const items = parts(draft);
       // Re-review a partly cancelled track if the chain dropped another
       // registration in the meantime. Never remove an unresolved send.
-      const remaining = job.program
-        .slice(job.cursor)
-        .filter(({ op, index }) => op !== 'disable' || job.pending || !unregistered(positions.get(items[index].cid)!));
-      const cost = allowance(view, config, items, remaining);
-      const approval = ['dotify.recording-resume.v2', config.binding, draft.id, job.chain, remaining, job.expires, view.retention];
+      const remaining = job.program.slice(job.cursor).filter(({ op, index }) => op !== 'disable' || !unregistered(positions.get(items[index].cid)!));
+      const budget = job.kind === 'publish' ? projectTerm(view, state.tracks, items, job.months, state.lastSeen, remaining) : undefined;
+      const cost = allowance(view, config, items, remaining, budget);
+      if (budget) {
+        const issue = checkPositions(view, config, items, remaining);
+        if (issue) cost.reasons.push(issue);
+      }
+      const approval = [
+        'dotify.recording-resume.v4',
+        config.binding,
+        draft.id,
+        job.chain,
+        remaining,
+        job.expires,
+        view.retention,
+        reviewedBudget(budget, state.tracks, job.months, state.lastSeen, remaining.length)
+      ];
       const intent = fingerprint(approval);
       if (consent) {
-        assert.ok(!job.pending && consent === intent && !cost.reasons.length, 'Reconcile or review the remaining plan');
+        assert.ok(consent === intent && !cost.reasons.length, 'Reconcile or review the remaining plan');
         job.expires = state.lastSeen + day;
         job.retention = view.retention;
+        job.budget = budget;
         job.program = [...job.program.slice(0, job.cursor), ...remaining];
         await save(directory, intent + '.json', approval);
         job.chain = intent;
         state.lastHead = view.head;
         await persist();
       }
-      return { ...cost, kind: job.kind, consent: intent, completed: job.cursor, expires: job.expires, retention: view.retention, reconciling: !!job.pending };
+      return { ...cost, kind: job.kind, consent: intent, completed: job.cursor, expires: job.expires, retention: view.retention, reconciling: false as const };
     });
   }
   // Partial publication may already own prepaid registrations. Withdraw
@@ -306,6 +410,38 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       await persist();
     });
   }
+  // Change only the planning date of a healthy retained recording. There
+  // is no need to reopen a master or authorize a new wallet operation.
+  async function extend(content: string, months: Term, decision?: ExtensionDecision) {
+    const accepted = decision && structuredClone(decision);
+    return exclusive(config, clock, async (state, persist) => {
+      assert.ok(!state.open, 'Finish or withdraw the held recording before extending');
+      const track = state.tracks.find(t => t.content === content);
+      assert.ok(track, 'Track is not enrolled');
+      const plan = inventory(
+        config,
+        state.tracks.flatMap(t => t.sources)
+      );
+      const { view } = await inspect(state, plan);
+      const observedAt = accepted?.observedAt ?? state.lastSeen;
+      const { summary, record } = extensionQuote(config, state, view, track, months, observedAt);
+      if (!accepted || summary.reasons.length) return { ...summary, updated: false };
+      assert.equal(accepted.consent, summary.consent, 'Recording or extension changed');
+      await save(directory, summary.consent + '.json', record);
+      assert.equal(await settledHead(), view.blockHash, 'Recheck the latest quota');
+      session.throwIfAborted();
+      const now = clock();
+      checkDecisionTime(observedAt, track.until, now);
+      assert.ok(now >= state.lastSeen, 'Invalid observation time');
+      track.months = months;
+      track.until = summary.until;
+      track.lastReview = summary.consent;
+      state.lastHead = view.head;
+      state.lastSeen = now;
+      await persist();
+      return { ...summary, updated: true };
+    });
+  }
   async function portfolio() {
     return exclusive(config, clock, async state => {
       await current();
@@ -326,5 +462,5 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       };
     });
   }
-  return { review, next, resume, withdraw, release, portfolio };
+  return { review, next, resume, withdraw, release, portfolio, extend };
 }

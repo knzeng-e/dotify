@@ -7,6 +7,7 @@ import { inventory, type Configuration, type Outbox, type State } from './ledger
 import { anchor, type Action } from './protocol.js';
 import { fingerprint, type Prepared } from './recording.js';
 import type { Position, Reading } from './read.js';
+import { projectTerm, reviewedBudget, remainingTerm, type Projection } from './termBudget.js';
 
 export type Choice = { kind: 'publish'; months: Term } | { kind: 'stop' };
 export const parts = (draft: Prepared) => Array.from(new Map(draft.sources().flatMap(s => s.blocks.map(b => [b.cid, b] as const))).values());
@@ -62,7 +63,7 @@ export function validateReading(read: Reading, state: State, config: Configurati
   }
   return point;
 }
-export function allowance(read: Reading, config: Configuration, items: ReturnType<typeof parts>, program: Outbox['program']) {
+export function allowance(read: Reading, config: Configuration, items: ReturnType<typeof parts>, program: Outbox['program'], budget?: Projection) {
   const { cap, who } = config;
   const charge = (op: Action['op']) => program.filter(a => a.op === op).map(a => items[a.index].bytes);
   const stores = charge('store'),
@@ -70,14 +71,15 @@ export function allowance(read: Reading, config: Configuration, items: ReturnTyp
   const cost = capacity(read, { genesis: who.genesis, payer: who.account, maxBlocks: cap.maxBlocks, maxBytes: cap.maxBytes }, enables, stores);
   if (read.authorization && read.authorization.expiresAt - read.head < cap.minimumLifetimeBlocks) cost.reasons.push('grant-ending');
   if (read.retention <= cap.minimumLifetimeBlocks) cost.reasons.push('retention-too-short');
-  if (!stores.length && !enables.length) {
+  if (!budget && !stores.length && !enables.length) {
     // Removing a spent registration must not require buying the reserve for
     // another cycle. No automatic stop is inferred from a review date.
-    return { reasons: [] as string[], operations: 0, renewBytes: '0', storeBytes: '0', stores: 0, prepayments: 0, stops: charge('disable').length };
+    return { term: null, reasons: [] as string[], operations: 0, renewBytes: '0', storeBytes: '0', stores: 0, prepayments: 0, stops: charge('disable').length };
   }
-  return { ...cost, stores: stores.length, prepayments: enables.length, stops: charge('disable').length };
+  const term = budget ? remainingTerm(read, cost, budget) : null;
+  return { ...cost, term, stores: stores.length, prepayments: enables.length, stops: charge('disable').length };
 }
-export function quote(view: Reading, config: Configuration, scope: Assembler, choice: Choice, draft: Prepared) {
+export function quote(view: Reading, config: Configuration, scope: Assembler, choice: Choice, draft: Prepared, state: State) {
   const blocks = new Map(view.blocks.map(b => [b.cid, b]));
   const program: Outbox['program'] = [];
   const items = parts(draft);
@@ -101,15 +103,27 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
     } else if (item.state === 'expired') issues.add('recover-expired-block');
     else if (item.registration) issues.add('other-registration');
     else if (item.renewal !== 'eligible') issues.add('not-eligible');
-    else if (item.expiresAt! - view.head < config.cap.minimumLifetimeBlocks) issues.add('retention-ending');
+    else if (!accepts('enable', item, view, config, program.length)) issues.add('retention-ending');
     program.push({ op: 'enable', index });
   }
-  const budget = allowance(view, config, items, program);
+  const projection = choice.kind === 'publish' ? projectTerm(view, state.tracks, items, choice.months, state.lastSeen, program) : undefined;
+  const budget = allowance(view, config, items, program, projection);
   const months = choice.kind === 'publish' ? choice.months : scope.existing!.months;
   const count = items.filter(b => scope.shared.has(b.cid)).length;
-  const consent = fingerprint(['dotify.recording-approval.v1', config.binding, draft.id, choice.kind, months, program, count, view.retention]);
+  const consent = fingerprint([
+    'dotify.recording-approval.v3',
+    config.binding,
+    draft.id,
+    choice.kind,
+    months,
+    program,
+    count,
+    view.retention,
+    reviewedBudget(projection, state.tracks, months, state.lastSeen, program.length)
+  ]);
   return {
     program,
+    projection,
     summary: {
       ...budget,
       months,
@@ -122,8 +136,27 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
   };
 }
 
-export function accepts(op: Action['op'], p: Position, view: Reading, config: Configuration) {
+export function accepts(op: Action['op'], p: Position, view: Reading, config: Configuration, offset = 0) {
   if (op === 'store') return p.state === 'missing' && unregistered(p);
   if (op === 'disable') return active(p) && p.registration?.paid === false;
-  return p.state === 'retained' && p.renewal === 'eligible' && !p.registration && p.expiresAt! - view.head >= config.cap.minimumLifetimeBlocks;
+  // Every earlier call needs at least one finalized block. Preserve the
+  // full minimum lifetime at the earliest head where this enable can start.
+  return p.state === 'retained' && p.renewal === 'eligible' && !p.registration && p.expiresAt! - view.head >= config.cap.minimumLifetimeBlocks + offset;
+}
+
+// For each unconfirmed pair, only the store can be valid before the
+// prepayment. Earlier positions, including shared covers, must stay active.
+export function checkPositions(view: Reading, config: Configuration, items: ReturnType<typeof parts>, remaining: Outbox['program']) {
+  const upcoming = new Map<string, number>();
+  for (const [offset, { index }] of remaining.entries()) {
+    const cid = items[index].cid;
+    if (!upcoming.has(cid)) upcoming.set(cid, offset);
+  }
+  for (const b of view.blocks) {
+    const offset = upcoming.get(b.cid);
+    if (offset === undefined) {
+      if (!active(b)) return 'registration-changed';
+    } else if (!accepts(remaining[offset].op, b, view, config, offset)) return 'position-changed';
+  }
+  return null;
 }

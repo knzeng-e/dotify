@@ -8,7 +8,7 @@ import { archive } from '../../src/services/artistPublication/read.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
-import { artistHost, at, cap, codecs, makeDraft, metadata, start, sum, wire } from './recordingFixture.mjs';
+import { artistHost, at, cap, codecs, grantLimit, makeDraft, metadata, start, sum, wire } from './recordingFixture.mjs';
 import { configuration, inventory } from '../../src/services/artistPublication/ledger.ts';
 import { parts } from '../../src/services/artistPublication/admission.ts';
 import { prepareRecording } from '../../src/services/artistPublication/recording.ts';
@@ -93,7 +93,8 @@ test('two unlisted native artists, refill and exactly one submission after a los
   await assert.rejects(a.writer().release(d), /Reconcile/);
   const pending = await a.writer().resume(d);
   assert.equal(pending.reconciling, true);
-  await assert.rejects(a.writer().resume(d, pending.consent), /Reconcile/);
+  assert.ok(!('consent' in pending));
+  await assert.rejects(a.writer().resume(d, resume.consent), /Reconcile/);
   assert.equal((await a.writer({ ...a.port, finalized: async () => null }).next(d)).status, 'reconcile');
   assert.equal(a.state.signed, 2);
   const tx = [...a.state.receipts.keys()].at(-1);
@@ -108,9 +109,9 @@ test('two unlisted native artists, refill and exactly one submission after a los
   assert.equal(a.state.actions.length, items.length * 2);
   assert.equal(a.state.signed, a.state.actions.length);
   assert.equal(new Set(a.state.actions.map(x => x.op + x.cid)).size, a.state.actions.length);
-  assert.equal(a.state.grant.remainingRenewBytes, String(500000000 - sum(items)));
-  assert.equal(a.state.grant.remainingStoreBytes, String(500000000 - sum(items)));
-  assert.equal(a.state.grant.remainingTransactions, 5000 - 2 * items.length);
+  assert.equal(a.state.grant.remainingRenewBytes, String(grantLimit.bytes - sum(items)));
+  assert.equal(a.state.grant.remainingStoreBytes, String(grantLimit.bytes - sum(items)));
+  assert.equal(a.state.grant.remainingTransactions, grantLimit.operations - 2 * items.length);
   const log = join(configuration(dir, a.who, cap).directory, 'recordings.json');
   assert.equal((await stat(log)).mode & 0o777, 0o600);
   const journal = await readFile(log, 'utf8');
@@ -515,10 +516,10 @@ test('the archive adapter pins finalized identity, counters, positions, receipt 
   const grant = builder.buildRuntimeCall('BulletinTransactionStorageApi', 'account_authorization');
   const reading = grant.value.enc({
     expires_at: state.grant.expiresAt,
-    bytes_allowance: 500000000n,
+    bytes_allowance: BigInt(grantLimit.bytes),
     bytes_used: BigInt(target.bytes),
     bytes_permanent_used: BigInt(target.bytes),
-    transactions_allowance: 5000,
+    transactions_allowance: grantLimit.operations,
     transactions_used: 2
   });
   const number = '0x' + state.head.toString(16);

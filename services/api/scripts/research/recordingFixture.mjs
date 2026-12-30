@@ -36,6 +36,9 @@ export const cap = {
   serviceAccounts: [AccountId(42).dec(new Uint8Array(32).fill(91))]
 };
 export const start = Date.UTC(2026, 7, 31);
+// Stress fixture only. Much shorter retention and a much larger, longer
+// authorization than the public account used for the disposable Host trial.
+export const grantLimit = Object.freeze({ expiresAt: 10_000_000, operations: 1_000_000, bytes: 40_000_000_000 });
 export const at = n => (n === 0 ? genesis : '0x' + n.toString(16).padStart(64, '0'));
 export const sum = list => list.reduce((n, x) => n + x.bytes, 0);
 const signal = new AbortController().signal;
@@ -146,7 +149,12 @@ export function artistHost(dir, runtime = '11') {
     refuse: null,
     tip: 0n,
     disconnect: false,
-    grant: { expiresAt: 5000000, remainingTransactions: 5000, remainingStoreBytes: '500000000', remainingRenewBytes: '500000000' },
+    grant: {
+      expiresAt: grantLimit.expiresAt,
+      remainingTransactions: grantLimit.operations,
+      remainingStoreBytes: String(grantLimit.bytes),
+      remainingRenewBytes: String(grantLimit.bytes)
+    },
     retention: 1024,
     chain: 1000000000n,
     blocks: new Map(),
@@ -155,6 +163,8 @@ export function artistHost(dir, runtime = '11') {
     actions: [],
     corrupt: false
   };
+  // Keep the paid post-state of each enable separate from the moving tip.
+  const prepayments = new Map();
   let last;
   const clock = () => state.clock;
   function consume(field, bytes) {
@@ -167,6 +177,15 @@ export function artistHost(dir, runtime = '11') {
     session: new AbortController().signal,
     registered: async () => state.registered,
     finalizedHead: async () => at(state.head),
+    observeAt: async (plan, { at, height }) => {
+      const saved = prepayments.get(at);
+      assert.ok(saved && saved.head === height && plan.identity.account === account);
+      assert.deepEqual(
+        plan.sources.flatMap(s => s.blocks),
+        [{ cid: saved.blocks[0].cid, bytes: saved.blocks[0].bytes }]
+      );
+      return structuredClone(saved);
+    },
     observe: async plan => {
       const all = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b])));
       assert.equal(plan.identity.account, account);
@@ -235,18 +254,24 @@ export function artistHost(dir, runtime = '11') {
       state.nonce++;
       state.actions.push({ cid, op });
       state.receipts.set(tx, { at: at(state.head), height: state.head, index: 0, events: emit(op, cid, account), encoded: body });
+      if (op === 'enable') {
+        const view = await port.observe({ identity: { account }, sources: [{ blocks: [{ cid, bytes: record.data.length }] }] });
+        prepayments.set(view.blockHash, view);
+      }
       if (state.disconnect) throw new Error('Lost acknowledgement');
     },
     finalized: async tx => state.receipts.get(tx) ?? null,
     read: async cid => (state.corrupt ? new Uint8Array(6) : state.blocks.get(cid).data)
   };
   function cycle() {
-    state.head += state.retention;
+    // The pinned runtime sweeps the obsolete block at period + 1.
+    const interval = state.retention + 1;
+    state.head += interval;
     for (const entry of state.blocks.values())
       if (entry.registration) {
         if (entry.registration.paid) entry.registration.paid = false;
         else consume('remainingRenewBytes', entry.data.length);
-        entry.expiresAt += state.retention;
+        entry.expiresAt += interval;
       }
   }
   return {
