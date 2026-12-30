@@ -619,6 +619,13 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(page.getByRole('button', { name: 'Suivre la publication · Titre publié' })).toBeVisible();
     await expect(page.locator('[data-task="releases"]')).toContainText('Music');
     await capture('fr-released');
+    await page.getByRole('button', { name: 'Suivre la publication · Titre publié' }).click();
+    const success = page.getByRole('dialog', { name: 'Titre publié' });
+    await expect(success.getByText('Temps de publication')).toBeVisible();
+    await success.getByText('Détails techniques').click();
+    await expect(success.getByText('Apparition au catalogue')).toBeVisible();
+    await expect(success.getByRole('button', { name: 'Copier les durées sans données personnelles' })).toBeVisible();
+    await capture('fr-publication-timings');
     expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   });
 }
@@ -1074,6 +1081,13 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
 });
 
 test('artist publish remains recoverable while catalog read-back is delayed', async ({ page }) => {
+  const copied: string[] = [];
+  await page.exposeFunction('saveTestCopy', (value: string) => copied.push(value));
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (window as unknown as { saveTestCopy: (value: string) => Promise<number> }).saveTestCopy }
+    })
+  );
   await createArtistProfile(page, 'catalog-delay');
   await completeReleaseDraft(page);
   await page.getByTestId('publish-release-button').click();
@@ -1090,6 +1104,17 @@ test('artist publish remains recoverable while catalog read-back is delayed', as
   expect(state?.registerTrackTransactions).toBe(1);
 
   await expect(dialog).toContainText('Track published', { timeout: 15000 });
+  await expect(dialog.getByText('Time to publish')).toBeVisible();
+  await expect(dialog.getByText('Catalog wait')).not.toBeVisible();
+  await dialog.getByText('Technical details').click();
+  expect(copied).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Copy timings without personal details' }).click();
+  await expect.poll(() => copied.length).toBe(1);
+  const timing = JSON.parse(copied[0]);
+  expect(timing).toMatchObject({ schema: 'dotify-publication-v1', layout: 'unixfs-files-v1', source: 'fixture' });
+  expect(timing.ms.catalog).toBeGreaterThanOrEqual(1000);
+  expect(timing.checks).toBeGreaterThan(0);
+  expect(copied[0]).not.toMatch(/0x|ipfs|E2E Published Signal|Qm/);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('[data-task="releases"]')).toBeVisible();

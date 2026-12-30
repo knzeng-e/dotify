@@ -225,6 +225,19 @@
   border-top: 1px solid var(--line);
 }
 
+/* Numeric values stay alongside their label even on a narrow phone. */
+.transaction-facts > div[data-fact='measurement'] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding-block: 0.42rem;
+}
+
+.transaction-facts > div[data-fact='measurement'] dd {
+  font-variant-numeric: tabular-nums;
+  justify-content: flex-end;
+}
+
 .transaction-facts dt,
 .transaction-facts dd {
   min-width: 0;

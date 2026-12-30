@@ -2,6 +2,11 @@
 
 [Issue #524](https://github.com/knzeng-e/dotify/issues/524)
 
+The [December feasibility decision](../research/compact-and-capacity-2026-12-30.md)
+retains Bulletin. The encrypted comparison exercises two local stores,
+outages, integrity and cold playback. Independent provider agreements,
+live costs and physical Host acceptance remain unverified.
+
 ## Decision to make
 
 Determine whether Parity Capacity could improve encrypted release delivery enough to justify a second storage backend. Read the upstream prototype status and supported environment before any live trial.

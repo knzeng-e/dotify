@@ -13,6 +13,7 @@ type Layout = 'standard' | 'compact';
 type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlayback>[0]['onMetric']>>[0];
 type Fixture = {
   mode: 'web' | 'host';
+  storageComparison?: boolean;
   keyHex: string;
   scope: StreamingScope;
   blocks: Record<string, string>; // Playback-reachable ciphertext only, no archive.
@@ -27,6 +28,11 @@ const errors: string[] = [];
 bulletinHostMediaDeps.insideHost = () => fixture.mode === 'host';
 bulletinHostMediaDeps.queryBytes = async cid => {
   nativeCalls.push(cid);
+  if (fixture.storageComparison) {
+    const response = await fetch('http://127.0.0.1:5294/test-host/' + encodeURIComponent(cid), { cache: 'no-store' });
+    if (!response.ok) throw Error('Local test provider unavailable');
+    return { ok: true, value: new Uint8Array(await response.arrayBuffer()) };
+  }
   if (!fixture.blocks[cid]) throw new Error('Synthetic playback dependency missing');
   return { ok: true, value: decode(fixture.blocks[cid]) };
 };

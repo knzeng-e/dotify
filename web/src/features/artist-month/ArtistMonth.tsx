@@ -1,17 +1,26 @@
 import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
 import { useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Check, ChevronRight, Plus, ShieldCheck } from 'lucide-react';
+import { AlbumOffer } from './AlbumOffer';
+import { hasProof } from './editions';
 import { ReviewDialog, type Review } from './ReviewDialog';
 import type { CatalogTrack } from '../../shared/types';
-import { access, activate, cash, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
+import { access, activate, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
-import { date, toggle, useOperation } from './controls';
+import { cash, date, toggle, useOperation } from './controls';
 import './month.css';
 
-export function ArtistMonth({ artist }: { artist: string }) {
+export function ArtistMonth({ artist, play }: { artist: string; play: (id: string) => void }) {
   const state = usePilot();
   const offer = state?.offers.find(o => o.artist === artist);
-  return state && offer ? <ArtistOffer key={artist} state={state} offer={offer} /> : null;
+  return state && offer ? (
+    <>
+      <ArtistOffer key={artist + state.book.payer} state={state} offer={offer} />
+      {offer.albums?.map(a => (
+        <AlbumOffer key={a.id + state.book.payer} state={state} offer={offer} album={a} play={id => play(offer.runtime + ':' + id)} />
+      ))}
+    </>
+  ) : null;
 }
 
 export function TrackOffer({ track }: { track: CatalogTrack }) {
@@ -168,7 +177,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
             <div className='track-column'>
               <h4>{copy('By the track')}</h4>
               {entries.map(r => {
-                const purchased = hasPurchase(book, offer, r);
+                const purchased = hasPurchase(book, offer, r) && access(book, offer, r.id, now);
                 const allowed = access(book, offer, r.id, now);
                 const proof = r.mode === 'human-free';
                 return (
@@ -180,7 +189,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                           ? copy('Purchased · yours while the track is available')
                           : proof
                             ? allowed
-                              ? book.level >= r.level
+                              ? hasProof(book, r.level)
                                 ? copy('Verified')
                                 : copy('Included this month')
                               : copy('Free with verification')
