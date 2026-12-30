@@ -43,6 +43,15 @@ export function createBulletinCodecs(bytes: Uint8Array) {
   const events = builder.buildStorage('System', 'Events');
   return {
     builder,
+    constant(pallet: string, name: string): unknown {
+      const item = metadata.pallets.find(p => p.name === pallet)?.constants.find(c => c.name === name);
+      assert.ok(item, 'Missing Bulletin runtime constant');
+      const codec = builder.buildConstant(pallet, name);
+      const bytes = bulletinBytes(item.value, 1024);
+      const value = codec.dec(bytes);
+      assert.deepEqual(codec.enc(value), bytes, 'Malformed Bulletin runtime constant');
+      return value;
+    },
     /** Each SCALE codec must consume exactly its canonical encoding. */
     decodeEvents(encoded: Uint8Array) {
       encoded = Uint8Array.from(encoded);

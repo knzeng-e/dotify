@@ -209,8 +209,11 @@ A registered track stores:
 
 `Human free`:
 
-- requires `personhoodLevelOf(listener) >= requiredPersonhood`;
-- is intended for integration with Polkadot Proof of Personhood / Individuality.
+- for listeners without an independent grant, requires a supported chain
+  status at or above the artist’s minimum for the exact account and context;
+- uses [Lite or Full, or Full alone](docs/reference/personhood-status-policy.md).
+  Lite attests an account. Only Full represents the stronger personhood check.
+  Existing enum names remain part of the stored data.
 
 `Classic`:
 
@@ -326,8 +329,8 @@ Dotify protects distribution access. It does not promise absolute DRM or prevent
 recording after authorized playback.
 
 The access-v2 model deliberately retired the production preview path. An artist
-may define a Free, paid/Classic, or human-free door; unauthorized protected
-playback is an honest gate. A future artist-chosen excerpt would be a distinct
+chooses free or paid Classic listening explicitly in the Studio candidate.
+Existing verification policies retain their access checks. A future artist-chosen excerpt would be a distinct
 asset and policy, not a key leak or client-generated slice.
 
 ### 7.4 IPFS Gateway Reads
@@ -381,7 +384,7 @@ Warning behavior:
 
 - No connected wallet: prompts the listener to sign in before access can be
   checked.
-- Human free restriction: explains required DIM level and personhood action.
+- Verification restrictions explain the Polkadot status and any supported action.
 - Classic restriction: explains required payment and shows a payment action.
 
 ### 8.3 Classic Unlock
@@ -634,7 +637,8 @@ npm test
 - Passkey-only accounts are retired from public routes; legacy browser-local
   passkey lookup data can be forgotten but is not treated as a recoverable
   wallet.
-- Proof of Personhood is not connected to live Individuality data.
+- The [live reader control](docs/backlog/implementation/evidence/W17.md)
+  covers None. Positive proofs, Host consent and identity binding remain open.
 - Frontend e2e coverage exists for Classic unlock, artist publish, and room
   join/host-access behavior.
 - Production catalog browsing now uses the backend read model when

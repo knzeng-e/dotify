@@ -6,6 +6,30 @@
 
 Any artist who controls a registered Dotify space can publish without asking an operator to add an address or release to a list. A usable storage grant and a per-draft reservation determine when preparation can start.
 
+## Storage account choice
+
+The [local per-recording reservation](../operations/artist-renewals.md#plan-a-track-in-studio) protects a rolling reserve during planning. Delivery still requires an eligible payer, a fresh observation and the existing publication admission check.
+
+The [artist-funded pilot](../operations/artist-renewals.md) targets artist
+approval of both initial storage and recurring renewal. Dotify deploys the
+application, coordinates publication and checks the resulting registrations.
+The monitor only reads chain data. Studio can show the first and subsequent publication estimates and request a Product allocation
+after an explicit choice on supported accounts. Verify which account received it. Before offering a term, prove
+the actual signer and payer on target, reserve both capacities for the same
+draft and let the artist recover without a second publication. A sponsor
+requires an independent policy and its own grant. Never change payer silently.
+Keep #523 open until this works for two artists.
+
+The service writer is still responsible for current uploads. The Studio
+candidate explains whether Dotify needs a grant or capacity, and preserves
+the draft. A Host allocation cannot replenish that writer. Follow the
+[bounded Product experiment](../research/bulletin-roles-2026-12-29.md#smallest-useful-host-experiment)
+with #85 before offering a personal allowance. Keep the original account,
+graph, reservation and receipts together on retry. Do not silently switch
+writers or borrow the deployment pool.
+
+The [disposable-block candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) isolates the artist signer in Studio Overview. Verify consent, a shared block, a real offline cycle and retirement on both accounts. Retain the current music writer for actual titles until the full encrypted path passes.
+
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.

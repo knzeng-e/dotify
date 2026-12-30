@@ -80,10 +80,26 @@ secret, CORS, mount or scaling setting changes in this source scope.
 Before presenting HumanFree as available, verify the target runtime exposes the
 expected precompile and exact declared response ABI, then retain commit-bound
 readback for known None, unavailable and unsupported/malformed evidence where
-the target test environment permits it. Confirm supported DIM1/DIM2 proof and
+the target test environment permits it. Confirm Lite and Full status and
 address/context binding through the intended chain/Host. Local mock success
 must not substitute for real-proof or physical-device acceptance. Record
 unavailable capabilities as remaining gates; never enable a manual fallback.
+
+For the [W17 control](../backlog/implementation/evidence/W17.md), run
+`npm run smoke:personhood-reader` in `web` with the pinned Node version.
+This only queries the zero address on the configured Products Devnet profile
+and compares both reader layers at a canonical finalized hash. Keep the
+[Studio verification offer](../research/proof-of-personhood-integration.md)
+unavailable outside local development until the positive journey passes.
+No new environment variables, secrets, permissions or contract changes.
+
+## Bulletin renewal account review
+
+The [optional operator check](bulletin-conservation.md#test-a-separate-renewal-account)
+accepts a public payer address on the command line. It runs outside the
+application, installs no job, changes no deployment settings and writes
+nothing to Bulletin. Keep the app and music budgets separate. Do not change
+the configured publisher or reduce the admission reserve based on this check.
 
 ## Paid release access (A05)
 
@@ -459,6 +475,49 @@ the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
 
+### Artist renewal worker
+
+The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
+invocation. Configure the private monitor policy, its lock and durable
+state directory, publisher profile and read-only inventory, catalog export,
+approved Bulletin endpoint and separate projection directory. The monitor
+checks each native Product account and signs nothing. Confirm current
+retention, control of the registered owner, correct genesis, grant life,
+a completed account-specific renewal and cancellation before rollout.
+Include `artist-watch.json` in backups. Configure an independent [local health check](artist-renewals.md#check-the-last-observation) with an interval shorter than ten minutes and verify the external alert destination. No destination is configured by the repository.
+
+The optional service worker requires `funding: "explicit-service-sponsorship"`
+in its policy. It is disabled by default. It also requires a
+private policy, dedicated authorized signer, persistent journal and lock on a
+single writer volume, read-only publisher data and a fresh committed JSON
+catalog. A shared database requires a trusted export path. Keep signer and
+content keys isolated. No public signing route, hosted job, automatic quota
+request or Fly configuration is enabled by these changes.
+
+For optional Studio status, configure the chosen process’s `statusDirectory` and
+mount only that private projection read-only at the non-custody API's
+`ARTIST_RENEWAL_STATUS_DIRECTORY` (absolute path, same owning UID). Serve
+`GET /api/artist/availability` through the existing authenticated API origin.
+Preserve bearer authorization, disable caching and redact tokens and responses.
+Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
+when building each enabled client. Verify account switches, expired sessions,
+freshness, cross-artist isolation and Web and Product access before rollout.
+For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
+enables a separate user-initiated `BulletinAllowance` request for a confirmed
+missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
+fresh server evidence after allocation. Never infer registration from the
+Host response. No artist upload or renewal signature is requested here.
+Unset both client flags and the API setting to remove status. Keep managing existing
+on-chain registrations until explicitly retired.
+
+On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STORAGE_TRIAL=true` additionally enables the [disposable storage test](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks). It requires both client flags above, a signed-in Product owner on chain 420420417, an explicitly enrolled monitor policy and fresh owner-scoped status. Host network, metadata, signer and quota checks also apply. Leave the flag unset on shared builds. Never publish the private trial record in diagnostics. Preserve the account, policy and device until the operator verifies cancellation. Disabling the UI alone leaves recurring registrations active.
+
+For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
+
+Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
+
+### Custody recovery and local checks
+
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately
 arranged stopped-writer maintenance, private canonical paths and a reviewed
 compiled revision. It adds no environment variable, transfer, key export or
@@ -713,6 +772,11 @@ trusted digests. It adds no hosted route, environment setting, volume, secret
 installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
+
+Use the [paired publication check](publication-comparison.md) to compare
+approved profiles on the same clean Web or Product build. The guest timing
+control is confined to the existing QA panel. Keep that panel off for normal
+users. This comparison adds no server, configuration or storage migration.
 
 For a fresh Studio profile, the
 [registered-artist admission mode](bulletin-fresh-development.md#select-artist-admission)

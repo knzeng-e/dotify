@@ -1,5 +1,14 @@
 # Dotify technical memory
 
+## Bulletin roles · 29 December 2026
+
+Keep the DotNS signer, app pool, music service writer and potential renewal
+payer [distinct](../research/bulletin-roles-2026-12-29.md). The optional
+[renewal account check](../operations/bulletin-conservation.md#test-a-separate-renewal-account)
+neither registers data nor changes the writer. Host allocation is simulated
+in compatibility tests. Live artist upload through a Host allowance remains
+an experiment.
+
 ## Paid-access decision, 2026-11-20
 
 The owner selected [A05](../reference/paid-release-access.md): earlier Classic
@@ -540,7 +549,9 @@ Wallet-gated onboarding, runtime creation, upload, encryption, IPFS publication,
   backend API when `VITE_DOTIFY_API_URL` is configured.
 - Access model v2 retired the separate preview asset path. Denied listeners and
   unauthorized room hosts receive an unlock/personhood CTA and no audio.
-- Proof of Personhood is currently mocked/dev-operated.
+- [The PCF reader](../backlog/implementation/evidence/W17.md) returned None
+  for the zero-address control. Lite and Full remain rehearsals until a
+  supported Host binds a real consenting account to the correct context.
 - Public rooms require hosted signaling.
 - Room guests do not receive keys/source files, but WebRTC audio heard by guests can still be recorded outside Dotify.
 - `App.tsx` is now a thin shell switch; the remaining frontend risk is targeted

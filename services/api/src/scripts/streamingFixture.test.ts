@@ -36,6 +36,7 @@ try {
   };
   const ledgerPath = path.join(directory, 'ledger');
   await initializeStreamingNonceLedger(ledgerPath);
+  const beforeEncoding = performance.now();
   const result = await encodeStreamingRelease({
     master,
     key,
@@ -43,6 +44,7 @@ try {
     ledger: new StreamingNonceLedger(ledgerPath),
     ffmpegPath: process.env.DOTIFY_TEST_FFMPEG
   });
+  const encodingMs = performance.now() - beforeEncoding;
   await mkdir(path.dirname(path.resolve(output)), { recursive: true });
   await writeFile(
     output,
@@ -58,13 +60,14 @@ try {
   );
   console.log('Synthetic streaming fixture generated; archive intentionally excluded.');
   if (process.argv[3]) {
-    await writeBulletinCodecFixture(
+    const graphMs = await writeBulletinCodecFixture(
       process.argv[3],
       result.files.map(file => ({ path: file.name, bytes: file.bytes })),
       key,
       scope
     );
     console.log('Synthetic full Bulletin graphs generated for loopback-only codec acceptance.');
+    if (process.argv[4] === '--timings') console.log(JSON.stringify({ encodingMs, graphMs }));
   }
 } finally {
   await rm(directory, { recursive: true, force: true });
