@@ -31,6 +31,7 @@
     "bulletin:catalog-plan": "node dist/scripts/buildBulletinPlan.js catalog",
     "bulletin:product-plan": "node dist/scripts/buildBulletinPlan.js product",
     "bulletin:admission:extend": "node dist/scripts/extendBulletinAdmission.js",
+    "test:artist-recordings": "node --import tsx --test scripts/research/artistRecordings.test.mjs",
     "bulletin:development:initialize": "node dist/scripts/initializeFreshBulletinDevelopment.js",
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
@@ -60,6 +61,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
+    "rxjs": "7.8.2",
     "tsx": "^4.19.2",
     "typescript": "~5.6.2",
     "@types/ws": "8.18.1"
