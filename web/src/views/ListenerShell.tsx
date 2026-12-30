@@ -50,8 +50,8 @@ import { isProductionReadinessPanelEnabled } from '../features/observability/pro
 import { RoomSoundProbe } from '../features/observability/RoomSoundProbe';
 import { requiresExplicitProductRoomEntry, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
-import { roomInvitationCode } from '../features/rooms/roomInvitation';
-import { getInitialRoomCode, roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
+import { getInitialRoomInvitation, roomInvitationCode } from '../features/rooms/roomInvitation';
+import { roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
 import { resolveRoomEntryState } from '../features/rooms/roomEntryState';
 import { getStoredArtistName } from '../hooks/useArtistConsole';
 import { normalizeRoomCode } from '../shared/utils/format';
@@ -75,18 +75,24 @@ export function ListenerShell() {
     closeArtistProfile,
     artistReturnLabel,
     navigateToView,
+    clearRoomLink,
     openArtistStudio
   } = useNavigation();
   const { walletState, activeEvmAddress, activeIdentityAddress, listenerEvmAddress, ethRpcUrl, expectedChainId, productHostMode, productHostStatus } =
     useWalletContext();
   const [pendingJoin, setPendingJoin] = useState<{ to: string; alias: string; identity: typeof activeIdentityAddress } | null>(null);
+  const [joinRoomOpen, setJoinRoomOpen] = useState(false);
+  const href = window.location.href;
+  const { kind: invitationKind, code: initialRoomCode } = useMemo(() => getInitialRoomInvitation(href), [href]);
   const search = useDiscoverySearch(lagonEnabled && !publicArtistName && (activeView === 'listen' || activeView === 'rooms'));
   // Worldwide needs no location. Only the Room radar may start or renew
-  // a Nearby scan. An explicit host visibility choice has its own session.
+  // a Nearby scan. An invitation can open Rooms behind the entry dialog
+  // without the listener choosing to search their surroundings.
   const passive = lagonEnabled
     ? activeView !== 'rooms' || !!publicArtistName
     : Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
-  const discovery = useRoomDiscovery(session.socketRef.current, lagonEnabled || !passive, passive);
+  const reviewingInvitation = joinRoomOpen && !session.roomId && invitationKind !== 'none';
+  const discovery = useRoomDiscovery(session.socketRef.current, lagonEnabled || !passive, passive || reviewingInvitation);
   const liveRooms = liveRoomSummaries(discovery.rooms.filter(room => room.roomId !== session.roomId));
   const [switchRoom, setSwitchRoom] = useState<(RoomSwitch & { identity: typeof activeIdentityAddress }) | null>(null);
 
@@ -97,7 +103,6 @@ export function ListenerShell() {
 
   const catalogJourney = useRef(emptyCatalogJourney());
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
-  const [joinRoomOpen, setJoinRoomOpen] = useState(false);
   const [pendingArtistTrack, setPendingArtistTrack] = useState<CatalogTrack | null>(null);
   const promptedInitialRoomRef = useRef(false);
   const [optionsId, setOptionsId] = useState<string | null>(null);
@@ -114,7 +119,7 @@ export function ListenerShell() {
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));
   const roomId = session.roomId;
   const setSessionDisplayName = session.setDisplayName;
-  const initialRoomCode = getInitialRoomCode();
+  const invitationError = !roomId && (invitationKind === 'invalid' || invitationKind === 'multiple') ? invitationKind : undefined;
   const targetRoomCode = !roomId && initialRoomCode ? initialRoomCode : joinRoomOpen && roomInvitationCode(session.joinCode, Boolean(roomId));
   const thresholdRoom = session.openRooms.find(room => room.roomId === targetRoomCode);
   const explicitProductRoomEntry = requiresExplicitProductRoomEntry();
@@ -175,7 +180,7 @@ export function ListenerShell() {
     // SessionProvider owns remembered-name auto-join. Let that connection win
     // on share links instead of racing it with a second discovery request
     // during React StrictMode's mount replay.
-    if (!explicitProductRoomEntry && getInitialRoomCode() && getStoredDisplayName(listenerEvmAddress)) return;
+    if (!explicitProductRoomEntry && invitationKind === 'hash' && getStoredDisplayName(activeIdentityAddress)) return;
     session.requestOpenRooms(true);
     // The session facade owns socket lifecycle; this initial discovery should
     // run once per mounted listener shell, not whenever the facade object moves.
@@ -183,14 +188,13 @@ export function ListenerShell() {
   }, []);
 
   useEffect(() => {
-    const initialRoomCode = getInitialRoomCode();
-    if (promptedInitialRoomRef.current || !initialRoomCode || roomId) return;
-    const rememberedName = getStoredDisplayName(listenerEvmAddress);
-    if (rememberedName && !explicitProductRoomEntry) return;
+    if (promptedInitialRoomRef.current || invitationKind === 'none' || roomId) return;
+    const rememberedName = getStoredDisplayName(activeIdentityAddress);
+    if (rememberedName && !explicitProductRoomEntry && invitationKind === 'hash') return;
     promptedInitialRoomRef.current = true;
     setSessionDisplayName(rememberedName ?? '');
     setJoinRoomOpen(true);
-  }, [explicitProductRoomEntry, listenerEvmAddress, roomId, setSessionDisplayName]);
+  }, [activeIdentityAddress, explicitProductRoomEntry, invitationKind, roomId, setSessionDisplayName]);
 
   const handlePlayTrack = useCallback(
     (track: CatalogTrack) => {
@@ -658,7 +662,8 @@ export function ListenerShell() {
       {joinRoomOpen && (
         <JoinRoomModal
           displayName={session.displayName}
-          joinCode={session.joinCode}
+          joinCode={!roomId && initialRoomCode ? initialRoomCode : session.joinCode}
+          invitationError={invitationError}
           room={thresholdRoom}
           inRoom={Boolean(roomId)}
           thresholdState={thresholdState}
@@ -667,13 +672,14 @@ export function ListenerShell() {
           onSetJoinCode={session.setJoinCode}
           onJoin={code => {
             setJoinRoomOpen(false);
+            if (invitationError) clearRoomLink();
             if (session.roomId) handleJoinRoomRequest(code, true);
             else session.joinRoom(code);
           }}
           onRetry={() => session.requestOpenRooms(true)}
           onClose={() => {
             setJoinRoomOpen(false);
-            if (!session.roomId && getInitialRoomCode()) navigateToView('listen', { replace: true, clearRoomLink: true });
+            if (!session.roomId && invitationKind !== 'none') navigateToView('listen', { replace: true, clearRoomLink: true });
           }}
         />
       )}

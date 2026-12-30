@@ -13,6 +13,7 @@ import type { OpenRoom, SessionAction } from '../shared/types';
 type JoinRoomModalProps = {
   displayName: string;
   joinCode: string;
+  invitationError?: 'invalid' | 'multiple';
   room?: OpenRoom;
   inRoom?: boolean;
   thresholdState?: RoomEntryState;
@@ -27,6 +28,7 @@ type JoinRoomModalProps = {
 export function JoinRoomModal({
   displayName,
   joinCode,
+  invitationError,
   room,
   inRoom,
   thresholdState = 'idle',
@@ -39,7 +41,7 @@ export function JoinRoomModal({
 }: JoinRoomModalProps) {
   const t = useConversationCopy();
   const entryField = useRef<HTMLInputElement>(null);
-  const [invalid, setInvalid] = useState(false);
+  const [error, setError] = useState(invitationError);
   const isJoining = sessionAction === 'joining';
   const isResolving = thresholdState === 'resolving';
   const isServiceUnavailable = thresholdState === 'service-unavailable';
@@ -58,7 +60,7 @@ export function JoinRoomModal({
     if (isJoining || isResolving || isServiceUnavailable || isRoomUnavailable || isFull || !hasChosenName) return;
     const code = isThreshold ? (room?.roomId ?? joinCode.trim()) : roomInvitationCode(joinCode, inRoom);
     if (!code) {
-      setInvalid(true);
+      setError('invalid');
       return;
     }
     onJoin(code);
@@ -183,19 +185,23 @@ export function JoinRoomModal({
               className='field code-field'
               value={joinCode}
               onChange={event => {
-                setInvalid(false);
+                setError(undefined);
                 onSetJoinCode(event.target.value);
               }}
               placeholder='ABC234'
-              aria-invalid={invalid}
-              aria-describedby={invalid ? 'join-room-code-error' : undefined}
+              aria-invalid={!!error}
+              aria-describedby={error ? 'join-room-code-error' : undefined}
               spellCheck={false}
               autoComplete='off'
               ref={hasPrefilledCode ? undefined : entryField}
             />
-            {invalid && (
+            {error && (
               <p id='join-room-code-error' role='alert'>
-                {t(invalidRoomInvitation)}
+                {error === 'multiple'
+                  ? t('This link points to more than one room. Ask for a new invitation.')
+                  : invitationError && !joinCode
+                    ? t('This room link is invalid. Ask for a new invitation.')
+                    : t(invalidRoomInvitation)}
               </p>
             )}
           </>

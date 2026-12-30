@@ -8,7 +8,7 @@ import { PlaybackLease } from '../../features/artist-month/PlaybackLease';
 import { pilotEnabled } from '../../features/artist-month/pilot';
 import { createContext, useContext, useEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { useSession } from '../../hooks/useSession';
-import { getInitialRoomCode } from '../../features/rooms/roomState';
+import { getInitialRoomInvitation } from '../../features/rooms/roomInvitation';
 import { DEFAULT_DISPLAY_NAME, getStoredDisplayName, isChosenDisplayName } from '../../features/identity/walletIdentity';
 import { requiresExplicitProductRoomEntry } from '../../features/productHost/productHost';
 import { useWalletContext } from './WalletProvider';
@@ -36,7 +36,7 @@ const SessionContext = createContext<SessionValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { activeIdentityAddress, connectedWallet, expectedChainId, getActiveWalletClient } = useWalletContext();
-  const { navigateToView } = useNavigation();
+  const { isArtistPortal, navigateToView } = useNavigation();
   const catalog = useCatalogContext();
 
   const session = useSession({
@@ -97,8 +97,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // before it connects, and a latched ref would leave the guest permanently
   // unconnected on the surviving mount.
   useEffect(() => {
-    const initialRoomCode = getInitialRoomCode();
-    if (!initialRoomCode || session.roomId) return;
+    // Studio has its own explicit visit flow, even if its URL includes a room hash.
+    if (isArtistPortal || session.roomId) return;
+    const invitation = getInitialRoomInvitation();
+    if (invitation.kind !== 'hash') return;
     const remembered = getStoredDisplayName(activeIdentityAddress);
     if (!remembered) return;
     // Product permission prompts need an explicit user gesture. The listener
@@ -106,7 +108,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // prefilled; ordinary browsers retain frictionless remembered-name join.
     if (requiresExplicitProductRoomEntry()) return;
     session.setDisplayName(remembered);
-    session.joinRoom(initialRoomCode, { displayName: remembered });
+    session.joinRoom(invitation.code, { displayName: remembered });
     // Run once per mount; the share-link code is read from the URL at mount time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

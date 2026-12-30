@@ -19,7 +19,7 @@ import {
   roomJoinE2eOfferSnapshot,
   shouldUseRoomJoinE2eSyntheticCapture
 } from '../e2e/roomJoinMock';
-import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
+import { buildSessionLink, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
   summarizeRoomPeerStats,
@@ -208,7 +208,8 @@ export function useSession(deps: UseSessionDeps) {
   const [listenerCount, setListenerCount] = useState(0);
   const [sessionStatus, setSessionStatus] = useState('Ready');
   const [sessionAction, setSessionAction] = useState<SessionAction>('idle');
-  const [mode, setMode] = useState<Mode>(() => (getInitialRoomCode() ? 'listener' : 'host'));
+  // An invitation can be dismissed. Only joinRoom should switch to guest audio.
+  const [mode, setMode] = useState<Mode>('host');
   const [remoteReady, setRemoteReady] = useState(false);
   const [remoteStreamVersion, setRemoteStreamVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -218,7 +219,7 @@ export function useSession(deps: UseSessionDeps) {
   const openRooms = signalRooms;
   const [soloListeningByTrackHash, setSoloListeningByTrackHash] = useState<SoloListeningByTrackHash>({});
   const [socketStatus, setSocketStatus] = useState<SocketStatus>('offline');
-  const [joinCode, setJoinCode] = useState(() => getInitialRoomCode());
+  const [joinCode, setJoinCode] = useState('');
   const [displayName, setDisplayName] = useState('Listener');
   const [localStreamReady, setLocalStreamReady] = useState(false);
   const pendingJoinRef = useRef<AbortController | null>(null);

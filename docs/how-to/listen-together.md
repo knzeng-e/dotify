@@ -35,7 +35,16 @@ Open an invitation, or visit **Rooms**:
   choose an approximate search distance up to 42 km.
 - Inspect a room to see its host, current music, connected count and visibility.
   Select **Join**, enter your nickname, then confirm entry.
-- If someone sent a code instead, enter it in **Room code or link**.
+- In **Room code or link**, paste a single invitation or type its six-character
+  code. Dotify reads the code locally, without following a pasted address.
+  If a link is incomplete or names two rooms, ask the host for a fresh one.
+  You can also clear the field and type a known code.
+
+A regular Web invitation can use a nickname you already chose to enter
+directly. Product asks you to confirm entry. Opening a private invitation
+does not require a location search. Dismiss the invitation to keep listening
+on your own. If you are already in another room, check the destination
+before confirming a switch.
 
 Use the list alternative if you prefer it to the radar. Connected counts are
 sessions, including the host, not verified unique people or proof that every
