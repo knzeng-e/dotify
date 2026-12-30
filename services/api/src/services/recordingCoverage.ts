@@ -1,0 +1,211 @@
+// A finalized position, a paid first cycle and a term in the artist's
+// journal are different things. Count a shared digest once, until the
+// last participating term, before returning any totals to Studio.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import { artistInventory, type RenewalRead } from './artistConservation.js';
+import type { Enrollment, EnrollmentPolicy } from './artistRenewalPolicy.js';
+import type { ConservationPlan } from './bulletinConservation.js';
+import { integer } from './bulletinMediaState.js';
+import type { CatalogSnapshot } from './catalog/types.js';
+
+const positive = integer.min(1);
+const files = ['audio', 'cover', 'metadata'] as const;
+const counts = z
+  .object({
+    total: positive.max(8192),
+    retained: integer,
+    scheduled: integer,
+    prepaid: integer
+  })
+  .strict()
+  .refine(c => c.total >= c.retained && c.retained >= c.scheduled && c.scheduled >= c.prepaid);
+const amount = z
+  .object({ operations: integer, bytes: integer })
+  .strict()
+  .refine(a => a.operations <= a.bytes && (a.operations > 0 || !a.bytes));
+const stamp = z.string().regex(/^[0-9a-f]{64}$/);
+export const recordingCoverageSchema = z
+  .object({
+    files: z.object({ audio: counts, cover: counts, metadata: counts }).strict(),
+    all: counts,
+    shared: integer,
+    bytes: positive,
+    expires: positive.nullable()
+  })
+  .strict()
+  .refine(t => {
+    const parts = Object.values(t.files);
+    return (
+      t.shared <= t.all.total &&
+      t.bytes >= t.all.total &&
+      (t.expires !== null) === t.all.retained > 0 &&
+      (['total', 'retained', 'scheduled', 'prepaid'] as const).every(
+        k => t.all[k] >= Math.max(...parts.map(p => p[k])) && t.all[k] <= parts.reduce((n, p) => n + p[k], 0)
+      )
+    );
+  });
+export const coverageSchema = z
+  .object({
+    stamp,
+    head: positive,
+    grantEnd: positive.nullable(),
+    tracks: z.record(z.string().regex(/^0x[0-9a-f]{64}$/), recordingCoverageSchema),
+    // One estimate for all active terms. Never multiply a per-track estimate
+    // by a number of titles, even for an album by a single artist.
+    budget: z
+      .object({
+        titles: positive.max(64),
+        distinct: positive.max(8192),
+        until: positive,
+        first: amount,
+        later: amount,
+        reserve: amount,
+        reviewGrant: z.boolean()
+      })
+      .strict()
+      .nullable()
+  })
+  .strict()
+  .refine(c => {
+    const tracks = Object.values(c.tracks);
+    return (
+      tracks.length > 0 &&
+      tracks.length <= 64 &&
+      tracks.every(t => !t.expires || t.expires > c.head) &&
+      (!c.budget ||
+        (c.budget.titles <= tracks.length &&
+          c.budget.first.operations <= c.budget.distinct &&
+          c.budget.reserve.operations >= c.budget.distinct &&
+          !!c.grantEnd &&
+          c.grantEnd > c.head))
+    );
+  });
+export type Coverage = z.infer<typeof coverageSchema>;
+
+// The recording hash alone survives a cover or metadata change. Reject
+// old readings even before the next scan. Neither the digest nor the
+// addresses or references it covers need to leave the private files.
+export function catalogBinding(snapshot: CatalogSnapshot, runtime: string) {
+  const entries = snapshot.artists.filter(a => a.runtimeAddress.toLowerCase() === runtime);
+  assert.equal(entries.length, 1);
+  const artist = entries[0].artistAddress.toLowerCase();
+  const tracks = snapshot.releases.filter(r => r.runtimeAddress.toLowerCase() === runtime);
+  assert.equal(tracks.length, entries[0].releaseCount);
+  assert.equal(new Set(tracks.map(r => r.hash.toLowerCase())).size, tracks.length);
+  assert.ok(tracks.every(r => r.artistAddress.toLowerCase() === artist));
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        snapshot.chainId,
+        snapshot.directoryAddress.toLowerCase(),
+        runtime,
+        artist,
+        tracks
+          .map(r => [r.hash.toLowerCase(), r.audioRef, r.imageRef, r.metadataRef, r.coverVariants, r.bulletinRef, r.encrypted, r.active, r.registeredAtBlock])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
+      ])
+    )
+    .digest('hex');
+}
+
+export function recordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead, snapshot: CatalogSnapshot): Coverage {
+  const [{ runtime, owner }] = policy.artists;
+  assert.ok(policy.artists.length === 1 && snapshot.chainId === policy.chainId && snapshot.directoryAddress.toLowerCase() === policy.directoryAddress);
+  assert.ok(snapshot.artists.some(a => a.runtimeAddress.toLowerCase() === runtime && a.artistAddress.toLowerCase() === owner));
+  assert.ok(read.genesis === policy.genesis && read.renewalAccount === policy.payer && read.inventoryAccount === plan.identity.account);
+  const inventory = artistInventory(plan);
+  const now = terms.state.lastObserved;
+  const byCid = new Map(read.blocks.map(b => [b.cid, b]));
+  const references = new Map<string, number>();
+  const horizons = new Map<string, number>();
+  let titles = 0;
+  for (const [key, track] of inventory) {
+    assert.equal(track.artist, runtime);
+    const end = terms.state.terms[key]?.until;
+    if (!end || end <= now) continue;
+    titles++;
+    for (const cid of track.cids) {
+      references.set(cid, (references.get(cid) ?? 0) + 1);
+      horizons.set(cid, Math.max(horizons.get(cid) ?? 0, end));
+    }
+  }
+  assert.deepEqual(horizons, terms.held);
+  assert.equal(byCid.size, read.blocks.length);
+  const declared = new Set<string>();
+  for (const source of plan.sources)
+    for (const b of source.blocks) {
+      assert.equal(byCid.get(b.cid)?.bytes, b.bytes);
+      declared.add(b.cid);
+    }
+  assert.equal(declared.size, byCid.size);
+  type Block = RenewalRead['blocks'][number];
+  const live = (b: Block) => b.state === 'retained' && !!b.expiresAt && b.expiresAt > read.head;
+  const active = (b: Block) => !!(live(b) && b.renewal === 'registered' && b.registration?.own && b.registration.recurring);
+  const count = (cids: Iterable<string>) => {
+    const blocks = Array.from(cids, c => byCid.get(c)!);
+    return {
+      total: blocks.length,
+      retained: blocks.filter(live).length,
+      scheduled: blocks.filter(active).length,
+      prepaid: blocks.filter(b => active(b) && b.registration?.paid).length
+    };
+  };
+  const tracks: Coverage['tracks'] = {};
+  for (const [key, t] of inventory) {
+    const rows = [...t.cids].map(c => byCid.get(c)!);
+    const expires = rows.filter(live).map(b => b.expiresAt!);
+    const parts = Object.fromEntries(
+      files.map(kind => {
+        const source = plan.sources.find(s => s.id === kind + ':' + key)!;
+        return [kind, count(source.blocks.map(b => b.cid))];
+      })
+    );
+    tracks[key.split(':')[1]] = recordingCoverageSchema.parse({
+      files: parts,
+      all: count(t.cids),
+      bytes: rows.reduce((n, b) => n + b.bytes, 0),
+      shared: rows.filter(b => (references.get(b.cid) ?? 0) > (terms.state.terms[key]?.until > now ? 1 : 0)).length,
+      expires: expires.length ? Math.min(...expires) : null
+    });
+  }
+
+  function estimate() {
+    const grant = read.authorization;
+    if (!grant || grant.expiresAt <= read.head || !titles || terms.issues.length || terms.state.pending) return null;
+    const window = positive.parse(read.retention);
+    const first = { operations: 0, bytes: 0 },
+      later = { operations: 0, bytes: 0 };
+    const until = Math.max(...horizons.values());
+    let reviewGrant = false;
+    for (const [cid, end] of horizons) {
+      const item = byCid.get(cid)!;
+      if (!live(item) || (!active(item) && (item.registration || item.renewal !== 'eligible'))) return null;
+      const expires = item.expiresAt!;
+      const needsApproval = !item.registration;
+      if (needsApproval) {
+        first.operations++;
+        first.bytes += item.bytes;
+      }
+      // Use the earlier retention boundary as a conservative forecast.
+      // Six seconds is a planning assumption, never a promised expiry time.
+      const lastBlock = read.head + Math.ceil((end - now) / 6000);
+      const nextCharge = expires + (needsApproval || item.registration?.paid ? window : 0);
+      const cycles = Math.max(0, Math.ceil((lastBlock - nextCharge) / window));
+      later.operations += cycles;
+      later.bytes += cycles * item.bytes;
+      if (lastBlock >= grant.expiresAt) reviewGrant = true;
+    }
+    const reserve = { operations: policy.maxBlocks, bytes: policy.maxBytes };
+    if (!Number.isSafeInteger(later.bytes) || !Number.isSafeInteger(later.operations)) return null;
+    return { titles, distinct: horizons.size, until, first, later, reserve, reviewGrant };
+  }
+  return coverageSchema.parse({
+    stamp: catalogBinding(snapshot, runtime),
+    head: read.head,
+    grantEnd: read.authorization?.expiresAt ?? null,
+    tracks,
+    budget: estimate()
+  });
+}

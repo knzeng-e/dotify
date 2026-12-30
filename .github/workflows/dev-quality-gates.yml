@@ -359,6 +359,12 @@ jobs:
             exit 1
           fi
 
+      - name: Read an exported runtime inventory through an artist session
+        working-directory: services/api
+        run: |
+          if [ ! -x node_modules/.bin/tsx ]; then npm ci; fi
+          npm run test:artist-inventory
+
   product-devnet-build:
     name: W01 / Product DevNet build
     runs-on: ubuntu-latest

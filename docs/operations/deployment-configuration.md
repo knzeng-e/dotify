@@ -515,6 +515,18 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
+For [published recording details](artist-renewals.md#check-a-published-recording),
+roll out the API reader before the artist monitor. The optional `coverage`
+field in the private projection is unknown to older strict readers. On rollback
+stop the new monitor first and rebuild a fresh compatible projection with
+the previous monitor. Never overwrite the terms or planning journals during
+rollback. No additional client flag is required.
+
+Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
+in each mode during qualification. A monitor without a planning directory
+must still report a shared reserve shortfall. No private planning offers
+should appear in its status file.
+
 For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
 missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
@@ -527,7 +539,34 @@ On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STOR
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
+Upgrade the planning API and monitor together while requests are paused.
+Keep the original private journal. A version 1 journal without a projection
+digest needs one successful `--observe` pass from the updated monitor before
+reopening decisions. Verify an existing choice and a fresh estimate. After
+an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
+An older reader cannot validate the new digest. Keep planning offline during
+rollback and use the matching writer to continue observing existing terms.
+
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
+
+### Artist runtime inventory
+
+Follow the [read-only inventory](artist-runtime-inventory.md) for a matched
+deployment. The operator uses the public `DOTIFY_DEPLOYER_ADDRESS` and an
+optional absolute `ARTIST_INVENTORY_DIRECTORY`. Use a separate owned directory
+(0700, files 0600) on persistent local storage, with one serialized writer.
+Keep this path separate from keys, listening data, monitoring and artist plans.
+The exported reports are disposable and can be rebuilt.
+
+Mount that directory read-only under the same UID on the combined or edge
+API. Enable `ARTIST_INVENTORY_DIRECTORY` there only with the matching
+`DOTIFY_FACTORY_ADDRESS` and a fresh catalog. Route authenticated
+`GET /api/artist/modules` with no caching and no header or response logging.
+Set `VITE_DOTIFY_ARTIST_INVENTORY=true` and the approved
+`VITE_DOTIFY_API_URL` in the matching Web or Product build. Check a current
+owner response and rejected missing, wrongly paired and expired views.
+Disable the interface flag and remove the API setting to withdraw the feature.
+No on-chain rollback or secret in a frontend variable is involved.
 
 ### Custody recovery and local checks
 
