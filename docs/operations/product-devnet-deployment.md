@@ -1314,9 +1314,11 @@ catalog selection into room creation, avoiding the race where the room opens
 before the session provider has received the new `audioSource` prop.
 Executable `[0, 1, 10]` strips optional TURN credential metadata that older
 WKWebViews can reject, catches every listener answer phase (including peer
-construction), and reports metadata-only `webrtc:diagnostic` events through
-signaling. These diagnostics intentionally exclude SDP, candidates, addresses,
-media identifiers, content keys, and user-agent strings.
+construction), and introduced `webrtc:diagnostic` events through signaling.
+Older clients can include arbitrary exception text. The proposed
+[diagnostic changes](../reference/socket-events.md#bounded-room-diagnostics)
+limit the fields on both sides. Check the actual server and device versions
+before handling reports.
 Executable `[0, 1, 11]` and later recognize the current iOS Product sandbox,
 which explicitly removes `window.RTCPeerConnection` from Product scripts. Dotify
 prevents opening an in-container host room that cannot stream and offers

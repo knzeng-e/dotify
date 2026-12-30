@@ -1869,7 +1869,9 @@
                 it, while Previous follows what was actually heard. The lineup carries only public display metadata and every selection still passes through the
                 host's access policy without an automatic payment. Rooms now start as link/code-only invitations: opening a room does not advertise it to everyone.
                 Global room lists and Statement Store announcements are disconnected so they cannot bypass the host's choice. Socket.IO remains authoritative
-                for capacity, playback, and joining. W27 introduces a typed room transport
+                for capacity, playback, and joining. A proposed
+                <a href="reference/socket-events.md#bounded-room-diagnostics">privacy change</a> keeps invitation codes and
+                guest names out of the signaling service’s application logs. W27 introduces a typed room transport
                 boundary and opt-in Celerity presence and encrypted social-event observation, disabled by default. Celerity and Statement Store are the same protocol;
                 paired capture tooling records bounded delivery observations and clock uncertainty, but real Product measurements remain required before any event class moves away from Socket.IO. Anonymous room-link entry remains an invariant, private messages require application
                 encryption with membership-bound ephemeral keys, and WebRTC remains the audio path. Published discovery includes a room galaxy and accessible room list;
