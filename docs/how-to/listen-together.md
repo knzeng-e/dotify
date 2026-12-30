@@ -46,6 +46,13 @@ does not require a location search. Dismiss the invitation to keep listening
 on your own. If you are already in another room, check the destination
 before confirming a switch.
 
+If the host has closed the room or Polkadot cannot connect, choose **Try
+another room** to enter a different invitation. Your nickname is ready
+and the code field starts empty. **Back to Music** also works while you
+wait for a reply. A solo track keeps playing until the room accepts you.
+If you close the nickname form before sending, the previous name stays
+in place.
+
 Use the list alternative if you prefer it to the radar. Connected counts are
 sessions, including the host, not verified unique people or proof that every
 device can hear audio. An artist-presence badge appears only after the artist

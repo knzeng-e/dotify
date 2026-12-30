@@ -201,6 +201,27 @@ record exact Host/device versions in release evidence.
   create a fresh WebRTC offer for the new socket. If the host leaves, expires,
   or times out, the room is closed and listeners must join another room.
 
+## When a guest enters
+
+A single valid invitation can start a visit. Incomplete links and conflicting
+room codes leave the decision with the guest. The app keeps nickname edits
+in the dialog until submission. Each deliberate join checks the Product
+permissions again before sending the name. A refused request retires its link.
+A guest can try another room or return to Music without reloading.
+
+The player keeps solo controls and audio until signaling confirms admission.
+On acceptance the player gives up the solo source, including pending access
+checks and late media events. An admission still needs a working peer
+connection before the guest can hear the music. If the reply is lost, the
+client leaves any possible membership on that connection. A later reply
+cannot take over the player.
+
+Each peer negotiation belongs to the current visit. A departure, new offer
+or socket replacement invalidates pending work. An older response cannot
+consume the new peer's ICE queue or restart its timer. Reconnection uses
+the last admitted nickname. A guest with an uncertain rejoin needs a new
+acknowledgement before accepting offers again.
+
 ## Leaving, browsing and the player
 
 The playback provider owns the persistent media elements across listener and
