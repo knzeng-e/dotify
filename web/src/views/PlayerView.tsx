@@ -15,6 +15,7 @@ import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfi
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { RoomHeaderActions } from '../components/RoomHeaderActions';
+import { RoomJoinFeedback } from '../components/RoomJoinFeedback';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
 import { ArtistPresenceBadge } from '../components/ArtistPresenceBadge';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
@@ -166,7 +167,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const onNavigateToListen = () => {
     // Cancelling an uncompleted join/create stays immediate; presentation must
     // not give a late room acknowledgement time to win that navigation.
-    if (!roomId && sessionAction !== 'idle') navigateToView('listen');
+    if (!roomId && sessionAction !== 'idle') navigateToView('listen', sessionAction === 'joining' ? { replace: true, clearRoomLink: true } : undefined);
     else animatePlayerNavigation('close', () => navigateToView('listen'));
   };
   const onOpenArtist = (name: string, id?: string) => {
@@ -358,7 +359,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     else document.getElementById('room-panel-people')?.scrollIntoView({ block: 'nearest' });
   };
   const passiveSignalFailure = !roomId && sessionAction === 'idle' && sessionStatus === 'Ready' && session.socketStatus !== 'online';
-  const soloRoomRecoveryIsJoin = mode === 'listener' || /room closed|expired|host left/i.test(`${sessionStatus} ${error ?? ''}`);
+  const soloRoomRecoveryIsJoin = /room closed|expired|host left/i.test(`${sessionStatus} ${error ?? ''}`);
 
   // Unlock ritual (Constellation phase C): when THIS track's real access flips
   // from needed to granted, a ring of light travels the cover once. Keyed off
@@ -383,6 +384,21 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     // move a transport or tip button between pointerdown and pointerup.
     playerGrid.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, []);
+
+  // The catalogue can select its first release before anyone chooses to listen.
+  // Keep the stage only for an actual solo source, its preparation or its retry.
+  const hasSoloPlayback = playback.canUseTransport || catalog.audioSourcePending || catalog.trackSelectionPending || Boolean(playbackFailure);
+  const joinError = !roomId && sessionAction === 'idle' && sessionStatus === 'Join failed' ? error : null;
+  const joinFeedback = !roomId && (sessionAction === 'joining' || joinError) && (
+    <RoomJoinFeedback
+      error={joinError}
+      standalone={!hasSoloPlayback}
+      onTryAnother={onShowJoinModal}
+      onBack={onNavigateToListen}
+      onOpenBrowser={productHostWebRtcUnavailable ? session.openRoomInBrowser : undefined}
+    />
+  );
+  if (joinFeedback && !hasSoloPlayback) return joinFeedback;
 
   const qrProjectorDialog =
     mode === 'host' && roomId && sessionLink && isQrProjectorOpen ? (
@@ -427,7 +443,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       data-room-panel={roomPanel}
       aria-label={roomId ? t('Shared listening room') : t('Player')}
     >
-      {!roomId && (
+      {joinFeedback}
+      {!roomId && !joinFeedback && (
         <header className='solo-player-header'>
           <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label={t('Back to Music')} title={t('Back to Music')}>
             <ChevronDown size={24} />
@@ -897,9 +914,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         </div>
       )}
 
-      {!roomId && error && !passiveSignalFailure && (
+      {!roomId && sessionAction === 'idle' && error && !joinFeedback && !passiveSignalFailure && (
         <div className='solo-session-feedback'>
-          <p className='error-box' data-testid='session-error'>
+          <p className='error-box' data-testid='session-error' role='alert'>
             {error && t.known(error)}
           </p>
           {productHostWebRtcUnavailable ? (

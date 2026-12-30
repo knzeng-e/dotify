@@ -88,11 +88,9 @@ export function ListenerShell() {
   // Worldwide needs no location. Only the Room radar may start or renew
   // a Nearby scan. An invitation can open Rooms behind the entry dialog
   // without the listener choosing to search their surroundings.
-  const passive = lagonEnabled
-    ? activeView !== 'rooms' || !!publicArtistName
-    : Boolean(session.roomId || pendingJoin || session.sessionAction === 'joining') && activeView !== 'rooms';
-  const reviewingInvitation = joinRoomOpen && !session.roomId && invitationKind !== 'none';
-  const discovery = useRoomDiscovery(session.socketRef.current, lagonEnabled || !passive, passive || reviewingInvitation);
+  const discoveryEnabled = lagonEnabled || activeView === 'rooms' || (!session.roomId && !pendingJoin && session.sessionAction !== 'joining');
+  const reviewingInvitation = !session.roomId && invitationKind !== 'none';
+  const discovery = useRoomDiscovery(session.socketRef.current, discoveryEnabled, activeView !== 'rooms' || !!publicArtistName || reviewingInvitation);
   const liveRooms = liveRoomSummaries(discovery.rooms.filter(room => room.roomId !== session.roomId));
   const [switchRoom, setSwitchRoom] = useState<(RoomSwitch & { identity: typeof activeIdentityAddress }) | null>(null);
 
@@ -118,7 +116,6 @@ export function ListenerShell() {
   const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));
   const roomId = session.roomId;
-  const setSessionDisplayName = session.setDisplayName;
   const invitationError = !roomId && (invitationKind === 'invalid' || invitationKind === 'multiple') ? invitationKind : undefined;
   const targetRoomCode = !roomId && initialRoomCode ? initialRoomCode : joinRoomOpen && roomInvitationCode(session.joinCode, Boolean(roomId));
   const thresholdRoom = session.openRooms.find(room => room.roomId === targetRoomCode);
@@ -192,9 +189,8 @@ export function ListenerShell() {
     const rememberedName = getStoredDisplayName(activeIdentityAddress);
     if (rememberedName && !explicitProductRoomEntry && invitationKind === 'hash') return;
     promptedInitialRoomRef.current = true;
-    setSessionDisplayName(rememberedName ?? '');
     setJoinRoomOpen(true);
-  }, [activeIdentityAddress, explicitProductRoomEntry, invitationKind, roomId, setSessionDisplayName]);
+  }, [activeIdentityAddress, explicitProductRoomEntry, invitationKind, roomId]);
 
   const handlePlayTrack = useCallback(
     (track: CatalogTrack) => {
@@ -242,7 +238,12 @@ export function ListenerShell() {
   // Opens the room after the user has confirmed their display name in the modal.
   // Access model v2: rooms always carry the full track; a host who cannot play
   // the chosen track opens the room without a stream and sees the access gate.
-  async function executeArtistRoom(track: CatalogTrack, visibility: RoomVisibilityChoice, profile: import('../components/RoomProfileFields').RoomProfile) {
+  async function executeArtistRoom(
+    track: CatalogTrack,
+    visibility: RoomVisibilityChoice,
+    profile: import('../components/RoomProfileFields').RoomProfile,
+    displayName: string
+  ) {
     const creationSignal = session.beginRoomCreation();
     const onCreated =
       visibility.visibleNearby || visibility.worldwide
@@ -255,7 +256,7 @@ export function ListenerShell() {
       !pilotEnabled && track.id === catalog.selectedTrackId && Boolean(catalog.audioSource) && !isManagedAudioUrl(catalog.audioSource);
     if (isCurrentReadyTrack) {
       prepareLocalStream();
-      session.createSession(trackInfo, 'full', undefined, { audioSourceHint: catalog.audioSource, onCreated, creationSignal, profile });
+      session.createSession(trackInfo, 'full', undefined, { audioSourceHint: catalog.audioSource, onCreated, creationSignal, profile, displayName });
       return;
     }
 
@@ -293,7 +294,7 @@ export function ListenerShell() {
       session.cancelRoomCreation();
       return;
     }
-    session.createSession(trackInfo, 'full', undefined, { audioSourceHint: selection?.audioSource ?? null, onCreated, creationSignal, profile });
+    session.createSession(trackInfo, 'full', undefined, { audioSourceHint: selection?.audioSource ?? null, onCreated, creationSignal, profile, displayName });
   }
 
   function showCreateRoom(track?: CatalogTrack) {
@@ -308,6 +309,7 @@ export function ListenerShell() {
 
   function showJoinRoom() {
     session.cancelRoomCreation();
+    session.setJoinCode('');
     setJoinRoomOpen(true);
   }
 
@@ -323,7 +325,7 @@ export function ListenerShell() {
     handleJoinRoomRequest(roomId);
   }
 
-  function handleJoinRoomRequest(code: string, byLink = false) {
+  function handleJoinRoomRequest(code: string, byLink = false, submittedName?: string) {
     const roomId = normalizeRoomCode(code);
     if (!roomId) return;
     if (session.roomId && roomId !== session.roomId) {
@@ -332,7 +334,7 @@ export function ListenerShell() {
         to: roomId,
         byLink,
         identity: activeIdentityAddress,
-        alias: getStoredDisplayName(activeIdentityAddress) ?? (isChosenDisplayName(session.displayName) ? session.displayName : '')
+        alias: submittedName ?? getStoredDisplayName(activeIdentityAddress) ?? (isChosenDisplayName(session.displayName) ? session.displayName : '')
       });
       return;
     }
@@ -342,12 +344,12 @@ export function ListenerShell() {
       return;
     }
     session.setJoinCode(roomId);
-    if (isChosenDisplayName(session.displayName)) {
-      session.joinRoom(roomId);
+    const displayName = submittedName ?? session.displayName;
+    if (isChosenDisplayName(displayName)) {
+      session.joinRoom(roomId, { displayName });
       return;
     }
 
-    session.setDisplayName('');
     setJoinRoomOpen(true);
   }
 
@@ -367,7 +369,10 @@ export function ListenerShell() {
   // Shared navigation model: rendered as a bottom tab bar on mobile and a
   // collapsible left rail on desktop.
   function handleNavSelect(view: View) {
-    navigateToView(view);
+    // Stop a pending invitation from remaining one Back away when the person
+    // uses the navigation bar instead of the player's close button.
+    const cancellingInvitation = reviewingInvitation && session.sessionAction === 'joining';
+    navigateToView(view, cancellingInvitation ? { replace: true, clearRoomLink: true } : undefined);
     if (view === 'rooms') session.requestOpenRooms(true);
   }
   const navItems = NAV_ITEMS.map(item => ({ ...item, label: t.known(item.label), onSelect: () => handleNavSelect(item.view) }));
@@ -642,25 +647,26 @@ export function ListenerShell() {
 
       {createRoomOpen && (
         <CreateRoomModal
+          key={`create-${activeIdentityAddress ?? 'guest'}`}
           tracks={catalog.catalogTracks}
           initialTrack={pendingArtistTrack ?? selectedTrack ?? catalog.catalogTracks[0]}
           displayName={session.displayName}
-          onSetDisplayName={session.setDisplayName}
           onTrackIntent={catalog.prefetchTrackAudio}
           onClose={() => {
             setCreateRoomOpen(false);
             setPendingArtistTrack(null);
           }}
-          onOpenRoom={(track, visibility, profile) => {
+          onOpenRoom={(track, visibility, profile, displayName) => {
             setCreateRoomOpen(false);
             setPendingArtistTrack(null);
-            void executeArtistRoom(track, visibility, profile);
+            void executeArtistRoom(track, visibility, profile, displayName);
           }}
         />
       )}
 
       {joinRoomOpen && (
         <JoinRoomModal
+          key={`join-${activeIdentityAddress ?? 'guest'}`}
           displayName={session.displayName}
           joinCode={!roomId && initialRoomCode ? initialRoomCode : session.joinCode}
           invitationError={invitationError}
@@ -668,13 +674,11 @@ export function ListenerShell() {
           inRoom={Boolean(roomId)}
           thresholdState={thresholdState}
           sessionAction={session.sessionAction}
-          onSetDisplayName={session.setDisplayName}
           onSetJoinCode={session.setJoinCode}
-          onJoin={code => {
+          onJoin={(code, displayName) => {
             setJoinRoomOpen(false);
             if (invitationError) clearRoomLink();
-            if (session.roomId) handleJoinRoomRequest(code, true);
-            else session.joinRoom(code);
+            handleJoinRoomRequest(code, true, displayName);
           }}
           onRetry={() => session.requestOpenRooms(true)}
           onClose={() => {

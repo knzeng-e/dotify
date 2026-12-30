@@ -36,7 +36,7 @@ const SessionContext = createContext<SessionValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const { activeIdentityAddress, connectedWallet, expectedChainId, getActiveWalletClient } = useWalletContext();
-  const { isArtistPortal, navigateToView } = useNavigation();
+  const { activeView, isArtistPortal, navigateToView, clearRoomLink } = useNavigation();
   const catalog = useCatalogContext();
 
   const session = useSession({
@@ -47,10 +47,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     trackInfo: catalog.trackInfo,
     setTrackInfo: catalog.setTrackInfo,
     setPlayerState: catalog.setPlayerState,
+    onListenerAdmission: catalog.clearPlayback,
     localAudioRef: catalog.localAudioRef as RefObject<HTMLAudioElement>,
     objectUrlsRef: catalog.objectUrlsRef,
     resolvedAudioSourcesRef: catalog.resolvedAudioSourcesRef,
     navigateToView,
+    clearRoomLink,
     setAudioSource: catalog.setAudioSource
   });
   useRoomContributionTrackRecovery({
@@ -78,6 +80,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     chainId: expectedChainId,
     getWallet: getActiveWalletClient
   });
+  const { dismissJoinFailure } = session;
+  useEffect(() => {
+    if (activeView !== 'player') dismissJoinFailure();
+  }, [activeView, dismissJoinFailure]);
+
   const previousAccountRef = useRef(hostAccount);
   useEffect(() => {
     if (previousAccountRef.current !== hostAccount) session.clearArtistPresence();

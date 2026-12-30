@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Dialog } from './Dialog';
 import { CoverImage } from './CoverImage';
 import { AvatarStack, roomPresenceNames } from './Presence';
-import { isChosenDisplayName } from '../features/identity/walletIdentity';
+import { isChosenDisplayName, sanitizeDisplayName } from '../features/identity/walletIdentity';
 import { invalidRoomInvitation, roomInvitationCode } from '../features/rooms/roomInvitation';
 import type { RoomEntryState } from '../features/rooms/roomEntryState';
 import { roomHostDisplayName, roomPresenceCount } from '../features/rooms/roomState';
@@ -18,9 +18,8 @@ type JoinRoomModalProps = {
   inRoom?: boolean;
   thresholdState?: RoomEntryState;
   sessionAction: SessionAction;
-  onSetDisplayName: (name: string) => void;
   onSetJoinCode: (code: string) => void;
-  onJoin: (code: string) => void;
+  onJoin: (code: string, displayName: string) => void;
   onRetry: () => void;
   onClose: () => void;
 };
@@ -33,7 +32,6 @@ export function JoinRoomModal({
   inRoom,
   thresholdState = 'idle',
   sessionAction,
-  onSetDisplayName,
   onSetJoinCode,
   onJoin,
   onRetry,
@@ -42,13 +40,18 @@ export function JoinRoomModal({
   const t = useConversationCopy();
   const entryField = useRef<HTMLInputElement>(null);
   const [error, setError] = useState(invitationError);
+  const [editingCode, setEditingCode] = useState(false);
+  // Follow the current account's seed until the person edits it. Only a
+  // submitted invitation may change the name used by other room actions.
+  const [draftName, setDraftName] = useState<string>();
+  const name = draftName ?? (isChosenDisplayName(displayName) ? displayName : '');
   const isJoining = sessionAction === 'joining';
   const isResolving = thresholdState === 'resolving';
   const isServiceUnavailable = thresholdState === 'service-unavailable';
   const isRoomUnavailable = thresholdState === 'room-unavailable';
   const isFull = room?.isFull === true;
   const isThreshold = Boolean(room) || thresholdState === 'ready' || isResolving || isServiceUnavailable || isRoomUnavailable;
-  const hasChosenName = isChosenDisplayName(displayName);
+  const hasChosenName = isChosenDisplayName(name);
   const hasPrefilledCode = Boolean(joinCode.trim());
   const roomTrack = room?.track;
   const hostDisplayName = roomHostDisplayName(room?.hostName);
@@ -63,7 +66,7 @@ export function JoinRoomModal({
       setError('invalid');
       return;
     }
-    onJoin(code);
+    onJoin(code, sanitizeDisplayName(name));
   }
 
   const eyebrow = isFull
@@ -165,8 +168,8 @@ export function JoinRoomModal({
             <input
               id='join-room-name'
               className='field'
-              value={hasChosenName ? displayName : ''}
-              onChange={event => onSetDisplayName(event.target.value)}
+              value={name}
+              onChange={event => setDraftName(event.target.value)}
               placeholder={t('e.g. Alex')}
               maxLength={32}
               autoComplete='nickname'
@@ -175,7 +178,7 @@ export function JoinRoomModal({
           </>
         )}
 
-        {!isThreshold && (
+        {(!isThreshold || editingCode) && (
           <>
             <label className='create-room-label' htmlFor='join-room-code'>
               {t('Room code or link')}
@@ -185,6 +188,7 @@ export function JoinRoomModal({
               className='field code-field'
               value={joinCode}
               onChange={event => {
+                setEditingCode(true);
                 setError(undefined);
                 onSetJoinCode(event.target.value);
               }}
