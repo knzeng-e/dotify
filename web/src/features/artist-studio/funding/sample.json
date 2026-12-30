@@ -1,0 +1,13 @@
+{
+  "stores": 33,
+  "prepayments": 33,
+  "storeBytes": 1454699,
+  "reserveBlocks": 200,
+  "reserveBytes": 50331648,
+  "operations": 266,
+  "start": "2026-08-31",
+  "sixMonths": "2027-02-28",
+  "year": "2027-08-31",
+  "laterSixMonths": "2027-03-01",
+  "laterYear": "2027-09-01"
+}
