@@ -7,7 +7,8 @@ import hre from 'hardhat';
 import { reference } from '../orderTerms';
 import { store } from '../privateOrders';
 import { privateDelivery } from '../privateDelivery';
-import { artistFixture } from './artist.fixture';
+import * as fixtures from './artist.fixture';
+const { artistFixture, memoryFixture } = fixtures as typeof fixtures & { memoryFixture?: () => DatabaseSync };
 import { Route } from '../localReader';
 
 describe('Private checkout · isolated local credit', () => {
@@ -152,7 +153,7 @@ describe('Private checkout · isolated local credit', () => {
   });
   it('reserves an approval only at the displayed treasury even if both ledgers know the same offer', async () => {
     const f = await artistFixture(db);
-    const other = new DatabaseSync(':memory:');
+    const other = memoryFixture ? memoryFixture() : new DatabaseSync(':memory:');
     try {
       const otherVault = f.recipient;
       assert.notEqual(f.vault, otherVault);
