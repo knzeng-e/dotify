@@ -64,7 +64,18 @@ This is a fictional local exercise. Read the [rights and transfer decisions](../
 5. At zero downloads, present the copy and confirm the offer. Give it to another listener. A standing discount works again. A concert entry stays used. Editing the label keeps the entry spent. Select a new event only if you intend to grant another entry.
 6. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the four new uses. Other recordings, used admissions and subscription periods stay unchanged.
 
-Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider.
+Before accepting a simulated purchase, check the artist, total and each
+inclusion. You can decide to prove eligibility later. The recording remains
+locked until the current holder qualifies. Looking at the other titles in the
+album does not buy them.
+
+The browser verifies the generated test tone before offering it to the
+browser's download mechanism. A rejected launch leaves the counter unchanged.
+After launch, the app cannot tell whether the file reached disk. If local
+storage changes during review or a save cannot be confirmed, check the copy
+again before continuing. These checks cover one rehearsal session.
+
+Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider. The experiment binds the [specific original file](../design/artist-editions-2026-12-30.md#the-file-the-artist-offered) before the purchase.
 
 ## Policy and accounting
 
