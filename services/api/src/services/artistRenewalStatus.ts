@@ -4,6 +4,7 @@ import type { Enrollment, RenewalPolicy } from './artistRenewalPolicy.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import { integer } from './bulletinMediaState.js';
 import { offerSchema } from './artistPlans.js';
+import { coverageSchema } from './recordingCoverage.js';
 
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 
@@ -38,6 +39,7 @@ export const statusSchema = z
     observedAt: integer,
     drafts: z.array(draftSchema).max(64).optional(),
     offers: z.record(address, offerSchema).optional(),
+    coverage: z.record(address, coverageSchema).optional(),
     trials: z.record(address, trialProjection).optional(),
     tracks: z
       .array(

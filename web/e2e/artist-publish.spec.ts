@@ -782,6 +782,86 @@ test('Studio holds an artist budget for this recording, then releases it without
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 
+test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => {
+  const origin = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!origin || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 1280, height: 950 });
+  await page.addInitScript(api => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, origin!);
+  let published = '';
+  let invalid = false;
+  await page.route('**/api/artist/availability', async route => {
+    expect(route.request().method()).toBe('GET');
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const until = Date.now() + 86400000 * 181;
+    await route.fulfill({
+      json: {
+        observedAt: Date.now() - 4000,
+        tracks: [
+          {
+            runtime: E2E_ARTIST_RUNTIME,
+            hash: published,
+            until,
+            status: 'approval',
+            coverage: {
+              head: 7400,
+              expires: 195300,
+              grantEnd: 90700,
+              bytes: 10260000,
+              shared: 1,
+              all: { total: 42, retained: 42, scheduled: 40, prepaid: invalid ? 44 : 2 },
+              files: { audio: { total: 40, retained: 40, scheduled: 38, prepaid: 0 }, cover: part, metadata: part },
+              budget: {
+                titles: 2,
+                distinct: 74,
+                until,
+                first: { operations: 2, bytes: 420000 },
+                later: { operations: 884, bytes: 244620000 },
+                reserve: { operations: 82, bytes: 24000000 },
+                reviewGrant: true
+              }
+            }
+          }
+        ]
+      }
+    });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  await page.getByTestId('publish-release-button').click();
+  await expect(page.getByRole('dialog')).toContainText('Track published');
+  published = (await readArtistPublishState(page))!.tracks[0].hash;
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check renewal' }).click();
+  const details = panel.locator('.recording-coverage');
+  await details.getByText(/^Track files/).click();
+  await expect(details).toContainText('38/40');
+  await expect(details).toContainText('Across 2 tracks');
+  await expect(details).toContainText('One part is also used');
+  await details.screenshot({ path: info.outputPath('files-en.png') });
+  await page.setViewportSize({ width: 320, height: 870 });
+  await page.evaluate(() => {
+    localStorage.setItem('dotify.language', 'fr');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+  });
+  await expect(details).toContainText('Ton budget de stockage');
+  await expect(details).toContainText('Pour 2 titres');
+  await expect(details).toContainText('10,26');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await details.screenshot({ path: info.outputPath('files-fr.png') });
+  await details.getByText('Détail du contrôle', { exact: true }).click();
+  await expect(details.getByText(/Quota jusqu’au bloc/)).toBeVisible();
+  invalid = true;
+  await panel.getByRole('button').first().click();
+  await expect(details).toHaveCount(0);
+  expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+});
+
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);
   await completeReleaseDraft(page);
