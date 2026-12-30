@@ -36,6 +36,22 @@ blocks may still have registrations. A withdrawal skipped a block only
 after separately observing the absence of its registration at the same head.
 An unresolved broadcast remained pending.
 
+## A late change at the wallet
+
+[Follow-up b405a5aa](https://github.com/knzeng-e/dotify/commit/b405a5aa6a211f0e220dd2c92144346cd98b4fb0) passed type checking, build, 757 API tests and twelve recording journeys.
+A first concurrent run exceeded a ten-second CLI test limit. The isolated
+case and the full rerun passed without changing that limit. The final
+wallet check rejected a changed finalized head and a wallet switch away
+and back. Both stopped before sending and left the draft recoverable.
+
+In the fictional Host, one decision scoped to a recording authorized
+the first two signed calls. The reply to the second call was lost.
+Repeated checks sent nothing. After 24 hours the receipt matched and
+a second decision covered the remaining 64 calls. The 200-operation
+reserve stayed unused. Revocation before broadcast stopped the send.
+The test exercised a possible consent model. It gives no evidence that
+a shipped Host supports such a scope or needs just two prompts.
+
 ## Decision
 
 Keep the normal Studio writer. The call count above is specific to this
