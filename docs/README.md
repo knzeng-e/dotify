@@ -61,6 +61,8 @@ puts payment/contract corrections before further CASH work. The merged
 followed by merged [finalized key authority](reference/finalized-key-authority.md).
 Merged [artist authority](reference/runtime-artist-authority.md)
 keeps artist identity separate from delegated technical administration.
+The optional [Studio inventory](operations/artist-runtime-inventory.md)
+shows installed tools and the current technical administrator to the artist.
 Merged [NFT-free prices](reference/native-price-without-nft.md) provide exact
 EVM/native prices, without token minting or holder-based access.
 Merged [supported personhood handling](reference/personhood-status-policy.md)

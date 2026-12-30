@@ -516,6 +516,25 @@ For private planning, add an absolute `planningDirectory` to the artist monitor 
 
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 
+### Artist runtime inventory
+
+Follow the [read-only inventory](artist-runtime-inventory.md) for a matched
+deployment. The operator uses the public `DOTIFY_DEPLOYER_ADDRESS` and an
+optional absolute `ARTIST_INVENTORY_DIRECTORY`. Use a separate owned directory
+(0700, files 0600) on persistent local storage, with one serialized writer.
+Keep this path separate from keys, listening data, monitoring and artist plans.
+The exported reports are disposable and can be rebuilt.
+
+Mount that directory read-only under the same UID on the combined or edge
+API. Enable `ARTIST_INVENTORY_DIRECTORY` there only with the matching
+`DOTIFY_FACTORY_ADDRESS` and a fresh catalog. Route authenticated
+`GET /api/artist/modules` with no caching and no header or response logging.
+Set `VITE_DOTIFY_ARTIST_INVENTORY=true` and the approved
+`VITE_DOTIFY_API_URL` in the matching Web or Product build. Check a current
+owner response and rejected missing, wrongly paired and expired views.
+Disable the interface flag and remove the API setting to withdraw the feature.
+No on-chain rollback or secret in a frontend variable is involved.
+
 ### Custody recovery and local checks
 
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately
