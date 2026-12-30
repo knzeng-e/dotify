@@ -246,6 +246,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Replay artist storage receipts against a disposable archive
+        run: npm run test:trial-receipts
+
       - name: Ensure FFmpeg for real AAC fixtures
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh

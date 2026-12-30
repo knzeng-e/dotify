@@ -465,6 +465,9 @@ public fixtures and disposable CI runners, with seven-day artifact retention.
 A third runner builds the candidate and two fixed historical revisions with their
 own lockfiles for [compiled-module compatibility](bulletin-generated-restore-rehearsal.md#compare-compiled-historical-versions); it does not start a deployed service/image.
 It changes no Fly mount, secret, backup job or production recovery configuration.
+The [artist trial receipt check](artist-trial-receipts.md) runs separately
+with private policy and inspection files. Historical reads require an explicit
+trusted archive. No application deployment or signing configuration changes.
 The [resource-envelope exercise](bulletin-resource-envelope.md) uses the unchanged
 API/encoder images on an internal Docker network, with 1-GiB/512-MiB cgroups,
 no swap and generated 97/900-second profiles. Its temporary settings are never
