@@ -150,7 +150,7 @@ Before and during the pilot, use these surfaces:
 | Signaling | `GET https://dotify-signal.fly.dev/health` and `/status` |
 | Product static gates | `npm run smoke:product-journey` |
 | Pilot release gate | `npm run smoke:pilot-release` |
-| Audio startup QA | Clean-candidate First-sound evidence export with one explicit device/OS/browser/network profile under `You -> Production readiness`; raw bounded snapshot remains available at `window.__DOTIFY_AUDIO_STARTUP__.snapshot()` |
+| Audio startup QA | [Measure first sound](../how-to/measure-first-sound.md) on the exact build and device. Keep the v6 report private and distinguish a listener's confirmation from media counters. |
 | Room quality QA | `window.__DOTIFY_ROOM_QUALITY__.snapshot()` |
 | Product CDM QA | Debug panel exported Product CDM host smoke JSON |
 | Product room QA | Debug panel exported Product room smoke JSON, derived from host telemetry plus explicit guest-device observations |

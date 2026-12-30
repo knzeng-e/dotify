@@ -54,6 +54,8 @@ const SURFACE_LABELS: Record<FirstSoundSurface, string> = {
   'ios-safari': 'iPhone / iPad Safari',
   'android-chrome': 'Android Chrome',
   'product-desktop': 'Product Desktop',
+  'product-ios': 'Product on iPhone / iPad',
+  'product-android': 'Product on Android',
   'product-web-gateway': 'Product Web gateway'
 };
 
@@ -153,11 +155,9 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
     }
     setDraft(next);
     setDeployedCid(next.candidate.deployedCid ?? '');
-    pushNotice({ tone: 'success', title: 'Candidate bound', message: 'Every new timing will belong to this exact build.' });
   }
 
   function bindProfile() {
-    const previousSamples = draft?.samples.length ?? 0;
     const next = bindFirstSoundTestProfile({
       surface,
       device,
@@ -177,18 +177,9 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
       return;
     }
     setDraft(next);
-    pushNotice({
-      tone: 'success',
-      title: 'Test profile bound',
-      message:
-        previousSamples > 0 && next.samples.length === 0
-          ? 'The changed profile starts a separate evidence set.'
-          : 'New samples will include this device profile.'
-    });
   }
 
   function startAttempt() {
-    clearAudioStartupTelemetry();
     const next = beginFirstSoundAttempt(surface, flow, cacheState, scenario);
     if (!next) {
       pushNotice({
@@ -198,12 +189,8 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
       });
       return;
     }
+    clearAudioStartupTelemetry();
     setDraft(next);
-    pushNotice({
-      tone: 'info',
-      title: 'Timing started',
-      message: 'Play the chosen track now. Press “I hear the music” at the first audible sound, or capture after an error appears.'
-    });
   }
 
   function captureAttempt() {
@@ -295,6 +282,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
       </div>
 
       <div className='product-smoke-context'>
+        {draft?.activeAttempt && <small role='status'>Play a track in Music. Tap “I hear it” at the first sound, or record the playback error.</small>}
         <code>{context.buildSha?.slice(0, 12) || 'build SHA unavailable'}</code>
         <code>{context.buildConfigDigest?.slice(0, 12) || 'build config unavailable'}</code>
         <span>{context.productAppVersion || 'Standalone build'}</span>
@@ -325,7 +313,27 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
           id='first-sound-surface'
           value={surface}
           disabled={Boolean(draft?.activeAttempt)}
-          onChange={event => setSurface(event.currentTarget.value as FirstSoundSurface)}
+          onChange={event => {
+            const choice = event.currentTarget.value as FirstSoundSurface;
+            setSurface(choice);
+            if (choice === 'product-ios' || choice === 'product-android') {
+              setDevice('phone');
+              setOs(choice === 'product-ios' ? 'ios' : 'android');
+              setBrowser('product-webview');
+            } else if (choice === 'product-desktop') {
+              setDevice('laptop');
+              setOs('product-host');
+              setBrowser('product-webview');
+            } else if (choice === 'ios-safari' || choice === 'android-chrome') {
+              setDevice('phone');
+              setOs(choice === 'ios-safari' ? 'ios' : 'android');
+              setBrowser(choice === 'ios-safari' ? 'safari' : 'chrome');
+            } else if (choice.startsWith('standalone-')) {
+              setDevice('laptop');
+              setOs(choice === 'standalone-safari' ? 'macos' : 'other');
+              setBrowser(choice.slice(11) as FirstSoundBrowserFamily);
+            }
+          }}
         >
           {FIRST_SOUND_SURFACES.map(value => (
             <option key={value} value={value}>
@@ -401,6 +409,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
             </option>
           ))}
         </select>
+        {draft?.samples.length && !profileActive ? <small>Export current results before switching profiles. Each profile starts a separate set.</small> : null}
         <button className='secondary-action compact-action' type='button' disabled={!candidateActive || Boolean(draft?.activeAttempt)} onClick={bindProfile}>
           {profileActive ? 'Test profile bound' : 'Use this test profile'}
         </button>
