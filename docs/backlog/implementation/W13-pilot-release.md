@@ -18,7 +18,7 @@ Project 5 owns workflow status. This acceptance plan starts no parallel feature
 implementation or operational action. Earlier dated checkpoints below retain
 only their historical scope.
 
-Use the [entry and outcome checks](../../operations/pilot-release-plan.md#go-no-go-record)
+Use the [entry and outcome checks](../../operations/pilot-release-plan.md#gono-go-record)
 for a candidate. The [local rehearsal](evidence/pilot-assessment-2026-12-30.md)
 exercises a hold, a pause and a synthetic decision. It does not record a live pilot.
 

@@ -652,7 +652,7 @@ approval. If both attempts time out, check **Retry audio**.
 
 ## Validation checklist
 
-For a pilot decision, use [the two W13 checks](pilot-release-plan.md#go-no-go-record)
+For a pilot decision, use [the two W13 checks](pilot-release-plan.md#gono-go-record)
 on one exact client revision. Keep service commits, rollback, physical measurements
 and consented aggregates separate. The read-only review needs no hosted setting.
 

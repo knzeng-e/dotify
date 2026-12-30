@@ -26,7 +26,7 @@ npm run smoke:pilot-release
 This prints the expected SHA, app version and three file digests. It reads
 only the local checkout and any explicitly supplied files. A clean local
 report without live evidence returns zero and displays **hold**. See
-[the two decisions](#go-no-go-record) before treating any result as ready.
+[the two decisions](#gono-go-record) before treating any result as ready.
 
 ## Environment And Config Diff
 
