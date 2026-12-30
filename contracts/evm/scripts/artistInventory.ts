@@ -22,11 +22,13 @@ import { PALLET_CONTRACTS, type SmartRuntimeDeploymentRecord } from './smartRunt
 // and LibRuntimeArtist layouts. A loupe is itself an upgradable facet.
 const diamond = keccak256(stringToHex('dotify.contract.storage'));
 const identity = keccak256(stringToHex('dotify.runtime.artist.storage'));
+const price = keccak256(stringToHex('dotify.runtime.native-price.storage'));
 const mask = (1n << 160n) - 1n;
 const word = (value: bigint) => toHex(value, { size: 32 });
 const ownerSlot = word(BigInt(diamond) + 4n);
 const pendingSlot = word(BigInt(diamond) + 5n);
 const routeSlot = (selector: Hex) => keccak256(concatHex([padHex(selector, { dir: 'right', size: 32 }), diamond]));
+const facetSlot = (facet: Address) => keccak256(concatHex([padHex(facet, { size: 32 }), word(BigInt(diamond) + 1n)]));
 const addressOf = (value: bigint) => getAddress(toHex(value & mask, { size: 20 }));
 
 export type InventoryInput = {
@@ -101,7 +103,7 @@ function refused(entry: InventoryEntry, state: 'review' | 'unavailable' = 'revie
 async function inspectRuntime(
   hre: HardhatRuntimeEnvironment,
   client: PublicClient,
-  input: InventoryInput,
+  input: Pick<InventoryInput, 'chainId' | 'deployment'>,
   blockNumber: bigint,
   entry: InventoryEntry,
   modules: Modules
@@ -121,8 +123,19 @@ async function inspectRuntime(
     (await storage(identity)) !== (BigInt(artist) | (1n << 160n))
   )
     return refused(entry);
-  const admin = address(addressOf(await storage(ownerSlot)));
-  const pending = addressOf(await storage(pendingSlot));
+  const ownerWord = await storage(ownerSlot);
+  const pendingWord = await storage(pendingSlot);
+  const decimals = input.deployment.nativeTokenDecimals;
+  if (
+    ownerWord > mask ||
+    pendingWord > mask ||
+    decimals === undefined ||
+    (await storage(price)) !== BigInt(decimals) ||
+    (await storage(word(BigInt(price) + 1n))) !== 10n ** BigInt(18 - decimals)
+  )
+    return refused(entry);
+  const admin = address(addressOf(ownerWord));
+  const pending = addressOf(pendingWord);
 
   // Check storage before making calls through any mutable routing table.
   // Read at most four slots at once. The only recognized optional gap is
@@ -146,6 +159,10 @@ async function inspectRuntime(
     }
   }
   const expected = modules.filter(module => !missing || module !== optional);
+  // An orphaned selector array would make LibDiamond skip adding the facet
+  // to the loupe even though an Add call could simulate successfully.
+  const gap = facetSlot(optional.address);
+  if (missing && ((await storage(gap)) !== 0n || (await storage(word(BigInt(gap) + 1n))) !== 0n)) return refused(entry);
   // Inspect the array lengths before using the dynamic loupe response.
   if ((await storage(word(BigInt(diamond) + 2n))) !== BigInt(expected.length)) return refused(entry);
   const facetArray = BigInt(keccak256(word(BigInt(diamond) + 2n)));
@@ -155,7 +172,7 @@ async function inspectRuntime(
     const module = expected.find(row => row.address === installed);
     if (!module || seen.has(installed)) return refused(entry);
     seen.add(installed);
-    const slot = keccak256(concatHex([padHex(module.address, { size: 32 }), word(BigInt(diamond) + 1n)]));
+    const slot = facetSlot(module.address);
     if ((await storage(slot)) !== BigInt(module.selectors.length) || (await storage(word(BigInt(slot) + 1n))) !== BigInt(index)) return refused(entry);
   }
   const facets = (await read('DiamondLoupePallet', 'facets')) as Facet[];
@@ -216,6 +233,20 @@ async function inspectRuntime(
       initializer: 'none'
     }
   };
+}
+
+/** Single trusted target. The caller must pin and recheck chain and block hashes. */
+export async function inspectArtistAt(
+  hre: HardhatRuntimeEnvironment,
+  client: PublicClient,
+  input: Pick<InventoryInput, 'chainId' | 'deployer' | 'deployment'> & InventoryEntry,
+  blockNumber: bigint
+) {
+  const system = await inspectInstalledSystem(hre, client, input.deployment, blockNumber, address(input.deployer));
+  const modules = await catalog(hre, system);
+  const entry = { artist: address(input.artist), runtime: address(input.runtime) };
+  const row = await inspectRuntime(hre, client, input, blockNumber, entry, modules);
+  return { row, modules };
 }
 
 export async function inspectArtistPage(hre: HardhatRuntimeEnvironment, client: PublicClient, input: InventoryInput) {

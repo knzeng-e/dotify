@@ -6,33 +6,8 @@ import { exportArtistPage } from '../scripts/artistInventoryExport';
 import { loadFixture } from '@nomicfoundation/hardhat-network-helpers';
 import hre from 'hardhat';
 import { getAddress, toFunctionSelector, zeroAddress, zeroHash, type PublicClient } from 'viem';
-import { inspectArtistPage, type InventoryInput } from '../scripts/artistInventory';
-import { deploySmartRuntimeSystem } from '../scripts/deploySystem';
+import { artistRuntimeFixture as system } from './artistRuntimeFixture';
 import { inspectFreshSystem } from '../scripts/freshDeployment';
-
-async function system() {
-  const [artist, second, admin] = await hre.viem.getWalletClients();
-  const client = await hre.viem.getPublicClient({ cacheTime: 0 });
-  const deployment = await deploySmartRuntimeSystem(hre, 10, {});
-  const input: InventoryInput = { deployment, chainId: 31337, deployer: artist.account.address, offset: 0, limit: 5 };
-  const directory = await hre.viem.getContractAt('ArtistDirectory', deployment.directory);
-  async function create(wallet: typeof artist) {
-    const factory = await hre.viem.getContractAt('ArtistRuntimeFactory', deployment.factory, { client: { wallet } });
-    await factory.write.createRuntime();
-    for (let i = 0; i < 7; i++) await factory.write.installRuntimeStep();
-    return getAddress(String(await directory.read.runtimeOf([wallet.account.address])));
-  }
-  const runtime = await create(artist);
-  const other = await create(second);
-  const cut = await hre.viem.getContractAt('DiamondCutPallet', runtime);
-  const ownership = await hre.viem.getContractAt('OwnershipPallet', runtime);
-  const functionSelectors = [toFunctionSelector('musicRegUpdateMetadata(bytes32,string,string,string,string)')];
-  const remove = () => cut.write.diamondCut([[{ facetAddress: zeroAddress, action: 2, functionSelectors }], zeroAddress, '0x']);
-  const add = (wallet: typeof artist = artist) =>
-    cut.write.diamondCut([[{ facetAddress: deployment.pallets.metadataPallet, action: 0, functionSelectors }], zeroAddress, '0x'], { account: wallet.account });
-  const scan = (overrides: Partial<InventoryInput> = {}, reader: PublicClient = client) => inspectArtistPage(hre, reader, { ...input, ...overrides });
-  return { artist, second, admin, client, input, deployment, runtime, other, cut, ownership, remove, add, scan };
-}
 
 async function rejects(promise: Promise<unknown>, message: string) {
   try {
