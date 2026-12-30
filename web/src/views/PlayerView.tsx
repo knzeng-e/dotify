@@ -1,6 +1,7 @@
 import { useCatalogCopy } from '../i18n/catalog';
 import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
+import { TrackCoverage } from '../features/artist-month/SubscriptionCoverage';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useTrackSwipe } from '../features/player/useTrackSwipe';
@@ -802,6 +803,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               </div>
             )}
 
+            {pilotEnabled && mode !== 'listener' && selectedTrack && selectedTrackHasAccess && <TrackCoverage track={selectedTrack} />}
             {roomId && mode === 'listener' && !remoteReady && (
               <p className='room-sync-note'>
                 <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />

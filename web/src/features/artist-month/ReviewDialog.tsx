@@ -5,7 +5,8 @@ import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
 import { access, begin, buySingle, reserve, type reviewSingle, type Offer, type Release, type Terms } from './month';
 import { pilotNow, type Pilot } from './pilot';
-import { cash, date, useOperation } from './controls';
+import { cash, useOperation } from './controls';
+import { subscriptionDate, SubscriptionCoverage } from './SubscriptionCoverage';
 
 export type Review =
   | { kind: 'month'; terms: Terms }
@@ -57,11 +58,12 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
       {review.kind === 'month' ? (
         <>
           <p>
-            {date(review.terms.start)} – {date(review.terms.end)} · {copy('Starts on activation or after your paid month. Renew manually.')}
+            {subscriptionDate(review.terms.start, copy.locale)} – {subscriptionDate(review.terms.end, copy.locale)} ·{' '}
+            {copy('Starts on activation or after your paid month. Renew manually.')}
           </p>
           <p>
             {copy(
-              '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.',
+              '{titles} and new additions. Guests hear your live stream only. If the artist removes a track from the catalog, playback stops. If activation fails, check the same request.',
               {
                 titles: offer.releases
                   .filter(r => review.terms.releases.includes(r.id))
@@ -70,6 +72,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
               }
             )}
           </p>
+          <SubscriptionCoverage book={book} offer={offer} now={review.terms.reviewedAt} renewal={review.terms} />
         </>
       ) : proof ? (
         <p>

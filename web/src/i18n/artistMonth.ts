@@ -53,8 +53,8 @@ export const useArtistMonthCopy = createCopy({
   'Keep {title}': 'Garder {title}',
   'Starts on activation or after your paid month. Renew manually.':
     'Le mois commence à l’activation ou à la fin du mois déjà payé. Le renouvellement est manuel.',
-  '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.':
-    '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Un titre retiré n’est plus accessible. Si l’activation échoue, vérifie la demande en cours.',
+  '{titles} and new additions. Guests hear your live stream only. If the artist removes a track from the catalog, playback stops. If activation fails, check the same request.':
+    '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Si l’artiste retire un titre de son catalogue, sa lecture s’arrête. Si l’activation échoue, vérifie la demande en cours.',
   'Polkadot Full · verified person.': 'Polkadot Full · personne vérifiée.',
   'Polkadot Lite or Full · attested account or verified person.': 'Polkadot Lite ou Full · compte attesté ou personne vérifiée.',
   'This rehearsal uses a simulated check. No identity data or payment is requested.':

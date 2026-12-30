@@ -2,14 +2,15 @@ import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth
 import { useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Check, ChevronRight, Plus, ShieldCheck } from 'lucide-react';
 import { AlbumOffer } from './AlbumOffer';
-import { listeningProof } from './editions';
+import { listeningProof, ownedListening } from './editions';
 import { useTransferCopy } from './transferCopy';
 import { currentOffer } from './EditionReview';
 import { ReviewDialog, type Review } from './ReviewDialog';
+import { SubscriptionCoverage } from './SubscriptionCoverage';
 import type { CatalogTrack } from '../../shared/types';
 import { access, activate, copyOrigin, forSale, hasPurchase, periods, quote, reconcile, reviewSingle, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
-import { cash, date, toggle, useOperation } from './controls';
+import { cash, toggle, useOperation } from './controls';
 import './month.css';
 
 export function ArtistMonth({ artist, play }: { artist: string; play: (id: string) => void }) {
@@ -173,7 +174,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                 : copy('No titles available this month.')}
             </p>
             {free.length > 0 && <p>{copy('Free for everyone · {titles}', { titles: free.map(r => r.title).join(', ') })}</p>}
-            {covered && <p>{copy('Active until {date} · Your paid selection stays included.', { date: date(last.end) })}</p>}
+            <SubscriptionCoverage book={book} offer={offer} now={now} />
             {paymentStatus}
             {monthAction}
             <small>{copy('{amount} available · You → Listening credit', { amount: cash(book.credit) })}</small>
@@ -189,9 +190,11 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
             <div className='track-column'>
               <h4>{copy('By the track')}</h4>
               {entries.map(r => {
-                const allowed = access(book, offer, r.id, now);
                 const origin = copyOrigin(book, offer, r);
                 const proof = !!listeningProof(book, offer, r);
+                // A paid month can play the track without satisfying the copy's own proof.
+                const allowed =
+                  origin && proof && (r.mode === 'classic' || r.mode === 'subscription') ? ownedListening(book, offer, r.id) : access(book, offer, r.id, now);
                 return (
                   <div key={r.id} className='month-line offer-item'>
                     <div>

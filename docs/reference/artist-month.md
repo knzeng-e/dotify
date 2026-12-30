@@ -33,6 +33,14 @@ Use separate contexts for the host and guest.
    confirm. Check payment and verify access. Try reloading between steps.
    Reserving credit never subscribes anyone. A renewal requires a new
    confirmation even at the same price. Replaying a track costs nothing.
+   To try a change in the selection, start a month with Sola and change
+   *Bord de mer* to a single in the simulated Studio. Renew early. The
+   review keeps the original end date for *Bord de mer* and lists *Le large*
+   for the next month. Compare the dates on Sola’s page and in the player.
+   At the earlier deadline a host without another right loses the audio
+   but keeps the Room. An eligible copy keeps playback going.
+   The review also identifies tracks that are now free, require verification
+   or have left the catalog. No old date promises continued access to these.
 4. In **Music**, open *Les voix du soir*. Select **Verify access** below the title
    and review the simulated proof. Cancel leaves it locked. After verification, press
    **Play** to listen. No identity data is requested.
@@ -92,6 +100,11 @@ last valid day used for short months. The end instant is exclusive. A new
 period after a gap starts a fresh anchor. The price and list reviewed are
 bound to the offer revision. Later additions are included. Withdrawal blocks
 playback even for a paid title. Paid inclusions survive ordinary offer changes. A current proof requirement must still be satisfied.
+
+The player follows consecutive paid periods for the selected recording.
+When dates differ, it shows that recording’s end. The reminder appears
+inline in the expanded player in the final minute, or during the final
+day if you asked for a reminder. A Room guest sees no host subscription.
 
 An order holds listening credit before the simulated settlement check.
 Missing, mismatched and partial evidence cannot activate it. A received

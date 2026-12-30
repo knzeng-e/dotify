@@ -19,6 +19,8 @@ An artist can include a recording in a monthly selection, an album, a sale or se
 
 The issuer defines what the certificate grants. Dotify never treats holding it as ownership of the recording copyright, control of the artist runtime, a royalty share, permission to redistribute files or a settled subscription. Each artist sets a monthly amount. The listener chooses artists and confirms each renewal. Simulated listening credit can be reserved, returned, spent on a selected month, a purchase or an extension. Merely funding a purse does not cause a purchase.
 
+The [local renewal review](../reference/artist-month.md) separates the end of each title’s inclusion from the end of the artist subscription. Moving a title to sale leaves the current paid period intact. A renewal covers the new selection. A catalog withdrawal stops playback. A holder can keep listening after a month ends when the copy still authorizes the recording and any required verification is current.
+
 ## One edition, distinct copies
 
 The recording is the stable reference to a version of a track. The edition fixes the artist, runtime, manifest, ordered recording references, inclusion decisions and proof conditions. A separately sold track has its own edition. Changing a price changes the quote, not the identity of an otherwise unchanged recording. Never replace a purchased master or lower its download condition by editing metadata. Pause a conflicting offer and review a new edition.

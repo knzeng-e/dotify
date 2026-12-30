@@ -90,6 +90,32 @@ export function periods(book: Book, offer: Offer) {
   return book.orders.filter(o => o.payer === book.payer && o.artist === offer.artist && o.runtime === offer.runtime && o.status !== 'refunded');
 }
 
+function includesRelease(order: Order, id: string) {
+  return order.releases.includes(id) || order.additions.includes(id);
+}
+
+// Separate what changed in a paid selection from what grants playback now.
+export function selectionChanges(book: Book, offer: Offer, renewal: Terms) {
+  const paid = periods(book, offer).filter(order => order.status === 'active' && order.end > renewal.reviewedAt);
+  return offer.releases.filter(release => !renewal.releases.includes(release.id) && paid.some(order => includesRelease(order, release.id)));
+}
+
+// For display only. Follow consecutive activated months for each recording,
+// then check whether another right applies at its exclusive end.
+export function subscriptionCoverage(book: Book, offer: Offer, now: number) {
+  const active = periods(book, offer).filter(o => o.status === 'active' && o.end > now);
+  return offer.releases.flatMap(release => {
+    if (!release.active || (release.mode !== 'classic' && release.mode !== 'subscription')) return [];
+    let end = now;
+    for (const order of active) {
+      if (order.start <= end && end < order.end && includesRelease(order, release.id)) end = order.end;
+    }
+    if (end === now) return [];
+    const continues = access(book, offer, release.id, end);
+    return [{ release, end, continues, withCopy: continues && ownedListening(book, offer, release.id) }];
+  });
+}
+
 export function quote(book: Book, offer: Offer, now: number): Terms {
   const orders = periods(book, offer);
   const { recording, work, accepted } = offer.split;
@@ -236,9 +262,7 @@ export function access(book: Book, offer: Offer, releaseId: string, now: number)
   if (book.payer === offer.artist || release.mode === 'free') return true;
   if (release.mode === 'human-free') return hasProof(book, release.level);
   if (ownedListening(book, offer, release.id) || legacyListening(book, offer, release)) return true;
-  return periods(book, offer).some(
-    o => o.status === 'active' && o.start <= now && now < o.end && (o.releases.includes(releaseId) || o.additions.includes(releaseId))
-  );
+  return periods(book, offer).some(o => o.status === 'active' && o.start <= now && now < o.end && includesRelease(o, releaseId));
 }
 
 export function copyOrigin(book: Book, offer: Offer, release: Release) {

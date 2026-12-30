@@ -56,6 +56,8 @@ export const useCatalogCopy = createCopy({
   'Open {artist} in You → My artists to review this title.': 'Dans Moi → Mes artistes, ouvre la page de {artist} pour retrouver ce titre.',
   'Simulation only. Your guests can listen live once you have access.':
     'Simulation uniquement. Tes invités pourront écouter en direct dès que tu auras accès au titre.',
+  'Simulation only. Your room stays open. Choose another available track to keep listening together.':
+    'Simulation uniquement. Ta salle reste ouverte. Choisis un autre titre disponible pour continuer à écouter ensemble.',
   '"{title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.':
     '« {title} » est indisponible pour le moment. Un achat ne garantit pas que le titre restera en ligne indéfiniment.',
   'The current listening conditions for “{title}” could not be confirmed.': 'Impossible de confirmer les conditions d’écoute de « {title} ».',

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { initialPilot } from './pilot';
+import { initialPilot, switchListener } from './pilot';
+import { buyAlbum, compose, publishAlbum, remaining, reviewAlbum } from './editions';
 import {
   access,
   activate,
@@ -17,6 +18,7 @@ import {
   reviewSingle,
   reserve,
   shares,
+  subscriptionCoverage,
   supportDevelopment,
   type Book,
   type Offer,
@@ -63,6 +65,95 @@ describe('private artist-month rehearsal', () => {
     expect(() => quote(book, a, jan + 600)).toThrow();
     expect(nextMonth(Date.UTC(2028, 0, 31)).end).toBe(Date.UTC(2028, 1, 29));
     expect(quote(book, a, mar + 86400000).start).toBe(mar + 86400000);
+  });
+  it('shows only activated, contiguous coverage, including additions across successive renewals', () => {
+    const { book, b } = setup();
+    const [shore, sea] = b.releases;
+    const dates = (now: number) => subscriptionCoverage(book, b, now).map(c => [c.release.title, c.end]);
+    pay(book, b);
+    publish(book, b, { ...shore, mode: 'classic', price: 50 }, jan + 1);
+    const terms = quote(book, b, jan + 2);
+    begin(book, b, terms, 'renew', jan + 2);
+    expect(dates(jan - 1)).toEqual([]);
+    expect(dates(jan + 2)).toEqual([
+      [shore.title, feb],
+      [sea.title, feb]
+    ]);
+    reconcile(book, { ...terms, id: 'renew', finality: 'final' });
+    expect(dates(jan + 3)).toEqual([
+      [shore.title, feb],
+      [sea.title, feb]
+    ]);
+    activate(book, b, 'renew', jan + 4);
+    expect(dates(feb - 1)).toEqual([
+      [shore.title, feb],
+      [sea.title, mar]
+    ]);
+    expect(dates(feb)).toEqual([[sea.title, mar]]);
+    expect(access(book, b, shore.id, feb)).toBe(false);
+    expect(access(book, b, sea.id, feb)).toBe(true);
+
+    publish(book, b, shore, feb + 1);
+    publish(book, b, { ...sea, mode: 'classic', price: 50 }, feb + 2);
+    pay(book, b, feb + 3, 'again');
+    const april = Date.UTC(2027, 3, 30, 22, 10);
+    expect(dates(feb + 3)).toEqual([
+      [shore.title, april],
+      [sea.title, mar]
+    ]);
+    expect(dates(mar)).toEqual([[shore.title, april]]);
+    expect(dates(april)).toEqual([]);
+    expect(subscriptionCoverage({ ...book, payer: 'guest' }, b, feb + 3)).toEqual([]);
+    expect(subscriptionCoverage(book, { ...b, runtime: 'other' }, feb + 3)).toEqual([]);
+  });
+  it('keeps an included album recording playable after its month without using a download', () => {
+    const state = initialPilot();
+    switchListener(state, 'Ari');
+    const {
+      book,
+      offers: [, sola]
+    } = state;
+    reserve(book, 500);
+    const [shore, sea] = sola.releases;
+    const album = compose(sola, 'La côte', [shore.id, sea.id], 100, [shore.id]);
+    publishAlbum(sola, album);
+    const copy = buyAlbum(book, sola, reviewAlbum(book, sola, album.id));
+    pay(book, sola);
+    publish(book, sola, { ...shore, mode: 'classic', price: 50 }, jan + 1);
+    pay(book, sola, jan + 2, 'renew');
+    expect(subscriptionCoverage(book, sola, feb - 1)).toMatchObject([
+      { release: { id: shore.id }, end: feb, continues: true, withCopy: true },
+      { release: { id: sea.id }, end: mar, continues: false, withCopy: false }
+    ]);
+    expect(access(book, sola, shore.id, feb)).toBe(true);
+    expect(access(book, sola, shore.id, mar + 1)).toBe(true);
+    expect(access(book, sola, sea.id, mar + 1)).toBe(false);
+    expect(remaining(copy.songs[0])).toBe(4);
+  });
+  it('does not bridge a gap between the current month and a later subscription', () => {
+    const { book, a } = setup();
+    pay(book, a);
+    pay(book, a, feb + 1, 'restart');
+    expect(subscriptionCoverage(book, a, feb - 1)).toMatchObject([{ end: feb, continues: false }]);
+    expect(subscriptionCoverage(book, a, feb)).toEqual([]);
+    expect(subscriptionCoverage(book, a, feb + 1)).toMatchObject([{ end: book.orders[1].end }]);
+  });
+  it('does not promise continuing playback with an unverified copy or a withdrawn title', () => {
+    const { book, a, track } = setup();
+    const proof = a.releases[3];
+    const album = compose(a, 'Rives', [proof.id, track.id], 100, [proof.id]);
+    publishAlbum(a, album);
+    buyAlbum(book, a, reviewAlbum(book, a, album.id), true);
+    publish(book, a, { ...proof, mode: 'subscription' }, jan);
+    pay(book, a);
+    publish(book, a, { ...proof, mode: 'classic', price: 50 }, jan + 1);
+    const coverage = () => subscriptionCoverage(book, a, feb - 1).find(c => c.release.id === proof.id);
+    expect(coverage()).toMatchObject({ end: feb, continues: false, withCopy: false });
+    expect(access(book, a, proof.id, feb)).toBe(false);
+    book.level = 1;
+    expect(coverage()).toMatchObject({ end: feb, continues: true, withCopy: true });
+    publish(book, a, { ...proof, active: false }, jan + 2);
+    expect(coverage()).toBeUndefined();
   });
   it('keeps artists separate, including namesakes and changes of price', () => {
     const { book, a, b, track } = setup();

@@ -1,4 +1,4 @@
-import { useId, useState, type RefObject } from 'react';
+import { useId, useState, type FocusEvent, type RefObject } from 'react';
 import { BadgeCheck } from 'lucide-react';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { cash, useOperation } from './controls';
@@ -145,6 +145,22 @@ type ReviewProps = {
   close: () => void;
 };
 
+function revealDecisions({ currentTarget, target }: FocusEvent<HTMLDivElement>) {
+  if (!target.matches(':focus-visible')) return;
+  const dialog = currentTarget.closest('[role="dialog"]');
+  if (!dialog) return;
+
+  // Home can keep scrolling the sheet after Tab has moved focus. Keep both
+  // answers in view through those frames, then yield on the very next input.
+  const controller = new AbortController();
+  const options = { signal: controller.signal, passive: true };
+  const stop = () => controller.abort();
+  const reveal = () => currentTarget.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  for (const type of ['focusout', 'keydown', 'pointerdown', 'wheel']) dialog.addEventListener(type, stop, options);
+  dialog.addEventListener('scroll', reveal, options);
+  reveal();
+}
+
 export function CopyTransfer({ review, book, wallet, close }: ReviewProps) {
   const t = useArtistMonthCopy();
   const transfer = useTransferCopy();
@@ -196,7 +212,7 @@ export function CopyTransfer({ review, book, wallet, close }: ReviewProps) {
       )}
       {status}
       {incoming ? (
-        <div className='choice-buttons transfer-decisions'>
+        <div className='choice-buttons transfer-decisions' onFocusCapture={revealDecisions}>
           <button className='choice-action' onClick={() => finish(s => acceptTransfer(s, incoming))}>
             {transfer('Accept')}
           </button>

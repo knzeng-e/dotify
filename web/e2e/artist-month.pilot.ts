@@ -97,6 +97,114 @@ for (const purchase of [true, false])
     }
   });
 
+for (const variant of ['FR mobile', 'FR mobile host', 'EN host with copy']) {
+  test('an early renewal shows what leaves the next selection · ' + variant, async ({ page }) => {
+    const withCopy = variant === 'EN host with copy';
+    const host = variant !== 'FR mobile';
+    test.setTimeout(80000);
+    page.setDefaultTimeout(12000);
+    const text = (en: string, fr: string) => (withCopy ? en : fr);
+    const button = (en: string, fr = en) => page.getByRole('button', { name: text(en, fr), exact: true });
+    const advance = async (when: string) => {
+      await page.clock.setFixedTime(new Date(when));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    };
+    const activate = async () => {
+      await page.getByRole('button', { name: /Confirm simulated payment|Confirmer le paiement simulé/ }).click();
+      await button('Check payment', 'Vérifier le paiement').click();
+      await button('Verify access', 'Vérifier l’accès').click();
+    };
+    const width = withCopy ? 1366 : 375;
+    await page.setViewportSize({ width, height: withCopy ? 930 : 812 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.clock.setFixedTime(new Date('2027-01-31T20:00:00Z'));
+    await page.addInitScript(lang => localStorage.setItem('dotify.language', lang), text('en', 'fr'));
+    await page.goto('/');
+    const me = button('You', 'Moi');
+    const sola = button('View Sola', 'Voir Sola');
+    const studio = page.locator('.month-studio[open]');
+    await me.click();
+    await button('Reserve credit', 'Réserver du crédit').click();
+    await sola.click();
+    await button('Subscribe for one month', 'S’abonner pour un mois').click();
+    await activate();
+    await advance('2027-02-02T18:00:00Z');
+    await me.click();
+    await page.getByText('Studio · Sola', { exact: true }).click();
+    await studio.locator('summary').filter({ hasText: 'Bord de mer' }).click();
+    await studio.getByRole('combobox', { name: text('Who can listen', 'Qui peut écouter') }).selectOption('classic');
+    await studio.getByRole('textbox', { name: text('Single price in CASH', 'Prix à l’unité en CASH') }).fill('0.50');
+    await button('Save terms', 'Enregistrer les conditions').click();
+    await sola.click();
+    await button('Renew for one month', 'Renouveler pour un mois').click();
+    const dialog = page.getByRole('dialog');
+    const end = text('Feb 28, 2027, 20:00 UTC', '28 févr. 2027 à 20:00 UTC');
+    const leaving = dialog.locator('.month-ending');
+    await expect(leaving).toContainText(text('Not in this renewal', 'Hors renouvellement'));
+    await expect(leaving).toContainText('Bord de mer');
+    await expect(leaving).toContainText(end);
+    await expect(leaving).not.toContainText('Le large');
+    await expect(dialog).toContainText('Le large');
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    if (process.env.DOTIFY_REVIEW_DIR)
+      await dialog.screenshot({ path: process.env.DOTIFY_REVIEW_DIR + '/renew-' + text('en', 'fr') + '.png', animations: 'disabled' });
+    await activate();
+    await expect(page.locator('.artist-offer .month-ending')).toContainText(end);
+    await expect(page.locator('.artist-offer')).toContainText(text('Mar 31, 2027, 20:00 UTC', '31 mars 2027 à 20:00 UTC'));
+    if (withCopy) {
+      await button('Buy Bord de mer · 0.50 CASH').click();
+      await button('Simulate purchase · 0.50 CASH').click();
+      await expect(page.locator('.artist-offer .month-ending')).toContainText('You can still listen with your copy.');
+    }
+    // Keep multi-day clock jumps outside live socket heartbeats.
+    if (host) await advance('2027-02-28T19:59:30Z');
+    await button('Music', 'Musique').click();
+    if (host) {
+      await button('Open a room', 'Ouvrir une salle').first().click();
+      await page.getByRole('button', { name: /(?:Select|Choisir) Bord de mer/ }).click();
+      await page.getByLabel(text('Your name or nickname', 'Ton nom ou pseudo')).fill('Camille');
+      await button('Open the room', 'Ouvrir la salle').click();
+      await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
+    } else {
+      await page
+        .getByRole('button', { name: /^Écouter Bord de mer de Sola/ })
+        .first()
+        .click();
+    }
+    const audio = page.locator('.persistent-audio span audio');
+    await expect(audio).toHaveAttribute('src', /^(blob:|.*continuity-tone)/, { timeout: 16000 });
+    const src = await audio.getAttribute('src');
+    const roomCode = host ? await page.getByTestId('room-code').textContent() : null;
+    await expect(page.locator('.month-track-coverage')).toContainText(end);
+    if (!host) await advance('2027-02-28T19:59:30Z');
+    await expect(page.locator('.month-track-coverage.is-ending[role=status]')).toContainText(end);
+    await expect(page.locator('.month-notice')).toHaveCount(0);
+    if (process.env.DOTIFY_REVIEW_DIR)
+      await page.screenshot({ path: process.env.DOTIFY_REVIEW_DIR + '/expiry-' + text('en', host ? 'fr-host' : 'fr') + '.png', animations: 'disabled' });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await advance('2027-02-28T20:00:00Z');
+    await expect(page.locator('.month-notice')).toHaveCount(0);
+    await expect(page.locator('.month-track-coverage')).toHaveCount(0);
+    if (host) await expect(page.getByTestId('room-code')).toHaveText(roomCode!);
+    if (withCopy) {
+      await expect(audio).toHaveAttribute('src', src!);
+      await expect(page.getByTestId('access-warning')).toHaveCount(0);
+      const position = await audio.evaluate(el => (el as HTMLMediaElement).currentTime);
+      await expect.poll(() => audio.evaluate(el => (el as HTMLMediaElement).currentTime)).toBeGreaterThan(position);
+    } else {
+      await expect(audio).not.toHaveAttribute('src', /^(blob:|.*continuity-tone)/);
+      await expect(page.getByTestId('access-warning')).toBeVisible();
+      if (host) await expect(page.getByTestId('access-warning')).toContainText('Ta salle reste ouverte.');
+      else await expect(page.getByTestId('access-warning')).not.toContainText('Ta salle reste ouverte.');
+    }
+    if (host) {
+      await expect(page.getByText(/The room connection was interrupted|Connexion à la salle interrompue/)).toHaveCount(0);
+      if (process.env.DOTIFY_REVIEW_DIR)
+        await page.screenshot({ path: process.env.DOTIFY_REVIEW_DIR + '/after-' + text('en', 'fr-host') + '.png', animations: 'disabled' });
+    }
+  });
+}
+
 test('mobile artist can add a single price and listener can buy without a month', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -200,6 +308,7 @@ test('withdrawal requires confirmation and leaves the rehearsal catalog intact o
 test('a subscription can be checked and activated without leaving the player', async ({ page }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   await page.setViewportSize({ width: 320, height: 740 });
+  await page.clock.setFixedTime(new Date('2027-01-31T20:00:00Z'));
   await page.goto('/', { waitUntil: 'commit' });
   await page.getByRole('button', { name: /^View listening options for Bord de mer/ }).click();
   await button('One month · 1.00 CASH').click();
@@ -212,6 +321,11 @@ test('a subscription can be checked and activated without leaving the player', a
   await button('Check payment').click();
   await button('Verify access').click();
   await expect(page.getByTestId('player-access-price')).toHaveText('Included this month');
+  await expect(button('Play').first()).toBeEnabled();
+  await page.clock.setFixedTime(new Date('2027-02-28T19:59:30Z'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.month-track-coverage.is-ending[role=status]')).toContainText('Feb 28, 2027, 20:00 UTC');
+  await expect(page.locator('.month-notice')).toHaveCount(0);
   await expect(button('Play').first()).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
@@ -439,8 +553,21 @@ for (const french of [true, false]) {
     await reachFirstChoice();
     await expect(accept).toBeFocused();
     await expect(accept).toBeInViewport({ ratio: 1 });
+    await expect(decline).toBeInViewport({ ratio: 1 });
+    if (await dialog.evaluate(el => el.scrollHeight > el.clientHeight + 1)) {
+      // Reproduce the final Home scroll landing after Tab without relying on frame timing.
+      await dialog.evaluate(el => {
+        el.scrollTop = 0;
+      });
+      await expect(accept).toBeInViewport({ ratio: 1 });
+      await expect(decline).toBeInViewport({ ratio: 1 });
+      // An intentional new Home must still let the recipient reread the terms.
+      await page.keyboard.press('Home');
+      await expect.poll(() => dialog.evaluate(el => el.scrollTop)).toBe(0);
+    }
     await page.keyboard.press('Tab');
     await expect(decline).toBeFocused();
+    await expect(accept).toBeInViewport({ ratio: 1 });
     await expect(decline).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('Shift+Tab');
     await expect(accept).toBeFocused();
@@ -777,7 +904,10 @@ test('a month has no payable benefit when the last private inclusion becomes Ful
   await studio.getByRole('combobox', { name: 'Verification', exact: true }).selectOption('2');
   await button('Save terms').click();
   await button('View Naya').click();
-  await button('Verify access').click();
+  const offer = page.locator('.artist-offer');
+  await expect(offer).toContainText('Payment received. Verify access to start listening.');
+  await expect(page.locator('html')).not.toHaveAttribute('data-player-motion');
+  await offer.getByRole('button', { name: 'Verify access', exact: true }).click();
   await expect(page.getByText(/Selection changed before activation · 2.00 CASH returned/)).toBeVisible();
   await expect(page.getByText(/5.00 CASH available/)).toBeVisible();
   await page.reload();
