@@ -4,6 +4,10 @@ const now = Date.UTC(2026, 11, 30);
 const row = { runtime: '0xabc', hash: '0xdef', status: 'scheduled', until: now + 86400000 };
 const value = { tracks: [row], observedAt: now };
 const read = (data: unknown) => trackReading(data, '0xABC', '0xDEF', now);
+it('distinguishes an artist approval request from a confirmed registration', () => {
+  expect(read({ ...value, tracks: [{ ...row, status: 'approval' }] })?.status).toBe('approval');
+  expect(read({ ...value, tracks: [{ ...row, status: 'approval', until: now }] })).toBeNull();
+});
 it('matches only the selected runtime and content and rejects duplicate records', () => {
   expect(read(value)?.status).toBe('scheduled');
   expect(read({ ...value, tracks: [row, row] })).toBeNull();

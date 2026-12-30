@@ -19,6 +19,8 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
+import { monitorSchema, artistScope, capacity, inspectArtist } from './artistAllowance.js';
+import { deriveProductAccountH160 } from './signatures.js';
 
 const cid = (n: number) => CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(n))).toString();
 const runtime = '0x' + '11'.repeat(20),
@@ -30,6 +32,7 @@ const payer = AccountId(42).dec(new Uint8Array(32).fill(8));
 const start = Date.UTC(2026, 11, 30);
 const policy = renewalPolicySchema.parse({
   schema: 'dotify.artist-renewals.v1',
+  funding: 'explicit-service-sponsorship',
   genesis: fixture.identity.genesis,
   payer,
   directory: '/test',
@@ -82,6 +85,90 @@ function scan(p = plan()): RenewalRead {
 }
 const enrolled = (p = plan()) => enroll(policy, initialJournal(policy), p, start);
 const owned = { own: true, recurring: true, paid: false };
+function artistPolicy() {
+  return monitorSchema.parse({
+    schema: 'dotify.artist-monitor.v1',
+    genesis: policy.genesis,
+    directory: policy.directory,
+    publisherFile: policy.publisherFile,
+    catalogFile: policy.catalogFile,
+    chainId: policy.chainId,
+    directoryAddress: policy.directoryAddress,
+    artists: [{ ...policy.artists[0], owner: deriveProductAccountH160(AccountId(42).enc(payer)), account: payer }]
+  });
+}
+test('artist monitor binds each native account to an owner and excludes secrets, duplicate owners and padded EVM identities', () => {
+  const a = artistPolicy();
+  const entry = a.artists[0];
+  assert.throws(() => monitorSchema.parse({ ...a, seedFile: '/key' }));
+  assert.throws(() => monitorSchema.parse({ ...a, artists: [entry, entry] }));
+  assert.throws(() => monitorSchema.parse({ ...a, artists: [{ ...entry, owner }] }));
+  const padded = AccountId(42).dec(Uint8Array.from([...new Uint8Array(20).fill(0x22), ...new Uint8Array(12).fill(0xee)]));
+  assert.throws(() => monitorSchema.parse({ ...a, artists: [{ ...entry, owner, account: padded }] }));
+  assert.throws(() => artistScope(a, owner));
+});
+test('per-artist credit covers stores and recurring registrations independently plus one protected window', () => {
+  const scope = artistScope(artistPolicy(), runtime);
+  const r = scan();
+  r.authorization!.remainingStoreBytes = '20';
+  r.authorization!.remainingRenewBytes = '120';
+  r.authorization!.remainingTransactions = 14;
+  assert.deepEqual(capacity(r, scope, [10, 10], [10, 10]), { operations: 14, storeBytes: '20', renewBytes: '120', reasons: [] });
+  r.authorization!.remainingStoreBytes = '19';
+  assert.deepEqual(capacity(r, scope, [10, 10], [10, 10]).reasons, ['store-bytes']);
+  r.authorization!.remainingRenewBytes = '119';
+  r.authorization!.remainingTransactions = 11;
+  r.remainingChainRenewBytes = '119';
+  assert.deepEqual(capacity(r, scope, [10, 10]).reasons, ['operations', 'renew-bytes', 'chain-renew-bytes']);
+  assert.throws(() => capacity({ ...r, renewalAccount: fixture.identity.account }, scope, []));
+});
+test('artist registration distinguishes approval, a shared block, foreign sponsorship, missing data and a term requiring cancellation', () => {
+  const scope = artistScope(artistPolicy(), runtime);
+  const p = plan(true),
+    r = scan(p);
+  r.inventoryAccount = p.identity.account;
+  const first = enroll(scope, initialJournal(scope), plan(), start);
+  const secondTerm = enroll(scope, first.state, p, start + 86400000 * 2);
+  const initial = inspectArtist(scope, secondTerm, p, r);
+  const missingGrant = inspectArtist(scope, secondTerm, p, { ...r, grantAbsent: true, authorization: null });
+  assert.equal(missingGrant.status[0].status, 'allowance');
+  assert.equal(inspectArtist(scope, secondTerm, p, { ...r, grantAbsent: false, authorization: null }).status[0].status, 'review');
+  assert.deepEqual(
+    initial.status.map(x => x.status),
+    ['approval', 'approval']
+  );
+  assert.equal(initial.summary.additionalRegistrations, 5);
+  for (const b of r.blocks) {
+    b.registration = { ...owned, paid: true };
+    b.renewal = 'registered';
+  }
+  const active = inspectArtist(scope, secondTerm, p, r);
+  assert.equal(active.summary.reserved.renewBytes, '100');
+  assert.deepEqual(
+    active.status.map(x => x.status),
+    ['scheduled', 'scheduled']
+  );
+  const later = enroll(scope, secondTerm.state, p, termEnd(start, 6));
+  const stop = inspectArtist(scope, later, p, r);
+  assert.equal(stop.summary.stopReview, 2);
+  assert.equal(stop.summary.awaitingFirstCycle, 2);
+  assert.deepEqual(
+    stop.status.map(x => x.status),
+    ['ended', 'scheduled']
+  );
+  r.blocks[1].registration = { ...owned, own: false };
+  assert.deepEqual(
+    inspectArtist(scope, secondTerm, p, r).status.map(x => x.status),
+    ['review', 'review']
+  );
+  r.blocks[1].state = 'missing';
+  assert.deepEqual(
+    inspectArtist(scope, secondTerm, p, r).status.map(x => x.status),
+    ['recover', 'recover']
+  );
+  r.blocks.pop();
+  assert.throws(() => inspectArtist(scope, secondTerm, p, r));
+});
 test('calendar clamp and six vs twelve month quotas include one optional spare window, never two initial charges', () => {
   assert.equal(termEnd(Date.UTC(2023, 7, 31), 6), Date.UTC(2024, 1, 29));
   assert.equal(termEnd(Date.UTC(2024, 1, 29), 12), Date.UTC(2025, 1, 28));
@@ -135,6 +222,8 @@ test('admission is scoped and restart never resets a term or borrows another art
   p.sources[0].blocks[0].bytes++;
   assert.throws(() => enroll(policy, first.state, p, start + 2));
   assert.throws(() => renewalPolicySchema.parse({ ...policy, maxBlocks: 9 }));
+  assert.throws(() => renewalPolicySchema.parse({ ...policy, funding: undefined }));
+  assert.throws(() => renewalPolicySchema.parse({ ...policy, funding: 'artist' }));
   assert.throws(() => renewalPolicySchema.parse({ ...policy, artists: [...policy.artists, ...policy.artists] }));
   p.sources.pop();
   assert.throws(() => artistInventory(p));

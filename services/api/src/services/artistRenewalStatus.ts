@@ -18,7 +18,7 @@ export const statusSchema = z
             owner: address,
             hash: z.string().regex(/^0x[0-9a-f]{64}$/),
             until: integer.nullable(),
-            status: z.enum(['review', 'recover', 'setting-up', 'scheduled', 'ended'])
+            status: z.enum(['review', 'recover', 'setting-up', 'approval', 'allowance', 'scheduled', 'ended'])
           })
           .strict()
       )

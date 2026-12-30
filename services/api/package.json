@@ -25,6 +25,7 @@
     "bulletin:initialize": "node dist/scripts/initializeBulletinPublisher.js",
     "bulletin:assets:initialize": "node dist/scripts/initializeBulletinAssets.js",
     "bulletin:metadata:repair": "node dist/scripts/prepareMetadataNameRepair.js",
+    "bulletin:artist-monitor": "node dist/scripts/monitorArtistAllowances.js",
     "bulletin:artist-renewals": "node dist/scripts/artistRenewals.js",
     "bulletin:conservation": "node dist/scripts/checkBulletinConservation.js",
     "bulletin:catalog-plan": "node dist/scripts/buildBulletinPlan.js catalog",

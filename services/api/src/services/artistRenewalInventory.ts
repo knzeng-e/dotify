@@ -7,7 +7,7 @@ import { publicationBinding, type BulletinPublisherProfile } from './bulletinPub
 import { createReleaseAdmission, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { publicAssetPath } from './bulletinPublicAssets.js';
 import { parseStreamingReference } from './streamingReference.js';
-import type { RenewalPolicy } from './artistRenewalPolicy.js';
+import type { EnrollmentPolicy } from './artistRenewalPolicy.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 
 function assetRoot(ref: string, kind: 'cover' | 'metadata') {
@@ -19,7 +19,7 @@ function assetRoot(ref: string, kind: 'cover' | 'metadata') {
 // No HTTP callback can nominate arbitrary content. Join the committed catalog
 // with the publisher's private, finalized receipts, including every child.
 export async function collectArtistTracks(
-  policy: RenewalPolicy,
+  policy: EnrollmentPolicy,
   catalog: CatalogSnapshot,
   now: number,
   writer: string,
@@ -76,7 +76,7 @@ export async function collectArtistTracks(
   return { jobs, sources, inactive, unmatched };
 }
 
-export async function enrolledPlan(policy: RenewalPolicy, profile: BulletinPublisherProfile, catalog: CatalogSnapshot, now: number) {
+export async function enrolledPlan(policy: EnrollmentPolicy, profile: BulletinPublisherProfile, catalog: CatalogSnapshot, now: number) {
   assert.ok(profile.releasePolicy?.registeredArtists && profile.account !== policy.payer && profile.genesis === policy.genesis);
   const binding = publicationBinding(profile);
   assert.deepEqual(await load(join(profile.directory, 'publisher.json')), binding);

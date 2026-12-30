@@ -4,6 +4,16 @@ import { studioMessages } from './studio';
 // Keep the editor and dashboard vocabulary in the lazy ArtistShell.
 export const useStudioCopy = createCopy({
   ...studioMessages,
+  'Check your wallet…': 'Regarde ton portefeuille…',
+  'Request accepted. Check again after the network confirms. Renewal still needs approval.':
+    'Demande acceptée. Vérifie le quota après confirmation. Le renouvellement reste à approuver.',
+  'Request declined. Your track is unchanged.': 'Demande refusée. Ton titre reste tel quel.',
+  'Your account changed. Check again.': 'Tu as changé de compte. Relance la vérification.',
+  'This wallet cannot request storage here.': 'Ce portefeuille ne permet pas de demander de quota ici.',
+  'Request unconfirmed. Check your account before trying again.': 'Demande à confirmer. Vérifie ton compte avant de réessayer.',
+  'Your artist account needs a storage allowance. Requesting it won’t publish or renew any tracks.':
+    'Ton compte artiste a besoin d’un quota de stockage. La demande seule ne publie ni ne renouvelle tes titres.',
+  'Request storage': 'Demander un quota',
   'Track storage': 'Conservation du titre',
   'Check renewal': 'Vérifier le suivi',
   'Keep your original recording. Storage is temporary during testing.': 'Garde ton enregistrement original. Pendant les essais, le stockage est temporaire.',
@@ -12,8 +22,12 @@ export const useStudioCopy = createCopy({
   'Check the renewal plan for this track. Your wallet may ask you to sign in.':
     'Consulte le suivi de ce titre. Ton portefeuille peut te demander de te connecter.',
   'We couldn’t confirm the schedule. Try again later.': 'Échéance à confirmer. Réessaie un peu plus tard.',
-  'Automatic renewal is on. The plan runs through {date}.': 'Renouvellement automatique actif. Fin prévue le {date}.',
-  'The plan has ended. Contact Dotify to extend it.': 'La période de conservation est terminée. Contacte Dotify pour la prolonger.',
+  'Auto-renewal is active. Review by {date}. Keep your storage allowance current.':
+    'Renouvellement actif. Fais le point avant le {date} et garde ton quota à jour.',
+  'Renewal still needs your approval. Checking here never spends your allowance.':
+    'Le renouvellement attend ton accord. Cette vérification ne consomme aucun quota.',
+  'Review date reached. Check your account before extending or stopping renewal.':
+    'Échéance atteinte. Vérifie ton compte avant de prolonger ou d’arrêter le renouvellement.',
   'We’re setting up renewal. Check back soon.': 'Renouvellement en préparation. Reviens dans un instant.',
   'Some files need restoring. Keep your original and contact Dotify.': 'Des fichiers sont à restaurer. Garde ton original et contacte Dotify.',
   'Renewal needs attention. Contact Dotify before uploading again.': 'Le renouvellement est à vérifier. Contacte Dotify avant de renvoyer le titre.',

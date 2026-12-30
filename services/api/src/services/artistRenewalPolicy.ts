@@ -11,7 +11,7 @@ import { conservationPlanSchema, type ConservationPlan } from './bulletinConserv
 const positive = integer.min(1);
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const path = z.string().refine(isAbsolute);
-const allowance = z
+export const allowance = z
   .object({
     runtime: address,
     owner: address,
@@ -24,6 +24,7 @@ const allowance = z
 export const renewalPolicySchema = z
   .object({
     schema: z.literal('dotify.artist-renewals.v1'),
+    funding: z.literal('explicit-service-sponsorship'),
     genesis: z.literal(BULLETIN_MEDIA_GENESIS),
     payer: z.string(),
     statusDirectory: path.optional(),
@@ -53,6 +54,10 @@ export const renewalPolicySchema = z
       ctx.addIssue({ code: 'custom', message: 'Duplicate artist or oversubscribed per-window budget' });
   });
 export type RenewalPolicy = z.infer<typeof renewalPolicySchema>;
+export type EnrollmentPolicy = Pick<
+  RenewalPolicy,
+  'genesis' | 'chainId' | 'directoryAddress' | 'publisherFile' | 'payer' | 'artists' | 'maxBlocks' | 'maxBytes'
+>;
 const id = z.string().regex(/^0x[0-9a-f]{40}:0x[0-9a-f]{64}$/);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const action = z.enum(['enable_auto_renew', 'disable_auto_renew']);
@@ -69,7 +74,7 @@ export const journalSchema = z
 export type Journal = z.infer<typeof journalSchema>;
 export type Intent = NonNullable<Journal['pending']>;
 const fingerprint = (input: unknown) => createHash('sha256').update(JSON.stringify(input)).digest('hex');
-export function initialJournal(policy: RenewalPolicy): Journal {
+export function initialJournal(policy: EnrollmentPolicy): Journal {
   return {
     schema: 'dotify.artist-terms.v1',
     binding: fingerprint([policy.genesis, policy.chainId, policy.directoryAddress, policy.payer, policy.publisherFile]),
@@ -83,7 +88,7 @@ export function initialJournal(policy: RenewalPolicy): Journal {
 // A term starts once, on first accepted catalog observation. The private
 // catalog and the publisher must agree before the caller can enroll it.
 // Previously enrolled sources cannot silently disappear from the inventory.
-export function enroll(policy: RenewalPolicy, previous: Journal, plan: ConservationPlan, now: number, inactive: Set<string> = new Set()) {
+export function enroll(policy: EnrollmentPolicy, previous: Journal, plan: ConservationPlan, now: number, inactive: Set<string> = new Set()) {
   const state = journalSchema.parse(previous);
   assert.equal(state.binding, initialJournal(policy).binding);
   assert.ok(now >= state.lastObserved && Number.isSafeInteger(now) && now > 0);

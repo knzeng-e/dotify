@@ -1,4 +1,4 @@
-const states = ['review', 'recover', 'setting-up', 'scheduled', 'ended'] as const;
+const states = ['review', 'recover', 'setting-up', 'approval', 'allowance', 'scheduled', 'ended'] as const;
 export type Reading = { status: (typeof states)[number]; until: number | null; observedAt: number };
 
 export function trackReading(data: unknown, runtime: string, hash: string, now: number): Reading | null {
@@ -8,6 +8,6 @@ export function trackReading(data: unknown, runtime: string, hash: string, now: 
   if (matches.length !== 1) return null;
   const { status, until } = matches[0];
   if (!states.includes(status) || (until !== null && (!Number.isSafeInteger(until) || until <= 0 || until > 8640000000000000))) return null;
-  if ((status === 'scheduled' || status === 'setting-up') && (!until || until <= now)) return null;
+  if ((status === 'scheduled' || status === 'setting-up' || status === 'approval' || status === 'allowance') && (!until || until <= now)) return null;
   return { status, until, observedAt: result.observedAt };
 }
