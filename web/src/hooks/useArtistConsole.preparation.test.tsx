@@ -737,3 +737,107 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
     expect(feedback).toBeNull();
   });
 });
+
+describe('backend uploads belong to the visit that reviewed the release', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    uploads.audio.mockReset();
+    uploads.cover.mockReset();
+    uploads.metadata.mockReset();
+  });
+
+  it.each([
+    { purpose: 'audio', change: 'account and back', retry: false },
+    { purpose: 'cover', change: 'account', retry: false },
+    { purpose: 'cover', change: 'account and back', retry: true },
+    { purpose: 'cover', change: 'room and back', retry: false },
+    { purpose: 'cover', change: 'network', retry: true },
+    { purpose: 'cover', change: 'replacement cover', retry: false },
+    { purpose: 'cover', change: 'before session renewal', retry: false },
+    { purpose: 'metadata', change: 'account and back', retry: false },
+    { purpose: 'metadata', change: 'room and back', retry: true },
+    { purpose: 'cover', change: 'none', retry: true }
+  ])('delays $purpose authorization (retry=$retry) across $change', async ({ purpose, change, retry }) => {
+    // Use the real authorization and upload code, including its 401 retry.
+    // The wallet, storage and HTTP responses remain local fixtures.
+    vi.resetModules();
+    vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.test');
+    const service = await vi.importActual<typeof import('../services/pinata')>('../services/pinata');
+    const sessions = await import('../services/keyService');
+    const signIn = vi.spyOn(sessions, 'ensureDotifySessionForSigner').mockResolvedValue('artist-session');
+    vi.spyOn(sessions, 'clearStoredSession').mockImplementation(() => {});
+    vi.spyOn(await import('../services/publicArtworkCache'), 'loadPublicArtwork').mockResolvedValue('blob:fixture');
+    uploads.backend.mockReturnValueOnce(true);
+    uploads.audio.mockImplementation(service.uploadProtectedAudio);
+    uploads.cover.mockImplementation(service.uploadFileToPinata);
+    uploads.metadata.mockImplementation(service.uploadJsonToPinata);
+    const artist = '0x0000000000000000000000000000000000000001';
+    const first = publicationDeps({
+      currentChainId: 420420417,
+      directoryAddress: deployments.directory,
+      factoryAddress: deployments.factory,
+      connectedWallet: { method: 'extension', label: 'A', evmAddress: artist, keyRequestSigner: { address: artist, signMessage: vi.fn() } }
+    });
+    if (purpose !== 'audio') first.audioUploadRef.current = Promise.resolve('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
+    if (purpose === 'metadata') first.coverUploadRef.current = Promise.resolve('cover-cid');
+    let release!: (response: Response) => void;
+    const pendingAuthorization = new Promise<Response>(resolve => {
+      release = resolve;
+    });
+    const authorizations: string[] = [];
+    const posts: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/api/uploads/authorize') {
+        const requested = JSON.parse(String(init?.body)).purpose;
+        authorizations.push(requested);
+        if (retry && authorizations.length === 1) return Response.json({}, { status: 401 });
+        return requested === purpose ? pendingAuthorization : Response.json({ uploadAuthorization: 'metadata-token' });
+      }
+      posts.push(path);
+      return Response.json({ ref: path === '/api/uploads/cover' ? 'ipfs://cover-cid' : 'ipfs://metadata-cid' });
+    });
+
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      let publication!: Promise<void>;
+      await act(async () => {
+        publication = studio.registerRights();
+      });
+      const expected = retry ? [purpose, purpose] : [purpose];
+      expect(authorizations).toEqual(expected);
+      expect(posts).toEqual([]);
+      if (change !== 'none') {
+        const other = '0x0000000000000000000000000000000000000002';
+        if (change === 'room and back') await visit({ ...first, draftBlocked: true });
+        else if (change === 'network') await visit({ ...first, currentChainId: 42 });
+        else if (change === 'replacement cover')
+          await visit({ ...first, coverFile: new File(['replacement'], 'cover.png'), coverUploadRef: { current: null } });
+        else await visit({ ...first, activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } });
+        if (change.endsWith('and back')) await visit(first);
+      } else {
+        // An ordinary render must not invalidate the reviewed draft.
+        await visit({ ...first });
+        vi.stubGlobal('document', new EventTarget());
+        runtime.registerTrack.mockResolvedValueOnce('0x1234');
+      }
+      await act(async () => {
+        release(change === 'before session renewal' ? Response.json({}, { status: 401 }) : Response.json({ uploadAuthorization: 'granted' }));
+        await publication;
+      });
+      if (change === 'none') {
+        expect(posts).toEqual(['/api/uploads/cover', '/api/uploads/metadata']);
+        expect(first.setCoverCID).toHaveBeenCalledWith('cover-cid');
+        expect(runtime.registerTrack).toHaveBeenCalledOnce();
+        expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234');
+      } else {
+        expect(authorizations).toEqual(expected);
+        expect(signIn).toHaveBeenCalledTimes(expected.length);
+        expect(posts).toEqual([]);
+        expect(runtime.registerTrack).not.toHaveBeenCalled();
+        if (purpose === 'cover') expect(first.coverUploadRef.current).toBeNull();
+      }
+    });
+  });
+});

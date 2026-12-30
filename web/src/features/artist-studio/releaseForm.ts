@@ -40,7 +40,7 @@ const PUBLICATION_ROADMAP_STEPS = [
   {
     id: 'assets',
     label: 'Music ready',
-    detail: 'Audio and cover are protected and ready.'
+    detail: 'Your audio is encrypted. Cover art is public.'
   },
   {
     id: 'manifest',
@@ -266,6 +266,31 @@ export function buildReleasePublicationRoadmap(stage: ReleasePublicationStage, t
   });
 }
 
+// The upload client forwards the server's message. Only known image validation
+// failures call for replacing the cover. Storage and approval errors stay separate.
+export function coverUploadIssue(error: string) {
+  switch (error) {
+    case 'Animated covers are not supported. Save the frame you want to share as a still image.':
+      return studioText('This cover is animated. Save one frame as a JPEG or PNG and replace just the cover in Music.');
+    case 'Choose a still WebP or GIF up to 6 megapixels, or export the cover as a JPEG or PNG.':
+      return studioText('In Music, choose a still WebP or GIF up to 6 megapixels, or export the cover as a JPEG or PNG.');
+    case 'Choose a cover up to 16 megapixels, or export it as a standard JPEG or 8-bit PNG.':
+      return studioText('In Music, choose a cover up to 16 megapixels, or export it as a standard JPEG or 8-bit PNG.');
+    case 'Choose a valid still JPEG or PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.':
+      return studioText('In Music, try a standard JPEG or 8-bit PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.');
+    case 'The prepared cover exceeds 5 MiB. Choose a smaller image and try again.':
+      return studioText('The prepared cover exceeds 5 MiB. Choose a smaller image in Music.');
+    case 'A cover preview exceeds 1 MiB. Choose a smaller image and try again.':
+    case 'Cover image exceeds its authorized byte budget.':
+    case 'Choose a cover up to 5 MiB.':
+      return studioText('The cover is too large. Choose a smaller image in Music.');
+    case 'Received bytes are not a supported cover image.':
+      return studioText('Dotify couldn’t read this cover. Choose a still JPEG or PNG in Music.');
+    default:
+      return null;
+  }
+}
+
 export function buildReleaseRegistrationFailureMessage(input: { error: string; submittedTxHash?: `0x${string}`; registrationConfirmed?: boolean }): string {
   if (input.submittedTxHash && input.registrationConfirmed) {
     return studioText(
@@ -279,7 +304,9 @@ export function buildReleaseRegistrationFailureMessage(input: { error: string; s
       { reason: studioLabel(input.error) }
     );
   }
-  return studioText('No track was published. Your music and draft are still here. {reason}', { reason: studioLabel(input.error) });
+  return studioText('No track was published. Your music and draft are still here. {reason}', {
+    reason: coverUploadIssue(input.error) ?? studioLabel(input.error)
+  });
 }
 
 export type ArtistSetupState = 'Ready' | 'Registration needed' | 'Wallet needed';

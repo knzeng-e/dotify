@@ -212,16 +212,24 @@ export type BackendUploadErrorBody = {
 export type BackendUploadIdentity = {
   contentHash?: string;
   chainId: number;
+  // Signed sessions and grants can outlive the Studio visit that requested them.
+  isCurrent?: () => boolean;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
   walletClient?: WalletClient;
   signer?: KeyRequestSigner;
 };
 
+function assertUploadCurrent(identity: BackendUploadIdentity | undefined) {
+  if (identity?.isCurrent && !identity.isCurrent()) throw new DOMException('Preparation paused. Review your draft before publishing.', 'AbortError');
+}
+
 /** A stalled upload must not leave the publication modal pending forever.
  * Expiry ends the local wait, not the owned durable job or its ciphertext. */
-async function fetchBackendUpload(url: string, init: RequestInit): Promise<Response> {
+async function fetchBackendUpload(identity: BackendUploadIdentity | undefined, url: string, init: RequestInit): Promise<Response> {
   const signal = AbortSignal.timeout(5 * 60_000);
   try {
+    // Last synchronous check before sending any bytes, including after a retry.
+    assertUploadCurrent(identity);
     return await fetch(url, { ...init, signal });
   } catch (error) {
     if (signal.aborted)
@@ -266,6 +274,7 @@ async function parseBackendError(res: Response, fallback: string): Promise<Error
 
 async function requestUploadAuthorization(identity: BackendUploadIdentity | undefined, purpose: BackendUploadPurpose, bytes: number): Promise<string> {
   if (!identity) throw new Error('Connect the artist wallet before uploading release assets.');
+  assertUploadCurrent(identity);
   const sessionAddress = identity.signer?.address ?? identity.walletClient?.account?.address;
   const ensureSession = () =>
     identity.signer
@@ -276,8 +285,9 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
   let sessionToken = await ensureSession();
   if (!sessionToken) throw new Error('The backend requires signed artist sessions for uploads. Sign in and try again.');
 
-  const requestAuthorization = (token: string) =>
-    fetch(`${API_URL}/api/uploads/authorize`, {
+  const requestAuthorization = (token: string) => {
+    assertUploadCurrent(identity);
+    return fetch(`${API_URL}/api/uploads/authorize`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -285,9 +295,11 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
       },
       body: JSON.stringify({ purpose, bytes })
     });
+  };
 
   let res = await requestAuthorization(sessionToken);
   if (res.status === 401 && sessionAddress) {
+    assertUploadCurrent(identity);
     clearStoredSession(sessionAddress, sessionToken);
     sessionToken = await ensureSession();
     if (sessionToken) res = await requestAuthorization(sessionToken);
@@ -385,7 +397,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   form.append('audio', rawFile, rawFile.name);
   form.append('contentHash', contentHash);
 
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/audio`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/audio`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -430,7 +442,7 @@ export async function uploadCoverToBackend(file: File, identity?: BackendUploadI
   form.append('cover', file, file.name);
   if (identity?.contentHash) form.append('contentHash', identity.contentHash);
 
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/cover`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/cover`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -455,7 +467,7 @@ export async function uploadMetadataToBackend(manifest: DotifyTrackManifest, ide
   const body = JSON.stringify(manifest);
   const authorization = await requestUploadAuthorization(identity, 'metadata', new TextEncoder().encode(body).byteLength);
 
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/metadata`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/metadata`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${authorization}`,
@@ -564,9 +576,7 @@ function demoPinataHeaders(): Record<string, string> {
 
 export async function uploadFileToPinata(file: File, name: string, keyvalues: Record<string, string> = {}, identity?: BackendUploadIdentity): Promise<string> {
   if (isArtistPublishE2e && keyvalues.type === 'cover') {
-    void file;
-    void name;
-    return getArtistPublishE2eCid('cover');
+    return getArtistPublishE2eCid('cover', file);
   }
 
   // Cover images: route through backend when API is configured.
