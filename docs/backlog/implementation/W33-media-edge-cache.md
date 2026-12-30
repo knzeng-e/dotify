@@ -1,5 +1,13 @@
 # W33 - Bulletin conservation and protected delivery
 
+## Artist terms, 30 December 2026
+
+The [worker and budget model](../../operations/artist-renewals.md) are ready
+for an isolated rehearsal. [Evidence](evidence/artist-renewals-2026-12-30.md)
+includes *Adang Fobe*. Keep #288 open through actual renewal, grant rotation,
+restore, alerts, expiry and device checks in the
+[delivery order](listening-and-publication-readiness.md#storage-roles-and-verification).
+
 ## Catalog and Product dependency checks, 28 December 2026
 
 The [operator commands](../../operations/bulletin-conservation.md) expand

@@ -8,12 +8,26 @@ below describes readiness, without changing the shipped version or declaring
 a pilot date. [Project 5](https://github.com/users/knzeng-e/projects/5)
 tracks workflow status. Earlier sections record decisions at their dates.
 
-**Next experiment — can the track outlive its uploader’s grant?** Use a
-disposable encrypted test track and two independently authorized accounts.
-Keep the Product budget separate. The [read-only result](evidence/bulletin-roles-2026-12-29.md)
-establishes individual eligibility with a different payer. Registration,
-actual retention and listening still need proof. Restoring a particular
-development track is outside the critical path.
+**30 December · next toward 1.2.0.** The [artist renewal candidate](../../operations/artist-renewals.md)
+gives each track its own term. Start with six sponsored months per accepted
+track and an independent renewal payer. Keep the Product budget separate.
+The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
+back in scope. Prioritize the two still-retained titles by earliest expiry
+while locating the authenticated backup and key for the missing track.
+
+1. Reconcile the writer and sponsor grants, exact limits and available
+   inventories. Test A storing and B managing an entire disposable track,
+   including a second title with a shared cover. Observe a real cycle,
+   then stop only the first title. The [earlier result](evidence/bulletin-roles-2026-12-29.md)
+   established individual eligibility only.
+2. With artist and operator approval, activate a monitored pilot, recover
+   missing blocks and verify cold playback, previous access and denial.
+   Demonstrate safe grant refresh, missed registration alerts and recovery
+   with the uploader offline. Record the time and quota per accepted track.
+3. Before offering a term publicly, reserve upload and renewal together,
+   expose the exact term before confirmation, capture consent, deliver
+   reminders 30 and 7 days before expiry and support explicit extension.
+   Qualify a yearly option after measuring the full service cost.
 
 | Order | Work | Evidence needed to move on |
 | --- | --- | --- |

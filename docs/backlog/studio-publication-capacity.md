@@ -8,6 +8,13 @@ Any artist who controls a registered Dotify space can publish without asking an 
 
 ## Storage account choice
 
+The [renewal pilot](../operations/artist-renewals.md) uses explicit sponsorship
+after publication. It leaves upload eligibility unchanged. For public access,
+show the term, sponsor and any cost before signing. Reserve both capacities
+for the same draft, release unused reservations safely and let the artist
+recover without a second publication. A sponsor shortfall must never silently
+move a charge to the artist. Keep #523 open until this works for two artists.
+
 The service writer is still responsible for current uploads. The Studio
 candidate explains whether Dotify needs a grant or capacity, and preserves
 the draft. A Host allocation cannot replenish that writer. Follow the

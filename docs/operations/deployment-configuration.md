@@ -475,6 +475,28 @@ the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
 
+### Artist renewal worker
+
+The [separate worker](artist-renewals.md) is disabled by default. It requires a
+private policy, dedicated authorized signer, persistent journal and lock on a
+single writer volume, read-only publisher data and a fresh committed JSON
+catalog. A shared database requires a trusted export path. Keep signer and
+content keys isolated. No public signing route, hosted job, automatic quota
+request or Fly configuration is enabled by these changes.
+
+For optional Studio status, configure the worker's `statusDirectory` and
+mount only that private projection read-only at the non-custody API's
+`ARTIST_RENEWAL_STATUS_DIRECTORY` (absolute path, same owning UID). Serve
+`GET /api/artist/availability` through the existing authenticated API origin.
+Preserve bearer authorization, disable caching and redact tokens and responses.
+Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
+when building each enabled client. Verify account switches, expired sessions,
+freshness, cross-artist isolation and Web and Product access before rollout.
+Unset the client flag and API setting to remove status. Keep managing existing
+on-chain registrations until explicitly retired.
+
+### Custody recovery and local checks
+
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately
 arranged stopped-writer maintenance, private canonical paths and a reviewed
 compiled revision. It adds no environment variable, transfer, key export or

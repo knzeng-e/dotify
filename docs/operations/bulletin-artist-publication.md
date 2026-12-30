@@ -271,9 +271,10 @@ automatic force-unlock, history reset or quota-bypass command.
 
 A same-volume copy is not disaster recovery. Take and rehearse coherent
 off-volume backups before real artist custody; key recovery is a separate
-secret-management responsibility. Automatic renewal remains unimplemented:
-reserve counters are admission floors, not scheduled transactions. Monitor and
-renew with an explicitly budgeted, reviewed operation before receipt expiry.
+secret-management responsibility. Writer reserve counters are admission floors.
+The separate [artist renewal worker](artist-renewals.md) is opt-in. Until
+verified activation, monitor and renew with an explicitly budgeted, reviewed
+operation before receipt expiry.
 
 Rollback: stop and await custody, preserve pending Bulletin state, then restore
 the old Pinata selector **and its old queue path**. Do not open a Bulletin-bound

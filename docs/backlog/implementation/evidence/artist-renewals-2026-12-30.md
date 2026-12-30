@@ -1,0 +1,36 @@
+# Artist renewal rehearsal and catalog sizing, 30 December 2026
+
+Local candidate `0d940dd2537a5020627d47a28f4ed86d013cb7fd` integrates the publication and conservation checks with the [operator workflow](../../../operations/artist-renewals.md). No deployment, quota request, signature, restoration, registered renewal or device acceptance is claimed.
+
+## Finalized metadata
+
+Used the private [0.1.112 catalog inventory](bulletin-catalog-conservation-2026-12-28.md) without reading media. The read-only renewal check at Paseo Bulletin height 2,293,999 (`0xcc1acc86293d0b2c73a0dab5623ce4c55c071aa0dfe487e5b7bcf64862b62388`) found no registration, 348 refusals for the music writer and 257 dependencies outside retention. The budget check at 02:45:47 UTC, height 2,294,033 (`0xaa28c1700a008e99feb25b80f51e1c3bd4857e25ff073f90c356a1994307874b`), returned critical with no grant for `5DnPdz…XEdca`. These are pre-commit observations with the candidate CLI. No post-commit network verification. They provide no information about a future dedicated payer's authorization.
+
+| Track | Retained / required | Bytes required | First observed expiry height |
+| --- | ---: | ---: | ---: |
+| street scriptures | 163 / 163 | 24,917,239 | 2,382,270 |
+| Adang Fobe | 0 / 257 | 27,487,228 | Unknown |
+| Wakanda Anthem | 185 / 185 | 18,740,772 | 2,422,425 |
+| Unique inventory | 348 / 605 | 71,145,239 | 2,382,270 |
+
+No shared dependency in this inventory. Prioritize *street scriptures*, then *Wakanda Anthem*. A sponsor sized **only** for these two titles would need capacity for 348 registrations and 43,658,011 bytes plus the same again for one protected window. For all three fresh graphs, the corresponding conservative opening envelope is 1,210 operations and 142,290,478 bytes. This assumes empty registrations and exact policy ceilings. Respect the separate writer reserve and Product budget. Reread current eligibility, network limits, grant expiry and signed scope before any action.
+
+## Six or twelve months
+
+Assume three freshly stored graphs of identical size starting 30 December. The observed 201,600-block period and [Paseo runtime timing](https://github.com/paseo-network/runtimes/blob/c5b5fea52b3dc6cd5c9f476c8e95f923547b4bd5/system-parachains/bulletin-paseo/src/lib.rs) give a nominal 14 days. The initial storage window is already covered. The forecast through 30 June 2027 uses 12 renewals and one spare. Through 30 December 2027 it uses 26 and one spare. Real expiries, grant changes and late cancellation can move these totals.
+
+| Scope | Six months including reserve, operations / bytes | Twelve months including reserve, operations / bytes |
+| --- | ---: | ---: |
+| Lord Ékomy Ndong · two tracks | 5,460 / 681,258,071 | 11,340 / 1,414,920,609 |
+| Black Panther · one track | 2,405 / 243,630,036 | 4,995 / 506,000,844 |
+| Catalog | 7,865 / 924,888,107 | 16,335 / 1,920,921,453 |
+
+These are cumulative units of renewal capacity. They exclude upload, restoration, service administration, additional signing operations and fees. They are unsuitable as an upfront quota request or a price. The six-month pilot should record actual quota per track, renewal failures, support time, backup cost and any recovery costs before quoting an extension.
+
+## Recovery and validation gaps
+
+* *Adang Fobe* needs 247 audio, eight cover and two metadata blocks. The inventory describes them but contains no backup bytes. Locate an authorized archive and matching recoverable key, verify the original encrypted graph, repair under a reviewed store budget and reread it independently. If only a master survives, require artist approval of republishing and migration of entitlements. Test an existing listener, the owner and an unauthorized account.
+* The dedicated sponsor, pilot agreements, exact admission ledger, catalog export, supervised worker and alert receiver still need operational acceptance. First use disposable data to prove finalized enable, renewal after the uploader's grant expires, funded next cycle, disable, loss handling and fresh playback. Include a shared cover across staggered terms. No playback inference from chain metadata.
+* Local deterministic API tests cover the end of the month, shared expiry, admission and receipt matching, conflicts and capacity, missing data, interrupted submissions, event validation and owner-only status. Browser checks cover the default disclosure. The optional authenticated panel still needs a live paired deployment and device checks.
+* Web unit suite passed 1,557 tests. Lint, formatting, Web build with the feature enabled, frozen Product build and 36 Chromium Studio publication scenarios passed. Builds retain bundle size and dependency annotation warnings.
+* API typecheck, build and all 741 tests passed. Replaying the compiled forecast locally with the earlier private observation and the later forecast timestamp and retention parameter reproduced every forecast field. The 605 records contained no shared blocks. A fresh external query was withheld by approval review because it would disclose private inventory references to a remote RPC.
