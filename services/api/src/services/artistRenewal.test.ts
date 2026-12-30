@@ -11,7 +11,7 @@ import { codecs, fixture } from './bulletinTransport.fixture.js';
 import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
 import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
 import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
-import { studioProjection } from './artistRenewalStatus.js';
+import { reviewWindow, studioProjection } from './artistRenewalStatus.js';
 import { collectArtistTracks } from './artistRenewalInventory.js';
 import { save, type BulletinMediaInventory } from './bulletinMediaState.js';
 import type { ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
@@ -19,7 +19,7 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
-import { monitorSchema, artistScope, capacity, inspectArtist } from './artistAllowance.js';
+import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
 
 const cid = (n: number) => CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(n))).toString();
@@ -121,6 +121,47 @@ test('per-artist credit covers stores and recurring registrations independently 
   r.remainingChainRenewBytes = '119';
   assert.deepEqual(capacity(r, scope, [10, 10]).reasons, ['operations', 'renew-bytes', 'chain-renew-bytes']);
   assert.throws(() => capacity({ ...r, renewalAccount: fixture.identity.account }, scope, []));
+});
+test('review reminders follow the agreed UTC term, including exact boundaries', () => {
+  const day = 86400000;
+  assert.equal(reviewWindow(start + 30 * day + 1, start), null);
+  assert.equal(reviewWindow(start + 30 * day, start), 30);
+  assert.equal(reviewWindow(start + 7 * day + 1, start), 30);
+  assert.equal(reviewWindow(start + 7 * day, start), 7);
+  assert.equal(reviewWindow(start, start), null);
+  assert.equal(reviewWindow(null, start), null);
+});
+test('first and subsequent drafts account for new stores, first renewals and the protected window', () => {
+  const scope = artistScope(artistPolicy(), runtime);
+  const part = { maxBytes: 10, maxTransactions: 1, minimumLifetimeBlocks: 100 };
+  const profile = {
+    budget: part,
+    releasePolicy: {
+      schema: 'dotify.bulletin.release-policy.v1' as const,
+      artists: [],
+      registeredArtists: { chainId: 42, keyVersion: 'dotify-content-key-v6' },
+      maxReleases: 2,
+      cover: part,
+      metadata: part,
+      total: { maxBytes: 100, maxTransactions: 10 }
+    }
+  };
+  const read = scan();
+  read.authorization!.remainingStoreBytes = '30';
+  read.authorization!.remainingRenewBytes = '130';
+  read.authorization!.remainingTransactions = 16;
+  const check = () => draftStorage(scope, profile, read, start);
+  assert.deepEqual(check(), { runtime, owner: scope.artists[0].owner, months: 6, bytes: 30, operations: 16, renewals: 12, status: 'fits' });
+  assert.equal(draftStorage(scope, profile, read, start, { terms: enrolled(), read, blockers: [] }).status, 'shortfall');
+  read.authorization!.remainingTransactions = 15;
+  assert.equal(check().status, 'shortfall');
+  read.authorization = null;
+  assert.equal(check().status, 'review');
+  read.grantAbsent = true;
+  assert.equal(check().status, 'allowance');
+  read.remainingChainRenewBytes = '129';
+  assert.equal(check().status, 'shortfall');
+  assert.throws(() => draftStorage(scope, profile, { ...read, renewalAccount: fixture.identity.account }, start));
 });
 test('artist registration distinguishes approval, a shared block, foreign sponsorship, missing data and a term requiring cancellation', () => {
   const scope = artistScope(artistPolicy(), runtime);
@@ -444,7 +485,12 @@ test('Studio returns only the verified owner’s status and fails closed on stal
     await rm(dir, { recursive: true, force: true });
   });
   const snapshot = catalog();
-  const model = { refresh: async () => {}, getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => snapshot } as unknown as CatalogReadModel;
+  snapshot.artists = [{ runtimeAddress: runtime, artistAddress: owner, name: 'Artist', releaseCount: 1, activeReleaseCount: 1, latestReleaseBlock: 1 }];
+  const model = {
+    refresh: async () => {},
+    getMetadata: () => ({ state: snapshot.releases.length ? 'fresh' : 'empty' }),
+    getSnapshot: () => snapshot
+  } as unknown as CatalogReadModel;
   await api.register(
     artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: (token === 'mine' ? owner : runtime) as `0x${string}`, jti: '' }))
   );
@@ -452,11 +498,24 @@ test('Studio returns only the verified owner’s status and fails closed on stal
   const query = (token: string) => api.inject({ url, headers: { authorization: 'Bearer ' + token } });
   const report = studioProjection(policy, enrolled(), plan(), scan());
   report.observedAt = Date.now();
+  report.drafts = [{ runtime, owner, months: 6, bytes: 100, operations: 18, renewals: 12, status: 'allowance' }];
   await save(dir, 'availability.json', report);
   assert.equal((await api.inject({ url })).statusCode, 401);
   assert.equal((await query('other')).json().tracks.length, 0);
   const result = await query('mine');
   assert.equal(result.json().tracks.length, 1);
+  assert.equal(result.json().drafts.length, 1);
+  assert.equal((await query('other')).json().drafts.length, 0);
+  snapshot.releases = [];
+  assert.equal((await query('mine')).json().drafts.length, 0);
+  snapshot.artists[0].releaseCount = 0;
+  await save(dir, 'availability.json', { ...report, tracks: [] });
+  assert.equal((await query('mine')).json().drafts[0].status, 'allowance');
+  snapshot.catchingUp = true;
+  assert.equal((await query('mine')).json().drafts.length, 0);
+  snapshot.catchingUp = false;
+  snapshot.artists[0].artistAddress = runtime;
+  assert.equal((await query('mine')).json().drafts.length, 0);
   assert.equal(result.headers['cache-control'], 'private, no-store');
   assert.ok(!result.body.includes(owner) && !result.body.includes(payer));
   report.observedAt -= 610000;

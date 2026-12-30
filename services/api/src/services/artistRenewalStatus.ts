@@ -5,11 +5,32 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import { integer } from './bulletinMediaState.js';
 
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
+
+// UTC elapsed days to the agreed review date, independent of chain expiry.
+export function reviewWindow(until: number | null, now: number) {
+  if (!until || until <= now) return null;
+  const days = (until - now) / 86400000;
+  return days <= 7 ? 7 : days <= 30 ? 30 : null;
+}
+
+export const draftSchema = z
+  .object({
+    runtime: address,
+    owner: address,
+    months: z.union([z.literal(6), z.literal(12)]),
+    bytes: integer.min(1),
+    operations: integer.min(1),
+    renewals: integer.min(1),
+    status: z.enum(['allowance', 'fits', 'shortfall', 'review'])
+  })
+  .strict();
+export type DraftStorage = z.infer<typeof draftSchema>;
 export const statusSchema = z
   .object({
     chainId: integer,
     directoryAddress: address,
     observedAt: integer,
+    drafts: z.array(draftSchema).max(64).optional(),
     tracks: z
       .array(
         z
@@ -24,7 +45,8 @@ export const statusSchema = z
       )
       .max(64)
   })
-  .strict();
+  .strict()
+  .refine(({ drafts }) => !drafts || new Set(drafts.map(d => d.runtime)).size === drafts.length, 'Duplicate artist scope');
 
 // Derived only from the last finalized observation, never from planned calls.
 // Keep the signer, allowance, private inventory and receipts out of the API.

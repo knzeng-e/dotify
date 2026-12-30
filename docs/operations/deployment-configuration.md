@@ -501,9 +501,9 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
-For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` also
+For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
-missing grant on a supported Product Host. Verify refusal, account changes and
+missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
 fresh server evidence after allocation. Never infer registration from the
 Host response. No artist upload or renewal signature is requested here.
 Unset both client flags and the API setting to remove status. Keep managing existing

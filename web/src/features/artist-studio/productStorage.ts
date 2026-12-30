@@ -9,7 +9,8 @@ type Port = {
 export type StorageRequest = 'check-again' | 'declined' | 'unavailable' | 'changed' | 'uncertain';
 
 // Never request auto-signing or infer a finalized grant from a Host response.
-// No file, track, recipient or wallet secret enters the allocation request.
+// The connected identity protects the prompt. The Host selects the storage
+// slot independently and may use a different account from the artist.
 const host: Port = {
   identity: () => connectProductHostIdentity(resolveProductHostConfig(import.meta.env)),
   async request() {

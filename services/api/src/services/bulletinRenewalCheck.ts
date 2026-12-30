@@ -8,27 +8,32 @@ import { bulletinBytes, bulletinHex, type BulletinCodecs } from './bulletinRecei
 type Read = (method: 'state_call' | 'state_getStorage', params: unknown[]) => Promise<unknown>;
 type Check = 'eligible' | 'refused' | 'registered' | 'unknown' | 'not-retained';
 
-export async function assessRenewalAccount(
-  inventoryAccount: string,
-  plan: ConservationPlan,
-  snapshot: ConservationSnapshot,
-  { builder, constant }: BulletinCodecs,
-  read: Read,
-  signal: AbortSignal
-) {
-  const inventory = assessBulletinConservation(plan, snapshot);
-  const { blockHash, authorization, head, requiredRenewalReserve } = inventory;
-  const payer = plan.identity.account;
-  const api = 'BulletinTransactionStorageApi';
-  const canRenew = builder.buildRuntimeCall(api, 'can_renew');
-  const registration = builder.buildStorage('DataRenewal', 'Renewals');
+export async function remainingRenewalBytes({ builder, constant }: BulletinCodecs, read: Read, blockHash: string) {
   const usage = builder.buildStorage('DataRenewal', 'PermanentStorageUsed');
   const cap = constant('DataRenewal', 'MaxPermanentStorageSize');
   const raw = bulletinBytes(await read('state_getStorage', [usage.keys.enc(), blockHash]), 8);
   const used = usage.value.dec(raw);
   assert.deepEqual(usage.value.enc(used), raw, 'Malformed chain renewal usage');
   assert.ok(typeof cap === 'bigint' && typeof used === 'bigint' && used >= 0n && used <= cap, 'Invalid chain renewal capacity');
-  const chainRemaining = cap - used;
+  return cap - used;
+}
+
+export async function assessRenewalAccount(
+  inventoryAccount: string,
+  plan: ConservationPlan,
+  snapshot: ConservationSnapshot,
+  codecs: BulletinCodecs,
+  read: Read,
+  signal: AbortSignal
+) {
+  const inventory = assessBulletinConservation(plan, snapshot);
+  const { blockHash, authorization, head, requiredRenewalReserve } = inventory;
+  const payer = plan.identity.account;
+  const { builder } = codecs;
+  const api = 'BulletinTransactionStorageApi';
+  const canRenew = builder.buildRuntimeCall(api, 'can_renew');
+  const registration = builder.buildStorage('DataRenewal', 'Renewals');
+  const chainRemaining = await remainingRenewalBytes(codecs, read, blockHash);
 
   // can_renew only tests an individual entry against the current caps. The
   // dispatch also rejects a second registration, including another payer's.

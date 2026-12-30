@@ -9,7 +9,9 @@ import { deriveProductAccountH160 } from './signatures.js';
 import { assertRenewalAccount } from './bulletinConservationRpc.js';
 import { integer } from './bulletinMediaState.js';
 import { allowance, type Enrollment, type EnrollmentPolicy } from './artistRenewalPolicy.js';
-import { artistInventory, type RenewalRead } from './artistConservation.js';
+import { artistInventory, renewalCycles, type RenewalRead } from './artistConservation.js';
+import { draftSchema, reviewWindow } from './artistRenewalStatus.js';
+import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 
 const path = z.string().refine(isAbsolute);
@@ -64,16 +66,22 @@ export function artistScope(input: Monitor, runtime: string): EnrollmentPolicy {
 // Distinguish the three counters. The first recurring cycle is charged on
 // registration. A further full policy window is reserved separately. Any
 // simultaneous new stores must also fit the same operation budget.
-export function capacity(read: RenewalRead, policy: EnrollmentPolicy, additions: number[], stores: number[] = []) {
+type Grant = Pick<RenewalRead, 'genesis' | 'renewalAccount' | 'head' | 'authorization' | 'grantAbsent' | 'remainingChainRenewBytes' | 'retention'>;
+
+export function capacity(read: Grant, policy: EnrollmentPolicy, additions: number[], stores: number[] = []) {
   assert.ok(policy.genesis === read.genesis && policy.payer === read.renewalAccount);
   const total = (sizes: number[]) =>
     sizes.reduce((sum, n) => {
       assert.ok(Number.isSafeInteger(n) && n > 0 && n <= 1048576);
       return sum + BigInt(n);
     }, 0n);
-  const renew = BigInt(policy.maxBytes) + total(additions);
-  const store = total(stores);
-  const operations = policy.maxBlocks + additions.length + stores.length;
+  return checkBudget(read, policy, { blocks: additions.length, bytes: total(additions) }, { blocks: stores.length, bytes: total(stores) });
+}
+
+function checkBudget(read: Grant, policy: EnrollmentPolicy, additions: { blocks: number; bytes: bigint }, stores: { blocks: number; bytes: bigint }) {
+  const renew = BigInt(policy.maxBytes) + additions.bytes;
+  const store = stores.bytes;
+  const operations = policy.maxBlocks + additions.blocks + stores.blocks;
   const grant = read.authorization;
   const reasons: string[] = [];
   if (!grant || grant.expiresAt <= read.head) reasons.push(read.grantAbsent ? 'no-grant' : 'grant-unconfirmed');
@@ -84,6 +92,48 @@ export function capacity(read: RenewalRead, policy: EnrollmentPolicy, additions:
   }
   if (BigInt(read.remainingChainRenewBytes) < renew) reasons.push('chain-renew-bytes');
   return { operations, storeBytes: store.toString(), renewBytes: renew.toString(), reasons };
+}
+
+// A conservative first-window estimate for one new release. Existing
+// obligations take precedence. There is no assumed reuse of a future CID.
+export function draftStorage(
+  policy: EnrollmentPolicy,
+  profile: Pick<BulletinPublisherProfile, 'budget' | 'releasePolicy'>,
+  read: Grant,
+  now: number,
+  existing?: { terms: Enrollment; read: RenewalRead; blockers: string[] }
+) {
+  const [artist] = policy.artists;
+  const publication = profile.releasePolicy;
+  assert.ok(policy.artists.length === 1 && publication?.registeredArtists?.chainId === policy.chainId);
+  assert.ok(read.genesis === policy.genesis && read.renewalAccount === policy.payer);
+  const parts = [profile.budget, publication.cover, publication.metadata];
+  const bytes = parts.reduce((sum, p) => sum + p.maxBytes, 0);
+  const blocks = parts.reduce((sum, p) => sum + p.maxTransactions, 0);
+  const active = existing?.read.blocks.filter(b => existing.terms.held.has(b.cid)) ?? [];
+  const pending = active.filter(b => !b.registration);
+  const heldBytes = active.reduce((sum, b) => sum + b.bytes, 0);
+  const activeTracks = Object.values(existing?.terms.state.terms ?? {}).filter(t => t.until > now).length;
+  const additions = { blocks: blocks + pending.length, bytes: BigInt(bytes) + pending.reduce((sum, b) => sum + BigInt(b.bytes), 0n) };
+  const budget = checkBudget(read, policy, additions, { blocks, bytes: BigInt(bytes) });
+  const { cycles } = renewalCycles(now, artist.months, read.retention);
+  const conflicts = existing?.blockers.some(b => !['no-grant', 'operations', 'renew-bytes', 'chain-renew-bytes', 'artist-approval-required'].includes(b));
+  const exceeded = activeTracks >= artist.maxTracks || active.length + blocks > artist.maxBlocks || heldBytes + bytes > artist.maxBytes;
+  const urgent = read.authorization && read.authorization.expiresAt <= read.head + Math.max(20000, ...parts.map(p => p.minimumLifetimeBlocks));
+  let status: 'allowance' | 'fits' | 'shortfall' | 'review' = 'fits';
+  if (conflicts || urgent || budget.reasons.includes('grant-unconfirmed')) status = 'review';
+  else if (exceeded || budget.reasons.includes('chain-renew-bytes')) status = 'shortfall';
+  else if (budget.reasons.includes('no-grant')) status = 'allowance';
+  else if (budget.reasons.length) status = 'shortfall';
+  return draftSchema.parse({
+    runtime: artist.runtime,
+    owner: artist.owner,
+    months: artist.months,
+    bytes,
+    operations: budget.operations,
+    renewals: cycles,
+    status
+  });
 }
 
 export function inspectArtist(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead) {
@@ -159,6 +209,10 @@ export function inspectArtist(policy: EnrollmentPolicy, terms: Enrollment, plan:
       inventoryBlocks: held.length,
       registered: held.filter(b => b.registration?.own && b.registration.recurring).length,
       stopReview: stop.length,
+      reviews: tracksStatus.flatMap(({ hash, until }) => {
+        const window = reviewWindow(until, terms.state.lastObserved);
+        return window ? [{ hash, until, window }] : [];
+      }),
       awaitingFirstCycle: stop.filter(b => b.registration?.paid).length,
       reserved,
       blockers: [...reasons],

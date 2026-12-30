@@ -4,7 +4,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { fixture, codecs, rpcFixture } from './bulletinTransport.fixture.js';
 import { bulletinHex } from './bulletinReceipt.js';
-import { checkBulletinRenewal, readBulletinConservation } from './bulletinConservationRpc.js';
+import { checkBulletinRenewal, readArtistGrant, readBulletinConservation } from './bulletinConservationRpc.js';
 import { assessBulletinConservation, type ConservationPlan } from './bulletinConservation.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
@@ -85,6 +85,23 @@ function rehearsal() {
   return { ...f, input, check, capacity, payer, request, control, registration, digest, expectedHashes };
 }
 
+test('a first publication reads its own allowance and global limit without a graph', async () => {
+  const f = rehearsal();
+  const read = () => readArtistGrant(f.payer, f.request, signal());
+  const grant = await read();
+  assert.equal(grant.authorization?.remainingStoreBytes, '0');
+  assert.equal(grant.remainingChainRenewBytes, '2000');
+  assert.equal(grant.renewalAccount, f.payer);
+  assert.equal(f.calls.filter(c => c.method === 'state_getStorage').length, 2);
+  assert.equal(f.control.hashes.length, 0);
+  f.control.granted = false;
+  assert.equal((await read()).grantAbsent, true);
+  f.control.granted = true;
+  f.control.auth.transactions_used = 11;
+  assert.equal((await read()).grantAbsent, false);
+  assert.equal((await read()).authorization, null);
+  await assert.rejects(readBulletinConservation({ ...f.input, sources: [] }, f.request, signal()));
+});
 test('renewal checks only the proposed payer, pins all reads and counts shared dependencies once', async () => {
   const f = rehearsal();
   f.input.sources.push({ ...f.input.sources[0], id: 'audio:shared' });
@@ -98,7 +115,10 @@ test('renewal checks only the proposed payer, pins all reads and counts shared d
   assert.equal(result.counts.eligible, 1);
   assert.equal(result.inventory.uniqueBlocks, 1);
   assert.equal(result.inventory.bytes, '117');
-  assert.deepEqual(result.inventory.sources.map(s => s.otherBlocks), [0, 0]);
+  assert.deepEqual(
+    result.inventory.sources.map(s => s.otherBlocks),
+    [0, 0]
+  );
   assert.equal(result.nextKnownDeadline, Math.min(f.control.auth.expires_at, result.earliestBlockExpiry!));
   assert.equal(result.warningAt, result.nextKnownDeadline! - f.input.warningBlocks);
   assert.deepEqual(result.shortfall, { dotifyOperations: 0, payerRenewBytes: '0', chainRenewBytes: '0' });

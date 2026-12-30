@@ -92,15 +92,15 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
-  await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
+  await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
   await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
-  await expect(page.getByText('Cover ready', { exact: true })).toBeVisible();
+  await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('release-title-input').fill('E2E Published Signal');
@@ -622,6 +622,45 @@ for (const width of [320, 390, 1280, 1440]) {
     expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   });
 }
+
+test('Studio checks a first storage allowance before publication', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript(origin => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, api!);
+  let checks = 0;
+  await page.route('**/api/artist/availability', async route => {
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const status = ['allowance', 'fits', 'shortfall'][checks++];
+    await route.fulfill({
+      json: {
+        observedAt: Date.now() - 1000,
+        tracks: [],
+        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status, months: 6, bytes: 30100000, operations: 124, renewals: 12 }]
+      }
+    });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  const panel = page.locator('.track-conservation');
+  const check = panel.getByRole('button', { name: 'Check allowance' });
+  await expect(check).toBeVisible();
+  expect(checks).toBe(0);
+  await check.click();
+  await expect(panel).toContainText('No storage allowance found');
+  await expect(panel).toContainText('6 months · 12 estimated renewals');
+  await expect(panel).toContainText('30.1 MB');
+  await expect(panel.getByRole('button', { name: 'Request app storage' })).toHaveCount(0);
+  await check.click();
+  await expect(panel).toContainText('covers the estimated start');
+  await check.click();
+  await expect(panel).toContainText('exceeds the available capacity');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
 
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);

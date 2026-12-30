@@ -11,8 +11,8 @@ Any artist who controls a registered Dotify space can publish without asking an 
 The [artist-funded pilot](../operations/artist-renewals.md) targets artist
 approval of both initial storage and recurring renewal. Dotify deploys the
 application, coordinates publication and checks the resulting registrations.
-The monitor only reads chain data. Studio can request a Product allocation
-after an explicit choice on supported accounts. Before offering a term, prove
+The monitor only reads chain data. Studio can show the first and subsequent publication estimates and request a Product allocation
+after an explicit choice on supported accounts. Verify which account received it. Before offering a term, prove
 the actual signer and payer on target, reserve both capacities for the same
 draft and let the artist recover without a second publication. A sponsor
 requires an independent policy and its own grant. Never change payer silently.

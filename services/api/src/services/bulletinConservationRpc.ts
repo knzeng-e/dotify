@@ -6,7 +6,8 @@ import { CID } from 'multiformats/cid';
 import { z } from 'zod';
 import { bulletinBytes, bulletinHex, createBulletinCodecs } from './bulletinReceipt.js';
 import { conservationPlanSchema, conservationSnapshotSchema, type ConservationSnapshot } from './bulletinConservation.js';
-import { assessRenewalAccount } from './bulletinRenewalCheck.js';
+import { assessRenewalAccount, remainingRenewalBytes } from './bulletinRenewalCheck.js';
+import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -33,7 +34,26 @@ export async function checkBulletinRenewal(input: unknown, account: string, requ
   return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
 }
 
-async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, request: BulletinRpc, signal: AbortSignal) {
+// A first publication has no CIDs yet. Read only the account and chain limits.
+// The ordinary inventory and renewal reports still require a nonempty graph.
+export async function readArtistGrant(account: string, request: BulletinRpc, signal: AbortSignal) {
+  assertRenewalAccount(account);
+  const identity = { account, genesis: BULLETIN_MEDIA_GENESIS };
+  const { snapshot, codecs, rpc, retention } = await inspectInventory({ identity, sources: [] }, request, signal);
+  const remaining = await remainingRenewalBytes(codecs, rpc, snapshot.blockHash);
+  return {
+    genesis: identity.genesis,
+    renewalAccount: account,
+    head: snapshot.head,
+    blockHash: snapshot.blockHash,
+    retention,
+    authorization: snapshot.authorization,
+    grantAbsent: snapshot.authorizationAbsent === true,
+    remainingChainRenewBytes: remaining.toString()
+  };
+}
+
+async function inspectInventory(plan: Pick<z.infer<typeof conservationPlanSchema>, 'identity' | 'sources'>, request: BulletinRpc, signal: AbortSignal) {
   const rpc = async (method: string, params: unknown[]) => {
     assert.ok(methods.has(method), 'Conservation RPC method is not read-only');
     signal.throwIfAborted();

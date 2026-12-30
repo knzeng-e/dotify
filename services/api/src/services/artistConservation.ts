@@ -42,12 +42,17 @@ export function artistInventory(plan: ConservationPlan) {
 // Scenario for a new publication. One initial store window plus the number
 // of boundary crossings required for the term. The first is prepaid once.
 // An extra cycle is a reserve for an older graph or timing drift, not a fee.
+export function renewalCycles(start: number, months: Term, retention: number) {
+  const windowMs = retention * 6000;
+  assert.ok(Number.isSafeInteger(windowMs) && windowMs > 0);
+  const until = termEnd(start, months);
+  return { until, cycles: Math.max(1, Math.ceil((until - start) / windowMs) - 1) };
+}
+
 export function artistForecast(plan: ConservationPlan, read: RenewalRead, start: number) {
   const tracks = artistInventory(plan);
   const byCid = new Map(read.blocks.map(b => [b.cid, b]));
   const artists = new Map<string, Set<string>>();
-  const windowMs = read.retention * 6000;
-  assert.ok(Number.isSafeInteger(windowMs) && windowMs > 0);
   function forecast(ids: Set<string>) {
     const blocks = [...ids].map(id => {
       const block = byCid.get(id);
@@ -88,8 +93,7 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
                     ? 'refused'
                     : 'registration-needed',
       scenarios: ([6, 12] as const).map(months => {
-        const until = termEnd(start, months);
-        const cycles = Math.max(1, Math.ceil((until - start) / windowMs) - 1);
+        const { until, cycles } = renewalCycles(start, months, read.retention);
         return { months, until: new Date(until).toISOString(), cycles, renewals: volume(cycles), withReserve: volume(cycles + 1) };
       })
     };

@@ -18,6 +18,8 @@ The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
 back in scope. Prioritize the two still-retained titles by earliest expiry
 while locating the authenticated backup and key for the missing track.
 
+The local Studio now checks the first and subsequent publication estimates and shows 30-day and seven-day reminders on request. The [operator guide](../../operations/artist-renewals.md) covers the separate Product storage slot and account verification.
+
 1. Run the read-only monitor for two consenting artists. Bind each native
    account to the correct registered owner. Verify independent headroom for
    store, renew and operations. Demonstrate a supported Host request, refusal,
@@ -32,7 +34,7 @@ while locating the authenticated backup and key for the missing track.
    individual eligibility only. Restore missing catalog blocks separately.
 3. Before offering a term publicly, reserve upload and renewal together,
    expose the exact term before confirmation, capture consent, deliver
-   reminders 30 and 7 days before expiry and support explicit extension.
+   reminders outside Studio 30 and 7 days before expiry and support explicit extension.
    Qualify a yearly option after measuring the full service cost.
 
 | Order | Work | Evidence needed to move on |

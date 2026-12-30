@@ -5,16 +5,33 @@ import { studioMessages } from './studio';
 export const useStudioCopy = createCopy({
   ...studioMessages,
   'Check your wallet…': 'Regarde ton portefeuille…',
-  'Request accepted. Check again after the network confirms. Renewal still needs approval.':
-    'Demande acceptée. Vérifie le quota après confirmation. Le renouvellement reste à approuver.',
+  'The wallet confirmed a Product allocation. Check the artist account again after the next update.':
+    'Le portefeuille a confirmé une allocation pour l’app. Revérifie le compte artiste après la prochaine mise à jour.',
   'Request declined. Your track is unchanged.': 'Demande refusée. Ton titre reste tel quel.',
   'Your account changed. Check again.': 'Tu as changé de compte. Relance la vérification.',
   'This wallet cannot request storage here.': 'Ce portefeuille ne permet pas de demander de quota ici.',
   'Request unconfirmed. Check your account before trying again.': 'Demande à confirmer. Vérifie ton compte avant de réessayer.',
-  'Your artist account needs a storage allowance. Requesting it won’t publish or renew any tracks.':
-    'Ton compte artiste a besoin d’un quota de stockage. La demande seule ne publie ni ne renouvelle tes titres.',
-  'Request storage': 'Demander un quota',
+  'No storage allowance found for your artist account.': 'Aucun quota de stockage trouvé pour ton compte artiste.',
+  'The wallet may allocate storage to a separate app account. Check your artist account again afterwards.':
+    'Le portefeuille peut attribuer le quota à un autre compte de l’app. Vérifie ensuite ton compte artiste.',
+  'Request app storage': 'Demander un quota pour l’app',
+  'Waiting for a new account check. Try again shortly.': 'En attente d’un nouveau relevé du compte. Réessaie dans un instant.',
+  'Check your storage plan with Dotify before publishing.': 'Fais le point sur le stockage avec Dotify avant de publier.',
   'Track storage': 'Conservation du titre',
+  'Artist storage': 'Quota de l’artiste',
+  'Check allowance': 'Vérifier le quota',
+  'Review due within a week. Decide whether to extend your plan.': 'Échéance dans la semaine. Décide si tu veux prolonger la conservation.',
+  'Review due within 30 days. Check your plans for this track.': 'Échéance dans les 30 jours. Fais le point sur la conservation de ce titre.',
+  'Check your artist account before publishing. Your wallet may ask you to sign in.':
+    'Vérifie ton quota avant de publier. Ton portefeuille peut te demander de te connecter.',
+  'We couldn’t confirm your storage allowance. Try again later.': 'Quota à confirmer. Réessaie un peu plus tard.',
+  'Your allowance covers the estimated start. Each renewal still depends on available quota.':
+    'Ton quota couvre le démarrage estimé. Chaque renouvellement dépendra du solde disponible.',
+  'The estimated budget exceeds the available capacity. Check with Dotify before publishing.':
+    'Le budget estimé dépasse la capacité disponible. Fais le point avec Dotify avant de publier.',
+  'Plan · {months} months · {cycles} estimated renewals': 'Durée prévue · {months} mois · Environ {cycles} renouvellements',
+  'Studio limit per track · {size} MB. Allow {operations} operations including the renewal reserve.':
+    'Plafond par titre · {size} Mo. Prévois {operations} opérations, réserve de renouvellement comprise.',
   'Check renewal': 'Vérifier le suivi',
   'Keep your original recording. Storage is temporary during testing.': 'Garde ton enregistrement original. Pendant les essais, le stockage est temporaire.',
   'Each track has its own schedule. After publication, check renewal under Tracks. Keep your original recording.':

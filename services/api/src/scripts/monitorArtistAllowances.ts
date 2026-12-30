@@ -10,11 +10,11 @@ import { JsonCatalogSnapshotStore } from '../services/catalog/snapshotStore.js';
 import { load, save, privateDirectory, sync } from '../services/bulletinMediaState.js';
 import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.js';
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
-import { checkBulletinRenewal } from '../services/bulletinConservationRpc.js';
+import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
-import { artistScope, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
+import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
 const history = z.record(z.string().regex(/^0x[0-9a-f]{40}$/), journalSchema);
@@ -47,6 +47,7 @@ async function run() {
     assert.ok(catalog);
     const now = Date.now();
     const tracks: z.infer<typeof statusSchema>['tracks'] = [];
+    const drafts: ReturnType<typeof draftStorage>[] = [];
     const reports = [];
     const client = createClient(getWsProvider(profile.endpoint, { websocketClass: BoundedSocket as unknown as typeof globalThis.WebSocket }));
     try {
@@ -54,26 +55,43 @@ async function run() {
       for (const { runtime } of config.artists) {
         signal.throwIfAborted();
         const scope = artistScope(config, runtime);
+        const [artist] = scope.artists;
+        const matches: typeof catalog.artists = catalog.artists.filter(a => a.runtimeAddress.toLowerCase() === runtime);
+        assert.ok(matches.length === 1 && matches[0].artistAddress.toLowerCase() === artist.owner);
+        assert.equal(matches[0].releaseCount, catalog.releases.filter(r => r.runtimeAddress.toLowerCase() === runtime).length);
         const old = prior[runtime] ?? initialJournal(scope);
         const { plan, inactive, unmatched } = await enrolledPlan(scope, profile, catalog, now);
         if (!plan) {
           assert.ok(!Object.keys(old.terms).length);
-          reports.push({ runtime, unmatched: unmatched.length, blockers: unmatched.length ? ['unmatched-release'] : [], waiting: true });
+          const grant = await readArtistGrant(scope.payer, (method, params) => client._request(method, params), signal);
+          const draft = draftStorage(scope, profile, grant, now);
+          if (unmatched.length) draft.status = 'review';
+          drafts.push(draft);
+          reports.push({
+            runtime,
+            unmatched: unmatched.length,
+            blockers: draft.status === 'fits' ? [] : [draft.status],
+            draft,
+            head: grant.head,
+            at: grant.blockHash
+          });
           continue;
         }
         const terms = enroll(scope, old, plan, now, inactive);
         const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
         const report = inspectArtist(scope, terms, plan, read);
         if (unmatched.length) report.summary.blockers.push('unmatched-release');
+        const draft = draftStorage(scope, profile, read, now, { terms, read, blockers: report.summary.blockers });
+        drafts.push(draft);
         prior[runtime] = terms.state;
         tracks.push(...report.status);
-        reports.push({ runtime, unmatched: unmatched.length, ...report.summary });
+        reports.push({ runtime, unmatched: unmatched.length, ...report.summary, draft });
       }
       signal.throwIfAborted();
     } finally {
       client.destroy();
     }
-    const view = statusSchema.parse({ chainId: config.chainId, directoryAddress: config.directoryAddress, observedAt: now, tracks });
+    const view = statusSchema.parse({ chainId: config.chainId, directoryAddress: config.directoryAddress, observedAt: now, tracks, drafts });
     const result = { observedAt: now, writesOnBulletin: 0, artists: reports };
     if (mode === '--observe') {
       await save(config.directory, filename, history.parse(prior));

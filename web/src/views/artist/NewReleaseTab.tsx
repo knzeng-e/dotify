@@ -4,7 +4,7 @@ import { isBackendConfigured } from '../../services/pinata';
 import { CoverImage } from '../../components/CoverImage';
 import { TransactionFactValue } from '../../components/TransactionFactValue';
 import { ListeningAccessFields } from './ListeningAccessFields';
-import { conservationEnabled } from './TrackConservation';
+import { conservationEnabled, draftConservationEnabled, TrackConservation } from './TrackConservation';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { accessModeLabelFromState } from '../../shared/utils/format';
 import { listeningOfferIssue } from '../../features/artist-studio/listeningOffer';
@@ -754,6 +754,7 @@ export function NewReleaseTab({
                   ))}
                 </dl>
               </div>
+              {draftConservationEnabled && artistRuntimeAddress && !draftLocked && <TrackConservation runtime={artistRuntimeAddress} />}
               <details className='artist-technical-disclosure'>
                 <summary>{t('Track storage')}</summary>
                 <p>

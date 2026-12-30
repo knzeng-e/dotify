@@ -1,4 +1,4 @@
-import { trackReading, type Reading } from '../../features/artist-studio/trackReading';
+import { draftReading, trackReading, type DraftReading, type Reading } from '../../features/artist-studio/trackReading';
 import { requestArtistStorage, type StorageRequest } from '../../features/artist-studio/productStorage';
 import { CalendarClock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -8,32 +8,35 @@ import { useStudioCopy } from '../../i18n/studioViews';
 
 const url = import.meta.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
 export const conservationEnabled = Boolean(url && import.meta.env.VITE_DOTIFY_ARTIST_RENEWALS === 'true');
-export function TrackConservation({ runtime, hash }: { runtime: string; hash: string }) {
+export const draftConservationEnabled = conservationEnabled && import.meta.env.VITE_DOTIFY_ARTIST_ALLOWANCE === 'true';
+export function TrackConservation({ runtime, hash }: { runtime: string; hash?: string }) {
   const wallet = useWalletContext();
   const identity = wallet.connectedWallet;
   if (!identity?.evmAddress || !wallet.expectedChainId) return null;
   return (
     <ReadingPanel
-      key={[runtime, hash, identity.evmAddress, wallet.expectedChainId, identity.keyRequestSigner?.signatureScheme].join(':')}
+      key={[runtime, hash, identity.evmAddress, wallet.expectedChainId, identity.keyRequestSigner?.signatureScheme, identity.method].join(':')}
       runtime={runtime}
       hash={hash}
     />
   );
 }
 
-function ReadingPanel({ runtime, hash }: { runtime: string; hash: string }) {
+function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
   const wallet = useWalletContext(),
     t = useStudioCopy();
-  const [reading, setReading] = useState<Reading | 'busy' | 'unknown' | null>(null);
+  const [reading, setReading] = useState<Reading | DraftReading | 'waiting' | 'busy' | 'unknown' | null>(null);
   const [request, setRequest] = useState<StorageRequest | 'busy' | null>(null);
   const signer = wallet.connectedWallet?.keyRequestSigner;
+  const afterAllocation = useRef(0);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     if (!reading || typeof reading === 'string') return;
     const expires = Math.min(
       reading.observedAt + 600000,
-      reading.status === 'scheduled' || reading.status === 'setting-up' || reading.status === 'approval' || reading.status === 'allowance'
+      'until' in reading &&
+        (reading.status === 'scheduled' || reading.status === 'setting-up' || reading.status === 'approval' || reading.status === 'allowance')
         ? reading.until!
         : Infinity
     );
@@ -60,8 +63,11 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash: string }) {
         redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])
       });
-      const result = response.ok ? trackReading(await response.json(), runtime, hash, Date.now()) : null;
-      if (!controller.signal.aborted) setReading(result ?? 'unknown');
+      const data = response.ok ? await response.json() : null;
+      const result = hash ? trackReading(data, runtime, hash, Date.now()) : draftReading(data, runtime, Date.now());
+      if (!controller.signal.aborted) {
+        setReading(result && result.observedAt <= afterAllocation.current ? 'waiting' : (result ?? 'unknown'));
+      }
     } catch {
       if (!controller.signal.aborted) setReading('unknown');
     }
@@ -79,8 +85,7 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash: string }) {
       typeof reading === 'string' ||
       reading.status !== 'allowance' ||
       reading.observedAt + 600000 <= Date.now() ||
-      !reading.until ||
-      reading.until <= Date.now()
+      ('until' in reading && (!reading.until || reading.until <= Date.now()))
     )
       return;
     const controller = new AbortController();
@@ -88,57 +93,94 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash: string }) {
     active.current = controller;
     setRequest('busy');
     const result = await requestArtistStorage(signer, controller.signal);
-    if (!controller.signal.aborted) setRequest(result);
+    if (!controller.signal.aborted) {
+      if (result === 'check-again' || result === 'uncertain') afterAllocation.current = Date.now();
+      setRequest(result);
+    }
   }
-  const message = request
-    ? request === 'busy'
-      ? t('Check your wallet…')
-      : request === 'check-again'
-        ? t('Request accepted. Check again after the network confirms. Renewal still needs approval.')
-        : request === 'declined'
-          ? t('Request declined. Your track is unchanged.')
-          : request === 'changed'
-            ? t('Your account changed. Check again.')
-            : request === 'unavailable'
-              ? t('This wallet cannot request storage here.')
-              : t('Request unconfirmed. Check your account before trying again.')
-    : !reading
-      ? t('Check the renewal plan for this track. Your wallet may ask you to sign in.')
-      : reading === 'busy'
-        ? t('Checking…')
-        : reading === 'unknown'
-          ? t('We couldn’t confirm the schedule. Try again later.')
-          : reading.status === 'scheduled'
-            ? t('Auto-renewal is active. Review by {date}. Keep your storage allowance current.', {
-                date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(reading.until!)
-              })
-            : reading.status === 'ended'
-              ? t('Review date reached. Check your account before extending or stopping renewal.')
-              : reading.status === 'allowance'
-                ? t('Your artist account needs a storage allowance. Requesting it won’t publish or renew any tracks.')
-                : reading.status === 'approval'
-                  ? t('Renewal still needs your approval. Checking here never spends your allowance.')
-                  : reading.status === 'setting-up'
-                    ? t('We’re setting up renewal. Check back soon.')
-                    : reading.status === 'recover'
-                      ? t('Some files need restoring. Keep your original and contact Dotify.')
-                      : t('Renewal needs attention. Contact Dotify before uploading again.');
+  function message() {
+    switch (request) {
+      case 'busy':
+        return t('Check your wallet…');
+      case 'check-again':
+        return t('The wallet confirmed a Product allocation. Check the artist account again after the next update.');
+      case 'declined':
+        return t('Request declined. Your track is unchanged.');
+      case 'changed':
+        return t('Your account changed. Check again.');
+      case 'unavailable':
+        return t('This wallet cannot request storage here.');
+      case 'uncertain':
+        return t('Request unconfirmed. Check your account before trying again.');
+    }
+    if (!reading)
+      return hash
+        ? t('Check the renewal plan for this track. Your wallet may ask you to sign in.')
+        : t('Check your artist account before publishing. Your wallet may ask you to sign in.');
+    if (reading === 'busy') return t('Checking…');
+    if (reading === 'waiting') return t('Waiting for a new account check. Try again shortly.');
+    if (reading === 'unknown')
+      return hash ? t('We couldn’t confirm the schedule. Try again later.') : t('We couldn’t confirm your storage allowance. Try again later.');
+    switch (reading.status) {
+      case 'fits':
+        return t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
+      case 'shortfall':
+        return t('The estimated budget exceeds the available capacity. Check with Dotify before publishing.');
+      case 'scheduled':
+        return t('Auto-renewal is active. Review by {date}. Keep your storage allowance current.', {
+          date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(reading.until!)
+        });
+      case 'ended':
+        return t('Review date reached. Check your account before extending or stopping renewal.');
+      case 'allowance':
+        return t('No storage allowance found for your artist account.');
+      case 'approval':
+        return t('Renewal still needs your approval. Checking here never spends your allowance.');
+      case 'setting-up':
+        return t('We’re setting up renewal. Check back soon.');
+      case 'recover':
+        return t('Some files need restoring. Keep your original and contact Dotify.');
+      case 'review':
+        return hash ? t('Renewal needs attention. Contact Dotify before uploading again.') : t('Check your storage plan with Dotify before publishing.');
+    }
+  }
+  const draft = reading && typeof reading !== 'string' && 'months' in reading ? reading : null;
   return (
     <section className='track-conservation'>
       <div>
         <h4>
           <CalendarClock size={17} aria-hidden />
-          {t('Track storage')}
+          {hash ? t('Track storage') : t('Artist storage')}
         </h4>
-        <p role='status'>{message}</p>
+        <p role='status'>{message()}</p>
+        {!request && reading && typeof reading !== 'string' && 'reviewWindow' in reading && reading.reviewWindow && (
+          <p>
+            {reading.reviewWindow === 7
+              ? t('Review due within a week. Decide whether to extend your plan.')
+              : t('Review due within 30 days. Check your plans for this track.')}
+          </p>
+        )}
+        {draft && !request && (
+          <p>
+            {t('Plan · {months} months · {cycles} estimated renewals', { months: draft.months, cycles: draft.renewals })}
+            <br />
+            {t('Studio limit per track · {size} MB. Allow {operations} operations including the renewal reserve.', {
+              size: new Intl.NumberFormat(t.locale, { maximumFractionDigits: 2 }).format(Math.ceil(draft.bytes / 10000) / 100),
+              operations: draft.operations
+            })}
+          </p>
+        )}
         {mayAsk && !request && reading && typeof reading !== 'string' && reading.status === 'allowance' && (
-          <button className='secondary-action compact-action' type='button' onClick={() => void ask()}>
-            {t('Request storage')}
-          </button>
+          <>
+            <p>{t('The wallet may allocate storage to a separate app account. Check your artist account again afterwards.')}</p>
+            <button className='secondary-action compact-action' type='button' onClick={() => void ask()}>
+              {t('Request app storage')}
+            </button>
+          </>
         )}
       </div>
       <button className='secondary-action compact-action' type='button' onClick={() => void check()} disabled={reading === 'busy' || request === 'busy'}>
-        {t('Check renewal')}
+        {hash ? t('Check renewal') : t('Check allowance')}
       </button>
     </section>
   );
