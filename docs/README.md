@@ -175,6 +175,7 @@ media and native payment acceptance.
 
 ## Look something up
 
+- [Compact Bulletin and Capacity for protected audio](research/compact-and-capacity-2026-12-30.md)
 - [Artist rights, SACEM and listener privacy in Polkadot Products](research/artist-rights-and-product-privacy-2026-12-10.md)
 - [Album editions, ownership, downloads and holder offers](design/artist-editions-2026-12-30.md) · [Local evidence](backlog/implementation/evidence/artist-editions-2026-12-30.md)
 - [CASH listening access and royalty reconciliation](design/product-cash-access-reconciliation-2026-12-19.md)

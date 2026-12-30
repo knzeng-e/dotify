@@ -33,6 +33,7 @@
     "bulletin:admission:extend": "node dist/scripts/extendBulletinAdmission.js",
     "bulletin:development:initialize": "node dist/scripts/initializeFreshBulletinDevelopment.js",
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
+    "test:storage-model": "node --import tsx --test scripts/research/storageComparison.test.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
     "bulletin:authenticate-published": "node dist/scripts/authenticatePublishedBulletin.js"
   },
