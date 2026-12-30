@@ -1,6 +1,8 @@
+import type { RoomJoinE2eState } from '../src/e2e/roomJoinMock';
+import { installRoomCreditFixture } from './fixtures/roomCredits';
 import { writeFile } from 'node:fs/promises';
-import { expect, test, type BrowserContext, type Page, type WebSocketRoute } from '@playwright/test';
-import { installMediaSessionProbe, readMediaSessionHistory, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
 import { dragTrack } from './fixtures/dragTrack';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
@@ -11,20 +13,6 @@ import { dragTrack } from './fixtures/dragTrack';
 //
 // Doctrine under test: only the host satisfies the track access policy; guests
 // join via a link with no wallet, no signature, and never receive a content key.
-
-type RoomJoinE2eState = {
-  scenario: string;
-  keyRequests: number;
-  deniedKeyRequests: number;
-  offers: number;
-  replaceTrackSwaps: number;
-  captureTrackStops: number;
-  webAudioCaptures: number;
-  webAudioCaptureCloses: number;
-  webAudioMonitorGain: number;
-  streamReadySignals: number;
-  remotePlaybackCues: number;
-};
 
 type RoomQualitySnapshot = {
   events: {
@@ -40,7 +28,6 @@ type RoomQualitySnapshot = {
 
 declare global {
   interface Window {
-    __DOTIFY_E2E_ROOM_JOIN__?: RoomJoinE2eState;
     __DOTIFY_ROOM_QUALITY__?: { snapshot: () => RoomQualitySnapshot };
   }
 }
@@ -133,51 +120,10 @@ test('room release discovery follows the live track without leaving or requestin
 for (const language of ['fr', 'en'] as const) {
   test('the guest sees only the resolved artist’s credits without restarting the Room · ' + language, async ({ browser }, info) => {
     test.setTimeout(60_000);
-    const runtimeAddress = '0x' + 'b'.repeat(40);
-    const hash = '0xb0b0000000000000000000000000000000000000000000000000000000000002';
-    let hostWire: WebSocketRoute | undefined;
     const hostContext = await browser.newContext();
     const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     try {
-      const manifests: string[] = [];
-      await hostContext.routeWebSocket('**/socket.io/**', socket => {
-        hostWire = socket.connectToServer();
-      });
-      await installMediaSessionProbe(guestContext);
-      for (const context of [hostContext, guestContext]) {
-        await context.route('**/*', route => {
-          const url = new URL(route.request().url());
-          if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') return route.abort();
-          if (url.pathname.startsWith('/__dotify_e2e__/credit-')) {
-            manifests.push(url.pathname);
-            return route.fulfill({
-              json: {
-                schema: 'dotify.track.v2',
-                track: { contentHash: hash },
-                assets: { encrypted: false },
-                settlement: {},
-                royalties: [],
-                editorial: {
-                  releaseKind: 'single',
-                  projectTitle: 'La traversée',
-                  version: '',
-                  releaseDate: '2026',
-                  genres: ['Soul'],
-                  languages: ['French'],
-                  credits: [{ name: url.pathname.endsWith('b.json') ? 'Nora Rivage' : 'Wrong credit', role: 'performer' }],
-                  label: '',
-                  productionLocation: '',
-                  explicitContent: false,
-                  isrc: '',
-                  copyrightNotice: '',
-                  masterNotice: ''
-                }
-              }
-            });
-          }
-          return route.continue();
-        });
-      }
+      const { manifests, identifyPublication, checkMediaHistory } = await installRoomCreditFixture(hostContext, guestContext);
       const host = await hostContext.newPage();
       const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { captureMode: 'web-audio', autoplay: true, sync: true });
       const guest = await guestContext.newPage();
@@ -208,22 +154,7 @@ for (const language of ['fr', 'en'] as const) {
       await guest.screenshot({ path: info.outputPath('pending-' + language + '.png'), animations: 'disabled' });
       // Only a new snapshot on the connected host socket carries B's
       // publisher. A single visible publication must never fill this in.
-      await expect.poll(() => Boolean(hostWire)).toBe(true);
-      hostWire!.send(
-        '42' +
-          JSON.stringify([
-            'room:track',
-            {
-              title: PUBLIC_TITLE,
-              artist: 'Dotify Room Host',
-              duration: 60,
-              updatedAt: Date.now(),
-              hash,
-              runtimeAddress,
-              bulletinRef: ''
-            }
-          ])
-      );
+      await identifyPublication(PUBLIC_TITLE);
       await expect(sheet.locator('h2')).toHaveText('Le port des brumes');
       await expect(sheet.locator('.release-credits-list')).toContainText('Nora Rivage');
       await expect(sheet).toContainText(french ? 'Fournis par l’artiste' : 'Provided by the artist');
@@ -231,7 +162,7 @@ for (const language of ['fr', 'en'] as const) {
       await expect(sheet).toContainText(french ? 'Les conditions d’écoute en solo restent à confirmer.' : 'Solo listening terms are unconfirmed.');
       await expect(guest.locator('.track-copy h2')).toHaveText('Le port des brumes');
       await expect.poll(async () => (await readMediaSessionProbe(guest)).title).toBe('Le port des brumes');
-      expect((await readMediaSessionHistory(guest)).map(row => row.title)).not.toContain('Le premier port');
+      await checkMediaHistory(guest);
       await guest.screenshot({ path: info.outputPath('resolved-' + language + '.png'), animations: 'disabled' });
       await artist.click();
       await expect(guest.locator('#artist-featured-release strong')).toHaveText('Le port des brumes');
@@ -262,7 +193,7 @@ for (const language of ['fr', 'en'] as const) {
 type HostScenario = 'public' | 'protected-authorized' | 'protected-unauthorized';
 type HostCaptureMode = 'synthetic' | 'web-audio';
 
-async function readRoomJoinState(page: Page) {
+async function readRoomJoinState(page: Page): Promise<RoomJoinE2eState | undefined> {
   return page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__);
 }
 
