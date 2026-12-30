@@ -66,6 +66,24 @@ test('system controls are idempotent, follow the selected track and clear after 
 for (const width of [320, 1440])
   test(`listening resumes only while the player is open at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 844 });
+    // Capture the position as playback starts. On a busy runner the elapsed
+    // audio can exceed five seconds before the next driver round trip.
+    await page.addInitScript(() => {
+      document.addEventListener(
+        'playing',
+        event => {
+          const audio = event.target;
+          if (audio instanceof HTMLAudioElement && !audio.hasAttribute('data-first-playing')) {
+            audio.setAttribute('data-first-playing', String(audio.currentTime));
+          }
+        },
+        true
+      );
+    });
+    const checkFreshStart = async () => {
+      await expect(source(page)).toHaveAttribute('data-first-playing', /^\d+(?:\.\d+)?$/);
+      expect(Number(await source(page).getAttribute('data-first-playing'))).toBeLessThan(5);
+    };
     await play(page);
     await source(page).evaluate(audio => {
       audio.currentTime = 17;
@@ -92,7 +110,7 @@ for (const width of [320, 1440])
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
     await expect(source(page)).toHaveJSProperty('paused', false);
     expect(await source(page).evaluate(audio => audio === Reflect.get(window, '__activeListeningAudio'))).toBe(false);
-    expect(await source(page).evaluate(audio => audio.currentTime)).toBeLessThan(5);
+    await checkFreshStart();
     await page.evaluate(() => {
       localStorage.setItem('dotify:listening-checkpoint:v1', JSON.stringify({ version: 1, trackId: 'e2e-room-public', position: 17 }));
     });
@@ -102,7 +120,7 @@ for (const width of [320, 1440])
     await expect(source(page)).toHaveJSProperty('paused', true);
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
     await expect(source(page)).toHaveJSProperty('paused', false);
-    expect(await source(page).evaluate(audio => audio.currentTime)).toBeLessThan(5);
+    await checkFreshStart();
   });
 
 test('a system Pause during source preparation prevents deferred autoplay', async ({ page }) => {
