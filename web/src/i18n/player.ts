@@ -51,10 +51,6 @@ export const usePlayerCopy = createCopy({
   offline: 'hors ligne',
   'Audio interrupted': 'Son interrompu',
   'Connecting audio': 'Connexion audio',
-  'This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.':
-    'Plusieurs fiches correspondent à ce morceau. Les pourboires sont suspendus en attendant que l’hôte actualise le titre.',
-  'This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.':
-    'Plusieurs fiches correspondent à ce morceau. Les pourboires sont suspendus en attendant l’actualisation du catalogue.',
   'Large QR code for room {room}': 'QR code agrandi de la salle {room}',
   '{count} here': '{count} ici',
   'with {name}': 'avec {name}',
@@ -114,12 +110,10 @@ export const usePlayerCopy = createCopy({
     'Ton accès est confirmé. Dotify ne parvient pas à ouvrir la musique protégée. Vérifie ta connexion.',
   'This track could not start': 'Impossible de lancer ce titre',
   'Your access is confirmed, but playback could not be prepared.': 'Ton accès est confirmé. La préparation de l’écoute a échoué.',
-  'Verifying this track for room tips...': 'Vérification du titre pour les pourboires…',
-  'The host needs to refresh this track before a tip can be routed safely.': 'L’hôte doit actualiser le titre pour que le pourboire arrive à bon port.',
-  'Checking the complete catalog before this track can receive tips.': 'Vérification du catalogue avant d’ouvrir les pourboires.',
-  'This playback does not match the verified track. Tips stay unavailable.':
-    'Le morceau en cours ne correspond pas au titre vérifié. Les pourboires sont suspendus.',
-  'This track has no verified contribution route.': 'Aucun destinataire vérifié pour ce titre.',
+  'This room has no release to verify.': 'La salle n’a pas encore de titre à vérifier.',
+  'The room release could not be identified. Reopen this track.': 'Ce titre reste à identifier. Rouvre-le depuis le catalogue.',
+  'The room changed tracks. Review your visit and try again.': 'Le titre a changé. Vérifie ta présence avant de réessayer.',
+  'Tips unavailable. We couldn’t confirm the recipient.': 'Pourboire indisponible. Le destinataire reste à confirmer.',
   'Waiting for the host’s track': 'En attendant le titre de l’hôte',
   'Listening terms not confirmed': 'Conditions d’écoute à confirmer',
   'ON AIR': 'EN DIRECT',

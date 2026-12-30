@@ -42,6 +42,23 @@ on a fresh browser profile. Check Rooms with location declined, then follow
 a direct link and test Worldwide. Use the [two-listener checks](../backlog/lagon.md#review-the-listening-journey)
 on matching Web and Product clients. No new environment setting is required.
 
+### Room credits and tips (#229, #532)
+
+Plan a matched delivery of signaling, Web and Product for the
+[Room attribution change](../explanation/listening-rooms.md#whose-credits-are-these).
+Earlier servers or host builds can choose a runtime from a hash alone.
+That inferred pair looks like an explicit selection on the wire. Replace
+both sides and start a fresh test Room. The event names, protocol version
+and environment settings stay the same.
+
+Check two publications of one recording. Without a publishing runtime,
+keep playing and confirm no artist announcement, new tip, artist link
+or remote bookmark. Send the second publication from the host, check
+the open sheet and both player views against that artist, then switch
+during a pending lookup. A late reply must not restore the former
+artist. Inspect the recipient before any approval. This check needs
+no payment. Roll back the matched set together if needed.
+
 ## Native price and NFT removal (#493)
 
 The [#493 candidate model](../reference/native-price-without-nft.md) changes

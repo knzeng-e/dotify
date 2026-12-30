@@ -214,10 +214,11 @@ export const useCatalogCopy = createCopy({
   'Cover of {title}': 'Pochette de {title}',
   'Explore this artist': 'Découvrir l’artiste',
   Explicit: 'Contenu explicite',
-  'You’re still listening in the room.': 'Tu écoutes toujours la salle.',
+  'You’re still in the room.': 'Tu restes dans la salle.',
+  'Solo listening terms are unconfirmed.': 'Les conditions d’écoute en solo restent à confirmer.',
   'Explore without interrupting the music.': 'Découvre ce titre sans interrompre l’écoute.',
-  'The host shared these details. The artist’s solo listening terms could not be confirmed.':
-    'Ces informations viennent de l’hôte. Les conditions d’écoute solo de l’artiste restent à confirmer.',
+  'The host shared these details. We couldn’t confirm the artist’s credits.':
+    'Ces informations viennent de l’hôte. Les crédits de l’artiste restent à confirmer.',
   'About this track': 'À propos de ce titre',
   'Track details': 'Détails du titre',
   Credits: 'Crédits',

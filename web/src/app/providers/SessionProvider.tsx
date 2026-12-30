@@ -14,7 +14,6 @@ import { requiresExplicitProductRoomEntry } from '../../features/productHost/pro
 import { useWalletContext } from './WalletProvider';
 import { useNavigation } from './NavigationProvider';
 import { useCatalogContext } from './CatalogProvider';
-import { useRoomContributionTrackRecovery } from '../../features/donations/useRoomContributionTrackRecovery';
 import { useRoomChatMemory } from '../../features/rooms/roomChatMemory';
 import { useRoomProgramme } from '../../features/rooms/useRoomProgramme';
 import { useHostTipBinding } from '../../features/donations/useHostTipBinding';
@@ -52,16 +51,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     resolvedAudioSourcesRef: catalog.resolvedAudioSourcesRef,
     navigateToView,
     setAudioSource: catalog.setAudioSource
-  });
-  useRoomContributionTrackRecovery({
-    mode: session.mode,
-    roomId: session.roomId,
-    socketStatus: session.socketStatus,
-    tracks: catalog.catalogTracks,
-    catalogIsAuthoritative: catalog.catalogIsAuthoritative,
-    trackInfo: catalog.trackInfo,
-    setTrackInfo: catalog.setTrackInfo,
-    socketEmit: session.socketEmit
   });
   const chatMemory = useRoomChatMemory(session.roomId, session.mode, activeIdentityAddress);
   const programme = useRoomProgramme(session.mode === 'host' ? session.roomId : null, activeIdentityAddress, expectedChainId);

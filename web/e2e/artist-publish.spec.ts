@@ -808,9 +808,9 @@ test('artist can create a runtime, publish a release, and see it in the listener
       body: JSON.stringify({
         schema: 'dotify.track.v2',
         createdAt: '2026-10-11T10:00:00.000Z',
-        assets: { audioCID: 'e2e-artist-audio-cid', coverCID: 'e2e-artist-cover-cid', encrypted: true },
+        assets: { audioCID: 'Qm' + 'a'.repeat(44), coverCID: 'e2e-artist-cover-cid', encrypted: true },
         track: {
-          contentHash: `0x${'11'.repeat(32)}`,
+          contentHash: publishState?.tracks[0].hash,
           title: 'E2E Published Signal',
           artistName: 'E2E Artist',
           description: 'A deterministic artist publish e2e release.',
