@@ -50,6 +50,27 @@ describe('Artist editions · local rehearsal', () => {
     expect(() => buySingle(book, offer, classic.id, classic.price, offer.revision)).toThrow();
     expect(book.credit).toBe(400);
   });
+  it('allows the included subscription track without a month while Full remains personal to each holder', () => {
+    const { state, book, offer, human, sub } = setup();
+    publish(book, offer, { ...human, level: 2 }, 10);
+    const album = compose(offer, 'Deux rives', [human.id, sub.id], 100, [human.id, sub.id]);
+    publishAlbum(offer, album);
+    const copy = buyAlbum(book, offer, reviewAlbum(book, offer, album.id));
+    const download = (id: string) => authorizeDownload(state.book, offer, reviewDownload(state.book, offer, copy.id, id));
+    expect(sub.price).toBe(0);
+    expect(book.orders).toHaveLength(0);
+    download(sub.id);
+    book.level = 1;
+    expect(() => download(human.id)).toThrow(/Verify/);
+    book.level = 2;
+    download(human.id);
+    handOver(book, copy, 'Ari');
+    switchListener(state, 'Ari');
+    expect(state.book.orders).toHaveLength(0);
+    expect(() => download(human.id)).toThrow(/Verify/);
+    download(sub.id);
+    expect(copy.songs.map(remaining)).toEqual([3, 2]);
+  });
   it('keeps subscriptions separate before and after purchase, transfer and expiry', () => {
     const { book, offer, buy, sub } = setup();
     const terms = quote(book, offer, 10);

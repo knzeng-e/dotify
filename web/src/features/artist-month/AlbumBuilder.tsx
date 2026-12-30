@@ -4,7 +4,7 @@ import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth
 import { amount, cash, type Offer } from './month';
 import { useOperation, toggle } from './controls';
 import { albumEligible, compose, publishAlbum, sellable, type Album } from './editions';
-import { currentOffer, Sheet, tierName } from './EditionReview';
+import { currentOffer, proofLabel, Sheet } from './EditionReview';
 import { AlbumContents } from './AlbumContents';
 
 function Options({ offer }: { offer: Offer }) {
@@ -131,7 +131,7 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
                     {!r.active
                       ? t('Currently unavailable')
                       : r.mode === 'human-free'
-                        ? t('Proof required · {tier}', { tier: tierName(t, r.level) })
+                        ? proofLabel(t, r.level)
                         : r.mode === 'free'
                           ? t('Free listening')
                           : r.mode === 'subscription'

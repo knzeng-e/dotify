@@ -1,5 +1,6 @@
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { AlbumBuilder } from './AlbumBuilder';
+import { proofLabel } from './EditionReview';
 import { useStudioCopy } from '../../i18n/studio';
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
@@ -162,11 +163,11 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
       <summary>
         <strong>{release.title}</strong>
         <span>
-          {release.active ? t.known(label[release.mode]) : t('Draft / withdrawn')}
+          {!release.active ? t('Draft / withdrawn') : release.mode === 'human-free' ? proofLabel(copy, release.level) : t.known(label[release.mode])}
           {release.active &&
             release.price > 0 &&
             (release.mode === 'subscription' || release.mode === 'classic') &&
-            (release.mode === 'subscription' ? ' or ' : ' · ') + cash(release.price)}
+            (release.mode === 'subscription' ? ' ' + copy('or {amount}', { amount: cash(release.price) }) : ' · ' + cash(release.price))}
         </span>
       </summary>
       <label>
@@ -174,7 +175,7 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
         <select className='field' value={draft.mode} onChange={e => set({ ...draft, mode: e.target.value as Release['mode'] })}>
           {Object.entries(label).map(([v, name]) => (
             <option key={v} value={v}>
-              {t.known(name)}
+              {v === 'human-free' ? copy('Polkadot verification') : t.known(name)}
             </option>
           ))}
         </select>
@@ -196,8 +197,8 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
         <label>
           {t('Verification')}
           <select className='field' value={draft.level} onChange={e => set({ ...draft, level: e.target.value === '1' ? 1 : 2 })}>
-            <option value='1'>{copy('Lite or Full')}</option>
-            <option value='2'>Full</option>
+            <option value='1'>{proofLabel(copy, 1)}</option>
+            <option value='2'>{proofLabel(copy, 2)}</option>
           </select>
         </label>
       )}

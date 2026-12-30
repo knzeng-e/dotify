@@ -241,6 +241,15 @@ for (const french of [true, false]) {
     await me.click();
     await button('Reserve credit', 'Réserver du crédit').click();
     await page.getByText('Studio · Naya', { exact: true }).click();
+    if (french) {
+      // Exercise an artist's stricter policy in one walkthrough. The other accepts an attested account.
+      const studio = page.locator('.month-studio[open]');
+      const recording = studio.locator('summary').filter({ hasText: 'Les voix du soir' });
+      await recording.click();
+      await studio.getByRole('combobox', { name: 'Vérification', exact: true }).selectOption({ label: 'Preuve d’humanité · Full' });
+      await studio.getByRole('button', { name: 'Enregistrer les conditions', exact: true }).click();
+      await recording.click();
+    }
     await page.locator('.month-studio[open]').getByText(text('Holder offers', 'Avantages des détenteurs'), { exact: true }).click();
     await field('Extension price per track in CASH', 'Prix de la recharge par titre en CASH').fill('0.25');
     await field('Offer for all your copies', 'Avantage pour tous tes exemplaires').fill(text('Concert · 20% off', 'Concert · 20 % de réduction'));
@@ -261,7 +270,7 @@ for (const french of [true, false]) {
     await check('.album-offer', 'album');
     await button('Review album · 1.10 CASH', 'Voir l’achat · 1.10 CASH').click();
     await expect(dialog).toContainText(text('Outside the purchase', 'Hors achat'));
-    await expect(dialog).toContainText('Lite');
+    await expect(dialog).toContainText(text('Account check · Lite or Full', 'Preuve d’humanité · Full'));
     await expect(dialog).toContainText(text('4 downloads', '4 téléchargements'));
     await check('.edition-review', 'review');
     const confirm = button('Confirm purchase · 1.10 CASH', 'Confirmer l’achat · 1.10 CASH');
@@ -299,7 +308,14 @@ for (const french of [true, false]) {
     const wallet = page.getByRole('combobox', { name: text('Test wallet', 'Portefeuille de démo') });
     await wallet.selectOption('Ari');
     await expect(button('Download Les voix du soir', 'Télécharger « Les voix du soir »')).toHaveCount(0);
+    // The recipient is not subscribed and has no proof. Only the gated track stays locked.
+    await button('Download Plein ciel', 'Télécharger « Plein ciel »').click();
+    const [included] = await Promise.all([page.waitForEvent('download'), button('Save test file', 'Enregistrer le fichier test').click()]);
+    expect(await included.failure()).toBeNull();
+    await included.delete();
+    await expect(button('Download Les voix du soir', 'Télécharger « Les voix du soir »')).toHaveCount(0);
     await button('Verify for Les voix du soir', 'Vérifier pour « Les voix du soir »').click();
+    await expect(dialog).toContainText(text('Account check · Lite or Full', 'Preuve d’humanité · Full'));
     await button('Simulate verification', 'Simuler la vérification').click();
     await expect(page.locator('.copy-card')).toContainText(text('3 of 4', '3 sur 4'));
     for (let i = 0; i < 3; i++) await take();
@@ -313,7 +329,7 @@ for (const french of [true, false]) {
     await me.click();
     await button('Extend Les voix du soir · 0.25 CASH', 'Recharger « Les voix du soir » · 0.25 CASH').click();
     await button('Confirm extension · 0.25 CASH', 'Confirmer la recharge · 0.25 CASH').click();
-    await expect(page.locator('.copy-row .slots')).toHaveText([/4 (of|sur) 4/, /4 (of|sur) 4/, /4 (of|sur) 4/]);
+    await expect(page.locator('.copy-row .slots')).toHaveText([/3 (of|sur) 4/, /4 (of|sur) 4/, /4 (of|sur) 4/]);
     await expect(page.locator('.copy-card')).toHaveCount(1);
     expect(errors).toEqual([]);
   });

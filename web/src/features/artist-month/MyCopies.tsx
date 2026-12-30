@@ -17,7 +17,7 @@ import {
   type CopyTrack,
   type EditionCopy
 } from './editions';
-import { currentOffer, Payment, ProofTest, Sheet, tierName } from './EditionReview';
+import { currentOffer, Payment, proofLabel, ProofTest, Sheet, tierName } from './EditionReview';
 
 function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: EditionCopy; state: Pilot; offer: Offer }) {
   const t = useArtistMonthCopy();
@@ -31,7 +31,7 @@ function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: Edit
   const release = offer.releases.find(r => r.id === song.id);
   const needed = release ? Math.max(song.proof, proofFor(release)) : song.proof;
   const left = remaining(song);
-  const canVerify = needed === 1 || needed === 2;
+  const canVerify = (needed === 1 || needed === 2) && (left > 0 || !!offer.extensionPrice);
   const save = async () => {
     if (!pilotEnabled || busy || !download) return;
     setBusy(true);
@@ -42,7 +42,7 @@ function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: Edit
       if (!response.ok || !response.headers.get('content-type')?.startsWith('audio/')) throw Error();
       const sample = await response.blob();
       if (!sample.size) throw Error();
-      if (run(s => authorizeDownload(s.book, currentOffer(s, offer), download), 'Download requested.')) {
+      if (run(s => authorizeDownload(s.book, currentOffer(s, offer), download))) {
         const link = document.createElement('a');
         link.href = URL.createObjectURL(sample);
         link.download = 'Dotify-demo-' + song.id.slice(-5) + '.mp3';
@@ -60,7 +60,7 @@ function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: Edit
     <div className='copy-row'>
       <div>
         <b>{song.title}</b>
-        <span className='slots'>
+        <span className='slots' aria-live='polite' aria-atomic='true'>
           <span aria-hidden='true'>
             {[1, 2, 3, 4].map(n => (
               <i key={n} data-left={n <= left} />
@@ -103,7 +103,7 @@ function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: Edit
       )}
       {verify && canVerify && (
         <Sheet title={song.title} close={() => setVerify(false)}>
-          <p>{t('Proof required · {tier}', { tier: tierName(t, needed) })}</p>
+          <p>{proofLabel(t, needed)}</p>
           <p>{t('Proof is personal. It never travels with the copy.')}</p>
           <ProofTest level={needed} onDone={() => setVerify(false)} />
         </Sheet>

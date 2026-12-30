@@ -1,7 +1,7 @@
 import { Play, ShieldCheck } from 'lucide-react';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import type { Album } from './editions';
-import { tierName } from './EditionReview';
+import { proofLabel } from './EditionReview';
 
 export function AlbumContents({ album, play, available }: { album: Album; play?: (id: string) => void; available?: (id: string) => boolean }) {
   const t = useArtistMonthCopy();
@@ -20,7 +20,7 @@ export function AlbumContents({ album, play, available }: { album: Album; play?:
                 {human && (
                   <span className='edition-proof'>
                     <ShieldCheck size={15} aria-hidden='true' />
-                    {t('Proof required · {tier}', { tier: tierName(t, song.level) })}
+                    {proofLabel(t, song.level)}
                   </span>
                 )}
                 {song.mode === 'free' && t('Free listening')}
