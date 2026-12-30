@@ -1,60 +1,58 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { readFirstSoundEvidenceDraft } from '../catalog/firstSoundEvidence';
+import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { observeNextRoom, roomSoundRequests, type RoomSoundPhase } from './roomSound';
 import './roomSound.css';
 
 // Deliberately separate from the solo budgets. A remote track can be silent,
 // and only the guest can judge when the host's music actually reached them.
 export function RoomSoundProbe({ remote }: { remote: RefObject<HTMLAudioElement | null> }) {
-  const [phase, setPhase] = useState<RoomSoundPhase | 'saved' | 'copied' | 'muted' | 'blocked' | null>(null);
-  const current = useRef<{ stop: () => void; confirm: () => string | null } | null>(null);
+  const request = useSyncExternalStore(roomSoundRequests.subscribe, roomSoundRequests.snapshot);
+  const [phase, setPhase] = useState<RoomSoundPhase | 'saved' | 'copied' | 'muted' | 'blocked' | 'stale' | null>(null);
+  const current = useRef<ReturnType<typeof observeNextRoom> | null>(null);
   const [result, setResult] = useState<string | null>(null);
-  function close() {
-    current.current?.stop();
-    current.current = null;
-    setResult(null);
-    setPhase(null);
-  }
+  useEffect(() => roomSoundRequests.cancel, []);
   useEffect(() => {
-    function arm() {
-      close();
-      const draft = readFirstSoundEvidenceDraft();
-      const audio = remote.current;
-      if (!draft?.profile || draft.activeAttempt || !audio || audio.srcObject || !globalThis.crypto?.randomUUID) {
-        setPhase('interrupted');
-        return;
-      }
-      const { candidate, profile } = draft;
-      const attempt = observeNextRoom(audio, setPhase);
-      current.current = {
-        stop: attempt.stop,
-        confirm() {
-          const ms = attempt.confirm();
-          if (!ms) return null;
-          return JSON.stringify({
-            schema: 'dotify-room-sound-v1',
-            source: import.meta.env.VITE_E2E_ROOM_JOIN === 'true' ? 'fixture' : 'guest',
-            id: crypto.randomUUID(),
-            measurement: 'human-confirmed',
-            candidate,
-            profile,
-            ms
-          });
-        }
-      };
-      setPhase('armed');
+    setResult(null);
+    if (!request) {
+      setPhase(null);
+      return;
     }
-    roomSoundRequests.addEventListener('arm', arm);
+    const audio = remote.current;
+    if (!audio || audio.srcObject || !globalThis.crypto?.randomUUID) {
+      setPhase('interrupted');
+      return;
+    }
+    const attempt = observeNextRoom(audio, setPhase);
+    current.current = attempt;
+    setPhase('armed');
     return () => {
-      roomSoundRequests.removeEventListener('arm', arm);
-      current.current?.stop();
+      attempt.stop();
+      current.current = null;
     };
-  }, [remote]);
-  if (!phase) return null;
+  }, [remote, request]);
+  if (!request || !phase) return null;
   function heard() {
-    const sample = current.current?.confirm() ?? null;
-    setResult(sample);
-    setPhase(sample ? 'saved' : 'muted');
+    if (!request || !roomSoundRequests.isCurrent(request)) {
+      current.current?.stop();
+      setPhase('stale');
+      return;
+    }
+    const ms = current.current?.confirm();
+    if (!ms) {
+      setPhase('muted');
+      return;
+    }
+    setResult(
+      JSON.stringify({
+        schema: 'dotify-room-sound-v1',
+        source: import.meta.env.VITE_E2E_ROOM_JOIN === 'true' ? 'fixture' : 'guest',
+        id: crypto.randomUUID(),
+        measurement: 'human-confirmed',
+        candidate: request.candidate,
+        profile: request.profile,
+        ms
+      })
+    );
+    setPhase('saved');
   }
   async function copy() {
     const snapshot = current.current;
@@ -71,6 +69,7 @@ export function RoomSoundProbe({ remote }: { remote: RefObject<HTMLAudioElement 
       {phase === 'armed' && <span>Join a room to start timing</span>}
       {phase === 'joining' && <span>Waiting for room audio</span>}
       {phase === 'interrupted' && <span>Leave the room and start a fresh sample.</span>}
+      {phase === 'stale' && <span role='status'>The saved setup changed or is unavailable. Check it before starting a fresh sample.</span>}
       {(phase === 'playing' || phase === 'muted') && (
         <>
           {phase === 'muted' && <span>Check your sound first.</span>}
@@ -85,7 +84,7 @@ export function RoomSoundProbe({ remote }: { remote: RefObject<HTMLAudioElement 
         </button>
       )}
       {phase === 'blocked' && <textarea readOnly aria-label='Room timing JSON' value={result ?? ''} />}
-      <button type='button' onClick={close}>
+      <button type='button' onClick={roomSoundRequests.cancel}>
         {result ? 'Done' : 'Cancel sample'}
       </button>
     </aside>

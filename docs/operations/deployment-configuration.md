@@ -309,6 +309,11 @@ now accepts account sharing/choice, with a separate matching finalized native
 mapping read. Signer control and fresh-factory prerequisites remain before
 onboarding; no new mapping registration or funded action is requested here.
 
+For [first-sound qualification](../how-to/measure-first-sound.md), the existing
+`VITE_DOTIFY_DEBUG_PANEL=true` setting belongs on a controlled QA build.
+The tester arms each sample explicitly. Keep the panel off for normal users.
+The marker adds no hosted setting, remote endpoint or automatic report upload.
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
@@ -465,6 +470,9 @@ public fixtures and disposable CI runners, with seven-day artifact retention.
 A third runner builds the candidate and two fixed historical revisions with their
 own lockfiles for [compiled-module compatibility](bulletin-generated-restore-rehearsal.md#compare-compiled-historical-versions); it does not start a deployed service/image.
 It changes no Fly mount, secret, backup job or production recovery configuration.
+The [artist trial receipt check](artist-trial-receipts.md) runs separately
+with private policy and inspection files. Historical reads require an explicit
+trusted archive. No application deployment or signing configuration changes.
 The [resource-envelope exercise](bulletin-resource-envelope.md) uses the unchanged
 API/encoder images on an internal Docker network, with 1-GiB/512-MiB cgroups,
 no swap and generated 97/900-second profiles. Its temporary settings are never
@@ -554,6 +562,11 @@ The planned second-Mac rehearsal still needs reviewed data/key destinations,
 transfer method and stopped-writer scope.
 The [published-graph archive CLI](bulletin-published-archive.md) captures one explicit root with an explicit read-only HTTPS source, then verifies offline. It adds private local artifacts, not hosted settings, credentials, a public archive route or a scheduled backup. Custody checkpoints, recovered keys and canonical-history validation remain distinct.
 Source availability is not a deployment or permission to apply an extension.
+
+The [artist handoff rehearsal](artist-key-portability.md) runs only with
+isolated test inputs and disposable operator keys. There is no hosted route,
+new production secret, startup option or migration. Keep real keys, operator
+packages and private mirrors out of the test environment.
 
 The browser harness alone sets `DOTIFY_E2E_LOCAL_FONTS=true` on its local Vite
 dev server to remove external font links. This is not a `VITE_*` runtime flag;

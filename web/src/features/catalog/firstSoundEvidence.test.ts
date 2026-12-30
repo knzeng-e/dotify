@@ -7,6 +7,7 @@ import {
   bindFirstSoundCandidate,
   bindFirstSoundTestProfile,
   buildFirstSoundEvidence,
+  currentFirstSoundAttempt,
   finishFirstSoundAttempt,
   percentile,
   readFirstSoundEvidenceDraft,
@@ -323,8 +324,89 @@ describe('first-sound evidence capture', () => {
     ).toBeNull();
   });
 
+  it('takes the first rendition from this attempt and ignores failures from an outgoing track', () => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    beginFirstSoundAttempt('standalone-chrome', 'free', 'cold', 'ordinary-playback', 1_000);
+    const events = snapshot(1_000);
+    events.streaming.unshift({ ...events.streaming[0], phase: 'error', attemptId: 'another', errorKind: 'authentication' });
+    events.streaming.push({ ...events.streaming[0], phase: 'rendition-selected', attemptId: 'attempt-a', segmentIndex: 0, bitrateKbps: 160 });
+    const done = finishFirstSoundAttempt(events, 2_000, true);
+    expect(done?.samples[0].streaming.firstBitrateKbps).toBe(160);
+    expect(done?.samples[0].outcome).toBe('first-audio');
+  });
+
+  it('does not arm a timing when the Host blocks persistence', () => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    window.localStorage.setItem = () => {
+      throw new Error('Storage disabled');
+    };
+    expect(beginFirstSoundAttempt('standalone-chrome', 'free', 'cold', 'ordinary-playback', 1_000)).toBeNull();
+    expect(currentFirstSoundAttempt()).toBeNull();
+  });
+
   it('uses nearest-rank percentiles for release budgets', () => {
     expect(percentile([400, 100, 300, 200], 0.75)).toBe(300);
     expect(percentile([], 0.75)).toBeNull();
+  });
+
+  it.each(['ios', 'android'] as const)('binds a native %s phone to its Product version, executable and matching OS', os => {
+    const surface = os === 'ios' ? 'product-ios' : 'product-android';
+    const mobile = { surface, device: 'phone', os, browser: 'product-webview', productHostVersion: '0.10.0', connection: 'wifi' } as const;
+    bindCandidate();
+    expect(bindFirstSoundTestProfile(mobile)).not.toBeNull();
+    expect(beginFirstSoundAttempt(surface, 'free', 'cold', 'ordinary-playback', 1_000)).toBeNull();
+    bindCandidate('[0, 1, 25]', CID);
+    for (const mismatch of [
+      { os: 'macos' },
+      { browser: 'chrome' },
+      { device: 'laptop' },
+      { productHostVersion: null },
+      { surface: 'product-desktop' }
+    ] as const) {
+      expect(bindFirstSoundTestProfile({ ...mobile, ...mismatch })).toBeNull();
+    }
+    expect(bindFirstSoundTestProfile(mobile)?.profile).toEqual(mobile);
+    const active = beginFirstSoundAttempt(surface, 'free', 'cold', 'ordinary-playback', 1_000);
+    expect(currentFirstSoundAttempt()?.id).toBe(active?.activeAttempt?.id);
+    expect(beginFirstSoundAttempt(surface, 'free', 'cold', 'ordinary-playback', 1_000)).toBeNull();
+    expect(finishFirstSoundAttempt(snapshot(1_000), 1_812, true)).toBeNull();
+    const done = finishFirstSoundAttempt(snapshot(1_000), 1_830, true);
+    expect(done?.samples[0].firstSoundMs).toBe(829);
+    expect(currentFirstSoundAttempt()).toBeNull();
+    expect(finishFirstSoundAttempt(snapshot(1_000), 1_860, true)).toBeNull();
+    expect(buildFirstSoundEvidence(done!)?.profile).toEqual(mobile);
+  });
+
+  it('refuses to assign a later audible confirmation to an earlier song or a sample armed elsewhere', () => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    const armed = beginFirstSoundAttempt('standalone-chrome', 'free', 'cold', 'ordinary-playback', 1_000)!;
+    const events = snapshot(1_000);
+    events.host.push({ ...events.host[0], attemptId: 'second', timestamp: 1_900 });
+    expect(finishFirstSoundAttempt(events, 2_000, true)).toBeNull();
+    window.localStorage.setItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY, JSON.stringify({ ...armed, activeAttempt: { ...armed.activeAttempt, id: '1999-other' } }));
+    expect(currentFirstSoundAttempt()).toBeNull();
+    expect(finishFirstSoundAttempt(snapshot(1_000), 2_000, true)).toBeNull();
+  });
+
+  it('will not re-export extra fields, identifiers or inconsistent streaming facts from stored samples', () => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    beginFirstSoundAttempt('standalone-chrome', 'free', 'cold', 'ordinary-playback', 1_000);
+    const draft = finishFirstSoundAttempt(snapshot(1_000), 1_813, true)!;
+    const s = draft.samples[0];
+    for (const bad of [
+      { ...s, wallet: 'private' },
+      { ...s, id: '0x' + '3'.repeat(40) },
+      { ...s, streaming: { ...s.streaming, ref: 'private' } },
+      { ...s, streaming: { ...s.streaming, authenticationFailed: true } }
+    ]) {
+      const dirty = { ...draft, samples: [bad] };
+      window.localStorage.setItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY, JSON.stringify(dirty));
+      expect(readFirstSoundEvidenceDraft()).toBeNull();
+      expect(buildFirstSoundEvidence(dirty)).toBeNull();
+    }
   });
 });

@@ -246,12 +246,18 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Replay artist storage receipts against a disposable archive
+        run: npm run test:trial-receipts
+
       - name: Ensure FFmpeg for real AAC fixtures
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
+
+      - name: Rehearse artist recovery on an independent reader
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
@@ -324,6 +330,12 @@ jobs:
 
       - name: Compile contracts
         run: npm run compile
+
+      - name: Exercise signed listening against local runtimes with simulated personhood
+        working-directory: services/api
+        run: |
+          npm ci
+          npm run test:personhood-journey
 
       - name: Run tests
         run: npm test
