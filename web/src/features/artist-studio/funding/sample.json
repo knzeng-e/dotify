@@ -5,6 +5,42 @@
   "reserveBlocks": 200,
   "reserveBytes": 50331648,
   "operations": 266,
+  "retention": 1024,
+  "windows": 14,
+  "debitBytes": 10140,
+  "firstBytes": 780,
+  "six": {
+    "laterOperations": 83952,
+    "laterRenewBytes": "3700754256",
+    "afterEarlierReviews": 0,
+    "operations": 84218,
+    "renewBytes": "3752540603",
+    "throughBlock": 2608514
+  },
+  "twelve": {
+    "laterOperations": 169323,
+    "laterRenewBytes": "7464060569",
+    "afterEarlierReviews": 0,
+    "operations": 169589,
+    "renewBytes": "7515846916",
+    "throughBlock": 5258114
+  },
+  "resumedSix": {
+    "laterOperations": 83953,
+    "laterRenewBytes": "3700755036",
+    "afterEarlierReviews": 0,
+    "operations": 84217,
+    "renewBytes": "3752540603",
+    "throughBlock": 2622914
+  },
+  "resumedTwelve": {
+    "laterOperations": 169324,
+    "laterRenewBytes": "7464061349",
+    "afterEarlierReviews": 0,
+    "operations": 169588,
+    "renewBytes": "7515846916",
+    "throughBlock": 5272514
+  },
   "start": "2026-08-31",
   "sixMonths": "2027-02-28",
   "year": "2027-08-31",

@@ -1,32 +1,84 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useFundingCopy } from './copy';
-import { loadReplay, nextReplay, operations, reviewDates, saveReplay, type Action, type Replay } from './replay';
+import { cycleTime, loadReplay, nextReplay, operations, reviewPlan, saveReplay, secondsPerBlock, type Action, type Replay } from './replay';
 import sample from './sample.json';
 
-function Estimate() {
+function Estimate({ plan }: { plan: ReturnType<typeof reviewPlan> }) {
   const t = useFundingCopy();
-  const amount = (count: number, bytes: number) => t('{count} operations · {size} bytes', { count, size: bytes.toLocaleString(t.locale) });
+  const { months, resumed, start, review, stores, prepayments, storeBytes, startingQuota, forecast } = plan;
+  const date = (value: string) => new Date(value).toLocaleDateString(t.locale, { dateStyle: 'long', timeZone: 'UTC' });
+  const amount = (count: number, bytes: number | string) =>
+    t('{count} operations · {size} bytes', { count: count.toLocaleString(t.locale), size: BigInt(bytes).toLocaleString(t.locale) });
   return (
     <div className='funding-estimate'>
-      <h3>{t('{count} operations for this track', { count: operations })}</h3>
-      <p>{t('{stores} for storage, {renewals} for the first renewal.', { stores: sample.stores, renewals: sample.prepayments })}</p>
-      <p>{t('{count} operations in all, including {reserve} kept in reserve.', { count: sample.operations, reserve: sample.reserveBlocks })}</p>
+      <div className='funding-dates'>
+        <span>
+          {t(resumed ? 'Resuming on {date}' : 'Example start · {date}', { date: date(start) })} · <span>{t('{months} months', { months })}</span>
+        </span>
+        <strong aria-live='polite'>{t('Review on {date}', { date: date(review) })}</strong>
+      </div>
+      <h3>{t(resumed ? '{count} operations remaining' : '{count} operations to start', { count: stores + prepayments })}</h3>
+      <p>{t('{stores} for storage, {renewals} for the first renewal.', { stores, renewals: prepayments })}</p>
+      <p>
+        {t(
+          resumed
+            ? 'To resume · {count} operations, including {reserve} in reserve.'
+            : 'Starting allowance · {count} operations, including {reserve} in reserve.',
+          {
+            count: startingQuota,
+            reserve: sample.reserveBlocks
+          }
+        )}
+      </p>
+      <dl className='funding-budget' aria-live='polite' aria-atomic='true'>
+        <div>
+          <dt>{t('Renewal operations')}</dt>
+          <dd>+{forecast.laterOperations.toLocaleString(t.locale)}</dd>
+        </div>
+        <div>
+          <dt>{t('Estimated total by review, including reserve')}</dt>
+          <dd>{forecast.operations.toLocaleString(t.locale)}</dd>
+        </div>
+      </dl>
+      <p>{t('In this accelerated example, each part renews about every {hours} h {minutes} min.', cycleTime)}</p>
+      <p>{t('The allowance may expire before the review. The review doesn’t stop renewals.')}</p>
       <details>
         <summary>{t('Storage details')}</summary>
         <dl>
           <div>
             <dt>{t('Store audio, cover and track details')}</dt>
-            <dd>{amount(sample.stores, sample.storeBytes)}</dd>
+            <dd>{amount(stores, storeBytes)}</dd>
           </div>
           <div>
             <dt>{t('Prepay the first renewal')}</dt>
-            <dd>{amount(sample.prepayments, sample.storeBytes)}</dd>
+            <dd>{amount(prepayments, storeBytes)}</dd>
           </div>
-          <div className='funding-reserve'>
-            <dt>{t('Separate reserve for later renewals')}</dt>
+          <div>
+            <dt>{t('Untouched reserve')}</dt>
             <dd>{amount(sample.reserveBlocks, sample.reserveBytes)}</dd>
           </div>
+          <div>
+            <dt>{t(plan.short ? 'Renewal allowance shortfall' : 'Renewal operations')}</dt>
+            <dd>{amount(forecast.laterOperations, forecast.laterRenewBytes)}</dd>
+          </div>
+          <div className='funding-reserve'>
+            <dt>{t('Renewal bytes including prepayments and reserve')}</dt>
+            <dd>{t('{size} bytes', { size: BigInt(forecast.renewBytes).toLocaleString(t.locale) })}</dd>
+          </div>
+          {resumed && (
+            <div>
+              <dt>{t('Already debited after prepayment · excluded above')}</dt>
+              <dd>{amount(sample.windows - 1, sample.debitBytes)}</dd>
+            </div>
+          )}
         </dl>
+        <p>
+          {t('Each cycle lasts {blocks} blocks at a nominal {seconds} seconds per block.', {
+            blocks: sample.retention.toLocaleString(t.locale),
+            seconds: secondsPerBlock
+          })}
+        </p>
+        <p>{t('Wallet prompts may vary. This choice gives Dotify no permission to sign.')}</p>
       </details>
     </div>
   );
@@ -34,12 +86,12 @@ function Estimate() {
 
 function Review({ state, choose }: { state: Replay; choose: (action: Action) => void }) {
   const t = useFundingCopy();
-  const { start, review } = reviewDates(state);
-  const date = (value: string) => new Date(value).toLocaleDateString(t.locale, { dateStyle: 'long', timeZone: 'UTC' });
-  const first = state.stage === 'review';
+  const plan = reviewPlan(state);
+  const { resumed, short, forecast } = plan;
+  const toppedUp = state.stage === 'topped-up';
   return (
     <>
-      {first ? (
+      {!resumed ? (
         <fieldset className='funding-picker'>
           <legend>{t('Review after')}</legend>
           <div className='studio-rights-picker'>
@@ -53,43 +105,50 @@ function Review({ state, choose }: { state: Replay; choose: (action: Action) => 
         </fieldset>
       ) : (
         <>
-          <p>{t('The receipt confirms the first prepayment. Your previous approval expired after 24 hours. Review the remaining work and the new date.')}</p>
-          <strong>
-            {t('{stores} storage operations and {prepayments} prepayments left', { stores: sample.stores - 1, prepayments: sample.prepayments - 1 })}
-          </strong>
+          <p>{t('After 24 hours, your approval has expired. We verified the prepayment receipt and checked that renewal is still active.')}</p>
+          <p>
+            {t('First stored part · {cycles} cycles, one prepaid and {debits} already debited. The estimate excludes those debits.', {
+              cycles: sample.windows,
+              debits: sample.windows - 1
+            })}
+          </p>
         </>
       )}
-      <div className='funding-dates'>
-        <span>
-          {t('Example start · {date}', { date: date(start) })} · {t('{months} months', { months: state.months })}
-        </span>
-        <strong aria-live='polite'>{t('Review on {date}', { date: date(review) })}</strong>
-        <p>{t('This is a forecast. Later renewals need available allowance and can continue past the review date.')}</p>
-      </div>
-      {first ? (
-        <Estimate />
-      ) : (
-        <details>
-          <summary>{t('Original estimate for the whole track')}</summary>
-          <Estimate />
-        </details>
-      )}
-      {first && (
-        <fieldset className='funding-picker'>
+      <Estimate plan={plan} />
+      {!resumed && (
+        <fieldset className='funding-picker funding-scenarios'>
           <legend>{t('Test scenario')}</legend>
           <div className='studio-rights-picker'>
             <label>
-              <input type='radio' name='funding-scenario' checked={!state.interrupted} onChange={() => choose('smooth')} />
+              <input type='radio' name='funding-scenario' checked={state.stage === 'review' && !state.interrupted} onChange={() => choose('smooth')} />
               <span>{t('No interruption')}</span>
             </label>
             <label>
               <input type='radio' name='funding-scenario' checked={state.interrupted} onChange={() => choose('interrupt')} />
               <span>{t('Lose the second reply')}</span>
             </label>
+            <label>
+              <input type='radio' name='funding-scenario' checked={short || toppedUp} onChange={() => choose('short')} />
+              <span>{t('Insufficient allowance')}</span>
+            </label>
           </div>
         </fieldset>
       )}
-      <p>{t('Wallet prompts may vary. This choice gives Dotify no permission to sign.')}</p>
+      {(short || toppedUp) && (
+        <div className='funding-shortfall'>
+          <p role='status'>
+            {short
+              ? t('Enough to start. Renewals by the review need another {count} operations and about {size} GB.', {
+                  count: forecast.laterOperations.toLocaleString(t.locale),
+                  size: (Number(forecast.laterRenewBytes) / 1e9).toLocaleString(t.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                })
+              : t('Top-up simulated for {months} months. You can still decline.', { months: state.months })}
+          </p>
+          <button type='button' className='secondary-action' aria-disabled={toppedUp} onClick={short ? () => choose('top-up') : undefined}>
+            {t('Simulate a top-up')}
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -104,7 +163,7 @@ export function Simulation({ onExit }: { onExit: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   const stage = state?.stage;
   const waiting = stage === 'missing' || stage === 'checked';
-  const screen = waiting ? 'waiting' : stage;
+  const screen = waiting ? 'waiting' : stage === 'short' || stage === 'topped-up' ? 'review' : stage;
   useLayoutEffect(() => title.current?.focus(), [screen]);
 
   if (!state)
@@ -136,17 +195,17 @@ export function Simulation({ onExit }: { onExit: () => void }) {
   const complete = stage === 'complete';
   const progress = waiting
     ? t('1 confirmed · 1 to check')
-    : t('{count} of {total} operations confirmed', { count: complete ? operations : 2, total: operations });
+    : t('{count} of {total} initial operations confirmed', { count: complete ? operations : 2, total: operations });
   return (
     <section className='funding-panel' aria-labelledby='funding-title'>
       <header>
         <span className='studio-next-label'>{t('Local simulation · fictional artist and track')}</span>
         <h2 tabIndex={-1} id='funding-title' ref={title}>
-          L’écho du large{stage !== 'review' && <span>{progress}</span>}
+          L’écho du large{screen !== 'review' && <span>{progress}</span>}
         </h2>
-        <p>{t('Example artist account · {artist}', { artist: 'Iria Noro' })}</p>
+        <p>{t('Dotify would coordinate storage. The network would debit {artist}’s own allowance for each renewal.', { artist: 'Iria Noro' })}</p>
+        <p>{t('No signature, payment, upload or publication. This simulation uses no real allowance.')}</p>
       </header>
-      <p>{t('This simulation sends no files, uses no allowance and publishes nothing.')}</p>
       {waiting ? (
         <>
           <p>{t('The first storage operation went through. The reply for its prepayment was lost. Check the original operation before continuing.')}</p>
@@ -160,6 +219,9 @@ export function Simulation({ onExit }: { onExit: () => void }) {
         <Review state={state} choose={choose} />
       )}
       {failed && <p role='alert'>{t('This tab couldn’t save your choice. Progress is unchanged.')}</p>}
+      {stage === 'resume' && (
+        <p id='funding-decline-note'>{t('Both confirmations stay in this tab. If you decline, renewal stays active for the first stored part.')}</p>
+      )}
       <div className='funding-actions'>
         {waiting ? (
           <>
@@ -177,15 +239,15 @@ export function Simulation({ onExit }: { onExit: () => void }) {
             {t('Start a new simulation')}
           </button>
         ) : (
-          <button type='button' className='primary-action' onClick={() => choose('approve')}>
-            {stage === 'review' ? t('Simulate storage for this track only') : t('Simulate the remaining {count} operations', { count: operations - 2 })}
+          <button type='button' className='primary-action' disabled={stage === 'short'} onClick={() => choose('approve')}>
+            {screen === 'review' ? t('Simulate storage for this track only') : t('Simulate the remaining {count} operations', { count: operations - 2 })}
           </button>
         )}
-        <button type='button' className='text-action' onClick={onExit}>
-          {complete ? t('Back to choices') : waiting ? t('Stop for now') : t('Decline')}
+        <button type='button' className='text-action' aria-describedby={stage === 'resume' ? 'funding-decline-note' : undefined} onClick={onExit}>
+          {complete ? t('Back to choices') : waiting ? t('Stop for now') : stage === 'resume' ? t('Decline the remaining work') : t('Decline')}
         </button>
       </div>
-      {!complete && <p>{t('Progress stays in this tab.')}</p>}
+      {!complete && stage !== 'resume' && <p>{t('Progress stays in this tab.')}</p>}
     </section>
   );
 }
