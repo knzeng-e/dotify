@@ -325,14 +325,14 @@ jobs:
       - name: Compile contracts
         run: npm run compile
 
-      - name: Run tests
-        run: npm test
-
       - name: Exercise signed listening against local runtimes with simulated personhood
         working-directory: services/api
         run: |
           npm ci
           npm run test:personhood-journey
+
+      - name: Run tests
+        run: npm test
 
       - name: Regenerate ABI bindings
         run: npm run generate:abis
