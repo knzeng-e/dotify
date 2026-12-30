@@ -1,0 +1,251 @@
+.artist-month.album-offer {
+  display: grid;
+  grid-template-columns: minmax(13rem, 0.8fr) minmax(15rem, 1fr);
+  align-items: center;
+  gap: clamp(1rem, 4vw, 3rem);
+  background: linear-gradient(130deg, #142936, #0d1826 54%, #142338);
+}
+.album-cover {
+  isolation: isolate;
+  position: relative;
+  display: grid;
+  align-items: end;
+  min-height: 17rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: #122633;
+}
+.album-cover img,
+.album-cover::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.album-cover::after {
+  content: '';
+  background: linear-gradient(0deg, #07141efa, #09162890 55%, transparent);
+}
+.album-cover div {
+  padding: clamp(1rem, 2vw, 1.7rem);
+}
+.album-cover h3 {
+  font:
+    italic 500 clamp(1.7rem, 3vw, 2.45rem)/1.13 LagonPlayfair,
+    Georgia,
+    serif;
+  color: white;
+  letter-spacing: -0.025em;
+}
+.album-cover .eyebrow,
+.edition-proof,
+.copy-label span,
+.holder-offer,
+.album-builder summary span {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.album-choices,
+.copy-collection,
+.copy-card,
+.edition-review label {
+  display: grid;
+  min-width: 0;
+  gap: 0.7rem;
+}
+.edition-list {
+  padding: 0;
+  list-style: none;
+  margin: 0;
+}
+.edition-list li,
+.copy-row,
+.copy-label,
+.album-song {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.78rem 0;
+  border-top: 1px solid #9db9ca2e;
+}
+.edition-list li:first-child,
+.copy-label {
+  border-top: 0;
+  padding-top: 0.2rem;
+}
+.edition-list li > div,
+.album-song > div,
+.copy-label > div,
+.copy-row > div {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.edition-list small,
+.slots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.12rem 0.65rem;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: #c1d5e0;
+}
+.edition-in,
+.copy-label span {
+  color: #81efda;
+}
+.edition-index {
+  font-variant-numeric: tabular-nums;
+  color: #94b1c7;
+  font-size: 0.875rem;
+}
+.edition-proof {
+  color: #ffb5d7;
+}
+.edition-review .edition-notice {
+  border-inline-start: 2px solid #fb5599;
+  padding: 0.3rem 0.8rem;
+  line-height: 1.5;
+}
+.album-choices .choice-action {
+  justify-self: start;
+}
+.artist-month .album-song label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 0.6rem;
+  margin: 0;
+}
+.album-song .album-check {
+  font-size: 0.875rem;
+  color: #94edde;
+}
+.album-song input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  accent-color: var(--action);
+}
+.album-song .order-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem;
+}
+.artist-month .order-buttons button,
+.edition-list button,
+.copy-row .secondary-action {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  justify-content: center;
+  flex: none;
+}
+.album-builder .order-buttons button:disabled {
+  opacity: 0.42;
+}
+.copy-collection {
+  padding: 1.25rem 0;
+  border-top: 1px solid var(--line);
+}
+.copy-collection .month-line label {
+  flex: 0 1 13rem;
+  font-size: 0.84rem;
+}
+.copy-card {
+  background: linear-gradient(115deg, #102835, #0c1928);
+  border: 1px solid #264454;
+  border-radius: 1rem;
+  padding: clamp(0.85rem, 2vw, 1.4rem);
+  gap: 0.25rem;
+}
+.copy-label img {
+  width: 4.2rem;
+  aspect-ratio: 1;
+  border-radius: 0.72rem;
+  object-fit: cover;
+}
+.copy-label h4 {
+  font-size: 1.24rem;
+  margin: 0.13rem 0;
+  color: var(--ink);
+}
+.copy-label span {
+  font-size: 0.8rem;
+}
+.copy-card .holder-offer {
+  font-size: 0.88rem;
+  color: #ffcce1;
+  background: #fa4a8814;
+  border-radius: 0.67rem;
+  padding: 0.65rem 0.8rem;
+}
+.slots {
+  align-items: center;
+  margin-top: 0.32rem;
+}
+.slots span {
+  display: inline-flex;
+  gap: 0.18rem;
+}
+.slots i {
+  width: 0.68rem;
+  height: 0.36rem;
+  border-radius: 0.4rem;
+  background: #3d566d;
+}
+.slots i[data-left='true'] {
+  background: #70eed6;
+}
+.copy-row {
+  flex-wrap: wrap;
+}
+.copy-row > div {
+  flex: 1 1 10rem;
+}
+.copy-row p[role='status'] {
+  width: 100%;
+  font-size: 0.85rem;
+}
+@media (max-width: 740px) {
+  .artist-month.album-offer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .album-cover {
+    min-height: 12.5rem;
+  }
+  .copy-label {
+    flex-wrap: wrap;
+  }
+  .copy-label > div {
+    flex: 1 1 9rem;
+  }
+  .copy-label .choice-action {
+    width: 100%;
+  }
+  .album-song .order-buttons {
+    max-width: 44px;
+  }
+  .copy-collection .month-line label {
+    flex-basis: 100%;
+  }
+}
+.edition-review .proof-later {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+  min-height: 44px;
+  line-height: 1.45;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+.edition-review .proof-later input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+  accent-color: var(--action);
+}

@@ -1,6 +1,8 @@
+import { editionMessages } from './editions';
 import { createCopy } from './language';
 
 export const useArtistMonthCopy = createCopy({
+  ...(import.meta.env?.DEV ? editionMessages : {}),
   // Artist month
   'This track is unavailable.': 'Ce titre est indisponible.',
   'Check payment': 'Vérifier le paiement',

@@ -1,3 +1,5 @@
+import { useArtistMonthCopy } from '../../i18n/artistMonth';
+import { AlbumBuilder } from './AlbumBuilder';
 import { useStudioCopy } from '../../i18n/studio';
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
@@ -26,7 +28,18 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
   const t = useStudioCopy();
   const [price, setPrice] = useState((offer.price / 100).toFixed(2));
   const { run, status } = useOperation();
-  const orders = periods(state.book, offer).filter(o => o.status === 'active');
+  const copy = useArtistMonthCopy();
+  const books = (s: Pilot) => [s.book, ...Object.values(s.otherBooks ?? {})];
+  const orders = books(state)
+    .flatMap(b => periods(b, offer))
+    .filter(o => o.status === 'active');
+  const purchases = books(state)
+    .flatMap(b => b.purchases)
+    .filter(p => p.artist === offer.artist && p.runtime === offer.runtime);
+  const extensions = books(state)
+    .flatMap(b => b.extensions ?? [])
+    .filter(p => p.artist === offer.artist && p.runtime === offer.runtime);
+  const albums = state.book.copies?.filter(c => c.kind === 'album' && c.artist === offer.artist && c.runtime === offer.runtime) ?? [];
   return (
     <details className='month-studio'>
       <summary>
@@ -76,14 +89,25 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
       {offer.releases.map(r => (
         <ReleaseForm key={r.id} offer={offer} release={r} />
       ))}
-      {state.book.purchases.some(p => p.artist === offer.artist && p.runtime === offer.runtime) && <h4>{t('Single purchases')}</h4>}
-      {state.book.purchases
-        .filter(p => p.artist === offer.artist && p.runtime === offer.runtime)
-        .map(p => (
-          <p key={p.release}>
-            {offer.releases.find(r => r.id === p.release)?.title} · {cash(p.price)} {t('to')} {p.recipient}
-          </p>
-        ))}
+      <AlbumBuilder offer={offer} />
+      {!!albums.length && <h4>{copy('Album')}</h4>}
+      {albums.map(c => (
+        <p key={c.id}>
+          {c.title} · {cash(c.amount)} {t('to')} {c.recipient}
+        </p>
+      ))}
+      {!!extensions.length && <h4>{copy('Download extensions')}</h4>}
+      {extensions.map(e => (
+        <p key={e.copyId + e.track + e.used}>
+          {offer.releases.find(r => r.id === e.track)?.title} · {cash(e.price)} {t('to')} {e.recipient}
+        </p>
+      ))}
+      {!!purchases.length && <h4>{t('Single purchases')}</h4>}
+      {purchases.map(p => (
+        <p key={p.copyId ?? p.release}>
+          {offer.releases.find(r => r.id === p.release)?.title} · {cash(p.price)} {t('to')} {p.recipient}
+        </p>
+      ))}
       <h4>{t('Subscription statements')}</h4>
       {!orders.length && <p>{t('No settled months yet.')}</p>}
       {orders.map(o => (
@@ -100,7 +124,19 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
                   {part === 'recording' ? t('Recording') : t('Composition')} · {cash(due)} {t('due ·')} {cash(paid)} {t('paid')}
                 </span>
                 {due > paid && (
-                  <button className='secondary-action' onClick={() => run(s => payOutstanding(s.book.orders.find(order => order.id === o.id)!, part))}>
+                  <button
+                    className='secondary-action'
+                    onClick={() =>
+                      run(s =>
+                        payOutstanding(
+                          books(s)
+                            .flatMap(b => b.orders)
+                            .find(order => order.id === o.id && order.payer === o.payer)!,
+                          part
+                        )
+                      )
+                    }
+                  >
                     {t('Simulate payout')}
                   </button>
                 )}
@@ -159,8 +195,8 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
         <label>
           {t('Verification')}
           <select className='field' value={draft.level} onChange={e => set({ ...draft, level: e.target.value === '1' ? 1 : 2 })}>
-            <option value='1'>{t('Basic')}</option>
-            <option value='2'>{t('Extended')}</option>
+            <option value='1'>{t('Basic')} · Lite</option>
+            <option value='2'>{t('Extended')} · Full</option>
           </select>
         </label>
       )}
@@ -170,7 +206,13 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
           run((s, now) => {
             const selling = draft.mode === 'classic' || (draft.mode === 'subscription' && sell);
             if (selling && !amount(price)) throw Error(t('Enter a single purchase price.'));
-            publish(s.book, s.offers.find(item => item.artist === offer.artist)!, { ...draft, price: selling ? amount(price) : 0, active: true }, now);
+            publish(
+              s.book,
+              s.offers.find(item => item.artist === offer.artist)!,
+              { ...draft, price: selling ? amount(price) : 0, active: true },
+              now,
+              Object.values(s.otherBooks ?? {})
+            );
           }, t('Available in the rehearsal catalog.'))
         }
       >
@@ -195,7 +237,14 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
             onClick={() => {
               if (
                 run(
-                  (s, now) => publish(s.book, s.offers.find(item => item.artist === offer.artist)!, { ...release, active: false }, now),
+                  (s, now) =>
+                    publish(
+                      s.book,
+                      s.offers.find(item => item.artist === offer.artist)!,
+                      { ...release, active: false },
+                      now,
+                      Object.values(s.otherBooks ?? {})
+                    ),
                   t('Track unavailable.')
                 )
               )
