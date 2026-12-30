@@ -52,6 +52,25 @@ reserve stayed unused. Revocation before broadcast stopped the send.
 The test exercised a possible consent model. It gives no evidence that
 a shipped Host supports such a scope or needs just two prompts.
 
+## Cost across the portfolio
+
+[Follow-up caf569da](https://github.com/knzeng-e/dotify/commit/caf569da8bc4f7fe52353238976a18d87d7d8426) passed API type checking, build, 767 API tests and 53 recording checks on Node 22. The signed rehearsal used generated audio and a deliberately compressed retention period of 1,024 blocks. These amounts test the calculation. A live quote must read that network’s actual period and the account’s portfolio.
+
+| At the first approval on 31 August 2026 | Six months | Twelve months |
+| --- | ---: | ---: |
+| Review date at same-day completion | 28 February 2027 | 31 August 2027 |
+| Immediate signed calls | 66 | 66 |
+| Further renewal operations in the forecast | 83,952 | 169,323 |
+| Operations required with the 200-operation margin | 84,218 | 169,589 |
+| Store bytes | 1,454,699 | 1,454,699 |
+| Renewal bytes including the 50,331,648-byte margin | 3,752,540,603 | 7,515,846,916 |
+
+After the missing reply, 14 cycles elapsed on the first 780-byte block. One was prepaid. Thirteen consumed another 10,140 renewal bytes. The archive confirmed inclusion at its original block and the later paid state. The fresh decision covered the remaining 64 calls and one additional predicted renewal, moving the reviews to 1 March and 1 September 2027. No second registration was sent.
+
+Tests also covered a later review for an existing recording, shared blocks with different deadlines, a missing grant, expiry during setup, changes before final readback and a stopped recording. The private observer reported the next debits without signing or changing the plan.
+
+On 163 synthetic positions at distinct heights, bounded archive reads returned the same evidence as individual reads. Request counts fell from 497 to 22 for registered positions and 335 to 11 for absent positions. These are counts against a fixture. Response time and provider payload limits remain unmeasured.
+
 ## Decision
 
 Keep the normal Studio writer. The call count above is specific to this
