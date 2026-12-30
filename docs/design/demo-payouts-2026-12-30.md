@@ -42,6 +42,9 @@ a nonce cannot take the ID of an artist’s payout. References and settlement ID
 are consumed **across** these purposes, including valid identifiers found in
 a disputed observation attributable to the command. The first owner is retained.
 Older deposit references still count after reopening the private ledger.
+The backfill runs under the same writer lock as new deposits. Before
+returning an issued copy on a repeated order, check the exact paid
+commitment and token against the latest issuance hold.
 
 A separate synthetic observer must match the complete command and confirm
 canonical finality. A partial return, inconsistent evidence or loss of finality
@@ -96,6 +99,12 @@ treasury-bound orders in #585 and recipient review in #592 on `f4465585`
 passed 61 edition, 137 ordinary contract, 17 feasibility, 31 settlement and
 52 SDK checks. Use one authoritative private journal per treasury. The
 separate signature binding in #585 does not coordinate copies of a journal.
+
+At [133f11df](https://github.com/knzeng-e/dotify/commit/133f11df3c4e49ce2a4f4892195b09fa35d2c746),
+the 37 isolated edition cases passed. A local integration at `c741c221`
+with #585 (`2f464f6e`) and #592 (`b3fb2cf3`) passed 73 cases, including
+the receipt backfill with a separate witness and recovery after a failed
+write. No real funds were moved.
 
 The journal links accounts, orders, recordings and receipts. Keep it private.
 Its proof index grows with distinct observations. Production would require a
