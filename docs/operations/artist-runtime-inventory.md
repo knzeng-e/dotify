@@ -79,6 +79,38 @@ and drops expired readings. If needed, remove the API setting immediately.
 A report must never authorize playback, key delivery, ownership, spending
 or a contract change.
 
+## Rehearse a metadata repair
+
+The Studio notice and inventory command are read-only. This separate test
+models an administrator restoring the missing track editor on disposable
+contracts. In `contracts/evm`, run
+
+```sh
+npx hardhat test --network hardhat test/ArtistModuleReview.test.ts test/ArtistModuleBalances.test.ts
+```
+
+The fixture requires local automining, chain 31337 and no fork. It removes
+the editor deliberately. The proposal adds only the metadata selector from
+the reviewed build, with no transfer of value and no initializer. Every
+module runs with access to shared storage. Reviewing a new build requires a
+fresh assessment of its code, selectors, storage layout and privileges.
+
+The review lasts at most a minute. A head change, pending handover, unknown
+code, inconsistent precision or spent decision requires another review.
+Only the fixture sends a transaction, using the accepted administrator's
+local account. A response alone cannot establish consent or success.
+
+If the acknowledgement is lost, the fixture reads the one transaction in
+the immediate child block. It checks the reviewed sender, nonce, destination,
+value, calldata, successful receipt and exact event, then confirms the
+installed route at execution, finality and the current head. An inconsistent
+hash fails that read. Retry the read without a hint. Once verified, the
+hash stays fixed. Never send a second transaction to resolve uncertainty.
+
+These assumptions require a trusted process and an isolated chain. The
+decision does not survive a process restart. A real network needs actual
+wallet approval, durable reconciliation and support for delayed inclusion.
+
 ## Test locally
 
 After installing dependencies in `contracts/evm` and `services/api` and

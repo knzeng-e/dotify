@@ -32,3 +32,22 @@ or changed. Still open under [#275](https://github.com/knzeng-e/dotify/issues/27
 are a matched hosted generation, physical Host checks, independently reviewed
 installation and creation choices, campaign tools and the artist admission
 decision.
+
+## Metadata repair rehearsal
+
+At `5c642d46`, compilation, formatting and all 155 Hardhat tests passed.
+The 12 new tests exercised a single reviewed addition on a local unforked
+chain. The standalone TypeScript check still reported 184 diagnostics
+outside the inventory and repair paths.
+
+- A wrong acknowledgement first prevented recovery of the real transaction
+  at `4cf7de6d`. After the fix, lost and inaccurate replies and a temporary
+  receipt failure allowed a fresh read of the same transaction. An unrelated
+  transaction followed by a matching installation still failed.
+- A listener retained paid access without a second charge. An administrator
+  could repair the editor but could neither edit the recording nor redirect
+  support. A profile quote made before the handover paid the original
+  artist and collaborator in their agreed 80/20 split. An outstanding
+  royalty survived a second failed payout, then settled exactly once.
+
+See the [procedure and assumptions](../../../operations/artist-runtime-inventory.md#rehearse-a-metadata-repair).

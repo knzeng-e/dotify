@@ -20,7 +20,10 @@ The existing contracts are a foundation, not a configurable feature catalog.
 ## Delivery slices
 
 The [local inventory](../operations/artist-runtime-inventory.md) implements
-read-only checks and a private pull notice in slices 1 and 4. Review the
+read-only checks and a private pull notice in slices 1 and 4.
+The [metadata repair rehearsal](../operations/artist-runtime-inventory.md#rehearse-a-metadata-repair)
+checks one local addition in slice 2. Live authority and recovery across
+restarts remain open. Review the
 [evidence and remaining work](implementation/evidence/artist-runtime-inventory-2026-12-30.md)
 before planning an installation or a different factory.
 
