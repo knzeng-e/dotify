@@ -11,6 +11,9 @@ tracks what remains before a pilot. See the [two-browser listening demonstration
 and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
 for the latest local checks and outstanding device work.
 
+Use the [publication comparison](operations/publication-comparison.md) to follow
+one track from Studio to cold solo playback and a guest’s first sound.
+
 [Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
 
 The [native account qualification 0.1.90 delivery](operations/host-account-0.1.90-delivery-2026-11-22.md) is

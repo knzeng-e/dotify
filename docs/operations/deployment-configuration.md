@@ -709,6 +709,11 @@ installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
 
+Use the [paired publication check](publication-comparison.md) to compare
+approved profiles on the same clean Web or Product build. The guest timing
+control is confined to the existing QA panel. Keep that panel off for normal
+users. This comparison adds no server, configuration or storage migration.
+
 For a fresh Studio profile, the
 [registered-artist admission mode](bulletin-fresh-development.md#select-artist-admission)
 uses canonical ownership to admit new artists automatically. Keep the global
