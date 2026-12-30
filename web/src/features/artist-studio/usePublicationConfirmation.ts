@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type { CatalogTrack, TransactionFeedback } from '../../shared/types';
 import { buildReleasePublicationRoadmap } from './releaseForm';
+import type { PublicationTiming } from './publicationTiming';
 
-type PendingPublication = { runtime: `0x${string}`; hash: `0x${string}`; account: `0x${string}`; feedback: TransactionFeedback };
+type PendingPublication = { runtime: `0x${string}`; hash: `0x${string}`; account: `0x${string}`; feedback: TransactionFeedback; timing?: PublicationTiming };
 type ApprovedPublication = PendingPublication & { approvedAt: number };
 type Schedule = NonNullable<TransactionFeedback['publicationCheck']>;
 type Progress = { reads: number; dueAt: number | null; reading: boolean; resume?: () => void };
@@ -91,6 +92,7 @@ export function usePublicationConfirmation({
     (item: ApprovedPublication) => {
       if (latest.current.scope !== scope || completed.current.has(item)) return;
       completed.current.add(item);
+      const timing = item.timing?.visible();
       setClock(null);
       setApprovals(previous => {
         if (previous.get(scope) !== item) return previous;
@@ -112,6 +114,10 @@ export function usePublicationConfirmation({
               tone: 'success',
               title: 'Track published',
               message: 'Your track is now visible in Dotify.',
+              ...(timing && {
+                facts: [...(item.feedback.facts ?? []), timing.total],
+                technicalFacts: [...(item.feedback.technicalFacts ?? []), ...timing.details]
+              }),
               publicationVisibility: undefined,
               publicationCheck: undefined,
               recoveryAction: undefined,
@@ -154,6 +160,7 @@ export function usePublicationConfirmation({
       show('reading');
       try {
         // A background check must leave any song selected during the wait alone.
+        item.timing?.checkingCatalog();
         const refreshed = await latest.current.refresh(undefined, { fresh: true });
         if (!current()) return;
         if (publicationIsVisible(refreshed, item)) {
