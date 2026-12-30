@@ -556,9 +556,14 @@ For a client change involving covers, verify the
 stalled Cache Storage must retain public-image delivery and must not restore
 metadata after disconnect. Reopening a prepared cover must supply its PNG on the
 first metadata registration without recomposition; another track using the same
-cover must retain its own title/artist. This source candidate adds no hosted
-setting or cache schema change. Native repeated lock/unlock acceptance is still
-a device check.
+cover must retain its own title/artist. Check the configured gateway origins
+and exact API origin before rollout. Only those trusted origins can share
+versioned artwork keys. Run `npm run test:artwork` from `web` with API and Web
+dependencies installed and Chromium and WebKit available. Repeat with a new,
+authorized public cover on the target device. Verify actual variant widths,
+bytes, attribution after changing tracks, storage denial and repeated lock/unlock.
+Keep the [controlled samples](../backlog/implementation/evidence/artwork-delivery-2026-12-30.md)
+separate from that device record. No new hosted setting is required.
 
 ### Product DevNet frontend
 
