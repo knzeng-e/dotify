@@ -545,11 +545,17 @@ jobs:
       - name: Install loopback media fixture dependencies
         run: npm ci --prefix ../services/api
 
+      - name: Check offline storage model and provider integrity
+        run: npm run test:storage-model --prefix ../services/api
+
       - name: Typecheck compact codec acceptance harness
         run: npx tsc --noEmit -p tsconfig.compact.json
 
       - name: Verify compact AAC decoding, mixed layouts and loopback Room output
         run: npx playwright test --config playwright.compact.config.ts
+
+      - name: Verify provider outage and expiry with the generated audio
+        run: npx playwright test --config playwright.storage.config.ts
 
       - name: Preserve streaming failure diagnostics
         if: failure()
@@ -559,6 +565,7 @@ jobs:
           path: |
             web/.data/streaming-results/
             web/.data/compact-audio-results/
+            web/.data/storage-comparison-results/
             web/test-results/
           include-hidden-files: true
           if-no-files-found: ignore
