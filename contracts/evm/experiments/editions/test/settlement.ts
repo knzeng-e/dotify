@@ -7,8 +7,14 @@ import type { Hex } from 'viem';
 import { reference } from '../orderTerms';
 import { store, tokenId, type Outcome, type Sources } from '../privateOrders';
 import { withdrawalMessage, type Allocation, type Command, type Confirmation, type Withdrawal } from '../privateSettlement';
-import { artistFixture } from './artist.fixture';
+import * as fixtures from './artist.fixture';
 import host from './shared-status.json';
+
+// Exercise the witnessed ledger when running beside the transfer suite.
+const { artistFixture, openHistory, memoryFixture } = fixtures as typeof fixtures & {
+  openHistory?: (path: string) => () => DatabaseSync;
+  memoryFixture?: () => DatabaseSync;
+};
 
 function confirmed(command: Command): Confirmation {
   return {
@@ -22,6 +28,7 @@ function confirmed(command: Command): Confirmation {
 
 describe('Private treasury · DEMO only', () => {
   let path: string, db: DatabaseSync, second: DatabaseSync;
+  let open: () => DatabaseSync;
   let f: Awaited<ReturnType<typeof artistFixture>>;
   let ledger: ReturnType<typeof f.shop.settlements>, other: typeof ledger;
   const evidence = new Map<Hex, unknown>();
@@ -35,10 +42,12 @@ describe('Private treasury · DEMO only', () => {
   }
   beforeEach(async () => {
     path = mkdtempSync(join(tmpdir(), 'dotify-treasury-'));
-    db = new DatabaseSync(join(path, 'ledger'));
+    const file = join(path, 'ledger');
+    open = openHistory ? openHistory(file) : () => new DatabaseSync(file);
+    db = open();
     f = await artistFixture(db);
     ledger = f.shop.settlements(read);
-    second = new DatabaseSync(join(path, 'ledger'));
+    second = open();
     other = reopen(second);
     evidence.clear();
   });
@@ -149,8 +158,8 @@ describe('Private treasury · DEMO only', () => {
     assert.deepEqual(other.audit(), { funded: 1000n, available: 400n, pendingOrders: 0n, due: 300n, held: 300n, payouts: 0n, returned: 0n });
     db.close();
     second.close();
-    db = new DatabaseSync(join(path, 'ledger'));
-    second = new DatabaseSync(join(path, 'ledger'));
+    db = open();
+    second = open();
     const restored = store(db, f.vault, f.sources, f.now);
     ledger = restored.settlements(read);
     other = reopen(second);
@@ -233,7 +242,7 @@ describe('Private treasury · DEMO only', () => {
     interrupted.finish(a.proof);
     await assert.rejects(interrupted.result, /write failure/);
     second.close();
-    second = new DatabaseSync(join(path, 'ledger'));
+    second = open();
     assert.throws(() => store(second, f.publisher, f.sources, f.now), /Wrong ledger or clock/);
     const recovered = store(second, f.vault, f.sources, f.now);
     f.environment.now--;
@@ -391,7 +400,7 @@ describe('Private treasury · DEMO only', () => {
     const approval = await signed('crash', 1000n);
     const { id, command } = await ledger.withdraw(...approval);
     db.close();
-    db = new DatabaseSync(join(path, 'ledger'));
+    db = open();
     ledger = reopen(db);
     assert.deepEqual(await ledger.withdraw(...approval), { id, state: 'pending' });
     await assert.rejects(ledger.reconcile(reference('missing')), /Unknown command/);
@@ -406,7 +415,7 @@ describe('Private treasury · DEMO only', () => {
     assert.equal(other.audit().held, 1000n);
     assert.equal((await other.reconcile(id)).state, 'confirmed');
     second.close();
-    second = new DatabaseSync(join(path, 'ledger'));
+    second = open();
     other = reopen(second);
     assert.deepEqual(await other.withdraw(...approval), { id, state: 'confirmed' });
     assert.equal((await other.reconcile(id)).state, 'confirmed');
@@ -464,7 +473,7 @@ describe('Private treasury · DEMO only', () => {
     });
     await assert.rejects(interrupted.reconcile(id), /write failure/);
     db.close();
-    db = new DatabaseSync(join(path, 'ledger'));
+    db = open();
     ledger = reopen(db);
     assert.equal(ledger.audit().returned, 0n);
     assert.deepEqual(await ledger.withdraw(...approval), { id, state: 'pending' });
@@ -476,7 +485,7 @@ describe('Private treasury · DEMO only', () => {
   });
 
   it('keeps earlier deposit receipts consumed when opening a ledger without a treasury journal', async () => {
-    const legacy = new DatabaseSync(':memory:');
+    const legacy = memoryFixture ? memoryFixture() : new DatabaseSync(':memory:');
     try {
       const deposit = f.deposit('earlier', 300n);
       const receipt = f.receipts.get(deposit.id)!.reference;
@@ -580,7 +589,7 @@ describe('Private treasury · DEMO only', () => {
     }
     assert.equal(db.prepare('SELECT count(*) AS n FROM treasury_proofs WHERE id=?').get(tip.id)?.n, 6);
     db.close();
-    db = new DatabaseSync(join(path, 'ledger'));
+    db = open();
     const recovered = store(db, f.vault, f.sources, f.now);
     ledger = recovered.settlements(read);
     for (const [i, alias] of aliases.entries()) {

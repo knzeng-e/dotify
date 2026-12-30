@@ -44,7 +44,8 @@ export function withdrawalMessage(w: Withdrawal) {
 export function privateSettlement(db: DatabaseSync, treasury: Address, atomic: Atomic, move: (listener: Address, delta: bigint) => bigint) {
   // Earlier fixtures identify a deposit's transfer by its external receipt.
   // Keep those receipts consumed on reopening a pre-disbursement ledger.
-  db.exec(`
+  atomic(() =>
+    db.exec(`
     CREATE TABLE IF NOT EXISTS treasury_receipts (
       id TEXT NOT NULL, purpose TEXT NOT NULL, receipt TEXT NOT NULL, settlement TEXT NOT NULL, PRIMARY KEY(purpose,id)
     );
@@ -62,7 +63,8 @@ export function privateSettlement(db: DatabaseSync, treasury: Address, atomic: A
       UNIQUE(purchase,track,role,recipient),
       FOREIGN KEY(purchase,track,role,recipient) REFERENCES allocations(purchase,track,role,beneficiary)
     );
-  `);
+  `)
+  );
 
   // Keep the first pair and independently quarantine every distinct proof
   // observed by the private reader. Never overwrite another movement's claim
