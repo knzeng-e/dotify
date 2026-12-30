@@ -309,6 +309,11 @@ now accepts account sharing/choice, with a separate matching finalized native
 mapping read. Signer control and fresh-factory prerequisites remain before
 onboarding; no new mapping registration or funded action is requested here.
 
+For [first-sound qualification](../how-to/measure-first-sound.md), the existing
+`VITE_DOTIFY_DEBUG_PANEL=true` setting belongs on a controlled QA build.
+The tester arms each sample explicitly. Keep the panel off for normal users.
+The marker adds no hosted setting, remote endpoint or automatic report upload.
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
