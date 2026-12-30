@@ -77,6 +77,7 @@ async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, re
   // Failure to establish retention/runtime metadata invalidates the whole run.
   const retention = integer.min(1).parse(await storage('RetentionPeriod', []));
   let authorization: ConservationSnapshot['authorization'] = null;
+  let authorizationAbsent = false;
   try {
     const entry = builder.buildRuntimeCall('BulletinTransactionStorageApi', 'account_authorization');
     const bytes = bulletinBytes(
@@ -85,24 +86,30 @@ async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, re
     );
     const value = entry.value.dec(bytes);
     assert.deepEqual(entry.value.enc(value), bytes, 'Malformed conservation authorization');
-    const auth = z
-      .object({
-        expires_at: integer,
-        transactions_allowance: integer,
-        transactions_used: integer,
-        bytes_allowance: z.bigint().nonnegative(),
-        bytes_used: z.bigint().nonnegative(),
-        bytes_permanent_used: z.bigint().nonnegative()
-      })
-      .parse(value);
-    assert.ok(
-      auth.transactions_used <= auth.transactions_allowance && auth.bytes_used <= auth.bytes_allowance && auth.bytes_permanent_used <= auth.bytes_allowance
-    );
-    authorization = {
-      expiresAt: auth.expires_at,
-      remainingTransactions: auth.transactions_allowance - auth.transactions_used,
-      remainingRenewBytes: (auth.bytes_allowance - auth.bytes_permanent_used).toString()
-    };
+    // The runtime can return None even while an expired grant remains in raw
+    // storage. Only an explicit None is evidence of no current permission.
+    if (value === undefined) authorizationAbsent = true;
+    else {
+      const auth = z
+        .object({
+          expires_at: integer,
+          transactions_allowance: integer,
+          transactions_used: integer,
+          bytes_allowance: z.bigint().nonnegative(),
+          bytes_used: z.bigint().nonnegative(),
+          bytes_permanent_used: z.bigint().nonnegative()
+        })
+        .parse(value);
+      assert.ok(
+        auth.transactions_used <= auth.transactions_allowance && auth.bytes_used <= auth.bytes_allowance && auth.bytes_permanent_used <= auth.bytes_allowance
+      );
+      authorization = {
+        expiresAt: auth.expires_at,
+        remainingTransactions: auth.transactions_allowance - auth.transactions_used,
+        remainingStoreBytes: (auth.bytes_allowance - auth.bytes_used).toString(),
+        remainingRenewBytes: (auth.bytes_allowance - auth.bytes_permanent_used).toString()
+      };
+    }
   } catch {
     signal.throwIfAborted(); /* Missing or unreadable permission is critical, never healthy. */
   }
@@ -155,6 +162,7 @@ async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, re
     head,
     blockHash: at,
     authorization,
+    ...(authorizationAbsent ? { authorizationAbsent: true } : {}),
     observations
   });
   return { snapshot, codecs, rpc };

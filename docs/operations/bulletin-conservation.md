@@ -2,16 +2,19 @@
 
 The separately approved [0.1.78 application rollout](../backlog/implementation/evidence/product-0.1.78-rollout-2026-11-06.md) performs bounded immediate one-off renewal of its retained dependencies, with durable intents and independent canonical expiry/byte readback. It does not add a writer to this read-only command, activate a scheduler or conserve every historical graph. Its cumulative future floor is 391 transactions / 131,511,566 bytes; older example floors below are not current defaults.
 
-This operator command checks **every declared dependency**, account authorization
+The final check examines **every declared dependency**, account authorization
 and renewal quota at one finalized block. A fresh app/root does not renew its
 children. The command has no signer, submission method, scheduler or automatic
 repair. It changes no custody profile, release, admission or account cursor.
 
-This is the first conservation slice of W33/#288. A green report means only that
+Use separate plans for the Product pool and the music writer. A green report means only that
 the selected RPC reports retained metadata and enough quota for the declared
 scope. It does **not** prove retrievable bytes, complete inventory, recurring
 renewals, an independent backup, key recovery or an artist-facing availability
 commitment. Monitoring activation and those remaining gates are separate work.
+
+See the [0.1.112 check](../backlog/implementation/evidence/bulletin-catalog-conservation-2026-12-28.md)
+for an example of missing storage positions and a separate writer alert.
 
 ## Prepare the inventory
 
@@ -64,13 +67,78 @@ these known obligations; it is not an additional disjoint allocation. Never lowe
 it just because this plan is incomplete, nor treat this report as permission to
 prune a ledger or change a writer's remaining allowance.
 
+## Expand a reviewed plan
+
+From `services/api`, run `npm run build` with the pinned Node 22 dependencies.
+Start with the plan above, preserving earlier sources, reserve and thresholds.
+Only the two expansion commands accept `"sources": []` in a starting template.
+They require canonical absolute paths, private files and private directories as
+above. Use a new destination for each run. Keep both inputs and outputs out of
+source control. Only use output after exit 0. Check the source and unique block
+counts, then run the [finalized check](#run-the-check).
+
+### Music catalog
+
+Use the reviewed public export for the target build. For example, copy
+[`product-devnet-catalog.json`](../../web/fixtures/product-devnet-catalog.json)
+into the private directory with mode `0600`. Verify its indexed block and
+registrations independently against the intended catalog. A boot snapshot can
+omit later publications or previously withdrawn tracks.
+
+```sh
+npm run --silent bulletin:catalog-plan -- /PRIVATE/music-template.json /PRIVATE/catalog.json https://REVIEWED_BULLETIN_RPC /PRIVATE/music-plan.json
+```
+
+The [catalog reader](../../services/api/src/services/bulletinCatalogPlan.ts)
+requires one complete page with a matching total and no next cursor. It
+includes every supplied track, even an inactive one, under three source IDs
+derived from the runtime address and content hash. It supports the registered
+standard and compact Bulletin layouts with a single artwork directory and
+`release.json`. An unsupported reference, incomplete page or unavailable index
+stops the run. Never remove an affected track to make the check pass.
+
+The [directory traversal](../../services/api/src/services/bulletinDirectoryInventory.ts)
+uses the explicitly selected credential-free HTTPS origin and checks the
+Bulletin genesis. That provider sees the requested index CIDs and the
+operator’s network address. The reader requests only DAG-PB directories and file
+indexes, verifies their CIDs and follows all links. For a raw leaf its parent
+records the expected byte length. No raw files, manifests, keys or segments
+are downloaded. The traversal checks link sizes and supported paths. It
+cannot establish file contents or authenticate the artist’s registration.
+Each read has a ten-second limit within a two-minute run.
+
+### Product package
+
+At verified delivery readback, keep the exact binary outer storage index
+(`storageCid` before CAR reconstruction), the raw icon and the reviewed
+`readback.json` in a private directory. The [offline importer](../../services/api/src/services/bulletinProductPlan.ts)
+uses the published version, storage and icon CIDs, CAR length and count of
+verified outer blocks. Check the deployed DotNS records separately.
+
+```sh
+npm run --silent bulletin:product-plan -- /PRIVATE/product-template.json /PRIVATE/readback.json /PRIVATE/storage.pb /PRIVATE/icon.png /PRIVATE/product-plan.json
+```
+
+The command verifies the SHA-256 index, ordered raw chunk sizes and BLAKE2b-256
+icon. It counts repeated chunks once and preserves the icon as a separate
+source with its own deadline. Blocks inside the CAR are covered by its stored
+chunks. Providing the inner site root instead of the storage index fails.
+The command makes no network requests and does not recheck the CAR payload.
+
+Both builders refuse conflicting IDs or sizes and preserve every prior
+source. If a published root changes under the same ID, retain the previous
+entry under a distinct historical ID before expanding again. The existing
+inventory bounds apply to the combined plan. A failed run leaves earlier
+plans untouched. Discard any incomplete new output and investigate the cause
+before choosing a fresh destination.
+
 ## Run the check
 
 From `services/api`, using the pinned Node 22 dependencies:
 
 ```sh
 npm run build
-npm run bulletin:conservation -- /PRIVATE/plan.json wss://EXPLICIT_REVIEWED_RPC
+npm run --silent bulletin:conservation -- /PRIVATE/plan.json wss://EXPLICIT_REVIEWED_RPC
 ```
 
 Choose the endpoint explicitly; `wss:` without credentials/query/fragment is
@@ -87,6 +155,23 @@ does not install a plan or recurring job on Fly or add an HTTP/health endpoint.
 | 2    | Block or account deadline within warning threshold                               | Prepare a bounded reviewed renewal / account authorization operation               |
 | 3    | Critical/expired/missing/unknown dependency, account or insufficient quota       | Investigate immediately; do not advertise conservation as healthy                  |
 | 1    | Invalid inputs, wrong network, unavailable head/runtime, timeout or cancellation | No valid current report; investigate and repeat the read-only check                |
+
+Read `sources` first. Each row gives the worst dependency severity, counts by
+state, and the CID and expiry of the earliest known dependency. An unknown
+expiry can be earlier. Use `blocks` to identify every affected source, including
+shared dependencies. A missing position means the finalized storage index
+does not confirm retention. A gateway may still serve the bytes. Preserve the
+original graph and check [independent archival evidence](bulletin-published-archive.md)
+and [audio authentication](bulletin-published-audio-check.md) before planning
+any recovery. An account grant alone cannot restore a missing position.
+
+Check `authorizationState` separately. An explicit empty runtime grant is
+`inactive`. A returned grant at or past its deadline is `expired`. An unreadable
+response or an older null snapshot is `unknown`. Only an `active` grant can
+cover the renewal reserve. Compare `remainingTransactions` and
+`remainingRenewBytes` with both floors. `remainingStoreBytes` describes new
+storage and may be absent from older snapshots. A critical account alert can
+coexist with healthy source rows.
 
 Block and account clocks are independent. Unknown/missing data is never green.
 Permission read/encoding errors yield unknown authorization and a critical report;

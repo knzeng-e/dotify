@@ -235,7 +235,27 @@ test('expired authorization is reported rather than hidden behind an active-sess
   const report = assessBulletinConservation(input, await readBulletinConservation(input, request, signal()));
   assert.equal(report.accountExpiry, f.state.head);
   assert.equal(report.accountSeverity, 'critical');
+  assert.equal(report.authorizationState, 'expired');
+  assert.equal(report.authorization?.remainingStoreBytes, '19999000');
+  assert.equal(report.authorization?.remainingRenewBytes, '19998000');
+  assert.equal(report.quotaSufficient, false);
   assert.equal(report.blocks[0].state, 'retained');
+});
+test('a finalized None is distinct from a failed or malformed grant read', async () => {
+  const f = rpcFixture();
+  for (const [result, expected] of [
+    ['0x00', 'inactive'],
+    ['0x0000', 'unknown']
+  ] as const) {
+    const request: BulletinRpc = async (method, params, s) =>
+      method === 'state_call' && params[0] === 'BulletinTransactionStorageApi_account_authorization' ? result : f.request(method, params, s);
+    const state = await readBulletinConservation(plan(), request, signal());
+    const report = assessBulletinConservation(plan(), state);
+    assert.equal(report.authorizationState, expected);
+    assert.equal(report.quotaSufficient, false);
+    assert.equal(report.severity, 'critical');
+    assert.equal(report.sources[0].severity, 'ok');
+  }
 });
 test('missing and failed reads stay distinguishable, and corrupt permission is critical', async () => {
   const f = rpcFixture(),
@@ -255,6 +275,7 @@ test('missing and failed reads stay distinguishable, and corrupt permission is c
   };
   const state = await readBulletinConservation(input, failed, signal());
   assert.equal(state.authorization, null);
+  assert.equal(assessBulletinConservation(input, state).authorizationState, 'unknown');
   assert.equal(state.observations[fixture.query.cid].state, 'unavailable');
   assert.equal(assessBulletinConservation(input, state).severity, 'critical');
   assert.ok(!JSON.stringify(state).includes('private provider detail'));
