@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { encodeAbiParameters, keccak256, type Address, type Hex } from 'viem';
+import { privateSettlement } from './privateSettlement';
 import {
   address,
   ref,
@@ -18,7 +19,6 @@ import {
   type SignedOrder
 } from './orderTerms';
 import { privateDelivery, type Reader } from './privateDelivery';
-import { privateSettlement } from './privateSettlement';
 
 export type Funding = { id: Hex; payer: Address; amount: bigint };
 export type Receipt = Funding & {
