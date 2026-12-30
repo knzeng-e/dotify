@@ -34,6 +34,7 @@ function setup() {
     genesis: network,
     publicKey: scope.publicKey,
     grantEnd: 120000,
+    retention: 10000,
     ops: 1000,
     renew: 99999n,
     store: 99999n,
@@ -41,7 +42,11 @@ function setup() {
     inventory: Object.fromEntries(graph.map(b => [b.digest, null]))
   });
   const read = reader();
-  const sender: TrialPort['send'] = async (intent, b) => {
+  const sender: TrialPort['send'] = async ({ choice, book, read: checked }) => {
+    const action = nextStep(scope, book, checked, now);
+    if (action.kind !== 'ask') throw Error('Expected a reviewed request');
+    const { intent, item: b } = action;
+    expect(intent.hash).toBe(choice.intent.hash);
     const pending = readTrial(scope, storage).pending;
     expect(pending).toEqual(intent);
     const item = read.inventory[b.digest];
@@ -114,7 +119,8 @@ it('charges a shared cover only once and keeps it until the last release ends', 
   for (let i = 0; i < 3; i++) await approve();
   expect((await run()).action).toEqual({ kind: 'closed' });
   expect(send).toHaveBeenCalledTimes(15);
-  for (const block of graph) expect(send.mock.calls.filter(([i]) => i.hash === block.digest).map(([i]) => i.op)).toEqual(['store', 'enable', 'disable']);
+  const approved = send.mock.calls.map(([review]) => review.choice.intent);
+  for (const block of graph) expect(approved.filter(i => i.hash === block.digest).map(i => i.op)).toEqual(['store', 'enable', 'disable']);
 });
 it('checks caps, nonce, account, chain, ledger and preview before each signature', async () => {
   for (const patch of [
@@ -127,6 +133,7 @@ it('checks caps, nonce, account, chain, ledger and preview before each signature
     { shared: 3n },
     { store: 3n },
     { renew: 1n },
+    { retention: 9000 },
     { grantEnd: 20500 }
   ]) {
     const { run, send, read } = setup();
@@ -159,19 +166,19 @@ it('does not resume a lost submission automatically, but can reconcile a persist
   };
   await expect(b.approve()).rejects.toThrow();
   expect(readTrial(scope, b.storage).confirmed?.storageIndex).toBe(2);
-  expect((await b.run()).book.receipts).toHaveLength(1);
+  expect((await b.run()).book?.receipts).toHaveLength(1);
   expect(b.send).toHaveBeenCalledOnce();
 });
 it('keeps a decline separate from submission uncertainty and refuses foreign registrations or lost managed blocks', async () => {
   const { run, approve, read, send, storage } = setup();
   send.mockResolvedValueOnce('declined');
-  expect((await approve()).action.kind).toBe('declined');
+  expect(await approve()).toEqual({ action: { kind: 'declined' }, book: null, read: null, approval: null });
   expect(readTrial(scope, storage).pending).toBeNull();
-  const first = await approve();
+  await approve();
   const item = read.inventory[graph[0].digest]!;
   item.registration = 'other';
   expect((await run()).action.kind).toBe('review');
-  expect(approval(nextStep(scope, first.book, read, now), read, now)).toBeNull();
+  expect(approval(nextStep(scope, readTrial(scope, storage), read, now), read, now)).toBeNull();
   read.inventory[graph[0].digest] = null;
   expect((await run()).action.kind).toBe('review');
 });
