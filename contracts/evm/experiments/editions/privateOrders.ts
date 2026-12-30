@@ -210,6 +210,9 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     const key = await verifyOrder(signed);
     const p = signed.purchase,
       o = p.offer;
+    // The same artist and catalog can operate against independent balances.
+    // Scope both approvals to the displayed ledger, including retries.
+    assert.equal(o.treasury, treasury, 'Wrong treasury');
     const known = existing(p.id, key);
     if (known) return known;
     if (o.kind === 'extend') {

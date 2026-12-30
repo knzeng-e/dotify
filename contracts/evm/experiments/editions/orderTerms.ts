@@ -10,6 +10,7 @@ export type Line = { track: Hex; proof: 0 | 1 | 2; original: Original | null; sh
 export type Offer = {
   network: 31337;
   asset: 'DEMO';
+  treasury: Address;
   artist: Address;
   runtime: Address;
   contract: Address;
@@ -89,8 +90,9 @@ function editionFor(offer: Offer) {
 // The human-readable signed text commits to the complete allocation, including
 // the artist and vault addresses. Inputs cannot supply a title or a line break.
 export function offerMessage(o: Offer): string {
-  fields(o, ['network', 'asset', 'artist', 'runtime', 'contract', 'revision', 'kind', 'edition', 'price', 'lines', 'until']);
+  fields(o, ['network', 'asset', 'treasury', 'artist', 'runtime', 'contract', 'revision', 'kind', 'edition', 'price', 'lines', 'until']);
   assert.ok(o.network === 31337 && o.asset === 'DEMO' && ['purchase', 'month', 'extend', 'tip'].includes(o.kind));
+  address(o.treasury);
   address(o.artist);
   address(o.runtime);
   address(o.contract);
@@ -102,6 +104,7 @@ export function offerMessage(o: Offer): string {
   const details = [
     'Dotify · local terms v2',
     'Chain 31337',
+    'Treasury ' + o.treasury,
     'Artist ' + o.artist,
     'Runtime ' + o.runtime,
     'Copies ' + o.contract,

@@ -105,6 +105,7 @@ export async function artistFixture(db: DatabaseSync, originalBytes = Buffer.all
     const proposed: Offer = {
       network: 31337,
       asset: 'DEMO',
+      treasury: vault,
       artist: issuer,
       runtime,
       contract,

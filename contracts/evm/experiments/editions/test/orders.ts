@@ -150,6 +150,47 @@ describe('Private checkout · isolated local credit', () => {
     assert.equal(f.shop.balance(f.listener), 600n);
     assert.equal((await claim(target, reference('fifth'))).remaining, 3);
   });
+  it('reserves an approval only at the displayed treasury even if both ledgers know the same offer', async () => {
+    const f = await artistFixture(db);
+    const other = new DatabaseSync(':memory:');
+    try {
+      const otherVault = f.recipient;
+      assert.notEqual(f.vault, otherVault);
+      const alternate = store(other, otherVault, f.sources, f.now);
+      const second = f.deposit('second ledger');
+      f.receipts.set(second.id, { ...f.receipts.get(second.id)!, treasury: otherVault });
+      await alternate.fund(second);
+      await f.shop.fund(f.deposit('first ledger'));
+      const signed = await f.approve(f.terms('purchase'), 'one album');
+      const month = await f.approve(f.terms('month'), 'one month');
+      for (const approval of [signed, month]) {
+        await assert.rejects(alternate.accept(approval), /Wrong treasury/);
+        const changed = structuredClone(approval);
+        changed.purchase.offer.treasury = otherVault;
+        await assert.rejects(alternate.accept(changed), /Approval mismatch/);
+        const redirected = await f.approve(changed.purchase.offer, 'unused', { id: approval.purchase.id });
+        // Neither one of the two signatures can be carried to the other ledger.
+        const { artistSignature, listenerSignature } = approval;
+        await assert.rejects(alternate.accept({ ...redirected, artistSignature }), /Approval mismatch/);
+        await assert.rejects(alternate.accept({ ...redirected, listenerSignature }), /Approval mismatch/);
+        const unbound = structuredClone(approval);
+        Reflect.deleteProperty(unbound.purchase.offer, 'treasury');
+        await assert.rejects(f.shop.accept(unbound), /Unexpected order field/);
+      }
+      const accepted = await f.shop.accept(signed);
+      assert.ok(accepted.issue);
+      assert.equal((await f.shop.accept(signed)).issue, undefined);
+      assert.equal((await f.shop.accept(month)).state, 'paid');
+      assert.equal(f.shop.balance(f.listener), 500n);
+      assert.equal(alternate.balance(f.listener), 1000n);
+      assert.equal(alternate.priorMonth(f.listener, f.issuer, f.runtime), null);
+      assert.equal(alternate.earnings(f.issuer).length, 0);
+      assert.equal(other.prepare('SELECT count(*) AS n FROM purchases').get()!.n, 0);
+      assert.equal(other.prepare('SELECT count(*) AS n FROM allocations').get()!.n, 0);
+    } finally {
+      other.close();
+    }
+  });
   it('only credits a verified full receipt once, with exact purpose, payer, network, recipient, asset and integer units', async () => {
     const f = await artistFixture(db);
     const fund = f.deposit('one', 2n ** 80n);
