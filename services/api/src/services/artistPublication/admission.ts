@@ -11,7 +11,7 @@ import type { Position, Reading } from './read.js';
 export type Choice = { kind: 'publish'; months: Term } | { kind: 'stop' };
 export const parts = (draft: Prepared) => Array.from(new Map(draft.sources().flatMap(s => s.blocks.map(b => [b.cid, b] as const))).values());
 export const active = (p: Position) => p.state === 'retained' && p.renewal === 'registered' && !!p.registration?.own && p.registration.recurring;
-export function membership(state: State, draft: Prepared, choice: Choice, config: Configuration) {
+export function membership(state: State, draft: Prepared, choice: Choice, config: Configuration, retiring = choice.kind === 'stop') {
   assert.ok(draft.scope.runtimeAddress === config.who.runtime && draft.scope.chainId === config.who.chainId, 'Recording belongs to another space');
   const existing = state.tracks.find(t => t.content === draft.scope.contentHash);
   assert.ok(!existing || existing.id === draft.id, 'A different edition of this track is enrolled');
@@ -22,8 +22,18 @@ export function membership(state: State, draft: Prepared, choice: Choice, config
   }
   const others = state.tracks.filter(t => t.id !== draft.id).flatMap(t => t.sources);
   const shared = new Set(others.flatMap(o => o.blocks.map(b => b.cid)));
-  const plan = inventory(config, [...others, ...draft.sources()]);
+  // A sibling's missing grant cannot hold another song's cancellation hostage.
+  // The journal still protects every shared digest, including a degraded cover.
+  const exclusive = retiring ? parts(draft).filter(b => !shared.has(b.cid)) : [];
+  const plan = exclusive.length
+    ? inventory(config, [{ kind: 'diagnostic', id: 'retirement', root: exclusive[0].cid, blocks: exclusive }])
+    : inventory(config, [...others, ...draft.sources()]);
   return { plan, shared, existing };
+}
+export function unregistered(p: Position) {
+  if (p.registration !== null) return false;
+  if (p.state === 'retained') return p.renewal === 'eligible' || p.renewal === 'refused';
+  return (p.state === 'missing' || p.state === 'expired') && p.renewal === 'not-retained' && p.absenceConfirmed === true;
 }
 type Assembler = ReturnType<typeof membership>;
 
@@ -71,12 +81,13 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
   const blocks = new Map(view.blocks.map(b => [b.cid, b]));
   const program: Outbox['program'] = [];
   const items = parts(draft);
-  for (const cid of scope.shared) assert.ok(active(blocks.get(cid)!), 'Repair the existing recording first');
+  if (choice.kind === 'publish') for (const cid of scope.shared) assert.ok(active(blocks.get(cid)!), 'Repair the existing recording first');
   const issues = new Set<string>();
   for (const [index, b] of items.entries()) {
-    const item = blocks.get(b.cid)!;
     if (scope.shared.has(b.cid)) continue;
+    const item = blocks.get(b.cid)!;
     if (scope.existing) {
+      if (choice.kind === 'stop' && unregistered(item)) continue;
       assert.ok(active(item), 'A managed recording lost its registration');
       if (choice.kind === 'stop') {
         if (item.registration?.paid) issues.add('first-cycle-pending');
@@ -84,8 +95,10 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
       }
       continue;
     }
-    if (item.state === 'missing') program.push({ op: 'store', index });
-    else if (item.state === 'expired') issues.add('recover-expired-block');
+    if (item.state === 'missing') {
+      if (!unregistered(item)) issues.add('check-registration');
+      program.push({ op: 'store', index });
+    } else if (item.state === 'expired') issues.add('recover-expired-block');
     else if (item.registration) issues.add('other-registration');
     else if (item.renewal !== 'eligible') issues.add('not-eligible');
     else if (item.expiresAt! - view.head < config.cap.minimumLifetimeBlocks) issues.add('retention-ending');
@@ -101,6 +114,7 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
       ...budget,
       months,
       shared: count,
+      retention: view.retention,
       consent,
       reasons: [...new Set([...budget.reasons, ...issues])],
       alreadyEnrolled: choice.kind === 'publish' && !!scope.existing
@@ -109,7 +123,7 @@ export function quote(view: Reading, config: Configuration, scope: Assembler, ch
 }
 
 export function accepts(op: Action['op'], p: Position, view: Reading, config: Configuration) {
-  if (op === 'store') return p.state === 'missing';
+  if (op === 'store') return p.state === 'missing' && unregistered(p);
   if (op === 'disable') return active(p) && p.registration?.paid === false;
   return p.state === 'retained' && p.renewal === 'eligible' && !p.registration && p.expiresAt! - view.head >= config.cap.minimumLifetimeBlocks;
 }

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { AccountId, Bytes, Option, u32 } from '@polkadot-api/substrate-bindings';
 import { z } from 'zod';
+import { CID } from 'multiformats/cid';
 import type { Grant } from '../artistAllowance.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
 import { checkBulletinRenewal } from '../bulletinConservationRpc.js';
@@ -18,6 +19,8 @@ export type Position = {
   state: 'missing' | 'retained' | 'invalid' | 'expired' | 'unknown';
   renewal: 'not-retained' | 'eligible' | 'registered' | 'refused' | 'unknown';
   registration: { own: boolean; recurring: boolean; paid: boolean } | null;
+  // The conservation reader only checks registrations on retained blocks.
+  absenceConfirmed?: boolean;
 };
 export type Reading = Grant & Anchor & { blocks: Position[] };
 export type Location = Pick<Inclusion, 'at' | 'height' | 'index'>;
@@ -46,7 +49,24 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
     const nonce = u32.dec(bytes);
     assert.deepEqual(u32.enc(nonce), bytes);
     const point = anchor.parse({ head: view.head, blockHash: view.blockHash, nonce });
-    return { ...view, ...point };
+    const blocks: Position[] = view.blocks;
+    const absent = blocks.filter(b => b.state === 'missing' || b.state === 'expired');
+    if (absent.length) {
+      const { builder } = await runtime(view.blockHash);
+      const registrations = builder.buildStorage('DataRenewal', 'Renewals');
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(4, absent.length) }, async () => {
+          while (next < absent.length) {
+            const item = absent[next++];
+            const digest = bulletinHex(CID.parse(item.cid).multihash.digest);
+            const value = await read('state_getStorage', [registrations.keys.enc(digest), view.blockHash]);
+            item.absenceConfirmed = value === null;
+          }
+        })
+      );
+    }
+    return { ...view, ...point, blocks };
   }
   // An index returned by a wallet or copied from a log is only a hint.
   async function included(location: Location): Promise<Inclusion> {

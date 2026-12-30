@@ -239,6 +239,132 @@ test('a spending review is bound to the artist, all three roots, term, signature
   await assert.rejects(w.next(d), /held recording/);
 });
 
+test('only the final pre-send check can release a pending fingerprint without a receipt', async t => {
+  const dir = await directory(t),
+    a = artistHost(dir),
+    b = artistHost(dir, '22');
+  await a.init();
+  const { draft } = await makeDraft(dir, a.who);
+  const w = a.writer();
+  await hold(w, draft);
+  // The job has now been written to the private journal but no broadcast
+  // has been attempted. Read that journal to fail exactly that identity check.
+  const root = configuration(dir, a.who, cap).directory;
+  for (const change of ['switch', 'unavailable', 'expired']) {
+    let sawPending = false;
+    const adapter = a.writer({
+      ...a.port,
+      registered: async () => {
+        const state = JSON.parse(await readFile(join(root, 'recordings.json'), 'utf8'));
+        if (state.open.pending) {
+          sawPending = true;
+          if (change === 'switch') return b.who;
+          if (change === 'unavailable') throw new Error('registration read interrupted');
+          a.state.clock = state.open.expires;
+        }
+        return a.who;
+      }
+    });
+    if (change === 'expired') assert.equal((await adapter.next(draft)).status, 'review-expired');
+    else await assert.rejects(adapter.next(draft), /changed|interrupted/);
+    assert.ok(sawPending);
+    assert.equal(a.state.actions.length, 0);
+    const review = await w.resume(draft);
+    assert.equal(review.reconciling, false);
+    await w.resume(draft, review.consent);
+  }
+  assert.equal((await w.next(draft)).status, 'confirmed');
+  assert.equal(a.state.actions.length, 1);
+});
+
+test('a shorter retention window needs new consent even when all other limits still fit', async t => {
+  const dir = await directory(t),
+    a = artistHost(dir);
+  await a.init();
+  const { draft } = await makeDraft(dir, a.who);
+  const w = a.writer();
+  const current = await hold(w, draft);
+  assert.equal(current.retention, 1024);
+  const stale = await w.resume(draft);
+  const changing = a.writer({
+    ...a.port,
+    wallet: async request => {
+      const signed = await a.port.wallet(request);
+      a.state.retention = 512;
+      return signed;
+    }
+  });
+  const blocked = { status: 'blocked', reasons: ['retention-changed'] };
+  assert.deepEqual(await changing.next(draft), blocked);
+  assert.deepEqual(await w.next(draft), blocked);
+  assert.equal(a.state.signed, 1);
+  assert.equal(a.state.actions.length, 0);
+  await assert.rejects(w.resume(draft, stale.consent), /review/);
+  const fresh = await w.resume(draft);
+  assert.equal(fresh.retention, 512);
+  await w.resume(draft, fresh.consent);
+  assert.equal((await w.next(draft)).status, 'confirmed');
+  a.state.retention = 384;
+  assert.deepEqual(await w.next(draft), blocked);
+  assert.equal(a.state.actions.length, 1);
+});
+
+test('a sibling outage does not block retirement and a shared cover is never touched', async t => {
+  const dir = await directory(t),
+    a = artistHost(dir);
+  await a.init();
+  const { draft: d } = await makeDraft(dir, a.who);
+  const { draft: e } = await makeDraft(dir, a.who, 3);
+  const w = a.writer();
+  await hold(w, d);
+  await complete(a, d);
+  await hold(w, e);
+  await complete(a, e);
+  a.cycle();
+  const cover = d
+    .sources()
+    .find(s => s.kind === 'cover')
+    .blocks.map(b => b.cid);
+  const own = parts(d)
+    .map(b => b.cid)
+    .filter(cid => !cover.includes(cid));
+  const other = parts(e).find(b => !cover.includes(b.cid)).cid;
+  const before = a.state.actions.length;
+  a.state.blocks.get(other).registration = null;
+  const first = a.state.blocks.get(own[0]);
+  first.registration.own = false;
+  await assert.rejects(w.review(d, stop), /lost its registration/);
+  first.registration = null;
+  a.state.blocks.delete(own[1]);
+  const uncertain = a.writer({
+    ...a.port,
+    observe: async plan => {
+      const view = await a.port.observe(plan);
+      const missing = view.blocks.find(b => b.cid === own[1]);
+      delete missing.absenceConfirmed;
+      return view;
+    }
+  });
+  await assert.rejects(uncertain.review(d, stop), /lost its registration/);
+  const accepted = await hold(w, d, stop);
+  assert.equal(accepted.stops, own.length - 2);
+  assert.equal((await w.next(d)).status, 'confirmed');
+  a.state.blocks.get(own[3]).registration = null;
+  assert.deepEqual(await w.next(d), { status: 'blocked', reasons: ['position-changed'] });
+  const smaller = await w.resume(d);
+  assert.equal(smaller.stops, own.length - 4);
+  await w.resume(d, smaller.consent);
+  assert.equal((await complete(a, d)).status, 'stopped');
+  assert.deepEqual(
+    a.state.actions.slice(before).map(action => action.cid),
+    own.filter((_, index) => index === 2 || index > 3)
+  );
+  assert.ok(cover.every(cid => a.state.blocks.get(cid).registration.recurring));
+  const left = await w.portfolio();
+  assert.equal(left.tracks.length, 1);
+  assert.equal(left.uncovered, 1);
+});
+
 test('wrong bytes, incomplete statuses and a lost renewal never certify a recording', async t => {
   const dir = await directory(t),
     a = artistHost(dir);
@@ -355,11 +481,25 @@ test('the archive adapter pins finalized identity, counters, positions, receipt 
   const plan = inventory(configuration(dir, who, cap), draft.sources());
   const view = await ops.observe(plan);
   assert.equal(view.nonce, state.nonce);
+  const missing = view.blocks.find(block => block.state === 'missing');
+  assert.equal(missing.absenceConfirmed, true);
+  put('DataRenewal', 'Renewals', { account, recurring: true, paid: false }, bulletinHex(CID.parse(missing.cid).multihash.digest));
+  assert.equal((await ops.observe(plan)).blocks.find(block => block.cid === missing.cid).absenceConfirmed, false);
   assert.equal(view.blocks.length, parts(draft).length);
   assert.deepEqual(view.authorization, state.grant);
   const found = view.blocks.find(b => b.cid === target.cid);
   assert.ok(found.registration?.own && found.registration.paid && found.registration.recurring);
   assert.equal(found.expiresAt, state.head - 1 + state.retention);
+  // The expiry boundary and the disappearance of a registration are separate observations.
+  put('TransactionStorage', 'RetentionPeriod', 1);
+  const expiring = async () => (await ops.observe(plan)).blocks.find(block => block.cid === target.cid);
+  const stillRegistered = await expiring();
+  assert.equal(stillRegistered.state, 'expired');
+  assert.equal(stillRegistered.absenceConfirmed, false);
+  values.delete(builder.buildStorage('DataRenewal', 'Renewals').keys.enc(content_hash));
+  const retired = await expiring();
+  assert.equal(retired.state, 'expired');
+  assert.equal(retired.absenceConfirmed, true);
   const hint = { height: state.head, index: 0, at: proof.at };
   const included = await ops.included(hint);
   const point = { head: state.head - 1, blockHash: at(state.head - 1), nonce: state.nonce - 1 };

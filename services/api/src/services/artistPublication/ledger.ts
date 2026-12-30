@@ -77,6 +77,9 @@ const outbox = z
     content: hash,
     months: z.union([z.literal(6), z.literal(12)]),
     expires: integer.min(1),
+    // Older unsubmitted drafts must review the cadence before spending.
+    retention: integer.min(1).optional(),
+    retiring: z.array(integer.max(8191)).max(8192).optional(),
     program: z.array(z.object({ op: z.enum(['store', 'enable', 'disable']), index: integer.max(8191) }).strict()).max(16384),
     cursor: integer,
     chain: digest,

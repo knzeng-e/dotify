@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { termEnd } from '../artistConservation.js';
 import { save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
-import { accepts, active, allowance, membership, parts, quote, validateReading, type Choice } from './admission.js';
+import { accepts, active, allowance, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
 import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
 import { fingerprint, type Prepared } from './recording.js';
@@ -54,6 +54,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         id: draft.id,
         content: draft.scope.contentHash,
         months: summary.months,
+        retention: summary.retention,
         expires: state.lastSeen + day,
         program,
         cursor: 0,
@@ -66,7 +67,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   }
 
   async function finish(state: State, job: Outbox, draft: Prepared, persist: () => Promise<void>) {
-    const { plan, shared } = membership(state, draft, selection(job), config);
+    const { plan, shared } = membership(state, draft, selection(job), config, job.kind !== 'publish');
     // Cold read every required byte. Reconstructing the approved graph from
     // the original custody files alone is insufficient proof of retrieval.
     if (job.kind === 'publish')
@@ -76,10 +77,11 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       }
     const { view } = await inspect(state, plan);
     const items = parts(draft);
-    const retiring = new Set(job.program.filter(p => p.op === 'disable').map(p => items[p.index].cid));
+    const retiring = new Set((job.retiring ?? job.program.filter(p => p.op === 'disable').map(p => p.index)).map(i => items[i].cid));
+    if (job.kind === 'publish' && job.retention !== view.retention) return { status: 'blocked', reasons: ['retention-changed'] } as const;
     for (const entry of view.blocks) {
-      if (job.kind === 'publish' || shared.has(entry.cid)) assert.ok(active(entry), 'Incomplete recurring coverage');
-      else if (job.kind === 'stop' || retiring.has(entry.cid)) assert.ok(entry.state === 'retained' && !entry.registration, 'Unconfirmed retirement');
+      if (job.kind === 'publish') assert.ok(active(entry), 'Incomplete recurring coverage');
+      else if (!shared.has(entry.cid) && (job.kind === 'stop' || retiring.has(entry.cid))) assert.ok(unregistered(entry), 'Unconfirmed retirement');
     }
     const start = clock();
     assert.ok(start >= state.lastSeen && Number.isSafeInteger(start));
@@ -114,6 +116,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       const plan = inventory(config, [{ kind: 'diagnostic', id: 'current', blocks: [b], root: b.cid }]);
       const inspectNext = async () => {
         const { point, view } = await inspect(state, plan);
+        if (job.kind === 'publish' && job.retention !== view.retention) return { point, reasons: ['retention-changed'] };
         const cost = allowance(view, config, items, job.program.slice(job.cursor));
         const reasons = cost.reasons.length ? cost.reasons : accepts(op, view.blocks[0], view, config) ? [] : ['position-changed'];
         return { point, reasons };
@@ -144,7 +147,23 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         job.pending = { point, tx };
         state.lastHead = head;
         await persist();
-        await current();
+        // A final local refusal is distinguishable from a lost network
+        // acknowledgement. Only this pre-broadcast path may clear the marker.
+        let valid: boolean;
+        try {
+          await current();
+          const now = clock();
+          valid = Number.isSafeInteger(now) && now >= state.lastSeen && now < job.expires;
+        } catch (error) {
+          job.pending = null;
+          await persist();
+          throw error;
+        }
+        if (!valid) {
+          job.pending = null;
+          await persist();
+          return { status: 'review-expired' } as const;
+        }
         try {
           await port.broadcast(signed);
         } catch {
@@ -164,7 +183,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         'Waiting for canonical readback'
       );
       const position = view.blocks[0];
-      if (op === 'disable') assert.ok(position.state === 'retained' && !position.registration, 'Unconfirmed retirement');
+      if (op === 'disable') assert.ok(unregistered(position), 'Unconfirmed retirement');
       else {
         assert.equal(position.state, 'retained');
         if (op === 'store') {
@@ -186,18 +205,29 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   async function resume(draft: Prepared, consent?: string) {
     return exclusive(config, clock, async (state, persist) => {
       const job = sameDraft(state, draft);
-      const scope = membership(state, draft, selection(job), config);
+      const scope = membership(state, draft, selection(job), config, job.kind !== 'publish');
       const { view } = await inspect(state, scope.plan);
-      const remaining = job.program.slice(job.cursor);
-      const cost = allowance(view, config, parts(draft), remaining);
-      const intent = fingerprint(['dotify.recording-resume.v1', config.binding, draft.id, job.chain, remaining, job.expires]);
+      const positions = new Map(view.blocks.map(b => [b.cid, b]));
+      const items = parts(draft);
+      // Re-review a partly cancelled track if the chain dropped another
+      // registration in the meantime. Never remove an unresolved send.
+      const remaining = job.program
+        .slice(job.cursor)
+        .filter(({ op, index }) => op !== 'disable' || job.pending || !unregistered(positions.get(items[index].cid)!));
+      const cost = allowance(view, config, items, remaining);
+      const approval = ['dotify.recording-resume.v2', config.binding, draft.id, job.chain, remaining, job.expires, view.retention];
+      const intent = fingerprint(approval);
       if (consent) {
         assert.ok(!job.pending && consent === intent && !cost.reasons.length, 'Reconcile or review the remaining plan');
         job.expires = state.lastSeen + day;
+        job.retention = view.retention;
+        job.program = [...job.program.slice(0, job.cursor), ...remaining];
+        await save(directory, intent + '.json', approval);
+        job.chain = intent;
         state.lastHead = view.head;
         await persist();
       }
-      return { ...cost, kind: job.kind, consent: intent, completed: job.cursor, expires: job.expires, reconciling: !!job.pending };
+      return { ...cost, kind: job.kind, consent: intent, completed: job.cursor, expires: job.expires, retention: view.retention, reconciling: !!job.pending };
     });
   }
   // Partial publication may already own prepaid registrations. Withdraw
@@ -206,25 +236,28 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     return exclusive(config, clock, async (state, persist) => {
       const job = sameDraft(state, draft);
       assert.ok(!job.pending && job.kind === 'publish' && job.cursor > 0, 'Reconcile before withdrawal');
-      const { plan, shared } = membership(state, draft, selection(job), config);
+      const { plan, shared } = membership(state, draft, selection(job), config, true);
       const { view } = await inspect(state, plan);
       const items = parts(draft),
         byId = new Map(view.blocks.map(b => [b.cid, b]));
-      const program = job.program
+      const retiring = job.program
         .slice(0, job.cursor)
         .filter(p => p.op === 'enable')
-        .map(({ index }) => ({ op: 'disable' as const, index }));
+        .map(({ index }) => index);
+      const program: Outbox['program'] = [];
       let waiting = 0;
-      for (const { index } of program) {
+      for (const index of retiring) {
         const cid = items[index].cid,
           entry = byId.get(cid)!;
+        if (!shared.has(cid) && unregistered(entry)) continue;
         assert.ok(!shared.has(cid) && active(entry), 'Check ownership before withdrawal');
         if (entry.registration!.paid) waiting++;
+        program.push({ op: 'disable', index });
       }
       const intent = fingerprint(['dotify.recording-withdraw.v1', config.binding, draft.id, job.chain, program]);
       if (consent) {
         assert.ok(!waiting && intent === consent, 'Wait for prepaid renewals and review again');
-        state.open = { ...job, kind: 'withdraw', expires: state.lastSeen + day, cursor: 0, program, chain: intent };
+        state.open = { ...job, kind: 'withdraw', expires: state.lastSeen + day, cursor: 0, program, retiring, chain: intent };
         state.lastHead = view.head;
         await persist();
       }

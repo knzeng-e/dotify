@@ -170,7 +170,7 @@ export function artistHost(dir, runtime = '11') {
       assert.equal(plan.identity.account, account);
       const blocks = [...all].map(([cid, part]) => {
         const current = state.blocks.get(cid);
-        if (!current) return { ...part, state: 'missing', expiresAt: null, renewal: 'not-retained', registration: null };
+        if (!current) return { ...part, state: 'missing', expiresAt: null, renewal: 'not-retained', registration: null, absenceConfirmed: true };
         const { registration, expiresAt, data } = current;
         return {
           cid,
@@ -178,6 +178,7 @@ export function artistHost(dir, runtime = '11') {
           expiresAt,
           bytes: data.length,
           registration,
+          absenceConfirmed: !registration,
           renewal: expiresAt <= state.head ? 'not-retained' : registration ? 'registered' : 'eligible'
         };
       });
