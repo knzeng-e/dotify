@@ -83,3 +83,50 @@ that this interface caused it. No payment, resale, refund, irreversible
 deletion of a saved file, public-chain finality or real grant follows from
 these tests. Live use needs independently trusted identity, finality,
 retention and authenticated recovery for the shared ledger.
+
+## Restore a rehearsal ledger
+
+Each copy has a history. An older backup may show a spare download after
+the fourth one was used. The next holder should never inherit that mistake.
+
+[Ledger custody](../../contracts/evm/experiments/editions/ledgerCustody.ts)
+is isolated to the local Hardhat exercise. It introduces no hosted database,
+deployment setting or public route.
+
+1. For a **new disposable exercise only**, call `provisionLedger` with two
+   new sibling directories on one private local filesystem. Keep the returned
+   paths and random identifier under operator control, outside the backup. A
+   missing binding, missing file or failed provision requires review. Never
+   provision a replacement for a known collection.
+2. Use `reopenLedger(binding)` for every durable connection. All processes
+   must share the same history, witness, registered contract and trusted clock.
+   The returned handle is private to the service. Raw SQLite handles cannot
+   authorize use. The isolated `memoryFixture` helper is for unit tests only.
+3. Before taking a copy or restoring it, stop all users of both files, close
+   all handles and check for journals. Let SQLite finish any crash recovery
+   with the original pair first. Copy just the closed primary file into private
+   storage. Keep the second directory outside the restore set. For the
+   rehearsal, replace the primary at its original path, owned by the operator
+   with mode 0600 under its original 0700 directory. Never replace an open file.
+4. Reopen with the original binding. When the check fails, stop delivery,
+   receipt processing and admissions together. Recover the exact current
+   primary from independent records or leave the exercise unavailable.
+   Restoring the companion from the same backup defeats the check.
+
+Both files participate in one [SQLite transaction](https://www.sqlite.org/lang_attach.html)
+using a disk-backed main database, DELETE journals and EXTRA synchronization.
+A writer first checks the binding, revision and logical digest under
+`BEGIN IMMEDIATE`. The digest covers persistent tables, their contents and
+schema. A change commits a fresh random revision in both files and updates
+the witness digest. An unchanged schema check leaves a valid snapshot valid.
+A failed commit discards the result and erases staged plaintext. The gift
+clock and expiry cleanup commit before a reversible offer decision.
+
+Only opaque commitments and a revision go in the witness. It still reveals
+that activity occurred. The primary contains sensitive, linkable history.
+Both files must remain private. The full scan is deliberately limited to
+small fixtures. This detects a stale restore of either file, accidental row
+loss and missing tables under cooperating writers. It cannot detect a joint
+rollback, a compromised operator or an independently provisioned authority.
+A live service still needs a single shared source of truth, independently
+authenticated recovery and a scalable transaction journal.
