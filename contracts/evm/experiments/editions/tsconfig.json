@@ -1,5 +1,5 @@
 {
  "extends":"../../tsconfig.json",
  "compilerOptions":{"rootDir":".","noEmit":true},
- "include":["hardhat.config.ts","privateDelivery.ts","test/**/*.ts"]
+ "include":["*.ts","test/**/*.ts"]
 }

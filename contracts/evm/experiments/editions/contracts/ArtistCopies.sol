@@ -34,6 +34,15 @@ contract ArtistCopies is ERC1155 {
   // Changes on each real transfer, even if a copy later returns to its first holder.
   mapping(uint256 => uint256) public ownershipVersion;
   mapping(bytes32 => bool) public settled;
+  // Keep the original recipient for reconciliation even if the new copy
+  // moves again inside onERC1155Received. A void is permanent and has no ID.
+  struct Outcome {
+    uint256 copyId;
+    address buyer;
+    bool cancelled;
+  }
+  mapping(bytes32 => Outcome) public outcome;
+  mapping(bytes32 => uint256) public purchasedTrackCount;
   event Published(bytes32 indexed edition, bytes32 indexed manifest);
   event Issued(bytes32 indexed edition, uint256 indexed copyId);
   error Denied();
@@ -42,7 +51,8 @@ contract ArtistCopies is ERC1155 {
 
   constructor(address artist_, address runtime_, address settlement_) ERC1155('') {
     // Guard the fixture against accidental use on Dotify's configured networks.
-    if (block.chainid != 31337 || artist_ == address(0) || runtime_ == address(0) || settlement_ == address(0) || artist_ == settlement_) revert Denied();
+    if (block.chainid != 31337 || artist_ == address(0) || runtime_ == address(0) || settlement_ == address(0) || artist_ == settlement_)
+      revert Denied();
     artist = artist_;
     runtime = runtime_;
     settlementFixture = settlement_;
@@ -64,6 +74,7 @@ contract ArtistCopies is ERC1155 {
       for (uint256 j; j < i; ++j) if (tracks[j].recording == t.recording) revert InvalidEdition();
       if (t.included) {
         if (t.route == Route.Free) revert InvalidEdition();
+        ++purchasedTrackCount[id];
         requiredTier[id][t.recording] = t.proofTier;
         included[id][t.recording] = true;
         sale = true;
@@ -87,10 +98,20 @@ contract ArtistCopies is ERC1155 {
     if (!editions[edition].listed || buyer == address(0) || order == bytes32(0) || settled[order]) revert InvalidOrder();
     settled[order] = true;
     copyId = uint256(keccak256(abi.encode(block.chainid, address(this), edition, order)));
-    if (editionOf[copyId] != bytes32(0)) revert InvalidOrder();
+    if (copyId == 0 || editionOf[copyId] != bytes32(0)) revert InvalidOrder();
     editionOf[copyId] = edition;
+    outcome[order] = Outcome(copyId, buyer, false);
     emit Issued(edition, copyId);
     _mint(buyer, copyId, 1, '');
+  }
+
+  /// Irreversible local cancellation before issuance. Reconciliation may
+  /// release reserved credit only once the void is final on this fixture.
+  function voidForTest(bytes32 order) external {
+    if (msg.sender != settlementFixture) revert Denied();
+    if (order == bytes32(0) || settled[order]) revert InvalidOrder();
+    settled[order] = true;
+    outcome[order].cancelled = true;
   }
 
   /// Inclusion and ownership only. Delivery must also verify requiredTier.

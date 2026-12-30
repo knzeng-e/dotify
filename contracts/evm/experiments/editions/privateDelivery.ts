@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import type { Address, Hex } from 'viem';
 
-type Selection = { holder: Address; copy: bigint; track: Hex };
+export type Selection = { holder: Address; copy: bigint; track: Hex };
 // The settlement reader supplies both the accepted quote and the independent
 // receipt. This experiment cannot turn a browser assertion into a receipt.
 export type Extension = Selection & {
@@ -20,7 +20,8 @@ export type Extension = Selection & {
   asset: 'DEMO';
   kind: 'extend';
 };
-type Check = {
+export type Check = {
+  edition?: Hex;
   quote?: Extension;
   settlement?: Extension & { id: Hex; final: boolean };
   minimum: number;
@@ -34,13 +35,13 @@ type Check = {
   bytes: number;
   version: bigint;
 };
-type Reader = (selection: Selection, extension?: Hex) => Promise<Check>;
+export type Reader = (selection: Selection, extension?: Hex) => Promise<Check>;
 const digest = (items: string[]) => createHash('sha256').update(JSON.stringify(items)).digest('hex');
 const address = /^0x[0-9a-f]{40}$/i;
 const hash = /^0x[0-9a-f]{64}$/i;
 export const limit = 4;
 const lifetime = 15 * 60 * 1000;
-const chunkBytes = 256 * 1024;
+export const chunkBytes = 256 * 1024;
 
 export function privateDelivery(db: DatabaseSync, contract: Address, read: Reader, now = Date.now) {
   assert.match(contract, address);
@@ -59,7 +60,17 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
    scope TEXT PRIMARY KEY, height INTEGER NOT NULL, block_hash TEXT NOT NULL, clock INTEGER NOT NULL
  );`);
   const scope = contract.toLowerCase();
-  type Snapshot = { scope: string; item: string; user: string; time: number; used: number; cycle: number; bytes: number; version: bigint; check: Check };
+  type Snapshot = {
+    scope: string;
+    item: string;
+    user: string;
+    time: number;
+    used: number;
+    cycle: number;
+    bytes: number;
+    version: bigint;
+    check: Check;
+  };
   // Reserve exactly one sequential slice. A completed request cannot be
   // replayed as a new full download. A failure after reservation needs
   // reconciliation in a real delivery service.
@@ -109,8 +120,9 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
     }
   }
 
-  function claim(selection: Selection, request: string, offset = 0) {
-    return verified(selection, request, ({ scope, item, user, time, used, cycle, bytes }) => {
+  function claim(selection: Selection, request: string, offset = 0, guard?: (check: Check, time: number) => void) {
+    return verified({ ...selection }, request, ({ scope, item, user, time, used, cycle, bytes, check }) => {
+      guard?.(check, time);
       const key = digest([scope, request.toLowerCase()]);
       const prior = db.prepare('SELECT * FROM deliveries WHERE request=?').get(key);
       assert.ok(Number.isSafeInteger(offset) && offset >= 0 && offset < bytes, 'Invalid range');
@@ -135,12 +147,35 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
     });
   }
 
+  function replenish({ item, user, time, used, cycle }: Snapshot, receipt: Hex) {
+    assert.equal(used, cycle * limit, 'Downloads still available');
+    assert.ok(
+      !db.prepare('SELECT 1 FROM deliveries WHERE item=? AND holder=? AND next_byte<bytes AND started>?').get(item, user, time - lifetime),
+      'Finish existing download'
+    );
+    const payment = digest(['31337', receipt.toLowerCase()]);
+    assert.ok(!db.prepare('SELECT 1 FROM extensions WHERE receipt=?').get(payment), 'Previously credited');
+    db.prepare('INSERT INTO extensions VALUES (?,?,?,?)').run(payment, item, user, cycle);
+    return { remaining: limit };
+  }
+
+  // An internal local-credit purchase uses the same transaction for the
+  // debit, the beneficiary entries and the new cycle. Never hold a SQLite
+  // transaction across a network read or an asynchronous payment.
+  function withExhaustedCopy(selection: Selection, receipt: Hex, pay: (ledger: DatabaseSync, check: Check, cycle: number, time: number) => true) {
+    return verified({ ...selection }, receipt, snapshot => {
+      const result = replenish(snapshot, receipt);
+      assert.equal(pay(db, snapshot.check, snapshot.cycle, snapshot.time), true);
+      return result;
+    });
+  }
   function extend(selection: Selection, receipt: Hex) {
     const target = { ...selection };
     return verified(
       target,
       receipt,
-      ({ scope, item, user, time, used, cycle, version, check }) => {
+      snapshot => {
+        const { scope, version, cycle, check } = snapshot;
         const { quote, settlement } = check;
         assert.ok(quote && settlement && settlement.final === true && settlement.id === receipt, 'Unverified receipt');
         for (const row of [quote, settlement]) {
@@ -161,19 +196,14 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
             'Different extension'
           );
         }
-        assert.ok(quote.units === settlement.units && quote.recipient.toLowerCase() === settlement.recipient.toLowerCase(), 'Different price or recipient');
-        assert.equal(used, cycle * limit, 'Downloads still available');
         assert.ok(
-          !db.prepare('SELECT 1 FROM deliveries WHERE item=? AND holder=? AND next_byte<bytes AND started>?').get(item, user, time - lifetime),
-          'Finish existing download'
+          quote.units === settlement.units && quote.recipient.toLowerCase() === settlement.recipient.toLowerCase(),
+          'Different price or recipient'
         );
-        const payment = digest(['31337', receipt.toLowerCase()]);
-        assert.ok(!db.prepare('SELECT 1 FROM extensions WHERE receipt=?').get(payment), 'Previously credited');
-        db.prepare('INSERT INTO extensions VALUES (?,?,?,?)').run(payment, item, user, cycle);
-        return { remaining: limit };
+        return replenish(snapshot, receipt);
       },
       receipt
     );
   }
-  return Object.assign(claim, { extend });
+  return Object.assign(claim, { extend, withExhaustedCopy });
 }
