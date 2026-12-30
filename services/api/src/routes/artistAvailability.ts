@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { catalogBinding } from '../services/recordingCoverage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { choosePlan, PlanConflict, plannedTerms, planRequest, previewPlan, withPlans } from '../services/artistPlans.js';
+import { choosePlan, PlanConflict, plannedTerms, planRequest, previewPlan, withObservedPlans } from '../services/artistPlans.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { reviewWindow, statusSchema } from '../services/artistRenewalStatus.js';
 import type { CatalogReadModel } from '../services/catalog/readModel.js';
@@ -104,15 +104,16 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           if (!draft || !offer) return reply.status(409).send({});
           const item = tracks.find(t => t.runtime === input.runtime && t.hash === input.hash);
           const active = !!snapshot.releases.find(r => r.runtimeAddress.toLowerCase() === input.runtime && r.hash.toLowerCase() === input.hash)?.active;
-          return await withPlans(planning, async plans => {
+          return await withObservedPlans(planning, data, async plans => {
             await stillCurrent();
             choosePlan(plans, input, draft, offer, data.observedAt, Date.now(), item ? { ...item, active } : undefined);
             return { plans: plannedTerms(plans, input.runtime, owner, Date.now()) };
           });
         }
-        if (planning && eligible?.length && data.offers) {
-          const choices = await withPlans(
+        if (planning && eligible?.length) {
+          const choices = await withObservedPlans(
             planning,
+            data,
             async plans =>
               eligible.flatMap(d => {
                 const offer = data.offers?.[d.runtime];

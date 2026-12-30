@@ -13,13 +13,32 @@ import { deriveProductAccountH160 } from './signatures.js';
 import { artistScope, monitorSchema } from './artistAllowance.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { initialJournal, enroll } from './artistRenewalPolicy.js';
-import { applyPlans, choosePlan, emptyPlans, initializePlans, makeOffer, ongoing, previewPlan, withPlans, poolOffers } from './artistPlans.js';
+import {
+  applyPlans,
+  choosePlan,
+  commitObservedPlans,
+  emptyPlans,
+  initializePlans,
+  makeOffer,
+  ongoing,
+  previewPlan,
+  withPlans,
+  poolOffers
+} from './artistPlans.js';
+import { statusSchema } from './artistRenewalStatus.js';
 import { termEnd } from './artistConservation.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 
 const start = Date.UTC(2026, 7, 31),
   day = 86400000;
+const readPlans = (path: string) => withPlans(path, async plans => plans, false);
+async function observe(dir: string, planning: string, data: unknown) {
+  const view = statusSchema.parse(data);
+  const snapshot = await readPlans(planning);
+  await commitObservedPlans(planning, snapshot, structuredClone(snapshot), view, async () => {});
+  await save(dir, 'availability.json', view);
+}
 function setup(n = 1) {
   const account = AccountId(42).dec(new Uint8Array(32).fill(n));
   const owner = deriveProductAccountH160(AccountId(42).enc(account));
@@ -183,7 +202,7 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     artistAvailability(model, dir, async token => ({ valid: true, chainId, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), planning)
   );
   const trial = { id: 'ab'.repeat(16), floor: 1, admitUntil: observedAt + 90000, available: true, reserveBytes: 100, reserveOperations: 30 };
-  await save(dir, 'availability.json', {
+  await observe(dir, planning, {
     chainId,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -223,7 +242,7 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
     artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), plans)
   );
   const base = '/api/artist/availability';
-  await save(dir, 'availability.json', {
+  await observe(dir, plans, {
     chainId: 42,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -245,4 +264,176 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
   assert.ok(!(await get('other')).body.includes(input.hash));
   snapshot.catchingUp = true;
   assert.equal((await post('mine', input)).statusCode, 409);
+});
+
+test('a legacy planning journal needs a new observation, while the independent read-only route still works', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-upgrade-')),
+    planning = join(dir, 'terms'),
+    api = Fastify(),
+    reader = Fastify();
+  t.after(async () => {
+    await api.close();
+    await reader.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initializePlans(planning);
+  const { scope, draft, offer, request, owner } = setup();
+  const observedAt = Date.now() - 5000;
+  const input = { ...request, observedAt };
+  const legacy = emptyPlans();
+  choosePlan(legacy, input, draft, offer, observedAt, observedAt);
+  legacy.cancelled[setup(2).draft.runtime] = observedAt;
+  await save(planning, 'artist-plans.json', legacy);
+  const view = statusSchema.parse({
+    chainId: 42,
+    directoryAddress: scope.directoryAddress,
+    observedAt,
+    drafts: [draft],
+    offers: { [draft.runtime]: offer },
+    tracks: []
+  });
+  await save(dir, 'availability.json', view);
+  const model = {
+    getMetadata: () => ({ state: 'empty' }),
+    getSnapshot: () => ({
+      chainId: 42,
+      directoryAddress: scope.directoryAddress,
+      releases: [],
+      artists: [{ artistAddress: owner, runtimeAddress: draft.runtime, releaseCount: 0 }]
+    }),
+    refresh: async () => {}
+  } as unknown as CatalogReadModel;
+  const session = async () => ({ valid: true as const, chainId: 42, address: owner, jti: '' });
+  await api.register(artistAvailability(model, dir, session, planning));
+  await reader.register(artistAvailability(model, dir, session));
+  const url = '/api/artist/availability';
+  const headers = { authorization: 'Bearer mine' };
+  const read = () => api.inject({ url, headers });
+  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release' }, headers });
+  assert.equal((await read()).statusCode, 409);
+  assert.equal((await release()).statusCode, 409);
+  const independent = await reader.inject({ url, headers });
+  assert.equal(independent.statusCode, 200);
+  assert.equal(independent.json().drafts[0].status, 'fits');
+  assert.equal(independent.json().choices, undefined);
+  assert.deepEqual(await readPlans(planning), legacy);
+  // An invalid binding is corruption. Do not treat it as an uninitialized journal.
+  await save(planning, 'artist-plans.json', { ...legacy, projection: 'invalid' });
+  assert.equal((await read()).statusCode, 503);
+  assert.equal((await release()).statusCode, 503);
+  await assert.rejects(observe(dir, planning, { ...view, observedAt: observedAt + 1 }));
+  await save(planning, 'artist-plans.json', legacy);
+  await observe(dir, planning, { ...view, observedAt: observedAt + 1 });
+  const { projection, ...preserved } = await readPlans(planning);
+  assert.ok(projection);
+  assert.deepEqual(preserved, { ...legacy, lastWrite: observedAt + 1 });
+  const current = await read();
+  assert.equal(current.json().choices[0].plans[0].hash, request.hash);
+  assert.ok(!current.body.includes(projection));
+  assert.equal((await release()).statusCode, 409);
+  // An observation-only writer cannot silently reactivate the planner.
+  const statusOnly = { ...view, observedAt: observedAt + 2, offers: undefined };
+  await assert.rejects(observe(dir, planning, statusOnly));
+  await save(dir, 'availability.json', statusOnly);
+  assert.equal((await read()).statusCode, 503);
+  assert.equal((await release()).statusCode, 409);
+  assert.equal((await reader.inject({ url, headers })).statusCode, 200);
+  assert.equal((await readPlans(planning)).projection, projection);
+});
+
+test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-publication-')),
+    planning = join(dir, 'terms'),
+    api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initializePlans(planning);
+  const a = setup(),
+    b = setup(2);
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const observedAt = clock - 5000;
+  const model = {
+    getMetadata: () => ({ state: 'empty' }),
+    getSnapshot: () => ({
+      chainId: 42,
+      directoryAddress: a.scope.directoryAddress,
+      releases: [],
+      artists: [a, b].map(({ owner, draft }) => ({ artistAddress: owner, runtimeAddress: draft.runtime, releaseCount: 0 }))
+    }),
+    refresh: async () => {}
+  } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'A' ? a.owner : b.owner, jti: '' }), planning)
+  );
+  const base = '/api/artist/availability';
+  const getB = () => api.inject({ url: base, headers: { authorization: 'Bearer B' } });
+  const reserve = (who: typeof a, time: number) =>
+    api.inject({
+      method: 'POST',
+      url: base + '/plan',
+      payload: { ...who.request, observedAt: time },
+      headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' }
+    });
+  // Each draft holds 160 bytes. Both cannot fit in a pool of 319 bytes.
+  const project = (time: number, active: boolean, remaining = '319') => {
+    const offers = { [a.draft.runtime]: { ...a.offer }, [b.draft.runtime]: { ...b.offer } };
+    const drafts = [{ ...a.draft }, { ...b.draft }];
+    poolOffers([{ remaining, obligations: active ? 160n : 0n }], offers, drafts, new Set(active ? [a.draft.runtime] : []));
+    return statusSchema.parse({ chainId: 42, directoryAddress: a.scope.directoryAddress, observedAt: time, tracks: [], offers, drafts });
+  };
+  const original = project(observedAt, false);
+  await observe(dir, planning, original);
+  const before = await readPlans(planning);
+  assert.equal((await reserve(a, observedAt)).statusCode, 200);
+  assert.equal((await reserve(b, observedAt)).statusCode, 409);
+  // A concurrent consent invalidates a monitor pass that started before the hold.
+  await assert.rejects(
+    commitObservedPlans(planning, before, before, original, async () => assert.fail('Overwrote terms')),
+    /choices changed/
+  );
+  const snapshot = await readPlans(planning);
+  const next = structuredClone(snapshot);
+  const time = ++clock;
+  const material = graph(),
+    terms = initialJournal(a.scope);
+  applyPlans(next, a.scope, material, terms, enroll(a.scope, terms, material, time).state, time);
+  assert.ok(next.agreements[0].accepted);
+  const reduced = project(time, true);
+  await assert.rejects(
+    commitObservedPlans(planning, snapshot, next, reduced, async () => {
+      throw Error('terms write failed');
+    }),
+    /terms write failed/
+  );
+  assert.deepEqual(await readPlans(planning), snapshot);
+  await commitObservedPlans(planning, snapshot, next, reduced, async () => {
+    // The second artist arrives during the monitor's locked commit.
+    assert.equal((await reserve(b, observedAt)).statusCode, 503);
+  });
+  // Simulate a stop before availability.json is replaced. Its old timestamp
+  // is still fresh and there is no longer a pending hold to subtract.
+  const committed = await readPlans(planning);
+  assert.ok(committed.agreements[0].accepted);
+  assert.equal((await getB()).statusCode, 409);
+  assert.equal((await reserve(b, observedAt)).statusCode, 409);
+  await save(dir, 'availability.json', project(time, false));
+  assert.equal((await reserve(b, time)).statusCode, 409);
+  assert.deepEqual(await readPlans(planning), committed);
+  await save(dir, 'availability.json', reduced);
+  assert.equal((await getB()).json().drafts[0].status, 'shortfall');
+  assert.equal((await reserve(b, time)).statusCode, 409);
+  await assert.rejects(observe(dir, planning, project(time, true, '320')), /did not advance/);
+  const refreshed = ++clock;
+  await observe(dir, planning, project(refreshed, true, '320'));
+  assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  const final = await readPlans(planning);
+  assert.deepEqual(final.agreements[0], committed.agreements[0]);
+  assert.deepEqual(
+    final.agreements.map(p => p.accepted),
+    [true, false]
+  );
 });

@@ -16,7 +16,7 @@ import { recordingCoverage, type Coverage } from '../services/recordingCoverage.
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
-import { applyPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
+import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
 import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
@@ -207,14 +207,11 @@ async function run() {
     });
     const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };
     if (mode === '--observe') {
-      if (planning && plans) {
-        await withPlans(planning, async current => {
-          // A consent that arrived during the RPC read wins. Recompute before committing.
-          assert.deepEqual(current, snapshot);
-          await save(config.directory, filename, history.parse(prior));
-          Object.assign(current, plans);
-        });
-      } else await save(config.directory, filename, history.parse(prior));
+      const saveTerms = () => save(config.directory, filename, history.parse(prior));
+      if (planning) {
+        assert.ok(snapshot && plans);
+        await commitObservedPlans(planning, snapshot, plans, view, saveTerms);
+      } else await saveTerms();
       await save(config.directory, 'monitor.json', result);
       if (config.statusDirectory) {
         await privateDirectory(config.statusDirectory);
