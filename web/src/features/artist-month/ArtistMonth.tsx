@@ -117,7 +117,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
             </strong>
             <span className='choice-caption'>
               {track.mode === 'human-free'
-                ? copy('Confirm you’re human to listen or host a room.')
+                ? copy('Simulate a Polkadot check to play or host this track.')
                 : track.mode === 'subscription'
                   ? copy(forSale(track) ? 'Listen to {artist}’s selection or buy this track to keep it.' : 'Listen to {artist}’s selection for one month.', {
                       artist: offer.name

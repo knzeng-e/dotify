@@ -24,6 +24,7 @@ export const editionMessages = {
   'Free listening': 'Écoute libre',
   'Listen with a subscription': 'Écoute sur abonnement',
   'Also available by subscription': 'Également sur abonnement',
+  'Lite or Full': 'Lite ou Full',
   'Proof required · {tier}': 'Vérification requise · {tier}',
   'Review album · {amount}': 'Voir l’achat · {amount}',
   'Sales paused': 'Vente en pause',

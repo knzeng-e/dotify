@@ -103,7 +103,7 @@ function DownloadRow({ song, copy, state, offer }: { song: CopyTrack; copy: Edit
       )}
       {verify && canVerify && (
         <Sheet title={song.title} close={() => setVerify(false)}>
-          <p>{t('Proof required · {tier}', { tier: tierName(needed) })}</p>
+          <p>{t('Proof required · {tier}', { tier: tierName(t, needed) })}</p>
           <p>{t('Proof is personal. It never travels with the copy.')}</p>
           <ProofTest level={needed} onDone={() => setVerify(false)} />
         </Sheet>
@@ -239,7 +239,7 @@ export function MyCopies({ state }: { state: Pilot }) {
               <div key={s.id}>
                 <dt>{s.title}</dt>
                 <dd>
-                  {remaining(s)} / 4 {s.proof ? ' · ' + tierName(s.proof) : ''}
+                  {remaining(s)} / 4 {s.proof ? ' · ' + tierName(t, s.proof) : ''}
                 </dd>
               </div>
             ))}

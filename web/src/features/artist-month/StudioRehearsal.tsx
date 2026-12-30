@@ -150,6 +150,7 @@ export function Studio({ offer, state }: { offer: Offer; state: Pilot }) {
   );
 }
 function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
+  const copy = useArtistMonthCopy();
   const t = useStudioCopy();
   const { run, status } = useOperation();
   const [draft, set] = useState(release);
@@ -195,8 +196,8 @@ function ReleaseForm({ offer, release }: { offer: Offer; release: Release }) {
         <label>
           {t('Verification')}
           <select className='field' value={draft.level} onChange={e => set({ ...draft, level: e.target.value === '1' ? 1 : 2 })}>
-            <option value='1'>{t('Basic')} · Lite</option>
-            <option value='2'>{t('Extended')} · Full</option>
+            <option value='1'>{copy('Lite or Full')}</option>
+            <option value='2'>Full</option>
           </select>
         </label>
       )}

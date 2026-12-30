@@ -1,4 +1,4 @@
-import { CopyTerms, tierName } from './EditionReview';
+import { CopyTerms } from './EditionReview';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
@@ -67,7 +67,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         </>
       ) : proof ? (
         <p>
-          {copy('Proof required · {tier}', { tier: tierName(review.release.level) })} ·{' '}
+          {copy(review.release.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · attested account or verified person.')}{' '}
           {copy('This rehearsal uses a simulated check. No identity data or payment is requested.')}
         </p>
       ) : (

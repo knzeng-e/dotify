@@ -20,7 +20,7 @@ export function AlbumContents({ album, play, available }: { album: Album; play?:
                 {human && (
                   <span className='edition-proof'>
                     <ShieldCheck size={15} aria-hidden='true' />
-                    {t('Proof required · {tier}', { tier: tierName(song.level) })}
+                    {t('Proof required · {tier}', { tier: tierName(t, song.level) })}
                   </span>
                 )}
                 {song.mode === 'free' && t('Free listening')}

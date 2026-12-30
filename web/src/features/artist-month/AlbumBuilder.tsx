@@ -131,7 +131,7 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
                     {!r.active
                       ? t('Currently unavailable')
                       : r.mode === 'human-free'
-                        ? t('Proof required · {tier}', { tier: tierName(r.level) })
+                        ? t('Proof required · {tier}', { tier: tierName(t, r.level) })
                         : r.mode === 'free'
                           ? t('Free listening')
                           : r.mode === 'subscription'

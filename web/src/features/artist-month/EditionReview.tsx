@@ -88,7 +88,7 @@ export function Payment({
     </>
   );
 }
-export const tierName = (level: number) => (level === 2 ? 'Full' : 'Lite');
+export const tierName = (t: ReturnType<typeof useArtistMonthCopy>, level: number) => (level === 2 ? 'Full' : t('Lite or Full'));
 export function ProofTest({ level, before, onDone }: { level: 1 | 2; before?: boolean; onDone?: () => void }) {
   const t = useArtistMonthCopy();
   const { run, status } = useOperation();
