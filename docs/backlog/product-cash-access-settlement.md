@@ -10,6 +10,27 @@ The [artist-month rehearsal](../reference/artist-month.md) exercises the propose
 listener experience and failure handling locally. It leaves the live settlement
 and independent verification requirements below open.
 
+## Transfer and download research, 30 December 2026
+
+The [edition experiment](../design/artist-editions-2026-12-30.md) separates
+the month, single, album and per-recording extension. The artist selects
+purchased inclusions explicitly. Proof, quota and possession are checked
+independently. A certificate can circulate with no downloads left.
+
+The [local order book](../design/artist-editions-2026-12-30.md#from-a-signed-price-to-one-copy)
+binds fictional deposits to signed orders, editions, exact splits and a
+settled or cancelled issuance. The experiment exercises pending orders,
+private download sessions and holder checks. It trusts local observations.
+It cannot establish final CASH settlement or pay out a beneficiary.
+
+Before live issuance, require the edition manifest and order ID, confirmed
+payment, exact allocation across the purchased recordings, a unique issue
+or extension receipt and independently verified current ownership. Exercise
+recovery if payment completes while the certificate changes hands. Prove
+that the file service, room host and holder benefits respect different scopes.
+A legacy paid listening receipt must never become a downloadable copy
+implicitly. Keep the existing settlement and private access gates open.
+
 ## Deliverable and acceptance
 
 Write a dated go/no-go design with a deterministic settlement harness. Bind exact

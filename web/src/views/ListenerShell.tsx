@@ -47,6 +47,7 @@ import { NAV_ITEMS } from '../app/navigation';
 import { catalogTrackToTrackInfo, isTrackManagedByArtist } from '../features/catalog/trackModel';
 import { getStoredDisplayName, isChosenDisplayName } from '../features/identity/walletIdentity';
 import { isProductionReadinessPanelEnabled } from '../features/observability/productionReadiness';
+import { RoomSoundProbe } from '../features/observability/RoomSoundProbe';
 import { requiresExplicitProductRoomEntry, resolveProductHostConfig } from '../features/productHost/productHost';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { roomInvitationCode } from '../features/rooms/roomInvitation';
@@ -373,6 +374,7 @@ export function ListenerShell() {
   return (
     <div className='app-shell' ref={roomShellRef} data-room-focus={roomFocused} data-player-focus={activeView === 'player' && !roomId && !publicArtistName}>
       {pilotEnabled && <p className='sr-only'>{t('Rehearsal only. Manage simulated funds under You.')}</p>}
+      {showProductionReadinessPanel && <RoomSoundProbe remote={session.remoteAudioRef} />}
       <AuraBackground />
       <a className='skip-link' href='#main-content'>
         {t('Skip to content')}

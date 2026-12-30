@@ -309,11 +309,14 @@ describe('backend upload authorization', () => {
         )
       );
 
+    const onAudioTransfer = vi.fn();
     const upload = await uploadProtectedAudio({ bytes: new Uint8Array([1, 2, 3]), name: 'track.mp3', mime: 'audio/mpeg' }, contentHash, {
       chainId: 420420417,
+      onAudioTransfer,
       signer
     });
 
+    expect(onAudioTransfer.mock.calls).toEqual([['send'], ['accepted']]);
     expect(upload).toMatchObject({
       ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y',
       runtimeAddress,

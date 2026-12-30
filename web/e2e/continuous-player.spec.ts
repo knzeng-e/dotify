@@ -229,7 +229,9 @@ test.describe('track gestures', () => {
     // Keep the arrival at its first frame so the tap lands while the
     // title is still travelling. Use the original target, as a finger would.
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.addStyleTag({ content: ".player-dock-track[data-swipe-phase='throw'] * { animation-delay: 1.5s; }" });
+    // The production animation shorthand is more specific than a descendant
+    // delay. Pause the actual CSS animations until the next finger lands.
+    const hold = await page.addStyleTag({ content: ".player-dock-track[data-swipe-phase='throw'] * { animation-play-state: paused !important; }" });
     await dock.tap({ trial: true });
     const target = (await dock.boundingBox())!;
     await dragTrack(dock, -80);
@@ -238,8 +240,21 @@ test.describe('track gestures', () => {
     await expect(dock.locator('..')).toHaveAttribute('data-swipe-phase', 'throw');
     // Model a browser that delivers the tap but omits its compatibility
     // click after the previous pointer capture.
-    await dock.evaluate(el => el.addEventListener('touchend', event => event.preventDefault(), { once: true, passive: false }));
+    await dock.evaluate(el => {
+      el.addEventListener('touchend', event => event.preventDefault(), { once: true, passive: false });
+      el.addEventListener(
+        'pointerdown',
+        () => {
+          const title = el.querySelector('.player-dock-title')!;
+          const held = title.getAnimations().some(a => a instanceof CSSAnimation && a.animationName === 'dock-arrive' && a.playState === 'paused');
+          Reflect.set(window, '__dockHeldAtTap', held);
+        },
+        { once: true }
+      );
+    });
     await page.touchscreen.tap(target.x + 13, target.y + target.height / 2);
+    expect(await page.evaluate(() => Reflect.get(window, '__dockHeldAtTap'))).toBe(true);
+    await hold.evaluate(element => element.remove());
     await expect(heading).toHaveText('Second room track');
 
     // A normal touch with a generated click must open just once. A cancelled
