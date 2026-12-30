@@ -41,8 +41,8 @@ Use separate contexts for the host and guest.
    credit is low, you can reserve the difference from the simulated main purse.
    This transfer is separate from the purchase. Canceling the purchase leaves
    reserved credit available under **You**. No artist receives a payment until
-   you confirm. Try buying during a paid month from Naya's profile. The same
-   account keeps access while this release is active, even after expiry.
+   you confirm. Try buying during a paid month from Naya's profile. The holder keeps access while the
+   release is active, even after the paid month ends.
    In **Studio**, try canceling a withdrawal before you confirm it.
 6. In **Music**, open a Room with the track. Join via the invite link in the
    other context. Guests hear only the live WebRTC stream. To listen later
@@ -53,6 +53,18 @@ Use separate contexts for the host and guest.
    at the subscription statements and simulate settling each remaining share.
    No per-listener play counts enter the calculation.
 
+## Make and pass on an album
+
+This is a fictional local exercise. Read the [rights and transfer decisions](../design/artist-editions-2026-12-30.md) before considering any real sales.
+
+1. In **You → Studio · Naya**, open *Les voix du soir*. Select **Proof of humanity · Full** and save the terms. Open **Build an album**. Enter a name, add two or more active tracks and arrange the running order. Leave the price empty for a listening-only album. For a sale, set a simulated price and choose which tracks to include in the purchase. Try *Plein ciel*, *Sur le quai*, *Les voix du soir* and *Estuaire*. Explicitly include the proof-gated track. A separate single price is optional for subscription tracks sold in an album.
+2. In **Holder offers**, optionally add an example concert discount and set an extension price per recording. Blank disables recharging. Preview and publish the album. Nothing leaves this tab.
+3. Visit the artist. Review what the purchase includes. Try the simulated verification before buying or acknowledge the restriction for later. The listener pays for one copy, independent of any monthly renewal. Ownership alone cannot unlock a proof-gated download.
+4. In **You → My copies**, save a test tone, review the balances and pass the copy to Ari. Switch the test wallet to Ari. Without subscribing or verifying, Ari can save *Plein ciel* if it was included. *Les voix du soir* still requires Ari’s own Full verification. Compare the less restrictive **Account check · Lite or Full** policy in a fresh session. A transfer back to the first wallet does not refresh the counters.
+5. Check the holder offer at zero. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the new balance. The unspent uses of other recordings are unchanged.
+
+Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider.
+
 ## Policy and accounting
 
 The [rehearsal ledger](../../web/src/features/artist-month/month.ts) uses
@@ -61,7 +73,7 @@ or extends an unexpired period. UTC day and time anchor renewals, with the
 last valid day used for short months. The end instant is exclusive. A new
 period after a gap starts a fresh anchor. The price and list reviewed are
 bound to the offer revision. Later additions are included. Withdrawal blocks
-playback even for a paid title. Ordinary mode changes preserve paid inclusions.
+playback even for a paid title. Paid inclusions survive ordinary offer changes. A current proof requirement must still be satisfied.
 
 An order holds listening credit before the simulated settlement check.
 Missing, mismatched and partial evidence cannot activate it. A received
@@ -73,7 +85,7 @@ Paying a remaining share does not debit the listener. Single purchases, tips
 and donations are separate from that agreement. Dotify takes no subscription fee.
 
 Only Vite development mode `artist-month` enables the synthetic catalog.
-The fixed demo persona and simulated ledger use per-tab session storage.
+The fictional listeners and simulated ledger use per-tab session storage.
 They are editable test data, never valid payment evidence. Closing the tab
 can discard them. Real Room signaling can see public release and session
 metadata. It receives no balance, receipt, proof level of the host or payment

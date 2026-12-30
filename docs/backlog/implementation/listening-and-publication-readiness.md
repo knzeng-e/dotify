@@ -19,6 +19,18 @@ qualification gates. Publication, playback and conservation remain independent r
 while waiting for a compatible merchant Host; a separately approved
 direct gift still requires visible recipient/units and independent receipt proof.
 
+## Albums and artist access research — 2026-12-30
+
+The [local edition rehearsal](../../design/artist-editions-2026-12-30.md)
+tests album composition and explicit purchase inclusions, listening without
+a mint, wallet-specific proof, transfer without a reset, and four initial
+downloads per copy and recording. No funded test or production release.
+After the publishing and storage checks, qualify [#408](../product-cash-access-settlement.md)
+with verified order-to-entitlement, beneficiary and refund evidence.
+Then test protected delivery, receipt replay, stale ownership and recovery.
+Keep proof-gated sales conditional on [W17](W17-human-free-evidence.md).
+Ticket use and long-term holder discounts need a separate redemption design.
+
 ## CASH subscription research selected — 2026-12-19
 
 The owner selected [#408](../product-cash-access-settlement.md) for the next

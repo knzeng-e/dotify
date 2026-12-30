@@ -221,7 +221,17 @@ export function ArtistProfileView({
       </header>
 
       {ambiguous && !leadTrack && <p>{t('Several artists use this name. Open the artist from one of their tracks.')}</p>}
-      {pilotEnabled && leadTrack?.artistAddress && <ArtistMonth artist={leadTrack.artistAddress} />}
+      {pilotEnabled && leadTrack?.artistAddress && (
+        <ArtistMonth
+          artist={leadTrack.artistAddress}
+          play={id => {
+            const track = artistTracks.find(item => item.id === id);
+            if (!track?.active) return;
+            if (localizedListeningTerms(t, terms[track.id]).canPlay) onPlayTrack(track);
+            else onOpenTrack(track);
+          }}
+        />
+      )}
       <div className='artist-music-layout' data-live={liveRooms.length > 0}>
         <ArtistReleases
           displayArtistName={displayArtistName}

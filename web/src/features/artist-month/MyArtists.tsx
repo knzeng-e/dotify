@@ -1,3 +1,4 @@
+import { MyCopies } from './MyCopies';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { useState } from 'react';
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, MapPin, Wallet } from 'lucide-react';
@@ -186,12 +187,22 @@ function ArtistCollection({ state, open }: { state: Pilot; open: Visit }) {
         const artist = offers.find(o => o.artist === p.artist && o.runtime === p.runtime);
         const track = artist?.releases.find(r => r.id === p.release);
         return (
-          <p key={p.runtime + p.release}>
+          <p key={p.copyId ?? p.runtime + p.release}>
             {artist?.name} · {track?.title} · {copy('Purchased for {amount}', { amount: cash(p.price) })}
             {!track?.active && ' · ' + copy('Currently unavailable')}
           </p>
         );
       })}
+      {book.copies
+        ?.filter(c => c.kind === 'album' && c.buyer === book.payer)
+        .map(c => (
+          <p key={c.id}>{copy('Receipt · {title} · {amount}', { title: c.title, amount: cash(c.amount) })}</p>
+        ))}
+      {book.extensions?.map(e => (
+        <p key={e.copyId + e.track + e.used}>
+          {copy('Download extensions')} · {e.recipient} · {cash(e.price)}
+        </p>
+      ))}
       {renewable.length > 0 && (
         <p>
           {copy('Renew all individually at current prices · {total}.', { total: cash(total) })}{' '}
@@ -272,8 +283,9 @@ export function MyArtists({ open }: { open: Visit }) {
         <ListeningCredit state={state} />
         <ArtistCollection state={state} open={open} />
       </div>
+      <MyCopies state={state} />
       {offers.map(o => (
-        <Studio key={o.artist} offer={o} state={state} />
+        <Studio key={o.artist + state.book.payer} offer={o} state={state} />
       ))}
       <DevelopmentSupport state={state} />
       <details>
