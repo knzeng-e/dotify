@@ -18,6 +18,7 @@ import {
   type SignedOrder
 } from './orderTerms';
 import { privateDelivery, type Reader } from './privateDelivery';
+import { privateSettlement } from './privateSettlement';
 
 export type Funding = { id: Hex; payer: Address; amount: bigint };
 export type Receipt = Funding & {
@@ -25,6 +26,7 @@ export type Receipt = Funding & {
   asset: string;
   treasury: Address;
   reference: Hex;
+  settlementId?: Hex;
   purpose: string;
   final: boolean;
 };
@@ -121,6 +123,7 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     db.prepare('INSERT OR REPLACE INTO credit VALUES (?,?)').run(listener, value.toString());
     return value;
   }
+  const { fundingReceipt, settlements } = privateSettlement(db, treasury, atomic, move);
   async function fund(input: Funding) {
     const { id, payer, amount } = input;
     address(payer);
@@ -135,12 +138,15 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
         r.id === id &&
         r.purpose === 'credit' &&
         r.payer === payer &&
-        r.amount === amount,
+        r.amount === amount &&
+        Object.keys(r).every(key => ['id', 'payer', 'amount', 'network', 'asset', 'treasury', 'reference', 'settlementId', 'purpose', 'final'].includes(key)),
       'Funding unverified'
     );
     const receipt = r.reference;
     ref(receipt);
-    return atomic(() => {
+    const result = atomic(() => {
+      // Commit disputed proof identities even when refusing a second credit.
+      if (!fundingReceipt(id, receipt, r.settlementId)) return null;
       const earlier = db.prepare('SELECT * FROM deposits WHERE id=? OR receipt=?').all(id, receipt);
       if (earlier.length) {
         assert.ok(
@@ -156,6 +162,8 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
       db.prepare('INSERT INTO deposits VALUES (?,?,?,?)').run(id, receipt, payer, amount.toString());
       return move(payer, amount);
     });
+    assert.ok(result !== null, 'Conflicting deposit');
+    return result;
   }
   function priorMonth(listener: Address, artist: Address, runtime: Address): Period | null {
     address(listener);
@@ -308,5 +316,5 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
       .all(account);
     return rows.map(({ track, role, amount, kind, commitment }) => ({ track, role, units: BigInt(String(amount)), kind, commitment }));
   }
-  return { fund, balance, accept, reconcile, priorMonth, coversMonth, earnings };
+  return { fund, balance, accept, reconcile, priorMonth, coversMonth, earnings, settlements };
 }
