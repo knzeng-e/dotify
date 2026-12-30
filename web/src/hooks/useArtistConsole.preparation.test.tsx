@@ -336,7 +336,7 @@ describe('publication preparation ownership', () => {
     expect(runtime.registerTrack).not.toHaveBeenCalled();
 
     failure?.recoveryAction?.run();
-    await vi.waitFor(() => expect(latestFeedback()).toMatchObject({ title: 'Bulletin storage needs a refill' }));
+    await vi.waitFor(() => expect(latestFeedback()).toMatchObject({ title: 'More space is needed for music' }));
     expect(uploads.audio).toHaveBeenCalledTimes(2);
     expect(uploads.audio.mock.calls[1]?.[1]).toBe(deps.draftAudio?.hash);
     expect(runtime.registerTrack).not.toHaveBeenCalled();
@@ -531,17 +531,18 @@ it('presents a copyable Bulletin refill and resumes the same release without upl
   await captured.current!.registerRights();
   const blocked = feedback as TransactionFeedback | null;
   expect(blocked).toMatchObject({
-    title: 'Bulletin storage needs a refill',
+    title: 'More space is needed for music',
     recoveryAction: { label: 'Check capacity and retry' }
   });
-  expect(blocked!.facts).toEqual(
+  expect(blocked!.facts?.[0]?.copyValue).toContain('Extra renewal bytes: 256');
+  expect(blocked!.technicalFacts).toEqual(
     expect.arrayContaining([
       { label: 'Extra transactions', value: '1' },
       { label: 'Extra renewal bytes', value: '256' },
-      expect.objectContaining({ value: account, copyValue: expect.stringContaining('Extra renewal bytes: 256') })
+      expect.objectContaining({ label: 'Music storage account', value: account })
     ])
   );
-  expect(blocked!.facts?.some(fact => fact.label === 'Extra storage bytes')).toBe(false);
+  expect(blocked!.technicalFacts?.some(fact => fact.label === 'Extra storage bytes')).toBe(false);
   expect(uploads.metadata).not.toHaveBeenCalled();
   await captured.current!.registerRights();
   expect(uploads.audio).toHaveBeenCalledTimes(1);

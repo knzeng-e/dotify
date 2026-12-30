@@ -17,6 +17,7 @@ export function TransactionFactValue({ fact }: { fact: TransactionFeedbackFact }
     'Polkadot connection',
     'Artist track limit request',
     'Request for another track',
+    'For Dotify support',
     'Bulletin storage'
   ].includes(fact.label);
   const expiry = fact.label === 'Authorization expiry' && fact.value.match(/^Block (.+) or later$/);

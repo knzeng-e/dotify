@@ -37,6 +37,17 @@ const frenchAmount = '0,500000000000000001 PAS';
 const access = { [release.id]: false };
 
 describe('catalog language', () => {
+  it('does not present a device check as personhood or offer enrollment in either language', () => {
+    const track: CatalogTrack = { ...release, accessMode: 'human-free' };
+    const terms = listeningTerms(track, access, 'PAS', true, false);
+    expect(localizedListeningTerms(fr, terms).short).toBe('Vérification Polkadot');
+    for (const connected of [false, true]) {
+      const gate = buildAccessGate({ track, connected, nativePaymentAsset });
+      expect(localizedAccessMessage(en, gate)).toBe(gate.message);
+      expect(localizedAccessMessage(fr, gate)).toContain(connected ? 'pas encore proposée dans Dotify' : 'tes éventuels achats');
+    }
+  });
+
   it('adapts the labels without changing the price, room restrictions or independent purchase recovery', () => {
     const denied = listeningTerms(release, access, 'PAS', true, false);
     expect(localizedListeningTerms(en, denied)).toBe(denied);

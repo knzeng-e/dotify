@@ -6,6 +6,16 @@
 
 Any artist who controls a registered Dotify space can publish without asking an operator to add an address or release to a list. A usable storage grant and a per-draft reservation determine when preparation can start.
 
+## Storage account choice
+
+The service writer is still responsible for current uploads. The Studio
+candidate explains whether Dotify needs a grant or capacity, and preserves
+the draft. A Host allocation cannot replenish that writer. Follow the
+[bounded Product experiment](../research/bulletin-roles-2026-12-29.md#smallest-useful-host-experiment)
+with #85 before offering a personal allowance. Keep the original account,
+graph, reservation and receipts together on retry. Do not silently switch
+writers or borrow the deployment pool.
+
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.

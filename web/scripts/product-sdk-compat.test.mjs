@@ -28,6 +28,17 @@ const cases = [
     { signature: sig, signedTransaction: undefined }
   ],
   ['permissions', 'requestDevicePermission', [10, 0], 'VersionedHostDevicePermission', 'Location', { granted: false }],
+  // Offline codec fixtures only. Allocated carries no signer or capacity,
+  // and a preimage key is not a finalized store_with_cid_config receipt.
+  ...['Allocated', 'Rejected', 'NotAvailable'].map(outcome => [
+    'resourceAllocation',
+    'request',
+    [12, 0],
+    'VersionedHostRequestResourceAllocation',
+    { resources: [{ tag: 'BulletinAllowance', value: undefined }] },
+    { outcomes: [outcome] }
+  ]),
+  ['preimage', 'submit', [11, 1], 'VersionedRemotePreimageSubmit', '0x0102', key],
   ['permissions', 'requestRemotePermission', [10, 1], 'VersionedRemotePermission', { permission: { tag: 'WebRtc', value: undefined } }, { granted: false }],
   [
     'permissions',
@@ -59,7 +70,8 @@ function answer(api, request, bytes) {
 }
 for (const [version, api] of versions) {
   for (const [group, method, address, codec, input, output] of cases) {
-    test(`${version} fixture: ${group}.${method} preserves the exact request and response`, async () => {
+    const outcome = output.outcomes?.[0];
+    test(`${version} fixture: ${group}.${method}${outcome ? ' ' + outcome : ''} preserves the exact request and response`, async () => {
       const host = wire();
       try {
         const pending = Promise.resolve(current.createClient(host.transport)[group][method](input));

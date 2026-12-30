@@ -11,7 +11,9 @@ export class PublicationCapacityError extends Error {
   constructor(readonly capacity: PublicationCapacity) {
     super(
       'account' in capacity
-        ? 'Bulletin storage needs a refill'
+        ? capacity.kind === 'bulletin-authorization'
+          ? 'Music storage needs authorization'
+          : 'More space is needed for music'
         : capacity.kind === 'release-slots'
           ? capacity.scope === 'artist'
             ? 'Your artist account has reached its track limit'
@@ -97,7 +99,7 @@ export function publicationCapacityFeedback(
           { label: 'Extra renewal bytes', value: BigInt(capacity.renewalBytes).toLocaleString(), exact: capacity.renewalBytes }
         ].filter(fact => fact.exact !== '0');
   const request = [
-    'Dotify Bulletin publishing account refill',
+    'Dotify Bulletin music storage request',
     `Network genesis: ${capacity.genesis}`,
     `Public account: ${capacity.account}`,
     ...amounts.map(({ label, exact }) => `${label}: ${exact}`)
@@ -106,14 +108,15 @@ export function publicationCapacityFeedback(
     title: error.message,
     message:
       capacity.kind === 'bulletin-authorization'
-        ? 'The publishing account needs a valid Bulletin storage authorization. Share the refill details with the account operator, then retry.'
+        ? 'Dotify needs storage authorization for music. Share the request with our team and keep this draft open. Your wallet needs no top-up.'
         : capacity.retainedOnly
-          ? 'These amounts restore the storage reserved for earlier tracks. Share the details with the publishing account operator, then check what your track needs.'
-          : 'Share these minimum amounts with the publishing account operator to refill Bulletin storage. You can retry with the same draft after the refill.',
-    technicalFacts: [{ label: 'Bulletin network genesis', value: capacity.genesis, code: true }],
-    facts: [
+          ? 'Dotify needs to reserve space for earlier tracks first. Share the request with our team, then check this draft again. Your wallet needs no top-up.'
+          : 'Dotify needs more storage for tracks. Share the request with our team and retry with this draft when space is available. Your wallet needs no top-up.',
+    facts: [{ label: 'For Dotify support', value: 'Storage request', copyLabel: 'Copy storage request', copyValue: request }],
+    technicalFacts: [
+      { label: 'Music storage account', value: capacity.account, code: true },
+      { label: 'Bulletin network genesis', value: capacity.genesis, code: true },
       ...amounts.map(({ label, value }) => ({ label, value })),
-      { label: 'Refill details', value: capacity.account, code: true, copyLabel: 'Copy Bulletin refill request', copyValue: request },
       { label: 'Bulletin storage', value: 'How to request authorization', href: AUTHORIZATION_GUIDE }
     ]
   };

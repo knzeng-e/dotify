@@ -132,11 +132,14 @@ export const useStudioCopy = createCopy({
     'Les revenus d’un titre couvrent tous les bénéficiaires. Le montant reçu est ta part déjà versée, collaborations comprises. Le montant à retirer t’est réservé. Les dons directs et les frais de réseau sont exclus.',
   'Payments are checked every 15 seconds while this space is visible. A delayed update keeps the last complete reading. Older access receipts can prove revenue without proving its recipient settlement.':
     'Dotify vérifie les paiements toutes les 15 secondes tant que cet écran est visible. En cas de retard, le dernier relevé complet reste affiché. Certains reçus anciens attestent du paiement sans confirmer le versement à chaque bénéficiaire.',
-  'Verified humans · free': 'Personnes vérifiées · gratuit',
+  'Choose listening access': 'Choisir l’accès',
+  'Access to choose': 'Accès à définir',
+  'Polkadot verification · demo': 'Vérification Polkadot · démo',
+  'Polkadot verification · on hold': 'Vérification Polkadot · en pause',
   'Artist subscription · rehearsal only': 'Abonnement à l’artiste · essai',
-  'Human verification level': 'Niveau de vérification humaine',
-  'Basic verification': 'Vérification de base',
-  'Extended verification': 'Vérification renforcée',
+  'Polkadot status': 'Statut Polkadot',
+  'Lite or Full · attested account': 'Lite ou Full · compte attesté',
+  'Full · verified person': 'Full · personne vérifiée',
   Price: 'Prix',
   'Anyone who can play this track can host it live. Guests need their own access to replay it alone.':
     'Toute personne ayant accès à ce titre peut le diffuser en salle. Pour le réécouter en solo, chaque invité doit avoir son propre accès.',
@@ -430,8 +433,7 @@ export const useStudioCopy = createCopy({
   'rights holder': 'ayant droit',
   'You receive 100%': 'Tu reçois 100 %',
   'Everyone can listen without an account or payment.': 'Tout le monde peut écouter sans compte ni paiement.',
-  'Listening is free after the configured human-verification service confirms the selected level.':
-    'L’écoute est gratuite une fois le niveau choisi confirmé par le service de vérification humaine.',
+  'Local demo only. Lite confirms an account. Full verifies a person.': 'Démo locale. Lite confirme un compte. Full vérifie une personne.',
   'Listeners see the access price and recipients before they confirm payment.':
     'Le public voit le prix d’accès et les bénéficiaires avant de confirmer le paiement.',
   'artist name needed': 'nom d’artiste à renseigner',
@@ -449,7 +451,6 @@ export const useStudioCopy = createCopy({
   Inactive: 'Désactivé',
   Published: 'Publié',
   'Published tracks': 'Titres publiés',
-  'Free with human verification': 'Gratuit avec vérification humaine',
   'No tracks match this search.': 'Aucun titre ne correspond à cette recherche.',
   'Your first track will appear here.': 'Ton premier titre apparaîtra ici.',
   'Published track': 'Titre publié',

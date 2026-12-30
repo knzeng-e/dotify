@@ -137,7 +137,7 @@ export const usePlayerCopy = createCopy({
   'Artist subscription': 'Abonnement à l’artiste',
   'Waiting for confirmation': 'En attente de confirmation',
   'Free for everyone': 'Écoute libre',
-  'Free for verified humans': 'Gratuit après vérification humaine',
+  'Polkadot verification': 'Vérification Polkadot',
   'Unlock listening': 'Obtenir l’accès',
   'Check access': 'Vérifier l’accès',
   'Try again': 'Réessayer',

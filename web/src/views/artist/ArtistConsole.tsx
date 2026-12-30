@@ -302,6 +302,7 @@ export function ArtistConsole() {
         )}
         {artistTab === 'new' && !session.roomId && (
           <NewReleaseTab
+            personhoodRehearsal={artistConsole.personhoodRehearsal}
             key={draft.scope}
             onPreviewPlay={() => catalog.localAudioRef.current?.pause()}
             releaseStep={releaseStep}
@@ -359,6 +360,7 @@ export function ArtistConsole() {
             history={history}
           >
             <ReleasesTab
+              personhoodRehearsal={artistConsole.personhoodRehearsal}
               mode={artistTab === 'rights' ? 'rights' : 'releases'}
               onManageRights={() => onSetArtistTab('rights')}
               artistTracks={artistTracks}

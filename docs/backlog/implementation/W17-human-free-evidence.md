@@ -12,6 +12,14 @@ Implement **W17** only. Read `AGENTS.md`, `docs/backlog/implementation/common.md
 - Existing issue: #12 (reconcile current state; do not close an epic for a partial slice)
 - Product purpose: effortless shared listening, meaningful artist control, transparent value, and a coherent poetic interface. Product DevNet is a first-class target alongside ordinary web.
 
+## Current evidence
+
+Read the [integration decision](../../research/proof-of-personhood-integration.md)
+and [29 December controls](evidence/W17.md) before resuming. Lite and Full
+refer to the PCF status. DIM1 and DIM2 are legacy Dotify identifiers.
+The next dependency is a supported, consented binding for the selected
+account and exact context. The zero control cannot prove one.
+
 ## Outcome
 
 Human free has a demonstrated proof and identity-binding story without turning room participation into surveillance.

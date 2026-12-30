@@ -278,7 +278,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               ? checkingFreeAccess
                 ? t('Waiting for confirmation')
                 : t('Free for everyone')
-              : t('Free for verified humans'));
+              : t('Polkadot verification'));
   const unlockCtaLabel = effectiveAccessMode === 'classic' ? t('Unlock listening') : t('Check access');
   const accessPrompt =
     showUnlockAction &&
