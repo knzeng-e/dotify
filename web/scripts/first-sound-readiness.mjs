@@ -53,7 +53,7 @@ function gate(id, label, status, detail) {
   return { id, label, status, detail };
 }
 
-function validateCandidate(candidate) {
+export function validateCandidate(candidate) {
   if (!exactKeys(candidate, ['gitSha', 'buildConfigDigest', 'productAppVersion', 'deployedCid']))
     return 'candidate must contain only gitSha, buildConfigDigest, productAppVersion, and deployedCid';
   if (!FULL_SHA.test(candidate.gitSha ?? '')) return 'candidate.gitSha must be a full 40-character SHA';
@@ -64,7 +64,7 @@ function validateCandidate(candidate) {
   return null;
 }
 
-function validateProfile(profile) {
+export function validateProfile(profile) {
   if (!exactKeys(profile, ['surface', 'device', 'os', 'browser', 'productHostVersion', 'connection']))
     return 'profile must contain only surface, device, os, browser, productHostVersion, and connection';
   if (!SURFACES.includes(profile.surface)) return `profile.surface ${profile.surface} is unsupported`;

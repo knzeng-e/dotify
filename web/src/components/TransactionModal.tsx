@@ -132,7 +132,7 @@ export function TransactionModal() {
       {feedback.facts && feedback.facts.length > 0 && (
         <dl className='transaction-facts' aria-label={t('Transaction facts')}>
           {feedback.facts.map(fact => (
-            <div key={`${fact.label}-${fact.value}`}>
+            <div key={`${fact.label}-${fact.value}`} data-fact={fact.presentation}>
               <dt>{t.known(fact.label)}</dt>
               <dd>
                 <TransactionFactValue fact={fact} />
@@ -157,7 +157,7 @@ export function TransactionModal() {
           <summary>{t('Technical details')}</summary>
           <dl className='transaction-facts' aria-label={t('Technical transaction details')}>
             {feedback.technicalFacts.map(fact => (
-              <div key={`${fact.label}-${fact.value}`}>
+              <div key={`${fact.label}-${fact.value}`} data-fact={fact.presentation}>
                 <dt>{t.known(fact.label)}</dt>
                 <dd>
                   <TransactionFactValue fact={fact} />
