@@ -98,6 +98,40 @@ Keep `artist-watch.json` private alongside the terms. It remembers prior recurri
 
 The private `monitor.json` compares successive finalized observations. An expiry moving forward while recurring coverage remains present is useful evidence. An allowance decrease can include unrelated work. Archive signed receipts and matching network events independently before attributing a particular charge to a renewal. No audio or key is read by this check.
 
+## Check a published recording
+
+On the artist account path, open Studio → Tracks, choose a track and select
+**Check renewal**. Open **Track files** for audio, cover and metadata. The
+left count in each fraction is the number of confirmed parts. The right
+count includes every required block, down to the last child of each directory.
+A storage position, a recurring registration and the first prepaid cycle are
+separate readings. An active schedule requires all three files. Retrieval and
+playback need their own checks. A retired track can still rely on a cover
+shared with an active one.
+
+The budget spans all current terms on the same artist account. Every distinct
+block is counted once up to the latest dependent date. The monitor computes
+three numbers.
+
+- **To set up** covers the missing eligible recurring registrations. The first
+  cycle is charged when a registration is set up. A registration already paid
+  at the last observation is never charged again in this line.
+- **Later renewals** estimates the subsequent cycles. Start with the block's
+  current retention boundary. Skip one window if the next renewal is already
+  prepaid or counted in setup. Count subsequent boundaries strictly before
+  the last term using the observed retention length and six seconds per
+  block. This conservative forecast can move as new positions finalize.
+- **Keep in reserve** is the operator's policy floor for a full window.
+  Keep that headroom available. It is separate from the forecast.
+
+The figures are for storage planning. They exclude upload costs and give no
+signing authority. When the allowance ends sooner than the estimate, review it
+with the artist. The review date does not cancel recurring registration.
+Expand **Check details** for exact block numbers. Missing positions,
+unrecognized payers or ambiguous coverage withhold estimates. On a changed
+catalog binding run the monitor again and reconcile any changed release
+before trusting an earlier plan. The API withholds stale observations.
+
 ## Size the rolling budget
 
 The monitor checks the registered artist’s native account even when the catalog has no tracks. Confirm the directory entry, network and owner mapping before reading the grant. For an empty inventory, read the account allowance and the chain’s remaining renewal capacity at one finalized block. For an existing catalog, include every track’s current commitment. The draft estimate and the track status are independent.

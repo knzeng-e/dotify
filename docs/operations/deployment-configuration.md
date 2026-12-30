@@ -502,6 +502,13 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
+For [published recording details](artist-renewals.md#check-a-published-recording),
+roll out the API reader before the artist monitor. The optional `coverage`
+field in the private projection is unknown to older strict readers. On rollback
+stop the new monitor first and rebuild a fresh compatible projection with
+the previous monitor. Never overwrite the terms or planning journals during
+rollback. No additional client flag is required.
+
 For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
 missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and

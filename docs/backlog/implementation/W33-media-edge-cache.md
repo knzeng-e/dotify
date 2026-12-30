@@ -2,6 +2,12 @@
 
 ## Artist terms, 30 December 2026
 
+The [per-recording breakdown](../../operations/artist-renewals.md#check-a-published-recording)
+now distinguishes stored parts, artist-funded recurring registrations and
+the first prepaid window across all current terms. [Local checks](evidence/recording-coverage-2026-12-30.md)
+exercise the accounting and private view. Actual renewable storage and
+cold retrieval still require separate observations.
+
 The [artist monitor and budget model](../../operations/artist-renewals.md) are ready
 for an isolated rehearsal. Test the artist as the payer first, with Dotify
 monitoring. A separate sponsor must opt in explicitly. [Evidence](evidence/artist-renewals-2026-12-30.md)

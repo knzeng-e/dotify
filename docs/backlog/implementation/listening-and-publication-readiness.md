@@ -20,6 +20,10 @@ while locating the authenticated backup and key for the missing track.
 
 The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
 
+The [local per-recording check](../../operations/artist-renewals.md#check-a-published-recording)
+counts shared dependencies once and separates the pending first charge,
+later windows and reserve. Use it during the independent account checks.
+
 1. Run the read-only monitor for two consenting artists. Bind each native
    account to the correct registered owner. Verify independent headroom for
    store, renew and operations. Demonstrate a supported Host request, refusal,
