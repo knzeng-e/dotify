@@ -1,4 +1,5 @@
 // Explicit operator invocation only. No application configuration or seed file.
+import { artistForecast } from '../services/artistConservation.js';
 import { dirname } from 'node:path';
 import { createClient } from 'polkadot-api';
 import { getWsProvider } from 'polkadot-api/ws';
@@ -10,7 +11,8 @@ import type { BulletinRpc } from '../services/bulletinTransport.js';
 
 const args = process.argv.slice(2);
 const offline = args[0] === '--snapshot';
-const renewal = args[0] === '--renewal-account';
+const budget = args[0] === '--artist-budget';
+const renewal = budget || args[0] === '--renewal-account';
 const [file, endpoint, ...extra] = args.slice(offline ? 1 : renewal ? 2 : 0);
 let client: ReturnType<typeof createClient> | undefined;
 const controller = new AbortController();
@@ -38,10 +40,25 @@ try {
     client = createClient(getWsProvider(url.toString(), { websocketClass: BoundedSocket as unknown as typeof globalThis.WebSocket }));
     const selected = client;
     const request: BulletinRpc = (method, params) => selected._request(method, params);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(renewal ? 120_000 : 60_000)]);
-    report = renewal
-      ? await checkBulletinRenewal(plan, args[1], request, signal)
-      : assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(budget ? 300_000 : renewal ? 120_000 : 60_000)]);
+    if (renewal) {
+      const read = await checkBulletinRenewal(plan, args[1], request, signal);
+      report = budget
+        ? {
+            schema: 'dotify.artist-budget.v1',
+            writes: 0,
+            head: read.head,
+            blockHash: read.blockHash,
+            genesis: read.genesis,
+            payer: read.renewalAccount,
+            grant: read.authorization,
+            grantAbsent: read.grantAbsent,
+            checks: read.checks,
+            severity: read.severity,
+            ...artistForecast(plan, read, Date.now())
+          }
+        : read;
+    } else report = assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
   }
   console.log(JSON.stringify(report, null, 2));
   process.exitCode = report.severity === 'ok' ? 0 : report.severity === 'warning' ? 2 : 3;

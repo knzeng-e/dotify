@@ -4,6 +4,7 @@ import { isBackendConfigured } from '../../services/pinata';
 import { CoverImage } from '../../components/CoverImage';
 import { TransactionFactValue } from '../../components/TransactionFactValue';
 import { ListeningAccessFields } from './ListeningAccessFields';
+import { conservationEnabled } from './TrackConservation';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { accessModeLabelFromState } from '../../shared/utils/format';
 import { listeningOfferIssue } from '../../features/artist-studio/listeningOffer';
@@ -753,6 +754,14 @@ export function NewReleaseTab({
                   ))}
                 </dl>
               </div>
+              <details className='artist-technical-disclosure'>
+                <summary>{t('Track storage')}</summary>
+                <p>
+                  {conservationEnabled
+                    ? t('Each track has its own schedule. After publication, check renewal under Tracks. Keep your original recording.')
+                    : t('Keep your original recording. Storage is temporary during testing.')}
+                </p>
+              </details>
               <div className='release-review-editorial' data-testid='release-editorial-review'>
                 <h4>{t('Track details')}</h4>
                 <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>

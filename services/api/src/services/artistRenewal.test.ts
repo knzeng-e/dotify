@@ -1,0 +1,376 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import Fastify from 'fastify';
+import { CID } from 'multiformats/cid';
+import { create } from 'multiformats/hashes/digest';
+import { AccountId } from '@polkadot-api/substrate-bindings';
+import { codecs, fixture } from './bulletinTransport.fixture.js';
+import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
+import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
+import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
+import { studioProjection } from './artistRenewalStatus.js';
+import { collectArtistTracks } from './artistRenewalInventory.js';
+import { save, type BulletinMediaInventory } from './bulletinMediaState.js';
+import type { ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import type { ConservationPlan } from './bulletinConservation.js';
+import type { CatalogSnapshot } from './catalog/types.js';
+import type { CatalogReadModel } from './catalog/readModel.js';
+import { artistAvailability } from '../routes/artistAvailability.js';
+
+const cid = (n: number) => CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(n))).toString();
+const runtime = '0x' + '11'.repeat(20),
+  owner = '0x' + '22'.repeat(20),
+  hash = '0x' + '33'.repeat(32);
+const key = runtime + ':' + hash,
+  second = runtime + ':0x' + '44'.repeat(32);
+const payer = AccountId(42).dec(new Uint8Array(32).fill(8));
+const start = Date.UTC(2026, 11, 30);
+const policy = renewalPolicySchema.parse({
+  schema: 'dotify.artist-renewals.v1',
+  genesis: fixture.identity.genesis,
+  payer,
+  directory: '/test',
+  seedFile: '/p/key',
+  publisherFile: '/s/p',
+  catalogFile: '/c/s',
+  chainId: 42,
+  directoryAddress: runtime,
+  maxBatch: 8,
+  maxBatchBytes: 100,
+  maxBlocks: 10,
+  maxBytes: 100,
+  artists: [{ runtime, owner, months: 6, maxTracks: 2, maxBlocks: 10, maxBytes: 100 }]
+});
+function plan(both = false): ConservationPlan {
+  return {
+    schema: 'dotify.bulletin.conservation-plan.v1',
+    identity: fixture.identity,
+    retainedReserve: { bytes: '100', transactions: 10 },
+    warningBlocks: 20000,
+    criticalBlocks: 5000,
+    sources: (both ? [key, second] : [key]).flatMap((t, i) =>
+      (['audio', 'cover', 'metadata'] as const).map((kind, j) => {
+        const root = cid((j === 1 ? 0 : i * 3) + j);
+        return { id: kind + ':' + t, kind, root, blocks: [{ cid: root, bytes: 10 }] };
+      })
+    )
+  };
+}
+function scan(p = plan()): RenewalRead {
+  return {
+    genesis: policy.genesis,
+    renewalAccount: payer,
+    remainingChainRenewBytes: '10000',
+    head: 2000,
+    blockHash: 'a',
+    retention: 201600,
+    authorization: { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500' },
+    checks: { operationsFit: true, chainBytesFit: true, accountBytesFit: true, grantConfirmedActive: true },
+    requiredRenewalReserve: p.retainedReserve,
+    blocks: [...new Set(p.sources.map(s => s.root))].map(cid => ({
+      cid,
+      state: 'retained',
+      bytes: 10,
+      expiresAt: 30000,
+      registration: null,
+      renewal: 'eligible'
+    }))
+  } as unknown as RenewalRead;
+}
+const enrolled = (p = plan()) => enroll(policy, initialJournal(policy), p, start);
+const owned = { own: true, recurring: true, paid: false };
+test('calendar clamp and six vs twelve month quotas include one optional spare window, never two initial charges', () => {
+  assert.equal(termEnd(Date.UTC(2023, 7, 31), 6), Date.UTC(2024, 1, 29));
+  assert.equal(termEnd(Date.UTC(2024, 1, 29), 12), Date.UTC(2025, 1, 28));
+  assert.equal(termEnd(start + 86400000, 6), termEnd(start, 6));
+  const p = plan(true),
+    report = artistForecast(p, scan(p), start);
+  assert.equal(report.releases.length, 2);
+  assert.deepEqual(report.artists[0].perWindow, { operations: 5, bytes: '50' });
+  assert.equal(report.minimumReserve.bytes, '100');
+  assert.deepEqual(
+    report.uniqueCatalog.scenarios.map(s => [s.cycles, s.renewals.bytes, s.withReserve.operations]),
+    [
+      [12, '600', 65],
+      [26, '1300', 135]
+    ]
+  );
+});
+test('new tracks get independent terms and a shared cover stays until the last term', () => {
+  const first = enrolled(),
+    p = plan(true);
+  const added = enroll(policy, first.state, p, start + 2 * 86400000);
+  assert.equal(added.state.terms[key].start, start);
+  assert.equal(added.state.terms[second].start, start + 2 * 86400000);
+  assert.equal(added.held.size, 5);
+  assert.equal(added.held.get(cid(1)), added.state.terms[second].until);
+  const r = scan(p);
+  for (const b of r.blocks) {
+    b.registration = owned;
+    b.renewal = 'registered';
+    added.state.managed[b.cid] = 1500;
+  }
+  const elapsed = enroll(policy, added.state, p, termEnd(start, 6));
+  assert.deepEqual(
+    decideRenewals(policy, elapsed, r).actions.map(a => a.cid),
+    [cid(0), cid(2)]
+  );
+  r.blocks[0].registration = { ...owned, paid: true };
+  assert.deepEqual(decideRenewals(policy, elapsed, r).actions, [{ cid: cid(2), method: 'disable_auto_renew' }]);
+  assert.ok(decideRenewals(policy, elapsed, r).blockers.includes('prepaid'));
+});
+test('admission is scoped and restart never resets a term or borrows another artist’s budget', () => {
+  const first = enrolled(),
+    p = plan(true);
+  const limited = { ...policy, artists: [{ ...policy.artists[0], maxTracks: 1 }] };
+  const result = enroll(limited, first.state, p, start + 1);
+  assert.deepEqual(result.issues, [second]);
+  assert.equal(result.held.size, 3);
+  assert.equal(enroll(policy, initialJournal(policy), plan(), start, new Set([key])).held.size, 0);
+  assert.throws(() => enroll(policy, first.state, p, start - 1));
+  assert.throws(() => enroll({ ...policy, payer: fixture.identity.account }, first.state, p, start));
+  p.sources[0].blocks[0].bytes++;
+  assert.throws(() => enroll(policy, first.state, p, start + 2));
+  assert.throws(() => renewalPolicySchema.parse({ ...policy, maxBlocks: 9 }));
+  assert.throws(() => renewalPolicySchema.parse({ ...policy, artists: [...policy.artists, ...policy.artists] }));
+  p.sources.pop();
+  assert.throws(() => artistInventory(p));
+});
+test('authorization, collective limits and existing registrations are independent gates', () => {
+  const e = enrolled(),
+    r = scan();
+  assert.equal(decideRenewals(policy, e, r).actions.length, 3);
+  r.authorization!.remainingTransactions = 12;
+  assert.ok(decideRenewals(policy, e, r).blockers.includes('protect-next-window'));
+  assert.equal(studioProjection(policy, e, plan(), r, decideRenewals(policy, e, r).blockers).tracks[0].status, 'review');
+  assert.equal(decideRenewals(policy, e, r).actions.length, 0);
+  r.authorization!.remainingTransactions = 60;
+  assert.equal(decideRenewals({ ...policy, maxBatchBytes: 10 }, e, r).actions.length, 1);
+  r.checks.operationsFit = false;
+  assert.equal(decideRenewals(policy, e, r).actions.length, 0);
+  r.checks.operationsFit = true;
+  r.blocks[0].registration = { ...owned, own: false };
+  r.blocks[1].registration = { ...owned, recurring: false };
+  r.blocks[2].registration = owned;
+  assert.equal(decideRenewals(policy, e, r).actions.length, 0);
+  r.authorization = null;
+  assert.equal(decideRenewals(policy, e, r).actions.length, 0);
+});
+test('missing graph is a recovery issue and cannot conceal another track or produce a scheduled status', () => {
+  const p = plan(true),
+    r = scan(p),
+    e = enrolled(p);
+  r.blocks[0].state = 'missing';
+  assert.equal(decideRenewals(policy, e, r).actions.length, 4);
+  assert.deepEqual(
+    studioProjection(policy, e, p, r).tracks.map(t => t.status),
+    ['recover', 'setting-up']
+  );
+  for (const b of r.blocks) {
+    b.registration = owned;
+    b.renewal = 'registered';
+    e.state.managed[b.cid] = 1700;
+  }
+  assert.deepEqual(
+    studioProjection(policy, e, p, r).tracks.map(t => t.status),
+    ['recover', 'scheduled']
+  );
+  r.authorization = null;
+  assert.equal(studioProjection(policy, e, p, r).tracks[1].status, 'review');
+});
+test('record before signature, reconcile uncertain enable, refuse double submission or silent disable', async () => {
+  const e = enrolled(),
+    r = scan(),
+    a = decideRenewals(policy, e, r).actions[0];
+  r.blocks.length = 1;
+  let saved: Journal | undefined;
+  const port = {
+    inspect: async () => r,
+    nonce: async () => ({ nonce: 5, head: r.head }),
+    persist: async (s: Journal) => {
+      saved = structuredClone(s);
+    },
+    send: async () => {
+      assert.equal(saved?.pending?.cid, a.cid);
+      throw new Error('lost');
+    }
+  };
+  await assert.rejects(executeRenewal(a, e.state, payer, port), /lost/);
+  assert.ok(saved?.pending);
+  assert.deepEqual(decideRenewals(policy, e, scan()).blockers, ['pending']);
+  const confirmed = scan();
+  confirmed.head++;
+  confirmed.blocks[0].registration = owned;
+  confirmed.blocks[0].renewal = 'registered';
+  assert.equal(decideRenewals(policy, e, confirmed).actions.length, 2);
+  assert.equal(e.state.pending, null);
+  assert.ok(e.state.managed[a.cid]);
+  await assert.rejects(executeRenewal(a, e.state, payer, port));
+});
+test('finalized enable must match a fresh prepaid read, then only its owner can retire it', async () => {
+  const e = enrolled(),
+    r = scan(),
+    action = decideRenewals(policy, e, r).actions[0];
+  r.blocks.length = 1;
+  const port = {
+    inspect: async () => structuredClone(r),
+    nonce: async () => ({ nonce: 6, head: r.head }),
+    persist: async () => {},
+    send: async () => {
+      r.head++;
+      r.blockHash += 'b';
+      r.blocks[0].registration = { ...owned, paid: true };
+      r.blocks[0].renewal = 'registered';
+      return r.head;
+    }
+  };
+  await executeRenewal(action, e.state, payer, port);
+  assert.equal(e.state.managed[action.cid], r.head);
+  const disable = { ...action, method: 'disable_auto_renew' as const };
+  await assert.rejects(executeRenewal(disable, e.state, payer, port));
+  r.blocks[0].registration = owned;
+  await executeRenewal(disable, e.state, payer, {
+    ...port,
+    send: async () => {
+      r.head++;
+      r.blockHash += 'c';
+      r.blocks[0].registration = null;
+      r.blocks[0].renewal = 'eligible';
+      return r.head;
+    }
+  });
+  assert.equal(e.state.pending, null);
+  assert.equal(Object.keys(e.state.managed).length, 0);
+});
+test('captured runtime encodes both calls with a bare digest and requires a matching recurring event', async () => {
+  for (const method of ['enable_auto_renew', 'disable_auto_renew'] as const) {
+    const args = renewalArgs(cid(2));
+    const { codec } = codecs.builder.buildCall('DataRenewal', method);
+    assert.deepEqual(codec.dec(codec.enc(args)), args);
+    assert.equal(codec.enc(args).length, 32);
+    const intent = { cid: cid(2), nonce: 2, head: 50, method };
+    const run = (who: string) =>
+      sendRenewal(
+        {
+          getUnsafeApi: () => ({
+            tx: {
+              DataRenewal: {
+                [method]: () => ({
+                  createSubmitAndWatch: () => ({
+                    subscribe: (observer: { next: (e: unknown) => void }) => {
+                      observer.next({
+                        type: 'finalized',
+                        ok: true,
+                        block: { number: 55 },
+                        events: [
+                          {
+                            type: 'DataRenewal',
+                            value: { type: method === 'enable_auto_renew' ? 'RenewalEnabled' : 'AutoRenewalDisabled', value: { who, ...args, recurring: true } }
+                          }
+                        ]
+                      });
+                      return { unsubscribe() {} };
+                    }
+                  })
+                })
+              }
+            }
+          })
+        } as never,
+        { account: payer, createTransaction: (() => {}) as never, dispose() {} },
+        intent,
+        new AbortController().signal
+      );
+    assert.equal(await run(payer), 55);
+    await assert.rejects(run(owner));
+  }
+});
+function catalog(): CatalogSnapshot {
+  return {
+    chainId: 42,
+    directoryAddress: runtime,
+    indexedAt: new Date(start).toISOString(),
+    releases: [
+      {
+        artistAddress: owner,
+        runtimeAddress: runtime,
+        hash,
+        encrypted: true,
+        active: true,
+        bulletinRef: '',
+        coverVariants: [],
+        audioRef: 'dotify:enc:v3:key-v6:ipfs://' + cid(0),
+        imageRef: 'ipfs://' + cid(1) + '/cover/640.webp',
+        metadataRef: 'ipfs://' + cid(2) + '/release.json'
+      }
+    ]
+  } as unknown as CatalogSnapshot;
+}
+test('only registered, matching owner and complete publisher receipts enroll, never a draft', async () => {
+  const scope = { runtimeAddress: runtime, contentHash: hash, chainId: 42, keyVersion: 'dotify-content-key-v6' };
+  const ledger: ReleaseAdmissionLedger = {
+    schema: 'dotify.bulletin.release-admission.v1',
+    profileSha256: '',
+    releases: [{ scope, owner, audio: '0', cover: '1', metadata: '2' }]
+  };
+  const snap = catalog();
+  let ready = true;
+  const get = async (name: string) => {
+    const root = cid(+name);
+    return {
+      job: name,
+      account: fixture.identity.account,
+      genesis: policy.genesis,
+      scope,
+      ready,
+      pending: {},
+      root,
+      blocks: [{ cid: root, bytes: 10 }],
+      receipts: { [root]: { cid: root, bytes: 10, finalized: true } }
+    } as unknown as BulletinMediaInventory;
+  };
+  const run = () => collectArtistTracks(policy, snap, start, fixture.identity.account, ledger, get);
+  assert.equal((await run()).sources.length, 3);
+  ready = false;
+  await assert.rejects(run());
+  ready = true;
+  snap.releases[0].artistAddress = runtime;
+  await assert.rejects(run());
+  snap.releases[0].artistAddress = owner;
+  snap.releases[0].imageRef = 'ipfs://' + cid(5) + '/cover/640.webp';
+  await assert.rejects(run());
+  snap.releases = [];
+  assert.equal((await run()).sources.length, 0);
+  snap.catchingUp = true;
+  await assert.rejects(run());
+});
+test('Studio returns only the verified owner’s status and fails closed on stale evidence', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-status-'));
+  const api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const snapshot = catalog();
+  const model = { refresh: async () => {}, getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => snapshot } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: (token === 'mine' ? owner : runtime) as `0x${string}`, jti: '' }))
+  );
+  const url = '/api/artist/availability';
+  const query = (token: string) => api.inject({ url, headers: { authorization: 'Bearer ' + token } });
+  const report = studioProjection(policy, enrolled(), plan(), scan());
+  report.observedAt = Date.now();
+  await save(dir, 'availability.json', report);
+  assert.equal((await api.inject({ url })).statusCode, 401);
+  assert.equal((await query('other')).json().tracks.length, 0);
+  const result = await query('mine');
+  assert.equal(result.json().tracks.length, 1);
+  assert.equal(result.headers['cache-control'], 'private, no-store');
+  assert.ok(!result.body.includes(owner) && !result.body.includes(payer));
+  report.observedAt -= 610000;
+  await save(dir, 'availability.json', report);
+  assert.equal((await query('mine')).statusCode, 503);
+});

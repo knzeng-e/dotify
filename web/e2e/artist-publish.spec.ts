@@ -129,6 +129,7 @@ async function completeReleaseDraft(page: Page, options: { royaltySharePercent?:
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
   await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
+  await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
   await expect(page.getByTestId('release-preflight-panel')).toContainText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   await expect(page.getByTestId('release-editorial-review')).toContainText('Album track');
@@ -601,6 +602,7 @@ for (const width of [320, 390, 1280, 1440]) {
     await capture('fr-listening');
     await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
+    await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
     await expect(page.getByTestId('release-value-flow')).toContainText('Tu reçois');
     await expect(page.locator('.release-review')).toContainText('Music');

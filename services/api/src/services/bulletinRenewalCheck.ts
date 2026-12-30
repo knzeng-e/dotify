@@ -32,13 +32,17 @@ export async function assessRenewalAccount(
 
   // can_renew only tests an individual entry against the current caps. The
   // dispatch also rejects a second registration, including another payer's.
+  const registrations = new Map<string, { own: boolean; recurring: boolean; paid: boolean }>();
   async function check(cid: string): Promise<Check> {
     const digest = bulletinHex(CID.parse(cid).multihash.digest);
     try {
       const current = await read('state_getStorage', [registration.keys.enc(digest), blockHash]);
       if (current !== null) {
         const bytes = bulletinBytes(current, 256);
-        assert.deepEqual(registration.value.enc(registration.value.dec(bytes)), bytes);
+        const entry = registration.value.dec(bytes);
+        assert.deepEqual(registration.value.enc(entry), bytes);
+        assert.ok(typeof entry.account === 'string' && typeof entry.recurring === 'boolean' && typeof entry.paid === 'boolean');
+        registrations.set(cid, { own: entry.account === payer, recurring: entry.recurring, paid: entry.paid });
         return 'registered';
       }
       const args = canRenew.args.enc([payer, { type: 'ContentHash', value: digest }]);
@@ -117,6 +121,7 @@ export async function assessRenewalAccount(
     remainingChainRenewBytes: chainRemaining.toString(),
     checks: { grantConfirmedActive: grantActive, accountBytesFit, chainBytesFit, operationsFit, individuallyEligible: counts.eligible === blocks.length },
     counts,
-    blocks
+    grantAbsent: snapshot.authorizationAbsent === true,
+    blocks: blocks.map(b => ({ ...b, registration: registrations.get(b.cid) ?? null }))
   };
 }

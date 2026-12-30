@@ -4,6 +4,19 @@ import { studioMessages } from './studio';
 // Keep the editor and dashboard vocabulary in the lazy ArtistShell.
 export const useStudioCopy = createCopy({
   ...studioMessages,
+  'Track storage': 'Conservation du titre',
+  'Check renewal': 'Vérifier le suivi',
+  'Keep your original recording. Storage is temporary during testing.': 'Garde ton enregistrement original. Pendant les essais, le stockage est temporaire.',
+  'Each track has its own schedule. After publication, check renewal under Tracks. Keep your original recording.':
+    'Chaque titre a sa propre échéance. Après publication, retrouve le suivi dans Titres. Garde ton enregistrement original.',
+  'Check the renewal plan for this track. Your wallet may ask you to sign in.':
+    'Consulte le suivi de ce titre. Ton portefeuille peut te demander de te connecter.',
+  'We couldn’t confirm the schedule. Try again later.': 'Échéance à confirmer. Réessaie un peu plus tard.',
+  'Automatic renewal is on. The plan runs through {date}.': 'Renouvellement automatique actif. Fin prévue le {date}.',
+  'The plan has ended. Contact Dotify to extend it.': 'La période de conservation est terminée. Contacte Dotify pour la prolonger.',
+  'We’re setting up renewal. Check back soon.': 'Renouvellement en préparation. Reviens dans un instant.',
+  'Some files need restoring. Keep your original and contact Dotify.': 'Des fichiers sont à restaurer. Garde ton original et contacte Dotify.',
+  'Renewal needs attention. Contact Dotify before uploading again.': 'Le renouvellement est à vérifier. Contacte Dotify avant de renvoyer le titre.',
   '1 credited contributor(s)': '1 personne créditée',
   '{count} credited contributor(s)': '{count} personnes créditées',
   'Skip to studio': 'Aller au Studio',

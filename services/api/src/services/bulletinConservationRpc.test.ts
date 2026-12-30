@@ -165,6 +165,9 @@ test('an existing renewal from any payer is not an invitation to register anothe
   f.state.values.set(key, bulletinHex(f.registration.value.enc({ account: fixture.identity.account, paid: true, recurring: true })));
   const result = await f.check();
   assert.equal(result.counts.registered, 1);
+  assert.deepEqual(result.blocks[0].registration, { own: false, paid: true, recurring: true });
+  f.state.values.set(key, bulletinHex(f.registration.value.enc({ account: f.payer, paid: false, recurring: true })));
+  assert.deepEqual((await f.check()).blocks[0].registration, { own: true, paid: false, recurring: true });
   assert.equal(result.severity, 'critical');
   f.state.values.set(key, '0x12');
   assert.equal((await f.check()).counts.unknown, 1);

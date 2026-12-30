@@ -29,8 +29,8 @@ export async function checkBulletinRenewal(input: unknown, account: string, requ
   const inventory = conservationPlanSchema.parse(input);
   assertRenewalAccount(account);
   const plan = { ...inventory, identity: { ...inventory.identity, account } };
-  const { snapshot, codecs, rpc } = await inspectInventory(plan, request, signal);
-  return assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal);
+  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal);
+  return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
 }
 
 async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, request: BulletinRpc, signal: AbortSignal) {
@@ -165,5 +165,5 @@ async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, re
     ...(authorizationAbsent ? { authorizationAbsent: true } : {}),
     observations
   });
-  return { snapshot, codecs, rpc };
+  return { snapshot, codecs, rpc, retention };
 }

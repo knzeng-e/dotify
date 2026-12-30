@@ -1,6 +1,7 @@
 import { trackCountLabel } from '../../i18n/trackCount';
 import { useStudioCopy } from '../../i18n/studioViews';
 import { ReleaseAccessEditor } from './ReleaseAccessEditor';
+import { conservationEnabled, TrackConservation } from './TrackConservation';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
 import { Fragment, useEffect, useState, useRef } from 'react';
@@ -257,6 +258,7 @@ export function ReleasesTab({
 
           {mode === 'releases' && (
             <div>
+              {conservationEnabled && runtimeAddress && <TrackConservation runtime={runtimeAddress} hash={selectedRelease.hash} />}
               {historyStatus === 'stale' && (
                 <p className='earnings-freshness' role='status'>
                   {t('Update delayed. Showing the last complete reading.')}
