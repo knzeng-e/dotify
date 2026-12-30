@@ -4,9 +4,9 @@ import { proofLabel } from './EditionReview';
 import { useStudioCopy } from '../../i18n/studio';
 import { useState } from 'react';
 import { Dialog } from '../../components/Dialog';
-import { amount, cash, payOutstanding, periods, publish, shares, type Offer, type Release } from './month';
+import { amount, payOutstanding, periods, publish, shares, type Offer, type Release } from './month';
 import { usePilot, type Pilot } from './pilot';
-import { date, label, useOperation } from './controls';
+import { cash, date, label, useOperation } from './controls';
 import './month.css';
 export function StudioRehearsal() {
   const t = useStudioCopy();

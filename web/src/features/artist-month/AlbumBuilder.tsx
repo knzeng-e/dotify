@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Disc3 } from 'lucide-react';
 import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
-import { amount, cash, type Offer } from './month';
-import { useOperation, toggle } from './controls';
+import { amount, type Offer } from './month';
+import { cash, useOperation, toggle } from './controls';
 import { albumEligible, compose, publishAlbum, sellable, type Album } from './editions';
 import { currentOffer, proofLabel, Sheet } from './EditionReview';
 import { AlbumContents } from './AlbumContents';
@@ -12,6 +12,8 @@ function Options({ offer }: { offer: Offer }) {
   const { run, status } = useOperation();
   const [price, setPrice] = useState(offer.extensionPrice ? (offer.extensionPrice / 100).toFixed(2) : '');
   const [benefit, setBenefit] = useState(offer.holderOffer ?? '');
+  const [event, setEvent] = useState(offer.holderUse === 'event');
+  const [nextEvent, setNextEvent] = useState(false);
   return (
     <details className='release-terms'>
       <summary>{t('Holder offers')}</summary>
@@ -32,18 +34,50 @@ function Options({ offer }: { offer: Offer }) {
         </label>
       </div>
       <small>{t('Leave blank to turn off extensions.')}</small>
+      {benefit.trim() && (
+        <>
+          <label>
+            {t('When can it be used?')}
+            <select
+              className='field'
+              value={event ? 'event' : 'standing'}
+              onChange={e => {
+                setEvent(e.target.value === 'event');
+                setNextEvent(false);
+              }}
+            >
+              <option value='standing'>{t('While you hold the copy')}</option>
+              <option value='event'>{t('Once per copy for this event')}</option>
+            </select>
+          </label>
+          {event && !!offer.holderEvent && (
+            <label className='benefit-reset'>
+              <input type='checkbox' checked={nextEvent} onChange={e => setNextEvent(e.target.checked)} />
+              {t('New event · give each copy one fresh entry')}
+            </label>
+          )}
+        </>
+      )}
       <div>
         <button
           className='secondary-action'
-          onClick={() =>
-            run(s => {
-              const current = currentOffer(s, offer);
-              if (price.trim() && !amount(price)) throw Error('Check the extension price.');
-              current.extensionPrice = amount(price);
-              current.holderOffer = benefit.trim();
-              current.revision++;
-            }, 'Holder options saved.')
-          }
+          onClick={() => {
+            if (
+              run(s => {
+                const current = currentOffer(s, offer);
+                if (current.revision !== offer.revision) throw Error('Check this offer again.');
+                if (price.trim() && !amount(price)) throw Error('Check the extension price.');
+                current.extensionPrice = amount(price);
+                current.holderOffer = benefit.trim();
+                if (benefit.trim()) {
+                  current.holderUse = event ? 'event' : 'standing';
+                  if (event && (!current.holderEvent || nextEvent)) current.holderEvent = (current.holderEvent ?? 0) + 1;
+                }
+                current.revision++;
+              }, 'Holder options saved.')
+            )
+              setNextEvent(false);
+          }}
         >
           {t('Save holder options')}
         </button>

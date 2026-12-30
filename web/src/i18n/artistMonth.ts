@@ -151,5 +151,5 @@ export const useArtistMonthCopy = createCopy({
 
 export function localizedMonthStatus(t: ReturnType<typeof useArtistMonthCopy>, message: string) {
   const missing = /^Add (\d+\.\d{2} CASH) to listening credit\.$/.exec(message);
-  return missing ? t('Add {amount} to listening credit.', { amount: missing[1] }) : t.known(message);
+  return missing ? t('Add {amount} to listening credit.', { amount: t.decimal(missing[1]) }) : t.known(message);
 }

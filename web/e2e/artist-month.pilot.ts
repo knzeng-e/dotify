@@ -15,14 +15,14 @@ test('French rehearsal keeps following, a single and a month distinct before any
   await expect(button('Réserver du crédit')).toBeVisible();
   await button('Voir Naya').click();
   await expect(button('Suivre gratuitement')).toBeVisible();
-  await expect(button('Acheter Plein ciel · 0.50 CASH')).toBeVisible();
+  await expect(button('Acheter Plein ciel · 0,50 CASH')).toBeVisible();
   await button('S’abonner pour un mois').click();
   const dialog = page.getByRole('dialog', { name: 'Un mois avec Naya' });
   await expect(dialog).toContainText('Simulation uniquement');
   await expect(dialog).toContainText('Naya Studio');
   await expect(dialog).toContainText('Le renouvellement est manuel.');
   await expect(dialog).toContainText('Réserver ce crédit n’envoie aucun paiement à Naya.');
-  await expect(dialog.getByRole('button', { name: /Réserver 2.00 CASH/ })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: /Réserver 2,00 CASH/ })).toBeEnabled();
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
@@ -252,7 +252,8 @@ for (const french of [true, false]) {
     }
     await page.locator('.month-studio[open]').getByText(text('Holder offers', 'Avantages des détenteurs'), { exact: true }).click();
     await field('Extension price per track in CASH', 'Prix de la recharge par titre en CASH').fill('0.25');
-    await field('Offer for all your copies', 'Avantage pour tous tes exemplaires').fill(text('Concert · 20% off', 'Concert · 20 % de réduction'));
+    await field('Offer for all your copies', 'Avantage pour tous tes exemplaires').fill(text('Concert · 20% off', 'Concert · une place'));
+    if (french) await page.locator('.month-studio[open]').getByRole('combobox', { name: 'Quand en profiter' }).selectOption('event');
     await button('Save holder options', 'Enregistrer les avantages').click();
     await page.locator('.month-studio[open]').getByText(text('Build an album', 'Composer un album'), { exact: true }).click();
     await field('Album title', 'Titre de l’album').fill('Les deux rives');
@@ -268,12 +269,12 @@ for (const french of [true, false]) {
     await button('Publish this album', 'Publier cet album').click();
     await button('View Naya', 'Voir Naya').click();
     await check('.album-offer', 'album');
-    await button('Review album · 1.10 CASH', 'Voir l’achat · 1.10 CASH').click();
+    await button('Review album · 1.10 CASH', 'Voir l’achat · 1,10 CASH').click();
     await expect(dialog).toContainText(text('Outside the purchase', 'Hors achat'));
     await expect(dialog).toContainText(text('Account check · Lite or Full', 'Preuve d’humanité · Full'));
     await expect(dialog).toContainText(text('4 downloads', '4 téléchargements'));
     await check('.edition-review', 'review');
-    const confirm = button('Confirm purchase · 1.10 CASH', 'Confirmer l’achat · 1.10 CASH');
+    const confirm = button('Confirm purchase · 1.10 CASH', 'Confirmer l’achat · 1,10 CASH');
     await expect(confirm).toHaveCount(0);
     const later = dialog.getByRole('checkbox');
     await later.check();
@@ -281,7 +282,7 @@ for (const french of [true, false]) {
     await later.uncheck();
     await expect(confirm).toHaveCount(0);
     await button('Verify before purchase', 'Vérifier avant l’achat').click();
-    await button('Confirm purchase · 1.10 CASH', 'Confirmer l’achat · 1.10 CASH').click();
+    await button('Confirm purchase · 1.10 CASH', 'Confirmer l’achat · 1,10 CASH').click();
     await expect(page.getByText(text('Owned · You → My copies', 'Dans ta collection · Moi → Mes exemplaires'))).toBeVisible();
     await me.click();
     const take = async () => {
@@ -322,13 +323,20 @@ for (const french of [true, false]) {
     await expect(page.locator('.copy-card')).toContainText(text('0 of 4', '0 sur 4'));
     await expect(page.locator('.holder-offer')).toContainText('Concert');
     await check('.copy-card', 'certificate');
+    await button('Show copy', 'Présenter mon exemplaire').click();
+    await expect(dialog).toContainText(text('Your balance and downloads stay the same.', 'Ton crédit et tes téléchargements restent intacts.'));
+    await check('.edition-review', 'holder');
+    await button('Check holder', 'Utiliser mon entrée').click();
+    await expect(page.locator('.copy-card')).toContainText(text('0 of 4', '0 sur 4'));
     await button('Transfer copy', 'Céder cet exemplaire').click();
+    if (french) await expect(dialog).toContainText('Entrée déjà utilisée');
     await button('Confirm transfer to First listener', 'Confirmer la cession à Premier compte').click();
     await wallet.selectOption('demo-listener');
     await page.reload();
     await me.click();
-    await button('Extend Les voix du soir · 0.25 CASH', 'Recharger « Les voix du soir » · 0.25 CASH').click();
-    await button('Confirm extension · 0.25 CASH', 'Confirmer la recharge · 0.25 CASH').click();
+    await expect(button('Show copy', 'Présenter mon exemplaire')).toHaveCount(french ? 0 : 1);
+    await button('Extend Les voix du soir · 0.25 CASH', 'Recharger « Les voix du soir » · 0,25 CASH').click();
+    await button('Confirm extension · 0.25 CASH', 'Confirmer la recharge · 0,25 CASH').click();
     await expect(page.locator('.copy-row .slots')).toHaveText([/3 (of|sur) 4/, /4 (of|sur) 4/, /4 (of|sur) 4/]);
     await expect(page.locator('.copy-card')).toHaveCount(1);
     expect(errors).toEqual([]);

@@ -15,6 +15,8 @@ export type Offer = {
   albums?: Album[];
   extensionPrice?: number;
   holderOffer?: string;
+  holderUse?: 'standing' | 'event';
+  holderEvent?: number;
   artist: string;
   runtime: string;
   name: string;

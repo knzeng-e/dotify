@@ -3,9 +3,9 @@ import { useId } from 'react';
 import { Disc3, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
-import { cash, reserve, type Book, type Offer } from './month';
+import { reserve, type Book, type Offer } from './month';
 import type { Pilot } from './pilot';
-import { useOperation } from './controls';
+import { cash, useOperation } from './controls';
 import './editions.css';
 
 export function currentOffer(state: Pilot, offer: Offer) {

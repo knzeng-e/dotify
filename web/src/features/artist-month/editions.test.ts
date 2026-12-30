@@ -13,6 +13,8 @@ import {
   reviewExtension,
   extend,
   holderOffer,
+  benefitReview,
+  redeemBenefit,
   owns,
   listed
 } from './editions';
@@ -33,6 +35,34 @@ function setup() {
   return { state, book, offer, free, dual, classic, human, sub, album, ids, buy };
 }
 describe('Artist editions · local rehearsal', () => {
+  it('keeps a standing benefit and a one-time event separate from the download balance and current wallet', () => {
+    const { state, offer, buy } = setup();
+    const copy = buy();
+    const read = () => benefitReview(state.book, offer, copy.id)!;
+    offer.holderOffer = 'Concert';
+    const credit = state.book.credit;
+    redeemBenefit(state.book, offer, read());
+    redeemBenefit(state.book, offer, read());
+    expect(read().used).toBe(false);
+    offer.holderUse = 'event';
+    offer.holderEvent = 1;
+    const stale = read();
+    handOver(state.book, copy, 'Ari');
+    switchListener(state, 'Ari');
+    expect(() => redeemBenefit(state.book, offer, stale)).toThrow();
+    const valid = read();
+    redeemBenefit(state.book, offer, valid);
+    expect(() => redeemBenefit(state.book, offer, valid)).toThrow();
+    offer.holderOffer = 'Concert · 20h';
+    expect(read().used).toBe(true);
+    handOver(state.book, copy, 'demo-listener');
+    switchListener(state, 'demo-listener');
+    expect(read().used).toBe(true);
+    expect(state.book.credit).toBe(credit);
+    expect(copy.songs[0].used).toBe(0);
+    offer.holderEvent = 2;
+    expect(read().used).toBe(false);
+  });
   it('mints one album copy with an explicit track list, never a set of independently transferable singles', () => {
     const { book, offer, album, dual, classic, human, sub, free } = setup();
     const review = reviewAlbum(book, offer, album.id);

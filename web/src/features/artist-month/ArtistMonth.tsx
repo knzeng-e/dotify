@@ -5,9 +5,9 @@ import { AlbumOffer } from './AlbumOffer';
 import { hasProof } from './editions';
 import { ReviewDialog, type Review } from './ReviewDialog';
 import type { CatalogTrack } from '../../shared/types';
-import { access, activate, cash, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
+import { access, activate, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
-import { date, toggle, useOperation } from './controls';
+import { cash, date, toggle, useOperation } from './controls';
 import './month.css';
 
 export function ArtistMonth({ artist, play }: { artist: string; play: (id: string) => void }) {

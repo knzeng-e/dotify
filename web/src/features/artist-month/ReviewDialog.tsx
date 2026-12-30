@@ -2,9 +2,9 @@ import { CopyTerms } from './EditionReview';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
-import { access, begin, buySingle, cash, reserve, type Offer, type Release, type Terms } from './month';
+import { access, begin, buySingle, reserve, type Offer, type Release, type Terms } from './month';
 import { pilotNow, type Pilot } from './pilot';
-import { date, useOperation } from './controls';
+import { cash, date, useOperation } from './controls';
 
 export type Review = { kind: 'month'; terms: Terms } | { kind: 'single' | 'proof'; release: Release; revision: number };
 

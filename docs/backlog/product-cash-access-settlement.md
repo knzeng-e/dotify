@@ -17,6 +17,12 @@ the month, single, album and per-recording extension. The artist selects
 purchased inclusions explicitly. Proof, quota and possession are checked
 independently. A certificate can circulate with no downloads left.
 
+The [local order book](../design/artist-editions-2026-12-30.md#from-a-signed-price-to-one-copy)
+binds fictional deposits to signed orders, editions, exact splits and a
+settled or cancelled issuance. The experiment exercises pending orders,
+private download sessions and holder checks. It trusts local observations.
+It cannot establish final CASH settlement or pay out a beneficiary.
+
 Before live issuance, require the edition manifest and order ID, confirmed
 payment, exact allocation across the purchased recordings, a unique issue
 or extension receipt and independently verified current ownership. Exercise

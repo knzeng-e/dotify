@@ -29,11 +29,11 @@ export async function artistFixture(db: DatabaseSync) {
   const offers = new Map<Hex, Offer>();
   const receipts = new Map<Hex, Receipt>();
   const proofs = new Map<Address, number>();
-  const environment = { now: Date.UTC(2027, 0, 31, 11), active: true, bytes: 1024 };
+  const environment = { now: Date.UTC(2027, 0, 31, 11), active: true, bytes: 1024, master: undefined as Hex | undefined };
   const now = () => environment.now;
   const adapter = await localReader(contract, {
     offer: async revision => offers.get(revision) ?? null,
-    recording: async () => ({ active: environment.active, bytes: environment.bytes }),
+    recording: async () => ({ active: environment.active, bytes: environment.bytes, master: environment.master }),
     proof: async (holder, block) => {
       const tier = proofs.get(holder);
       return tier ? { subject: holder, blockHash: block.blockHash, context: 'dotify', tier } : undefined;
@@ -139,6 +139,7 @@ export async function artistFixture(db: DatabaseSync) {
     offers,
     receipts,
     proofs,
-    sources
+    sources,
+    owner: adapter.owner
   };
 }

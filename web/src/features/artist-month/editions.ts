@@ -27,6 +27,7 @@ export type EditionCopy = {
   amount: number;
   revision: number;
   transfers: number;
+  redeemed?: string[];
   songs: CopyTrack[];
 };
 export type CopyTrack = { id: string; title: string; proof: 0 | 1 | 2; used: number; extensions: number };
@@ -214,4 +215,24 @@ export function extend(book: Book, offer: Offer, reviewed: ReturnType<typeof rev
 }
 export function holderOffer(book: Book, offer: Offer, copyId: string) {
   return copies(book, offer).some(c => c.id === copyId) ? offer.holderOffer?.trim() : undefined;
+}
+
+// Formatting the offer differently never renews an admission. Only a
+// deliberate new event changes its identity. No proof or download is spent.
+export function benefitReview(book: Book, offer: Offer, copyId: string) {
+  const text = holderOffer(book, offer, copyId);
+  const copy = copies(book, offer).find(c => c.id === copyId);
+  if (!text || !copy) return;
+  check(!offer.holderUse || ['standing', 'event'].includes(offer.holderUse));
+  const event = offer.holderUse === 'event' ? offer.holderEvent : null;
+  if (event !== null) check(Number.isSafeInteger(event) && Number(event) > 0);
+  const key = event ? digest(['holder-event', offer.artist, offer.runtime, event]) : null;
+  return { copyId, holder: book.payer, version: copy.transfers, key, text, used: !!key && !!copy.redeemed?.includes(key) };
+}
+export type BenefitReview = NonNullable<ReturnType<typeof benefitReview>>;
+export function redeemBenefit(book: Book, offer: Offer, reviewed: BenefitReview) {
+  const current = benefitReview(book, offer, reviewed.copyId);
+  if (!current || current.used || JSON.stringify(current) !== JSON.stringify(reviewed)) throw Error('Check this offer again.');
+  const copy = copies(book, offer).find(c => c.id === current.copyId)!;
+  if (current.key) (copy.redeemed ??= []).push(current.key);
 }

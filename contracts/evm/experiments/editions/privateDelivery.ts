@@ -22,6 +22,7 @@ export type Extension = Selection & {
 };
 export type Check = {
   edition?: Hex;
+  master?: Hex;
   quote?: Extension;
   settlement?: Extension & { id: Hex; final: boolean };
   minimum: number;
@@ -122,7 +123,6 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
 
   function claim(selection: Selection, request: string, offset = 0, guard?: (check: Check, time: number) => void) {
     return verified({ ...selection }, request, ({ scope, item, user, time, used, cycle, bytes, check }) => {
-      guard?.(check, time);
       const key = digest([scope, request.toLowerCase()]);
       const prior = db.prepare('SELECT * FROM deliveries WHERE request=?').get(key);
       assert.ok(Number.isSafeInteger(offset) && offset >= 0 && offset < bytes, 'Invalid range');
@@ -136,6 +136,9 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
         assert.ok(used < cycle * limit, 'Download limit reached');
         db.prepare('INSERT INTO deliveries VALUES (?,?,?,?,?,?)').run(key, user, item, time, end, bytes);
       }
+      // Only open a range after the holder and quota have passed. Failure
+      // while authenticating ciphertext rolls back this reservation.
+      guard?.(check, time);
       return {
         offset,
         end,

@@ -58,10 +58,11 @@ Use separate contexts for the host and guest.
 This is a fictional local exercise. Read the [rights and transfer decisions](../design/artist-editions-2026-12-30.md) before considering any real sales.
 
 1. In **You → Studio · Naya**, open *Les voix du soir*. Select **Proof of humanity · Full** and save the terms. Open **Build an album**. Enter a name, add two or more active tracks and arrange the running order. Leave the price empty for a listening-only album. For a sale, set a simulated price and choose which tracks to include in the purchase. Try *Plein ciel*, *Sur le quai*, *Les voix du soir* and *Estuaire*. Explicitly include the proof-gated track. A separate single price is optional for subscription tracks sold in an album.
-2. In **Holder offers**, optionally add an example concert discount and set an extension price per recording. Blank disables recharging. Preview and publish the album. Nothing leaves this tab.
+2. In **Holder offers**, try a standing discount or one admission per copy for a concert. Set an optional extension price per recording. Blank disables recharging. Preview and publish the album. Nothing leaves this tab.
 3. Visit the artist. Review what the purchase includes. Try the simulated verification before buying or acknowledge the restriction for later. The listener pays for one copy, independent of any monthly renewal. Ownership alone cannot unlock a proof-gated download.
 4. In **You → My copies**, save a test tone, review the balances and pass the copy to Ari. Switch the test wallet to Ari. Without subscribing or verifying, Ari can save *Plein ciel* if it was included. *Les voix du soir* still requires Ari’s own Full verification. Compare the less restrictive **Account check · Lite or Full** policy in a fresh session. A transfer back to the first wallet does not refresh the counters.
-5. Check the holder offer at zero. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the new balance. The unspent uses of other recordings are unchanged.
+5. At zero downloads, present the copy and confirm the offer. Give it to another listener. A standing discount works again. A concert entry stays used. Editing the label keeps the entry spent. Select a new event only if you intend to grant another entry.
+6. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the four new uses. Other recordings, used admissions and subscription periods stay unchanged.
 
 Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider.
 

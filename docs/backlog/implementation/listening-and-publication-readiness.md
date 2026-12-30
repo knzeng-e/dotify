@@ -29,7 +29,9 @@ After the publishing and storage checks, qualify [#408](../product-cash-access-s
 with verified order-to-entitlement, beneficiary and refund evidence.
 Then test protected delivery, receipt replay, stale ownership and recovery.
 Keep proof-gated sales conditional on [W17](W17-human-free-evidence.md).
-Ticket use and long-term holder discounts need a separate redemption design.
+The [local verifier](../../../contracts/evm/experiments/editions/holderBenefits.ts)
+tests a reusable discount and a single admission per copy and campaign.
+Real venues need a shared authority and a defined refund and dispute process.
 
 ## CASH subscription research selected — 2026-12-19
 

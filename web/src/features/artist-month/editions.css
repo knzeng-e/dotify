@@ -178,11 +178,28 @@
   font-size: 0.8rem;
 }
 .copy-card .holder-offer {
+  flex-wrap: wrap;
+  gap: 0.6rem;
   font-size: 0.88rem;
   color: #ffcce1;
   background: #fa4a8814;
   border-radius: 0.67rem;
   padding: 0.65rem 0.8rem;
+}
+.holder-offer > span {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.holder-offer small {
+  display: block;
+  margin-top: 0.15rem;
+}
+.release-terms .benefit-reset {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  min-height: 44px;
 }
 .slots {
   align-items: center;

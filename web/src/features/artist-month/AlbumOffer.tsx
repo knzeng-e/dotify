@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Check, Disc3 } from 'lucide-react';
 import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
-import { cash, type Offer } from './month';
-import { useOperation } from './controls';
+import { type Offer } from './month';
+import { cash, useOperation } from './controls';
 import { buyAlbum, copies, hasProof, listed, proofFor, reviewAlbum, type Album } from './editions';
 import { artistPortrait, type Pilot } from './pilot';
 import { CopyTerms, currentOffer, Payment, ProofTest, Sheet } from './EditionReview';

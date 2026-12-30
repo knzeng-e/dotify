@@ -1,15 +1,17 @@
 import { useState } from 'react';
 import { BadgeCheck, Download, Gift, ShieldCheck } from 'lucide-react';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
-import { cash, type Offer } from './month';
-import { useOperation } from './controls';
+import { type Offer } from './month';
+import { cash, useOperation } from './controls';
 import { artistPortrait, listeners, pilotEnabled, switchListener, type Pilot } from './pilot';
 import {
   authorizeDownload,
   extend,
   handOver,
   hasProof,
-  holderOffer,
+  benefitReview,
+  redeemBenefit,
+  type BenefitReview,
   proofFor,
   remaining,
   reviewDownload,
@@ -152,9 +154,12 @@ export function MyCopies({ state }: { state: Pilot }) {
   const { run, status } = useOperation();
   const { book } = state;
   const [gift, setGift] = useState<EditionCopy>();
+  const [perk, setPerk] = useState<{ offer: Offer; info: BenefitReview }>();
   const [to, setTo] = useState('');
   const label = (id: string) => (id === listeners[0] ? t('First listener') : id);
   const held = book.copies?.filter(c => c.holder === book.payer) ?? [];
+  const giftOffer = gift && state.offers.find(o => o.artist === gift.artist && o.runtime === gift.runtime);
+  const giftBenefit = gift && giftOffer && benefitReview(book, giftOffer, gift.id);
   if (!book.copies?.length) return null;
   return (
     <section className='copy-collection'>
@@ -181,7 +186,7 @@ export function MyCopies({ state }: { state: Pilot }) {
               {copy.title} · {t('Currently unavailable')}
             </p>
           );
-        const benefit = holderOffer(book, offer, copy.id);
+        const benefit = benefitReview(book, offer, copy.id);
         return (
           <article className='copy-card' key={copy.id + copy.transfers}>
             <div className='copy-label'>
@@ -208,10 +213,18 @@ export function MyCopies({ state }: { state: Pilot }) {
               </button>
             </div>
             {benefit && (
-              <p className='holder-offer'>
+              <div className='holder-offer'>
                 <BadgeCheck size={17} aria-hidden='true' />
-                {benefit}
-              </p>
+                <span>
+                  {benefit.text}
+                  <small>{benefit.used ? t('Entry already used') : benefit.key ? t('Once per copy for this event') : t('While you hold the copy')}</small>
+                </span>
+                {!benefit.used && (
+                  <button type='button' className='secondary-action compact-action' aria-haspopup='dialog' onClick={() => setPerk({ offer, info: benefit })}>
+                    {t('Show copy')}
+                  </button>
+                )}
+              </div>
             )}
             {copy.songs.map(song => (
               <DownloadRow key={song.id} {...{ copy, song, state, offer }} />
@@ -219,6 +232,29 @@ export function MyCopies({ state }: { state: Pilot }) {
           </article>
         );
       })}
+      {perk && (
+        <Sheet title={t('Show copy')} close={() => setPerk(undefined)}>
+          <strong>{perk.info.text}</strong>
+          <p>{perk.info.key ? t('One entry. A transfer won’t bring it back.') : t('The offer follows the copy while the artist keeps it open.')}</p>
+          <small>{t('Your balance and downloads stay the same.')}</small>
+          {status}
+          <button
+            type='button'
+            className='choice-action'
+            onClick={() => {
+              if (
+                run(
+                  s => redeemBenefit(s.book, currentOffer(s, perk.offer), perk.info),
+                  perk.info.key ? 'Entry confirmed in this rehearsal.' : 'Holder confirmed in this rehearsal.'
+                )
+              )
+                setPerk(undefined);
+            }}
+          >
+            {perk.info.key ? t('Use this entry') : t('Check holder')}
+          </button>
+        </Sheet>
+      )}
       {gift ? (
         <Sheet title={t('Transfer copy')} close={() => setGift(undefined)}>
           <strong>{gift.title}</strong>
@@ -245,7 +281,12 @@ export function MyCopies({ state }: { state: Pilot }) {
             ))}
           </dl>
           {gift.songs.some(s => s.proof > 0) && <p>{t('The recipient must provide their own proof.')}</p>}
-          <p>{t('Files you saved stay on your device. Future downloads and holder offers move to the recipient.')}</p>
+          {giftBenefit?.key && (
+            <p>
+              {giftBenefit.text} · {giftBenefit.used ? t('Entry already used') : t('Once per copy for this event')}
+            </p>
+          )}
+          <p>{t('Files you saved stay on your device. Remaining downloads and available offers move to the recipient.')}</p>
           <p>{t('You keep any separate subscription or other copy.')}</p>
           {status}
           <button
@@ -258,7 +299,7 @@ export function MyCopies({ state }: { state: Pilot }) {
           </button>
         </Sheet>
       ) : (
-        status
+        !perk && status
       )}
     </section>
   );
