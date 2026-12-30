@@ -87,6 +87,16 @@ safe JavaScript number range. The 137 ordinary contract tests and formatting
 also passed. In `web`, the feasibility, Product CASH settlement and SDK
 compatibility commands passed 17, 26 and 52 checks respectively.
 
+At `40bd54f4c08de0925594d4a2dce9a0abcc5d14c5`, the additional checks
+cover an interrupted issuance recheck, a late reversal after a successful
+read, a protected restart and a receipt losing its canonical status. The
+edition suite reached 37 cases with 21 for settlement. The Product CASH
+settlement suite reached 31. Combining this change locally with the
+treasury-bound orders in #585 and recipient review in #592 on `f4465585`
+passed 61 edition, 137 ordinary contract, 17 feasibility, 31 settlement and
+52 SDK checks. Use one authoritative private journal per treasury. The
+separate signature binding in #585 does not coordinate copies of a journal.
+
 The journal links accounts, orders, recordings and receipts. Keep it private.
 Its proof index grows with distinct observations. Production would require a
 reviewed retention and recovery policy, independent receipt and beneficiary
