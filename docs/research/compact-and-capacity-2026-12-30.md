@@ -2,6 +2,8 @@
 
 **30 December 2026 · [#524](../backlog/capacity-media-feasibility.md) · Keep Bulletin for the pilot.** A second store could help when a provider disappears. The local comparison confirms that Dotify can check a replacement copy before passing audio to listeners. It does not establish an independent public replica, funding, a supported Host reader or lower latency. No change to distribution, royalty or playback policy follows from this research.
 
+[See the browser results and reproduction steps](../backlog/implementation/evidence/compact-and-capacity-2026-12-30.md).
+
 ## What the public implementation supports
 
 Reviewed Parity commit [`c69cec17`](https://github.com/paritytech/web3-storage/blob/c69cec177c0fb5cbc682a54ae1226d54c6f38012/README.md), which still identifies Capacity as an unaudited prototype. The [network list](https://github.com/paritytech/web3-storage/blob/c69cec177c0fb5cbc682a54ae1226d54c6f38012/user-interfaces/shared/network-config/src/networks.ts) supplies local and PreviewNet endpoints. Its Paseo and Polkadot entries are empty. This review did not provision an agreement or test those endpoints.
@@ -26,7 +28,7 @@ For a concrete sensitivity check, hold a 3,852,426-byte test graph from 1 Januar
 | 181 days | 403 operations, 50,081,538 bytes | 520 operations, 50,088,532 bytes | 10,040,963,126,400 |
 | 365 days | 837 operations, 104,015,502 bytes | 1,080 operations, 104,030,028 bytes | 20,248,351,056,000 |
 
-Multiply each provider's byte-blocks by its quoted rate and sum the holds. This is audio only. Exclude neither cover and metadata nor the separate release and renewal approvals from a real plan. No market rate, production budget, permanent preservation or unattended right to spend is implied.
+Multiply each provider's byte-blocks by its quoted rate and sum the holds. This is audio only. A real plan includes cover and metadata costs plus the separate release and renewal approvals. No market rate, production budget, permanent preservation or unattended right to spend is implied.
 
 ## Reopening criteria
 
