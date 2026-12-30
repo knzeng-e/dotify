@@ -17,7 +17,13 @@ word followed by a `bytes32` context alias. The reader checks the entire first
 word before narrowing, so dirty upper bits cannot turn into a valid tier or
 trigger an ABI decoder revert. Extra bytes are refused as an unsupported layout.
 
-| Response | Raw `(status, alias, live)` | Typed level | DIM1 / DIM2 gates |
+The PCF Products Devnet reports **None**, **Lite** and **Full**. Lite
+attests an account and cannot establish a unique human. DIM1 and DIM2
+are legacy Dotify enum values retained for ABI and stored-data compatibility.
+They encode thresholds and say nothing about the path used to enroll.
+See the [integration decision](../research/proof-of-personhood-integration.md).
+
+| Response | Raw `(status, alias, live)` | Legacy enum | Lite or above / Full |
 | --- | --- | --- | --- |
 | Supported None (0) | `(0, returned alias, true)` | None | deny / deny |
 | Supported Lite (1) | `(1, returned alias, true)` | DIM1 | allow / deny |
@@ -32,7 +38,7 @@ The typed getter maps supported tiers explicitly, with no unchecked enum cast.
 Any future tier or response layout requires explicit protocol review.
 
 A required level of None still means no requirement. Registered HumanFree
-tracks require DIM1 or DIM2 for listeners without an independent grant. Unusable
+tracks require Lite or above, or Full, for listeners without an independent grant. Unusable
 evidence denies the personhood path and `musicRoyRecordListen`. Under the
 [A05 rule](paid-release-access.md), a prior paid wallet retains playback access
 to the active release across modes, without asserting personhood. Free access
@@ -48,12 +54,11 @@ reader library. API/Web generated ABIs must remain identical; callers must not
 interpret a nonzero raw diagnostic tier as access authority. The API continues
 to use the on-chain access decision.
 
-This candidate belongs to the owner-selected matched fresh testnet generation
-after the other audit corrections. It does not deploy code, migrate old state
-or activate [W17 research](../backlog/implementation/W17-human-free-evidence.md).
-Target runtime/interface verification, real proof availability and physical
-Host acceptance remain separate [deployment checks](../operations/deployment-configuration.md#personhood-reader-a06).
-Local injected precompile responses establish parser/policy behavior only.
+The [W17 control](../backlog/implementation/evidence/W17.md) verifies a
+supported None response on the target network for the zero address. Real
+proof availability, context binding and physical Host acceptance remain
+separate [deployment checks](../operations/deployment-configuration.md#personhood-reader-a06).
+Local injected precompile responses establish parser and policy behavior only.
 
 Implementation: `contracts/evm/contracts/libraries/LibPersonhood.sol`,
 `contracts/evm/contracts/pallets/MusicAccessPallet.sol` and

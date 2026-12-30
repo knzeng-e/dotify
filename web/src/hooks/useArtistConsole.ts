@@ -1,4 +1,5 @@
 import { useDraftPreparation } from '../features/artist-studio/useDraftPreparation';
+import { canRehearsePersonhood, listeningOfferIssue } from '../features/artist-studio/listeningOffer';
 import { releaseScopeFor, type DraftAudio } from '../features/artist-studio/releaseDraft';
 import { useArtistIdentity } from '../features/artist-studio/useArtistIdentity';
 import { studioLabel, studioText } from '../i18n/studio';
@@ -218,7 +219,7 @@ export type UseArtistConsoleDeps = {
   description: string;
   releaseMetadata: ReleaseEditorialMetadata;
   durationSeconds: number | null;
-  accessMode: AccessMode;
+  accessMode: AccessMode | null;
   priceDot: string;
   personhoodLevel: PersonhoodLevel;
   royaltyBps: number;
@@ -250,7 +251,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     description,
     releaseMetadata,
     durationSeconds,
-    accessMode,
+    accessMode: draftAccessMode,
     priceDot,
     personhoodLevel,
     royaltyBps,
@@ -375,6 +376,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     configuredDirectory: directoryAddress
   });
   const artistPublicationQuarantined = artistPublicationSafety.quarantined;
+  const personhoodRehearsal = canRehearsePersonhood(currentChainId, ethRpcUrl);
   const artistRegistrationConfigured = Boolean(factoryAddress && directoryAddress);
   const artistRegistrationAvailable = artistRegistrationConfigured && !artistPublicationQuarantined;
 
@@ -915,6 +917,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     resolvedCoverCID: string,
     resolvedAudioRef: string
   ): DotifyTrackManifest {
+    const accessMode = draftAccessMode;
+    const issue = listeningOfferIssue(accessMode, personhoodRehearsal);
+    if (issue || !accessMode) throw new Error(issue?.message ?? 'Choose who can listen before publishing.');
     const details = normalizeReleaseDetails({ title, artistName, description });
     const detailsError = releaseDetailsPreflightError(details);
     if (detailsError) throw new Error(detailsError);
@@ -950,19 +955,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     };
   }
 
-  function blockUnverifiedOffer(mode: AccessMode) {
-    if (mode !== 'subscription') return false;
-    setTransactionFeedback({
-      tone: 'error',
-      title: 'Subscription rehearsal only',
-      message: 'Subscription tracks need verified payments and access. No change was submitted.'
-    });
-    return true;
+  function checkedOffer(mode: AccessMode | null) {
+    const issue = listeningOfferIssue(mode, personhoodRehearsal);
+    if (!issue) return mode;
+    setTransactionFeedback({ tone: 'error', ...issue });
+    return null;
   }
 
   async function registerRights() {
     if (!artistIdentity.isCurrent() || publication.pending || !preparation.ready()) return;
-    if (blockUnverifiedOffer(accessMode)) return;
+    const accessMode = checkedOffer(draftAccessMode);
+    if (!accessMode) return;
     if (artistPublicationQuarantined) {
       setRightsStatus('Artist publishing temporarily paused');
       setTransactionFeedback({ operationKind: 'publication', tone: 'error', title: 'Artist publishing paused', message: artistPublicationSafety.reason });
@@ -1515,7 +1518,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function updateReleaseAccessMode(track: CatalogTrack, nextAccessMode: AccessMode, nextPriceDot: string, nextPersonhoodLevel: PersonhoodLevel) {
-    if (blockUnverifiedOffer(nextAccessMode)) return;
+    if (!checkedOffer(nextAccessMode)) return;
     if (!connectedWallet) {
       setTransactionFeedback({
         tone: 'error',
@@ -1750,6 +1753,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     artistRegistrationAvailable,
     artistRegistrationConfigured,
     artistPublicationQuarantined,
+    personhoodRehearsal,
     artistPublicationQuarantineReason: artistPublicationSafety.reason,
     // Functions
     registerArtist,

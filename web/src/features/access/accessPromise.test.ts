@@ -82,6 +82,8 @@ describe('access promise copy', () => {
     expect(connect.message).toContain('including any previous purchase');
     const denied = buildAccessGate({ track: release, connected: true, nativePaymentAsset });
     expect(denied.actionType).toBe('personhood');
+    expect(denied.message).toContain('You can’t get verified in Dotify yet.');
+    expect(denied.message).not.toContain('verified humans');
     expect(denied.hint).toContain('account they paid with');
     expect(denied.hint).toContain('No new payment');
   });

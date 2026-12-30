@@ -309,12 +309,19 @@ test('clear interface lets guests inspect releases without changing their listen
     expect(await guest.locator('audio.native-player-source').first().getAttribute('src')).toBe(originalSource);
     await dialog.getByRole('button', { name: 'Leave and open track', exact: true }).click();
     const exit = guest.getByRole('dialog', { name: 'Leave this room?', exact: true });
+    // At 390px the confirmation slides up from below the viewport. Exercise
+    // both choices on the presented sheet, without a fixed delay or retries.
+    const presented = () => expect.poll(() => exit.evaluate(sheet => sheet.getAnimations().some(animation => animation.playState === 'running'))).toBe(false);
+    await presented();
     await exit.getByRole('button', { name: 'Stay in room', exact: true }).click();
+    await expect(exit).toHaveCount(0);
     await expect(guest.getByRole('button', { name: /^Return to room/ })).toBeVisible();
     expect(await guest.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests)).toBe(keyRequests);
     await protectedAction.click();
     await dialog.getByRole('button', { name: 'Leave and open track', exact: true }).click();
+    await presented();
     await exit.getByRole('button', { name: 'Leave room', exact: true }).click();
+    await expect(exit).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
     await expect(guest.getByTestId('room-code')).toHaveCount(0);
     await expect(guest.getByTestId('access-warning')).toHaveCount(0);

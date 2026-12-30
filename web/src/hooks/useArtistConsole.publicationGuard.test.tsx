@@ -4,7 +4,7 @@ import { useArtistConsole, type UseArtistConsoleDeps } from './useArtistConsole'
 import { createEmptyReleaseMetadata } from '../features/catalog/releaseMetadata';
 
 describe('useArtistConsole publication guard', () => {
-  it('stops profile and release publication before wallet or upload work when public deployment safety is unresolved', async () => {
+  function setup(overrides: Partial<UseArtistConsoleDeps> = {}) {
     const setTransactionFeedback = vi.fn<UseArtistConsoleDeps['setTransactionFeedback']>();
     const refreshCatalogFromRegistry = vi.fn<UseArtistConsoleDeps['refreshCatalogFromRegistry']>(async () => []);
     const setAudioCID = vi.fn<UseArtistConsoleDeps['setAudioCID']>();
@@ -37,7 +37,8 @@ describe('useArtistConsole publication guard', () => {
       setAudioCID,
       setCoverCID,
       audioUploadRef: { current: null },
-      coverUploadRef: { current: null }
+      coverUploadRef: { current: null },
+      ...overrides
     };
 
     function Harness() {
@@ -47,10 +48,39 @@ describe('useArtistConsole publication guard', () => {
 
     renderToStaticMarkup(<Harness />);
     const artistConsole = captured.current;
-    expect(artistConsole?.artistPublicationQuarantined).toBe(true);
+    if (!artistConsole) throw new Error('Artist console did not mount');
+    return { artistConsole, setTransactionFeedback, refreshCatalogFromRegistry, setAudioCID, setCoverCID };
+  }
 
-    await artistConsole?.registerArtist();
-    await artistConsole?.registerRights();
+  it.each([
+    [null, 'Listening access'],
+    ['human-free', 'Polkadot verification'],
+    ['subscription', 'Subscription rehearsal only']
+  ] as const)('blocks an unset or unsupported offer (%s) before any publication work', async (accessMode, title) => {
+    const { artistConsole, setTransactionFeedback, refreshCatalogFromRegistry, setAudioCID, setCoverCID } = setup({ accessMode, currentChainId: 420420417 });
+    expect(artistConsole.personhoodRehearsal).toBe(false);
+    await artistConsole.registerRights();
+    expect(setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ title, tone: 'error' }));
+    expect(() => artistConsole.createRightsManifest('0xaa', [], [], '', '', '')).toThrow();
+    expect(refreshCatalogFromRegistry).not.toHaveBeenCalled();
+    expect(setAudioCID).not.toHaveBeenCalled();
+    expect(setCoverCID).not.toHaveBeenCalled();
+  });
+
+  it('keeps new verification policies on hold when editing a track, even for Full', async () => {
+    const { artistConsole, setTransactionFeedback } = setup({ currentChainId: 420420417 });
+    const track = { active: true, accessMode: 'classic' } as Parameters<typeof artistConsole.updateReleaseAccessMode>[0];
+    await artistConsole.updateReleaseAccessMode(track, 'human-free', '0', 'DIM2');
+    expect(setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ title: 'Polkadot verification' }));
+    expect(track.accessMode).toBe('classic');
+  });
+
+  it('stops profile and release publication before wallet or upload work when public deployment safety is unresolved', async () => {
+    const { artistConsole, setTransactionFeedback, refreshCatalogFromRegistry, setAudioCID, setCoverCID } = setup();
+    expect(artistConsole.artistPublicationQuarantined).toBe(true);
+
+    await artistConsole.registerArtist();
+    await artistConsole.registerRights();
 
     expect(setTransactionFeedback).toHaveBeenCalledTimes(2);
     expect(setTransactionFeedback.mock.calls.map(([feedback]) => (typeof feedback === 'function' ? feedback(null)?.title : feedback?.title))).toEqual([

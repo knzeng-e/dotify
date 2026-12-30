@@ -23,7 +23,8 @@ export function decodeAccessMode(value: number): AccessMode {
   return 'human-free';
 }
 
-/** Personhood level -> chain uint8 (DIM2 = 2, DIM1 = 1). */
+/** Legacy Dotify wire names only. Status thresholds are Lite (1) and Full (2).
+ * No enrollment method or proof is inferred from this track setting. */
 export function encodePersonhood(level: PersonhoodLevel): number {
   return level === 'DIM2' ? 2 : 1;
 }
