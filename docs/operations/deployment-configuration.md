@@ -635,6 +635,31 @@ maintenance conditions and check active Rooms before a restart. An empty Room
 count does not by itself authorize deployment. Preserve the configured single
 signaling machine until shared-state scaling has been implemented and accepted.
 
+### Host visibility after reconnection
+
+The #274 candidate changes the v5 [host resume exchange](../reference/socket-events.md#roomresume).
+It adds no secrets, origins or settings. Deliver signaling first under the
+maintenance conditions above. Pair it with Web and Product, including the
+[final discovery check](https://github.com/knzeng-e/dotify/pull/596) after
+all artwork lookups. A previous client can still restore host control.
+Omitting the scope drops the old invitation. An older server can extend an
+old hold even after an offline withdrawal, so keep the new server when
+rolling back a client. If the server needs rollback, pause public discovery
+until the matched versions have passed this check.
+
+1. Run `npm run test:signal` and `npm run test:nearby` in `web`.
+2. On two devices, publish a test Room, background the host, disconnect,
+   select Link only and reconnect. Check both Nearby and Worldwide. A
+   detected loss can show Reconnecting briefly. Check that the invitation
+   leaves the other radar and remains absent after a fresh search.
+3. Join with the original link. Confirm guest audio, no key request and no
+   fresh location prompt on the host. Repeat after changing a location
+   grant to Ask or Denied. Record the platform and observed capture state.
+4. Refuse a withdrawal, change the radius, then choose Link only before
+   the next reply. Verify the warning, retry action and final removal.
+   Check the [permission limits](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host)
+   separately on a browser and a Product Host.
+
 ### Room preview candidate
 
 For the December 25 development candidate, test the
