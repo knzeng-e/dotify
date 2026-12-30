@@ -11,6 +11,9 @@ tracks what remains before a pilot. See the [two-browser listening demonstration
 and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
 for the latest local checks and outstanding device work.
 
+Use the [publication comparison](operations/publication-comparison.md) to follow
+one track from Studio to cold solo playback and a guest’s first sound.
+
 [Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
 
 The [native account qualification 0.1.90 delivery](operations/host-account-0.1.90-delivery-2026-11-22.md) is
@@ -174,7 +177,9 @@ media and native payment acceptance.
 
 ## Look something up
 
+- [Compact Bulletin and Capacity for protected audio](research/compact-and-capacity-2026-12-30.md)
 - [Artist rights, SACEM and listener privacy in Polkadot Products](research/artist-rights-and-product-privacy-2026-12-10.md)
+- [Album editions, ownership, downloads and holder offers](design/artist-editions-2026-12-30.md) · [Local evidence](backlog/implementation/evidence/artist-editions-2026-12-30.md)
 - [CASH listening access and royalty reconciliation](design/product-cash-access-reconciliation-2026-12-19.md)
 - [App, track and renewal accounts](research/bulletin-roles-2026-12-29.md) · [Check a separate payer](operations/bulletin-conservation.md#test-a-separate-renewal-account) · [Why 23 blocks](backlog/implementation/evidence/bulletin-roles-2026-12-29.md#why-23-blocks)
 - [Artist storage on Products Devnet and production design questions](research/polkadot-storage-and-artist-publication-2026-12-06.md)

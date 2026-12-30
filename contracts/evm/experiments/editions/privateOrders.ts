@@ -1,0 +1,312 @@
+// Private settlement experiment on Hardhat only. Local DEMO units have no
+// monetary value. The readers below are trusted service boundaries. The
+// exercise has no public HTTP route, Host bridge, payment key or deploy script.
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { encodeAbiParameters, keccak256, type Address, type Hex } from 'viem';
+import {
+  address,
+  ref,
+  units,
+  clock,
+  verifyOrder,
+  nextPeriod,
+  offerMessage,
+  type Offer,
+  type Period,
+  type Purchase,
+  type SignedOrder
+} from './orderTerms';
+import { privateDelivery, type Reader } from './privateDelivery';
+
+export type Funding = { id: Hex; payer: Address; amount: bigint };
+export type Receipt = Funding & {
+  network: number;
+  asset: string;
+  treasury: Address;
+  reference: Hex;
+  purpose: string;
+  final: boolean;
+};
+export type Outcome =
+  | { kind: 'unknown' }
+  | {
+      kind: 'issued' | 'void';
+      network: number;
+      final: boolean;
+      contract: Address;
+      order: Hex;
+      recipient: Address | null;
+      edition: Hex | null;
+      copy: bigint;
+    };
+export type Issue = { contract: Address; order: Hex; edition: Hex; recipient: Address };
+export type Sources = {
+  // Read a canonical test receipt, never the wallet's callback.
+  payment: (id: Hex) => Promise<Receipt | null>;
+  // Rebuild current, approved terms from the artist registry, recording
+  // policies and accepted split instructions. Return null if any are stale.
+  approved: (contract: Address, revision: Hex) => Promise<Offer | null>;
+  readCopy: Reader;
+  outcome: (contract: Address, order: Hex) => Promise<Outcome>;
+};
+type State = 'pending' | 'paid' | 'void';
+type Result = { state: State; key: Hex; copy: bigint | null };
+export function tokenId(key: Hex, contract: Address, edition: Hex) {
+  return BigInt(
+    keccak256(
+      encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bytes32' }], [31337n, contract, edition, key])
+    )
+  );
+}
+
+export function store(db: DatabaseSync, treasury: Address, source: Sources, now = Date.now) {
+  address(treasury);
+  db.exec(`
+    PRAGMA busy_timeout=2500;
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE IF NOT EXISTS exercise (
+      id INTEGER PRIMARY KEY CHECK(id=1), treasury TEXT NOT NULL, last_clock INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS deposits (
+      id TEXT PRIMARY KEY, receipt TEXT UNIQUE NOT NULL, listener TEXT NOT NULL, amount TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS credit (
+      listener TEXT PRIMARY KEY, amount TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS purchases (
+      id TEXT PRIMARY KEY, commitment TEXT UNIQUE NOT NULL, listener TEXT NOT NULL, artist TEXT NOT NULL,
+      runtime TEXT NOT NULL, contract TEXT NOT NULL, edition TEXT, kind TEXT NOT NULL,
+      amount TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','paid','void')),
+      start INTEGER, finish INTEGER, anchor INTEGER, token TEXT, accepted INTEGER NOT NULL,
+      UNIQUE(contract,token)
+    );
+    CREATE TABLE IF NOT EXISTS allocations (
+      purchase TEXT NOT NULL REFERENCES purchases(id), track TEXT NOT NULL, role TEXT NOT NULL, beneficiary TEXT NOT NULL,
+      amount TEXT NOT NULL, PRIMARY KEY(purchase,track,role,beneficiary)
+    );
+    CREATE INDEX IF NOT EXISTS by_artist ON purchases(listener,artist,runtime,kind,finish);
+    CREATE INDEX IF NOT EXISTS by_recipient ON allocations(beneficiary);
+  `);
+  db.prepare('INSERT OR IGNORE INTO exercise VALUES (1,?,0)').run(treasury);
+  function time(t = now()) {
+    clock(t);
+    const origin = db.prepare('SELECT * FROM exercise WHERE id=1').get();
+    assert.ok(origin && origin.treasury === treasury && Number(origin.last_clock) <= t, 'Wrong ledger or clock');
+    return t;
+  }
+  time();
+  function atomic<T>(action: (at: number) => T) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const t = time();
+      const result = action(t);
+      assert.ok(!(result instanceof Promise));
+      db.prepare('UPDATE exercise SET last_clock=? WHERE id=1').run(t);
+      db.exec('COMMIT');
+      return result;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  function balance(listener: Address) {
+    address(listener);
+    const row = db.prepare('SELECT amount FROM credit WHERE listener=?').get(listener);
+    return row ? BigInt(String(row.amount)) : 0n;
+  }
+  function move(listener: Address, delta: bigint) {
+    const value = balance(listener) + delta;
+    assert.ok(value >= 0n, 'Insufficient credit');
+    db.prepare('INSERT OR REPLACE INTO credit VALUES (?,?)').run(listener, value.toString());
+    return value;
+  }
+  async function fund(input: Funding) {
+    const { id, payer, amount } = input;
+    address(payer);
+    ref(id);
+    units(amount);
+    const r = await source.payment(id);
+    assert.ok(
+      r?.final === true &&
+        r.network === 31337 &&
+        r.asset === 'DEMO' &&
+        r.treasury === treasury &&
+        r.id === id &&
+        r.purpose === 'credit' &&
+        r.payer === payer &&
+        r.amount === amount,
+      'Funding unverified'
+    );
+    const receipt = r.reference;
+    ref(receipt);
+    return atomic(() => {
+      const earlier = db.prepare('SELECT * FROM deposits WHERE id=? OR receipt=?').all(id, receipt);
+      if (earlier.length) {
+        assert.ok(
+          earlier.length === 1 &&
+            earlier[0].id === id &&
+            earlier[0].listener === payer &&
+            earlier[0].amount === amount.toString() &&
+            earlier[0].receipt === receipt,
+          'Conflicting deposit'
+        );
+        return balance(payer);
+      }
+      db.prepare('INSERT INTO deposits VALUES (?,?,?,?)').run(id, receipt, payer, amount.toString());
+      return move(payer, amount);
+    });
+  }
+  function priorMonth(listener: Address, artist: Address, runtime: Address): Period | null {
+    address(listener);
+    address(artist);
+    address(runtime);
+    const row = db
+      .prepare(
+        "SELECT start,finish,anchor FROM purchases WHERE listener=? AND artist=? AND runtime=? AND kind='month' AND state='paid' ORDER BY finish DESC LIMIT 1"
+      )
+      .get(listener, artist, runtime);
+    return row ? { start: Number(row.start), end: Number(row.finish), anchor: Number(row.anchor) } : null;
+  }
+  function existing(id: Hex, key: Hex): Result | null {
+    const row = db.prepare('SELECT state,commitment,token FROM purchases WHERE id=?').get(id);
+    if (!row) return null;
+    assert.equal(row.commitment, key, 'Conflicting order');
+    return { state: row.state as State, key, copy: row.token === null ? null : BigInt(String(row.token)) };
+  }
+  function record(p: Purchase, key: Hex, t: number): Result {
+    assert.ok(p.validFrom <= t && t < p.expires, 'Expired order');
+    const { offer: o, period, listener } = p;
+    const state = o.kind === 'purchase' ? 'pending' : 'paid';
+    if (o.kind === 'month') assert.deepEqual(period, nextPeriod(p.validFrom, priorMonth(listener, o.artist, o.runtime)), 'Review the next month');
+    move(listener, -o.price);
+    db.prepare('INSERT INTO purchases VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(
+      p.id,
+      key,
+      listener,
+      o.artist,
+      o.runtime,
+      o.contract,
+      o.edition,
+      o.kind,
+      o.price.toString(),
+      state,
+      period?.start ?? null,
+      period?.end ?? null,
+      period?.anchor ?? null,
+      null,
+      t
+    );
+    const write = db.prepare('INSERT INTO allocations VALUES (?,?,?,?,?)');
+    for (const line of o.lines) for (const share of line.shares) write.run(p.id, line.track, share.role, share.recipient, share.units.toString());
+    return { state, key, copy: null };
+  }
+  // Returns an issue command only for the first successful reservation.
+  // Recovery after a crash reads the outcome. It never issues on a retry.
+  async function accept(input: SignedOrder): Promise<Result & { issue?: Issue }> {
+    const signed = structuredClone(input);
+    const key = await verifyOrder(signed);
+    const p = signed.purchase,
+      o = p.offer;
+    const known = existing(p.id, key);
+    if (known) return known;
+    const active = await source.approved(o.contract, o.revision);
+    assert.ok(active && offerMessage(active) === offerMessage(o), 'Offer changed');
+    if (o.kind === 'extend') {
+      const selection = p.selection!;
+      const guard = privateDelivery(db, o.contract, source.readCopy, now);
+      const target = { holder: p.listener, copy: selection.copy, track: o.lines[0].track };
+      try {
+        await guard.withExhaustedCopy(target, key, (ledger, check, cycle, t) => {
+          time(t);
+          assert.ok(
+            ledger === db &&
+              check.edition === o.edition &&
+              check.version === selection.version &&
+              check.minimum === o.lines[0].proof &&
+              cycle === selection.cycle,
+            'Check the current owner and balance'
+          );
+          record(p, key, t);
+          db.prepare('UPDATE exercise SET last_clock=? WHERE id=1').run(t);
+          return true;
+        });
+      } catch (e) {
+        const previous = existing(p.id, key);
+        if (!previous) throw e;
+        return previous;
+      }
+      return existing(p.id, key)!;
+    }
+    return atomic(t => {
+      const prior = existing(p.id, key);
+      if (prior) return prior;
+      const result = record(p, key, t);
+      return o.kind === 'purchase' ? { ...result, issue: { contract: o.contract, order: key, edition: o.edition!, recipient: p.listener } } : result;
+    });
+  }
+  async function reconcile(id: Hex): Promise<Result> {
+    ref(id);
+    const row = db.prepare('SELECT * FROM purchases WHERE id=?').get(id);
+    assert.ok(row && row.kind === 'purchase', 'No purchase');
+    const contract = row.contract,
+      key = row.commitment,
+      edition = row.edition,
+      listener = row.listener;
+    address(contract);
+    ref(key);
+    ref(edition);
+    address(listener);
+    const outcome = await source.outcome(contract, key);
+    if (outcome.kind === 'unknown') return existing(id, key)!;
+    assert.ok(
+      outcome.network === 31337 && outcome.final === true && outcome.contract === contract && outcome.order === key,
+      'Not final for this purchase'
+    );
+    if (outcome.kind === 'issued') {
+      assert.ok(outcome.copy === tokenId(key, contract, edition) && outcome.recipient === listener && outcome.edition === edition, 'Wrong copy');
+    } else {
+      assert.ok(outcome.kind === 'void' && outcome.copy === 0n && outcome.edition === null && outcome.recipient === null, 'Not cancelled');
+    }
+    return atomic(() => {
+      const state = outcome.kind === 'issued' ? 'paid' : 'void';
+      const previous = existing(id, key)!;
+      if (previous.state !== 'pending') {
+        assert.equal(previous.state, state, 'Conflicting outcome');
+        return previous;
+      }
+      if (state === 'void') move(listener, BigInt(String(row.amount)));
+      db.prepare('UPDATE purchases SET state=?,token=? WHERE id=?').run(state, state === 'paid' ? outcome.copy.toString() : null, id);
+      return existing(id, key)!;
+    });
+  }
+  // A positive month is private selection evidence only. A playback service
+  // must still check the recording's current release status and signed caller.
+  function coversMonth(listener: Address, artist: Address, runtime: Address, track: Hex) {
+    address(listener);
+    address(artist);
+    address(runtime);
+    ref(track);
+    return atomic(
+      t =>
+        !!db
+          .prepare(
+            `SELECT 1 FROM purchases p JOIN allocations a ON a.purchase=p.id
+      WHERE p.state='paid' AND p.kind='month' AND p.listener=? AND p.artist=? AND p.runtime=? AND a.track=?
+      AND p.start<=? AND p.finish>?`
+          )
+          .get(listener, artist, runtime, track, t, t)
+    );
+  }
+  function earnings(account: Address) {
+    address(account);
+    const rows = db
+      .prepare(
+        `SELECT a.track,a.role,a.amount,p.kind,p.commitment FROM allocations a JOIN purchases p ON p.id=a.purchase
+      WHERE a.beneficiary=? AND p.state='paid' ORDER BY p.accepted,p.id,a.track,a.role`
+      )
+      .all(account);
+    return rows.map(({ track, role, amount, kind, commitment }) => ({ track, role, units: BigInt(String(amount)), kind, commitment }));
+  }
+  return { fund, balance, accept, reconcile, priorMonth, coversMonth, earnings };
+}

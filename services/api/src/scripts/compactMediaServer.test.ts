@@ -8,7 +8,8 @@ import { createMediaRoutes } from '../routes/media.js';
 import { createMediaDeliveryReader } from '../services/mediaDelivery.js';
 import { BULLETIN_MEDIA_GENESIS } from '../services/bulletinHttpReader.js';
 import type { CatalogSnapshot } from '../services/catalog/types.js';
-import type { BulletinCodecFixture } from './bulletinCodecTypes.test.js';
+import type { BulletinCodecFixture, Store, Fault } from './bulletinCodecTypes.test.js';
+import { rehearse } from './storageComparison.fixture.js';
 
 const file = process.argv[2];
 assert.ok(file, 'Explicit synthetic fixture required');
@@ -21,6 +22,17 @@ let reader: ReturnType<typeof createMediaDeliveryReader>;
 const calls: string[] = [];
 const objects: string[] = [];
 let blockBytes = 0;
+const comparison = process.argv[3] === '--compare-storage';
+let candidate: ReturnType<typeof rehearse> | undefined;
+const read = (cid: string) => {
+  // No fallback to the in-memory source during a provider comparison.
+  if (comparison) {
+    assert.ok(candidate);
+    return candidate.read(cid);
+  }
+  const raw = fixture.blocks[cid];
+  return raw ? Buffer.from(raw, 'base64') : null;
+};
 const makeReader = () =>
   createMediaDeliveryReader({
     bulletinRpcUrl: 'https://fixture.invalid',
@@ -35,9 +47,9 @@ const makeReader = () =>
       assert.equal(rpc.method, 'bitswap_v1_get');
       const cid = rpc.params[0];
       calls.push(cid);
-      const value = fixture.blocks[cid];
-      if (value) blockBytes += Buffer.from(value, 'base64').length;
-      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: value ? '0x' + Buffer.from(value, 'base64').toString('hex') : null });
+      const value = read(cid);
+      if (value) blockBytes += value.length;
+      return Response.json({ jsonrpc: '2.0', id: rpc.id, result: value ? '0x' + value.toString('hex') : null });
     }
   });
 reader = makeReader();
@@ -68,11 +80,25 @@ app.addHook('onRequest', async request => {
   if (request.url.startsWith('/api/media/')) objects.push(request.url);
 });
 app.get('/health', async () => ({ fixture: fixture.schema }));
-app.get('/stats', async () => ({ calls, objects, blockBytes }));
+app.get('/stats', async () => ({ calls, objects, blockBytes, comparison: candidate?.info }));
+if (comparison) {
+  app.get<{ Params: { cid: string } }>('/test-host/:cid', async (request, reply) => {
+    const { cid } = request.params;
+    const source = candidate?.info.layout === 'standard' ? fixture.graphs.standard : fixture.graphs.compact;
+    if (!source.playbackBlockCids.includes(cid)) return reply.code(404).send();
+    try {
+      return reply.header('Cache-Control', 'no-store').type('application/octet-stream').send(read(cid));
+    } catch {
+      return reply.code(503).send();
+    }
+  });
+}
 // Recreate the in-memory transport/cache to exercise a cold restart, never a
 // reset of real publication state. Tests run serially and wait for prior I/O.
-app.post('/reset', async () => {
+app.post<{ Body: { layout: Store; fault: Fault } }>('/reset', async request => {
   reader.clear();
+  candidate = undefined;
+  if (comparison) candidate = rehearse(fixture, request.body.layout, request.body.fault);
   reader = makeReader();
   calls.length = 0;
   objects.length = 0;
