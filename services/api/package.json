@@ -24,6 +24,7 @@
     "streaming:rehearse": "node scripts/rehearse-streaming-publication.mjs",
     "state:initialize": "tsx src/scripts/initializeSharedState.ts",
     "test:shared-state": "node --import tsx --test src/services/sharedState/sharedState.integration.test.ts",
+    "test:personhood-journey": "node --import tsx --test scripts/research/personhoodJourney.test.mjs",
     "bulletin:recover-prepared": "node dist/scripts/recoverPreparedBulletinJob.js",
     "bulletin:initialize": "node dist/scripts/initializeBulletinPublisher.js",
     "bulletin:assets:initialize": "node dist/scripts/initializeBulletinAssets.js",
