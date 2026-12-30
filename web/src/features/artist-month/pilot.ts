@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { AccessMode, CatalogTrack } from '../../shared/types';
 import { access, forSale, hasPurchase, type Book, type Offer, type Release } from './month';
 
-import { hasProof } from './editions';
+import { authorizeDownload, hasProof, listeningProof, type reviewDownload } from './editions';
 import { pilotEnabled } from './mode';
 export { pilotEnabled };
 const storageKey = 'dotify.artist-month.simulation.v2';
@@ -67,12 +67,30 @@ export function switchListener(state: Pilot, to: string) {
   state.reminders = reminders;
 }
 
-function restore(): Pilot {
-  const saved = sessionStorage.getItem(storageKey);
-  return saved ? JSON.parse(saved) : initialPilot();
+// Only the rehearsal uses this browser storage. Never overwrite another
+// change (including a transfer) using a snapshot from before an async read.
+let persisted = pilotEnabled ? (sessionStorage.getItem(storageKey) ?? null) : null;
+let snapshot: Pilot | null = pilotEnabled ? (persisted ? JSON.parse(persisted) : initialPilot()) : null;
+let needsReload = false;
+class StaleSession extends Error {
+  constructor() {
+    super('This session changed. Reload to see the latest balance.');
+  }
 }
-
-let snapshot = pilotEnabled ? restore() : null;
+function currentSession() {
+  if (needsReload) return false;
+  try {
+    if ((sessionStorage.getItem(storageKey) ?? null) === persisted) return true;
+  } catch {
+    // An unreadable balance must not be used to approve the next action.
+  }
+  needsReload = true;
+  return false;
+}
+function uncertain() {
+  needsReload = true;
+  return 'uncertain' as const;
+}
 const watchers = new Set<() => void>();
 function subscribe(notify: () => void) {
   watchers.add(notify);
@@ -82,13 +100,63 @@ function subscribe(notify: () => void) {
 }
 export const usePilot = () => useSyncExternalStore(subscribe, () => snapshot);
 export const pilotNow = () => Date.now() + (snapshot?.offset ?? 0);
+function persist(next: Pilot) {
+  const saved = JSON.stringify(next);
+  if (!currentSession()) throw new StaleSession();
+  sessionStorage.setItem(storageKey, saved);
+  persisted = saved;
+  if (!currentSession()) throw new StaleSession();
+  return saved;
+}
 export function change(update: (state: Pilot, now: number) => void) {
   if (!snapshot) throw Error('Rehearsal unavailable.');
-  const next = structuredClone(snapshot);
+  if (!currentSession()) throw new StaleSession();
+  const previous = snapshot;
+  const next = structuredClone(previous);
   update(next, pilotNow());
-  sessionStorage.setItem(storageKey, JSON.stringify(next));
+  if (previous !== snapshot) throw new StaleSession();
+  persist(next);
   snapshot = next;
   watchers.forEach(notify => notify());
+}
+
+// Persist the slot before asking the browser to save. A synchronous refusal
+// can undo this reservation only while it is still the exact current state.
+// The browser cannot confirm a completed write to the listener's disk.
+export function dispatchDownload(
+  offer: Offer,
+  reviewed: ReturnType<typeof reviewDownload>,
+  launch: () => void
+): 'started' | 'storage' | 'unavailable' | 'uncertain' {
+  const previous = snapshot;
+  if (!previous) throw Error('Rehearsal unavailable.');
+  if (!currentSession()) return 'uncertain';
+  const next = structuredClone(previous);
+  const matches = next.offers.filter(o => o.artist === offer.artist && o.runtime === offer.runtime);
+  if (matches.length !== 1) throw Error('Download unavailable.');
+  authorizeDownload(next.book, matches[0], reviewed);
+  let reservation: string;
+  try {
+    reservation = persist(next);
+    snapshot = next;
+  } catch {
+    return currentSession() ? 'storage' : 'uncertain';
+  }
+  try {
+    launch();
+    return 'started';
+  } catch {
+    try {
+      if (snapshot !== next || JSON.stringify(next) !== reservation || persisted !== reservation) return uncertain();
+      persist(previous);
+      snapshot = previous;
+      return 'unavailable';
+    } catch {
+      return uncertain();
+    }
+  } finally {
+    watchers.forEach(notify => notify());
+  }
 }
 
 export function artistPortrait(artist: string) {
@@ -137,7 +205,10 @@ export function pilotAccessLabel(track: CatalogTrack, granted: boolean) {
   const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
   const release = offer?.releases.find(r => r.active && r.id === track.hash);
   if (!offer || !release) return undefined;
-  if (granted && hasPurchase(snapshot.book, offer, release)) return 'Purchased';
+  if (hasPurchase(snapshot.book, offer, release)) {
+    if (granted) return 'Purchased';
+    if (listeningProof(snapshot.book, offer, release)) return 'Verification needed';
+  }
   if (release.mode === 'human-free' && hasProof(snapshot.book, release.level) && granted) return 'Verified';
   if (granted && release.mode !== 'free') return 'Included this month';
   if (release.mode === 'subscription') return forSale(release) ? 'Month or single' : 'Artist subscription';
@@ -146,7 +217,8 @@ export function pilotAccessLabel(track: CatalogTrack, granted: boolean) {
 }
 
 export function pilotAccess(track: CatalogTrack) {
-  if (!snapshot || track.encrypted || track.audioRef || track.localUrl !== '/e2e/fixtures/continuity-tone.mp3?release=' + track.hash) return false;
+  if (!snapshot || !currentSession() || track.encrypted || track.audioRef || track.localUrl !== '/e2e/fixtures/continuity-tone.mp3?release=' + track.hash)
+    return false;
   const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
   return Boolean(offer && access(snapshot.book, offer, track.hash, pilotNow()));
 }

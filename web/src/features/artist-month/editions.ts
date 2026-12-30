@@ -44,7 +44,7 @@ export const sellable = (s: Song) => (s.mode === 'classic' || s.mode === 'subscr
 const check = (condition: unknown, message = 'Review the current edition again.') => {
   if (!condition) throw Error(message);
 };
-export function compose(offer: Offer, title: string, ids: string[], price: number, selected?: string[]): Album {
+export function compose(offer: Offer, title: string, ids: string[], price: number, selected: string[] = []): Album {
   const name = title.trim().normalize('NFC');
   check(
     name.length > 0 && name.length <= 120 && ids.length >= 2 && ids.length <= 32 && new Set(ids).size === ids.length,
@@ -55,9 +55,11 @@ export function compose(offer: Offer, title: string, ids: string[], price: numbe
     check(matches.length === 1);
     return snapshot(matches[0]);
   });
-  const included = songs.filter(s => albumEligible(s) && (selected ? selected.includes(s.id) : sellable(s))).map(s => s.id);
-  check(!selected || (selected.length === included.length && new Set(selected).size === selected.length), 'Only tracks for sale can be downloaded.');
-  check(Number.isSafeInteger(price) && price >= 0 && price <= 9999999 && (!price || included.length > 0), 'Only tracks for sale can be downloaded.');
+  // Listing a song or selling it separately never adds it to the album sale.
+  const included = songs.filter(s => albumEligible(s) && selected.includes(s.id)).map(s => s.id);
+  check(selected.length === included.length && new Set(selected).size === selected.length);
+  check(Number.isSafeInteger(price) && price >= 0 && price <= 9999999 && (price > 0 || !included.length), 'Check the album price.');
+  check(!price || included.length > 0, 'Choose at least one track to include in the purchase.');
   // Identity commits to the order and inclusion mask. A price change by itself
   // does not turn an unchanged edition into another collectible.
   const id = digest(['dotify.album.demo.1', offer.artist, offer.runtime, name, songs.map(s => [s.id, s.mode, proofFor(s)]), included]);
@@ -97,14 +99,48 @@ export function listed(offer: Offer, album: Album) {
     })
   );
 }
+// The edition fixes the inclusion mask and the proof floor. The current
+// catalog determines availability, listening options and any stronger proof.
+function recordingConditions(offer: Offer, id: string, minimum: CopyTrack['proof']) {
+  const matches = offer.releases.filter(r => r.id === id);
+  const current = matches[0];
+  const active = matches.length === 1 && current.active && [0, 1, 2].includes(minimum) && (current.mode === 'free' || albumEligible(current));
+  const level = current ? proofFor(current) : 0;
+  return { active, mode: active ? current.mode : undefined, proof: minimum > level ? minimum : level };
+}
+export function albumTrackConditions(offer: Offer, album: Album, song: Song) {
+  const sold = album.included.includes(song.id);
+  return { sold, ...recordingConditions(offer, song.id, sold ? proofFor(song) : 0) };
+}
 export function copies(book: Book, offer: Offer) {
   return (book.copies ?? []).filter(c => c.holder === book.payer && c.runtime === offer.runtime && c.artist === offer.artist);
 }
 export function owns(book: Book, offer: Offer, id: string) {
   return copies(book, offer).some(c => c.songs.some(t => t.id === id));
 }
+export function copyConditions(offer: Offer, song: CopyTrack) {
+  const { active, proof } = recordingConditions(offer, song.id, song.proof);
+  return { active, proof };
+}
+// Listening through any one held copy is sufficient. Each copy keeps its own
+// proof level and download counter, including after a transfer.
+export function copyListeningProof(book: Book, offer: Offer, id: string) {
+  let minimum: CopyTrack['proof'] | undefined;
+  for (const copy of copies(book, offer)) {
+    const song = copy.songs.find(s => s.id === id);
+    if (!song) continue;
+    const { active, proof } = copyConditions(offer, song);
+    if (active && (minimum === undefined || proof < minimum)) minimum = proof;
+  }
+  return minimum;
+}
 export function ownedListening(book: Book, offer: Offer, id: string) {
-  return copies(book, offer).some(c => c.songs.some(t => t.id === id && hasProof(book, t.proof)));
+  const proof = copyListeningProof(book, offer, id);
+  return proof !== undefined && hasProof(book, proof);
+}
+export function listeningProof(book: Book, offer: Offer, release: Release) {
+  // A public human-free listen is independent of the copy's stricter file policy.
+  return release.mode === 'human-free' ? release.level : (copyListeningProof(book, offer, release.id) ?? 0);
 }
 function issue(book: Book, offer: Offer, kind: EditionCopy['kind'], edition: string, title: string, songs: Song[], amount: number) {
   check(
@@ -151,10 +187,11 @@ export function reviewAlbum(book: Book, offer: Offer, id: string) {
   const existing = tracks.filter(t => owns(book, offer, t.id)).map(t => t.id);
   return { album, tracks, existing, payer: book.payer, recipient: offer.recipient, revision: offer.revision, issued: book.copies?.length ?? 0 };
 }
-export function buyAlbum(book: Book, offer: Offer, reviewed: ReturnType<typeof reviewAlbum>) {
+export function buyAlbum(book: Book, offer: Offer, reviewed: ReturnType<typeof reviewAlbum>, deferProof = false) {
   const quote = reviewAlbum(book, offer, reviewed.album.id);
   check(JSON.stringify(quote) === JSON.stringify(reviewed));
   const { album, tracks } = quote;
+  check(deferProof === true || tracks.every(track => hasProof(book, proofFor(track))), 'Verify now or choose to verify later.');
   return issue(book, offer, 'album', album.id, album.title, tracks, album.price);
 }
 export function handOver(book: Book, reviewed: EditionCopy, to: string) {
@@ -168,9 +205,10 @@ export function handOver(book: Book, reviewed: EditionCopy, to: string) {
 function activeSong(book: Book, offer: Offer, copyId: string, track: string) {
   const copy = copies(book, offer).find(c => c.id === copyId);
   const entry = copy?.songs.find(t => t.id === track);
-  const current = offer.releases.find(r => r.id === track && r.active);
-  if (!copy || !entry || !current) throw Error('Download unavailable.');
-  check(hasProof(book, entry.proof) && hasProof(book, proofFor(current)), 'Verify your own access first.');
+  if (!copy || !entry) throw Error('Download unavailable.');
+  const { active, proof } = copyConditions(offer, entry);
+  if (!active) throw Error('Download unavailable.');
+  check(hasProof(book, proof), 'Verify your own access first.');
   check(
     Number.isSafeInteger(entry.used) &&
       entry.used >= 0 &&

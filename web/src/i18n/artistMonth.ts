@@ -71,7 +71,7 @@ export const useArtistMonthCopy = createCopy({
   'Open You → Listening credit to top up your main purse.': 'Dans Moi → Crédit d’écoute, alimente ton portefeuille principal.',
   'Simulate verification': 'Simuler la vérification',
   'Confirm simulated payment · {amount}': 'Confirmer le paiement simulé · {amount}',
-  'Confirm purchase · {amount}': 'Confirmer l’achat · {amount}',
+  'Simulate purchase · {amount}': 'Simuler l’achat · {amount}',
   Cancel: 'Annuler',
 
   // My artists
@@ -125,6 +125,7 @@ export const useArtistMonthCopy = createCopy({
 
   // Rehearsal checks
   'Unable to save. Check again.': 'Enregistrement impossible. Vérifie à nouveau.',
+  'This session changed. Reload to see the latest balance.': 'La session a changé. Recharge la page pour voir ton solde à jour.',
   'Rehearsal unavailable.': 'Démo indisponible.',
   'Offer unavailable.': 'Offre indisponible.',
   'Check the existing payment first.': 'Vérifie d’abord le paiement en cours.',

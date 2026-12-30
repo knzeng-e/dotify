@@ -41,7 +41,7 @@
 }
 .album-cover .eyebrow,
 .edition-proof,
-.copy-label span,
+.copy-number,
 .holder-offer,
 .album-builder summary span {
   display: flex;
@@ -94,7 +94,8 @@
   color: #c1d5e0;
 }
 .edition-in,
-.copy-label span {
+.edition-summary,
+.copy-number {
   color: #81efda;
 }
 .edition-index {
@@ -105,24 +106,77 @@
 .edition-proof {
   color: #ffb5d7;
 }
+.edition-review .copy-balance div:last-child {
+  color: inherit;
+}
+.edition-review .copy-balance div[data-active='false'] {
+  color: var(--ink-soft);
+}
+.copy-proof {
+  color: #ffb5d7;
+}
+.copy-balance-title {
+  margin: 0 0 0.45rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+.edition-review .copy-label {
+  padding: 0;
+}
+.edition-review .copy-balance div {
+  padding: 0.55rem 0;
+}
 .edition-review .edition-notice {
   border-inline-start: 2px solid #fb5599;
   padding: 0.3rem 0.8rem;
   line-height: 1.5;
 }
+@media (min-width: 49rem) {
+  .modal-card.edition-review[data-size='compact'] {
+    width: min(100%, 33rem);
+    padding-block: 1.25rem;
+    gap: 0.7rem;
+  }
+}
 .album-choices .choice-action {
   justify-self: start;
 }
-.artist-month .album-song label {
+.album-builder .month-line {
+  align-items: flex-end;
+}
+@media (max-width: 480px) {
+  .album-builder .month-line label {
+    flex-basis: 100%;
+  }
+}
+.artist-month .album-builder .album-song label {
   display: flex;
   align-items: center;
   min-height: 44px;
   gap: 0.6rem;
   margin: 0;
 }
+.album-song > div {
+  display: grid;
+}
+.album-song small {
+  padding-inline-start: 2rem;
+}
 .album-song .album-check {
   font-size: 0.875rem;
   color: #94edde;
+}
+@media (min-width: 741px) {
+  .album-song > div {
+    grid-template-columns: minmax(0, 1fr) minmax(11rem, 0.7fr);
+  }
+  .album-song .album-check {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .album-song small {
+    grid-column: 1;
+  }
 }
 .album-song input {
   width: 1.15rem;
@@ -174,10 +228,12 @@
   margin: 0.13rem 0;
   color: var(--ink);
 }
-.copy-label span {
+.copy-number {
   font-size: 0.8rem;
+  margin-top: 0.2rem;
 }
-.copy-card .holder-offer {
+.copy-card .holder-offer,
+.edition-review .holder-offer {
   flex-wrap: wrap;
   gap: 0.6rem;
   font-size: 0.88rem;
@@ -246,6 +302,9 @@
   }
   .album-song .order-buttons {
     max-width: 44px;
+  }
+  .album-song .album-check {
+    padding-inline-start: 2rem;
   }
   .copy-collection .month-line label {
     flex-basis: 100%;

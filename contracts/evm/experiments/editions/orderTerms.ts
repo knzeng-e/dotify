@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { keccak256, toBytes, verifyMessage, type Address, type Hex } from 'viem';
 
 export type Share = { recipient: Address; role: 'master' | 'work' | 'artist'; units: bigint };
-export type Line = { track: Hex; proof: 0 | 1 | 2; shares: Share[] };
+export type Original = { digest: Hex; size: number };
+export const maximumOriginal = 64 * 1024 * 1024;
+export type Line = { track: Hex; proof: 0 | 1 | 2; original: Original | null; shares: Share[] };
 export type Offer = {
   network: 31337;
   asset: 'DEMO';
@@ -69,6 +71,15 @@ export function nextPeriod(at: number, prior: Period | null): Period {
 function fields(v: object, expected: string[]) {
   assert.deepEqual(Object.keys(v).sort(), [...expected].sort(), 'Unexpected order field');
 }
+// Public consistency reference only. The key, bytes and storage path stay private.
+export function masterCommitment(contract: Address, track: Hex, original: Original) {
+  address(contract);
+  ref(track);
+  fields(original, ['digest', 'size']);
+  ref(original.digest);
+  assert.ok(Number.isSafeInteger(original.size) && original.size > 0 && original.size <= maximumOriginal, 'Invalid original length');
+  return reference(['Dotify local master v1', '31337', contract, track, original.digest, original.size].join('/'));
+}
 function editionFor(offer: Offer) {
   if (offer.kind === 'purchase' || offer.kind === 'extend') ref(offer.edition);
   else assert.equal(offer.edition, null);
@@ -89,7 +100,7 @@ export function offerMessage(o: Offer): string {
   assert.ok(Array.isArray(o.lines) && o.lines.length >= 1 && o.lines.length <= 32);
   if (o.kind === 'extend' || o.kind === 'tip') assert.equal(o.lines.length, 1);
   const details = [
-    'Dotify · local terms v1',
+    'Dotify · local terms v2',
     'Chain 31337',
     'Artist ' + o.artist,
     'Runtime ' + o.runtime,
@@ -103,12 +114,17 @@ export function offerMessage(o: Offer): string {
   let total = 0n;
   const recordings = new Set<string>();
   for (const line of o.lines) {
-    fields(line, ['track', 'proof', 'shares']);
+    fields(line, ['track', 'proof', 'original', 'shares']);
     ref(line.track);
     assert.ok(!recordings.has(line.track) && [0, 1, 2].includes(line.proof));
     if (o.kind === 'month' || o.kind === 'tip') assert.equal(line.proof, 0);
     recordings.add(line.track);
     details.push('Track ' + line.track + ' · ' + ['no proof', 'Lite or Full', 'Full'][line.proof]);
+    if (o.kind === 'purchase' || o.kind === 'extend') {
+      assert.ok(line.original, 'Recording needs an original');
+      masterCommitment(o.contract, line.track, line.original);
+      details.push('  File SHA-256 ' + line.original.digest + ' · ' + line.original.size + ' bytes');
+    } else assert.equal(line.original, null);
     assert.ok(Array.isArray(line.shares) && line.shares.length > 0 && line.shares.length <= 16);
     const recipients = new Set<string>();
     for (const share of line.shares) {
@@ -141,7 +157,7 @@ export function purchaseMessage(p: Purchase) {
     'Confirm proof conditions first'
   );
   const message = [
-    'Dotify · local purchase v1',
+    'Dotify · local purchase v2',
     'Debit only the displayed DEMO credit',
     'Reference ' + p.id,
     'Listener ' + p.listener,

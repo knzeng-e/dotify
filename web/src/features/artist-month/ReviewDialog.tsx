@@ -1,12 +1,16 @@
 import { CopyTerms } from './EditionReview';
+import { listeningProof } from './editions';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
-import { access, begin, buySingle, reserve, type Offer, type Release, type Terms } from './month';
+import { access, begin, buySingle, reserve, type reviewSingle, type Offer, type Release, type Terms } from './month';
 import { pilotNow, type Pilot } from './pilot';
 import { cash, date, useOperation } from './controls';
 
-export type Review = { kind: 'month'; terms: Terms } | { kind: 'single' | 'proof'; release: Release; revision: number };
+export type Review =
+  | { kind: 'month'; terms: Terms }
+  | ReturnType<typeof reviewSingle>
+  | { kind: 'proof'; release: Release; level: 1 | 2; revision: number; payer: string };
 
 export function ReviewDialog({ offer, state, review, close }: { offer: Offer; state: Pilot; review: Review; close: () => void }) {
   const copy = useArtistMonthCopy();
@@ -21,10 +25,12 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         const current = s.offers.find(o => o.artist === offer.artist && o.runtime === offer.runtime);
         if (!current) throw Error('This offer is no longer available.');
         if (review.kind === 'month') begin(s.book, current, review.terms, crypto.randomUUID(), t);
-        else if (review.kind === 'single') buySingle(s.book, current, review.release.id, review.release.price, review.revision);
+        else if (review.kind === 'single') buySingle(s.book, current, review);
         else {
-          if (current.revision !== review.revision) throw Error('Review the current verification level.');
-          if (s.book.proofOwner !== s.book.payer || s.book.level !== 2) s.book.level = review.release.level;
+          const release = current.releases.find(r => r.active && r.id === review.release.id);
+          if (!release || s.book.payer !== review.payer || current.revision !== review.revision || listeningProof(s.book, current, release) !== review.level)
+            throw Error('Review the current verification level.');
+          if (s.book.proofOwner !== s.book.payer || s.book.level !== 2) s.book.level = review.level;
           s.book.proofOwner = s.book.payer;
         }
       })
@@ -67,7 +73,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         </>
       ) : proof ? (
         <p>
-          {copy(review.release.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · attested account or verified person.')}{' '}
+          {copy(review.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · attested account or verified person.')}{' '}
           {copy('This rehearsal uses a simulated check. No identity data or payment is requested.')}
         </p>
       ) : (
@@ -82,7 +88,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         <dl className='choice-receipt'>
           <div>
             <dt>{copy('Recipient')}</dt>
-            <dd>{review.kind === 'month' ? review.terms.recipient : offer.recipient}</dd>
+            <dd>{review.kind === 'month' ? review.terms.recipient : review.recipient}</dd>
           </div>
           <div>
             <dt>{copy('Listening credit')}</dt>
@@ -120,7 +126,7 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         <button key='confirm' className='choice-action' onClick={confirm}>
           {proof
             ? copy('Simulate verification')
-            : copy(review.kind === 'month' ? 'Confirm simulated payment · {amount}' : 'Confirm purchase · {amount}', { amount: cash(price) })}
+            : copy(review.kind === 'month' ? 'Confirm simulated payment · {amount}' : 'Simulate purchase · {amount}', { amount: cash(price) })}
         </button>
       )}
       <button className='secondary-action' onClick={close}>
