@@ -5,7 +5,7 @@ import { isAbsolute } from 'node:path';
 import { AccountId } from '@polkadot-api/substrate-bindings';
 import { z } from 'zod';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
-import { deriveProductAccountH160 } from './signatures.js';
+import { deriveProductAccountH160 } from './productAccountAddress.js';
 import { assertRenewalAccount } from './bulletinConservationRpc.js';
 import { integer } from './bulletinMediaState.js';
 import { allowance, type Enrollment, type EnrollmentPolicy } from './artistRenewalPolicy.js';

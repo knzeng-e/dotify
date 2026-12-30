@@ -22,12 +22,14 @@
 // message, so tolerance costs no security - it only removes an unverifiable
 // assumption. See docs/explanation/product-devnet-architecture.md.
 
-import { keccak_256 } from '@noble/hashes/sha3';
 import { verify as verifySr25519Signature } from '@scure/sr25519';
 import { verifyMessage } from 'viem';
 import { config } from '../config.js';
 import { checkDotifyChainId } from './chainDomain.js';
 import { consumeWalletNonce, issueWalletNonce } from './replayProtection.js';
+import { deriveProductAccountH160, isEvmDerivedAccountId, PRODUCT_PUBLIC_KEY_BYTES } from './productAccountAddress.js';
+
+export { deriveProductAccountH160 };
 
 // 'room_listener' deliberately does not exist: room listeners never receive
 // content keys, they only receive the host's ephemeral WebRTC stream.
@@ -37,10 +39,7 @@ export const EIP191_SIGNATURE_SCHEME = 'eip191';
 export const PRODUCT_SR25519_SIGNATURE_SCHEME = 'product-sr25519-v1';
 export type SignatureScheme = typeof EIP191_SIGNATURE_SCHEME | typeof PRODUCT_SR25519_SIGNATURE_SCHEME;
 
-const PRODUCT_PUBLIC_KEY_BYTES = 32;
 const PRODUCT_SR25519_SIGNATURE_BYTES = 64;
-const H160_BYTES = 20;
-const EVM_DERIVED_MARKER = 0xee;
 // Substrate MultiSignature enum tag for sr25519 (0 = ed25519, 1 = sr25519).
 const MULTISIGNATURE_SR25519_TAG = 0x01;
 
@@ -145,12 +144,6 @@ export function buildSignInMessage(payload: SignInPayload): string {
   ].join('\n');
 }
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map(byte => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
-
 function fixedHexToBytes(hex: string, expectedBytes: number): Uint8Array {
   const clean = hex.startsWith('0x') ? hex.slice(2) : hex;
   if (clean.length !== expectedBytes * 2 || !/^[0-9a-fA-F]+$/.test(clean)) {
@@ -196,29 +189,6 @@ function parseProductSignatureBytes(hex: string): Uint8Array {
 function productSignedMessageVariants(message: string): Uint8Array[] {
   const encoder = new TextEncoder();
   return [encoder.encode(message), encoder.encode(`<Bytes>${message}</Bytes>`)];
-}
-
-/**
- * True when the 32-byte account id is a pallet-revive EVM-derived account
- * (a 20-byte H160 padded with 0xee). Such an account is not a native
- * sr25519 keypair, so it can never legitimately produce a Product signature.
- */
-function isEvmDerivedAccountId(publicKey: Uint8Array): boolean {
-  return publicKey.slice(H160_BYTES).every(byte => byte === EVM_DERIVED_MARKER);
-}
-
-/**
- * Match Product SDK / pallet-revive AccountId32 -> H160 derivation:
- * native Substrate accounts use keccak256(publicKey), last 20 bytes; accounts
- * already derived from H160 strip the trailing 0xee padding.
- */
-export function deriveProductAccountH160(publicKey: Uint8Array): `0x${string}` {
-  if (publicKey.length !== PRODUCT_PUBLIC_KEY_BYTES) {
-    throw new Error(`Expected ${PRODUCT_PUBLIC_KEY_BYTES}-byte Product public key`);
-  }
-
-  const addressBytes = isEvmDerivedAccountId(publicKey) ? publicKey.slice(0, H160_BYTES) : keccak_256(publicKey).slice(PRODUCT_PUBLIC_KEY_BYTES - H160_BYTES);
-  return `0x${bytesToHex(addressBytes)}`;
 }
 
 function verifyProductSr25519Payload(args: {
