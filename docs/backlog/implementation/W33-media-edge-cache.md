@@ -2,8 +2,9 @@
 
 ## Artist terms, 30 December 2026
 
-The [worker and budget model](../../operations/artist-renewals.md) are ready
-for an isolated rehearsal. [Evidence](evidence/artist-renewals-2026-12-30.md)
+The [artist monitor and budget model](../../operations/artist-renewals.md) are ready
+for an isolated rehearsal. Test the artist as the payer first, with Dotify
+monitoring. A separate sponsor must opt in explicitly. [Evidence](evidence/artist-renewals-2026-12-30.md)
 includes *Adang Fobe*. Keep #288 open through actual renewal, grant rotation,
 restore, alerts, expiry and device checks in the
 [delivery order](listening-and-publication-readiness.md#storage-roles-and-verification).

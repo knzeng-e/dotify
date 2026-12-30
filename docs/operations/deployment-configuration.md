@@ -477,14 +477,23 @@ service, renewal or scheduler is added.
 
 ### Artist renewal worker
 
-The [separate worker](artist-renewals.md) is disabled by default. It requires a
+The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
+invocation. Configure the private monitor policy, its lock and durable
+state directory, publisher profile and read-only inventory, catalog export,
+approved Bulletin endpoint and separate projection directory. The monitor
+checks each native Product account and signs nothing. Confirm current
+retention, control of the registered owner, correct genesis, grant life,
+a completed account-specific renewal and cancellation before rollout.
+
+The optional service worker requires `funding: "explicit-service-sponsorship"`
+in its policy. It is disabled by default. It also requires a
 private policy, dedicated authorized signer, persistent journal and lock on a
 single writer volume, read-only publisher data and a fresh committed JSON
 catalog. A shared database requires a trusted export path. Keep signer and
 content keys isolated. No public signing route, hosted job, automatic quota
 request or Fly configuration is enabled by these changes.
 
-For optional Studio status, configure the worker's `statusDirectory` and
+For optional Studio status, configure the chosen process’s `statusDirectory` and
 mount only that private projection read-only at the non-custody API's
 `ARTIST_RENEWAL_STATUS_DIRECTORY` (absolute path, same owning UID). Serve
 `GET /api/artist/availability` through the existing authenticated API origin.
@@ -492,7 +501,12 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
-Unset the client flag and API setting to remove status. Keep managing existing
+For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` also
+enables a separate user-initiated `BulletinAllowance` request for a confirmed
+missing grant on a supported Product Host. Verify refusal, account changes and
+fresh server evidence after allocation. Never infer registration from the
+Host response. No artist upload or renewal signature is requested here.
+Unset both client flags and the API setting to remove status. Keep managing existing
 on-chain registrations until explicitly retired.
 
 ### Custody recovery and local checks

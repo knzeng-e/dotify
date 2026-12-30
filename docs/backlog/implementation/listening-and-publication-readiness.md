@@ -9,21 +9,27 @@ a pilot date. [Project 5](https://github.com/users/knzeng-e/projects/5)
 tracks workflow status. Earlier sections record decisions at their dates.
 
 **30 December · next toward 1.2.0.** The [artist renewal candidate](../../operations/artist-renewals.md)
-gives each track its own term. Start with six sponsored months per accepted
-track and an independent renewal payer. Keep the Product budget separate.
+uses a separate artist budget for each registered Product owner. Six months
+is the first planning scenario per accepted track, with one year as an option.
+Dotify coordinates publication and monitors the graph. The artist must approve
+the use of their own allowance. The chain processes approved recurring renewals.
+Current uploads still debit the music writer. App delivery remains separate.
 The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
 back in scope. Prioritize the two still-retained titles by earliest expiry
 while locating the authenticated backup and key for the missing track.
 
-1. Reconcile the writer and sponsor grants, exact limits and available
-   inventories. Test A storing and B managing an entire disposable track,
-   including a second title with a shared cover. Observe a real cycle,
-   then stop only the first title. The [earlier result](evidence/bulletin-roles-2026-12-29.md)
-   established individual eligibility only.
-2. With artist and operator approval, activate a monitored pilot, recover
-   missing blocks and verify cold playback, previous access and denial.
-   Demonstrate safe grant refresh, missed registration alerts and recovery
-   with the uploader offline. Record the time and quota per accepted track.
+1. Run the read-only monitor for two consenting artists. Bind each native
+   account to the correct registered owner. Verify independent headroom for
+   store, renew and operations. Demonstrate a supported Host request, refusal,
+   account change and fresh grant read without spending either service quota.
+2. On disposable media prove artist-approved storage and registration for
+   the full graph from the first publication. Check receipts, denial, recovery
+   after interruption and another track sharing a cover. Observe a real cycle
+   with the artist offline and the actual quota charged. Test a grant refresh,
+   cancellation after the last reference, lost registration and cold recovery.
+   A separate signer funded by Dotify needs its own opt-in experiment.
+   The [earlier result](evidence/bulletin-roles-2026-12-29.md) established
+   individual eligibility only. Restore missing catalog blocks separately.
 3. Before offering a term publicly, reserve upload and renewal together,
    expose the exact term before confirmation, capture consent, deliver
    reminders 30 and 7 days before expiry and support explicit extension.
