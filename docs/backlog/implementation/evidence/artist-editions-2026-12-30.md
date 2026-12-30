@@ -2,6 +2,19 @@
 
 **Decision.** Accept the [rehearsal](../../../reference/artist-month.md#make-and-pass-on-an-album) for local review. Keep [live settlement](../../product-cash-access-settlement.md) and real file delivery closed. See the [rights and transfer model](../../../design/artist-editions-2026-12-30.md) for what the experiments cover.
 
+## Scoped DEMO approvals
+
+At [ec075641](https://github.com/knzeng-e/dotify/commit/ec0756412e9dcab2ad3272169133066e41cb32c5),
+23 edition cases and the 137 standard contract tests passed locally.
+The new case failed on f093984f. It funds two separate treasuries for
+one listener against a common catalog. Both the album and the listening
+month require the intended treasury. Swapping the treasury or carrying
+either signature into the other order failed. The intended purchase
+produced one issue instruction on first acceptance and none on retry.
+The second balance, allocations and listening rights were untouched.
+No live settlement or protection against forks of a single treasury
+database was exercised.
+
 ## File commitments and handoff
 
 Source `a6c56d2d55ce82b400e5e7d0fd4c7e5171257f07` on `6e1096a1`.
