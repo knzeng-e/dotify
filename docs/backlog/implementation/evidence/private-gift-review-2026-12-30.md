@@ -1,6 +1,6 @@
 # Private gift review, 30 December 2026
 
-[Candidate 2968a729](https://github.com/knzeng-e/dotify/commit/2968a7298ba9d0d247a4a1c039cd07c7f2e915fa) · #408 · [Design and limits](../../design/private-gift-review.md)
+[Candidate 2968a729](https://github.com/knzeng-e/dotify/commit/2968a7298ba9d0d247a4a1c039cd07c7f2e915fa) · #408 · [Design and limits](../../../design/private-gift-review.md)
 
 In `contracts/evm`, `npm run test:editions` passed TypeScript and 33 local
 Hardhat tests with disposable SQLite files and test wallets. Seventeen
