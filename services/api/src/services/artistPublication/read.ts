@@ -28,10 +28,16 @@ export type Location = Pick<Inclusion, 'at' | 'height' | 'index'>;
 // The signed envelope, runtime calls and account nonce share the same
 // reviewed metadata version and finalized block.
 export function archive(request: BulletinRpc, signal: AbortSignal) {
-  const read = (method: string, params: unknown[]) => {
-    signal.throwIfAborted();
-    return request(method, params, AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+  const read = async (method: string, params: unknown[], owner = signal) => {
+    const deadline = AbortSignal.any([signal, owner, AbortSignal.timeout(15000)]);
+    deadline.throwIfAborted();
+    const value = await request(method, params, deadline);
+    deadline.throwIfAborted();
+    return value;
   };
+  async function finalizedHead(owner: AbortSignal) {
+    return hash.parse(await read('chain_getFinalizedHead', [], owner));
+  }
   async function runtime(at: string) {
     const option = Option(Bytes());
     const raw = bulletinBytes(await read('state_call', ['Metadata_metadata_at_version', bulletinHex(u32.enc(16)), at]), 1048584);
@@ -74,7 +80,7 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
       .object({ at: hash, height: integer.min(1), index: integer.max(4095) })
       .strict()
       .parse(location);
-    const tip = hash.parse(await read('chain_getFinalizedHead', []));
+    const tip = await finalizedHead(signal);
     const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await read('chain_getHeader', [tip]));
     assert.ok(BigInt(header.number) >= height, 'Waiting for finality');
     assert.equal(hash.parse(await read('chain_getBlockHash', [height])), at, 'Different canonical block');
@@ -91,5 +97,5 @@ export function archive(request: BulletinRpc, signal: AbortSignal) {
     const encoded = bulletinBytes(block.extrinsics[index], 512 * 1024 + 256);
     return { at, height, index, events, encoded };
   }
-  return { observe, included };
+  return { observe, finalizedHead, included };
 }

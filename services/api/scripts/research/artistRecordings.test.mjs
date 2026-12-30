@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Bytes, Option, u32 } from '@polkadot-api/substrate-bindings';
 import { CID } from 'multiformats/cid';
+import { BULLETIN_RPC_READ_MS } from '../../src/services/bulletinLimits.ts';
 import { bulletinHex } from '../../src/services/bulletinReceipt.ts';
 import { archive } from '../../src/services/artistPublication/read.ts';
 import { tmpdir } from 'node:os';
@@ -250,29 +251,94 @@ test('only the final pre-send check can release a pending fingerprint without a 
   // The job has now been written to the private journal but no broadcast
   // has been attempted. Read that journal to fail exactly that identity check.
   const root = configuration(dir, a.who, cap).directory;
-  for (const change of ['switch', 'unavailable', 'expired']) {
+  for (const change of ['switch', 'unavailable', 'expired', 'renewal', 'head']) {
     let sawPending = false;
+    let broadcasts = 0;
+    const remaining = a.state.grant.remainingTransactions;
     const adapter = a.writer({
       ...a.port,
+      broadcast: async body => {
+        broadcasts++;
+        await a.port.broadcast(body);
+      },
       registered: async () => {
         const state = JSON.parse(await readFile(join(root, 'recordings.json'), 'utf8'));
         if (state.open.pending) {
           sawPending = true;
           if (change === 'switch') return b.who;
           if (change === 'unavailable') throw new Error('registration read interrupted');
-          a.state.clock = state.open.expires;
+          if (change === 'expired') a.state.clock = state.open.expires;
+          else {
+            // A recurring debit moves finality without changing the artist nonce.
+            a.state.head++;
+            if (change === 'renewal') a.state.grant.remainingTransactions = 1;
+          }
         }
         return a.who;
       }
     });
     if (change === 'expired') assert.equal((await adapter.next(draft)).status, 'review-expired');
+    else if (change === 'renewal' || change === 'head') assert.equal((await adapter.next(draft)).status, 'review-changed');
     else await assert.rejects(adapter.next(draft), /changed|interrupted/);
     assert.ok(sawPending);
+    assert.equal(broadcasts, 0);
     assert.equal(a.state.actions.length, 0);
+    if (change === 'renewal') {
+      assert.deepEqual(await w.next(draft), { status: 'blocked', reasons: ['operations'] });
+      a.state.grant.remainingTransactions = remaining;
+      a.state.head++;
+    }
     const review = await w.resume(draft);
     assert.equal(review.reconciling, false);
+    assert.equal(review.completed, 0);
     await w.resume(draft, review.consent);
   }
+  assert.equal((await w.next(draft)).status, 'confirmed');
+  assert.equal(a.state.actions.length, 1);
+});
+
+test('a late final head cannot send after a session change, timeout or expired review', async t => {
+  const dir = await directory(t),
+    a = artistHost(dir);
+  await a.init();
+  const { draft } = await makeDraft(dir, a.who);
+  const w = a.writer();
+  await hold(w, draft);
+  const broadcast = t.mock.fn(a.port.broadcast);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const cause of ['switch', 'timeout', 'expired']) {
+    const session = new AbortController();
+    const waiting = Promise.withResolvers();
+    const reply = Promise.withResolvers();
+    const attempt = a
+      .writer({
+        ...a.port,
+        session: session.signal,
+        broadcast,
+        finalizedHead: signal => {
+          waiting.resolve(signal);
+          return reply.promise; // An archive ignoring cancellation.
+        }
+      })
+      .next(draft);
+    const signal = await waiting.promise;
+    if (cause === 'expired') {
+      a.state.clock += 86400000;
+      reply.resolve(at(a.state.head));
+      assert.equal((await attempt).status, 'review-expired');
+    } else {
+      if (cause === 'switch') session.abort(new Error('account switched'));
+      else t.mock.timers.tick(BULLETIN_RPC_READ_MS);
+      await assert.rejects(attempt, cause === 'switch' ? /account switched/ : { name: 'TimeoutError' });
+      assert.ok(signal.aborted);
+      reply.resolve(at(a.state.head));
+    }
+    const review = await w.resume(draft);
+    assert.ok(!review.reconciling && !review.completed);
+    assert.equal(broadcast.mock.callCount(), 0);
+    await w.resume(draft, review.consent);
+  }
+  t.mock.timers.reset();
   assert.equal((await w.next(draft)).status, 'confirmed');
   assert.equal(a.state.actions.length, 1);
 });
@@ -478,6 +544,9 @@ test('the archive adapter pins finalized identity, counters, positions, receipt 
     return bulletinHex(reading);
   };
   const ops = archive(rpc, signal);
+  assert.equal(await ops.finalizedHead(signal), proof.at);
+  await assert.rejects(ops.finalizedHead(AbortSignal.abort()), { name: 'AbortError' });
+  await assert.rejects(archive(async () => '0x1234', signal).finalizedHead(signal));
   const plan = inventory(configuration(dir, who, cap), draft.sources());
   const view = await ops.observe(plan);
   assert.equal(view.nonce, state.nonce);

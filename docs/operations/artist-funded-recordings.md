@@ -22,13 +22,28 @@ wallets sign against local state. The encoder converts generated noise into
 three encrypted renditions and an archive. The test removes its private
 temporary state on completion. No deployment variable enables this writer.
 
+### Reproduce the Studio example
+
+Find the `# Studio sample` line in the test output. It gives the operation
+counts, byte totals, reserve and example review dates derived from this
+recording. Recheck them when the encoder, graph or term rules change.
+`scripts/research/recordingApproval.test.mjs` makes a fictional Host accept
+only the exact next call for one recording. The decision can be revoked,
+expires after 24 hours and cannot be reused after interruption. A missing
+reply requires checking the original transaction before a new decision.
+This exercise measures signed calls. The number of real wallet prompts
+still needs measuring on each supported Host.
+
 ## Follow one recording
 
 1. A trusted adapter must independently verify a signed-in session and a
    finalized directory entry. Check the original owner, runtime, native
    account, chain and directory on every read. Supply the complete list of
    service accounts to exclude. A wallet mapping alone cannot establish
-   that the artist still controls the space.
+   that the artist still controls the space. Bind `Port.session` to this
+   single wallet session. Abort it synchronously on disconnect or account
+   change, including a change back to the original account. Reopening
+   the draft requires a new writer bound to the new session.
 2. Enrol a verified account once with `initializeRecordings`. Keep one
    owned private root on a single durable volume. Preserve the whole
    directory, including receipts and locks, across restarts. A missing
@@ -49,8 +64,14 @@ temporary state on completion. No deployment variable enables this writer.
    One approval covers one exact call. The service validates signer, nonce,
    mortality, zero tip and bytes against pinned DevNet metadata. It checks
    the account and remaining capacity again, saves the transaction digest
-   and allows one broadcast. The first recurring cycle is prepaid by the
-   artist. Further cycles depend on the artist's grant and chain capacity.
+   and repeats the registration check. `Port.finalizedHead` must then read
+   the current finalized hash from the trusted archive without a cache.
+   A new tip can mean a renewal spent quota without changing the nonce.
+   A different hash, disconnection, timeout or expired review before send
+   leaves the draft recoverable and clears the unsent intent. If the hash
+   still matches, the writer can broadcast once. The chain can still change
+   after that read. Reconcile the outcome before advancing. The artist
+   prepays the first cycle. Further cycles depend on grant and capacity.
 6. Reconcile from a trusted finalized archive. Match the exact transaction,
    successful dispatch, operation event and observed position. Retrieve
    every encrypted and public block independently before marking storage

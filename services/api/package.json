@@ -31,7 +31,7 @@
     "bulletin:catalog-plan": "node dist/scripts/buildBulletinPlan.js catalog",
     "bulletin:product-plan": "node dist/scripts/buildBulletinPlan.js product",
     "bulletin:admission:extend": "node dist/scripts/extendBulletinAdmission.js",
-    "test:artist-recordings": "node --import tsx --test scripts/research/artistRecordings.test.mjs",
+    "test:artist-recordings": "node --import tsx --test --test-concurrency=1 scripts/research/artistRecordings.test.mjs scripts/research/recordingApproval.test.mjs",
     "bulletin:development:initialize": "node dist/scripts/initializeFreshBulletinDevelopment.js",
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",

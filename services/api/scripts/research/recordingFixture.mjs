@@ -164,7 +164,9 @@ export function artistHost(dir, runtime = '11') {
     grant.remainingTransactions--;
   }
   const port = {
+    session: new AbortController().signal,
     registered: async () => state.registered,
+    finalizedHead: async () => at(state.head),
     observe: async plan => {
       const all = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b])));
       assert.equal(plan.identity.account, account);

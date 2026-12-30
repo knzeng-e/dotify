@@ -2,8 +2,10 @@
 // wallet loop, payer fallback, recovery submission or token transaction.
 import assert from 'node:assert/strict';
 import { termEnd } from '../artistConservation.js';
+import { BULLETIN_RPC_READ_MS } from '../bulletinLimits.js';
 import { save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
+import { withDeadline } from '../deadline.js';
 import { accepts, active, allowance, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
 import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
@@ -11,10 +13,14 @@ import { fingerprint, type Prepared } from './recording.js';
 import type { Reading } from './read.js';
 
 export type Port = {
+  // Bound to this session. Abort on disconnect or an account change, even
+  // when the user switches back before a pending archive read completes.
+  readonly session: AbortSignal;
   // Resolve from the current wallet session AND a finalized registered
   // artist read. The account is never chosen from the draft itself.
-  registered(): Promise<Identity>;
+  registered(signal: AbortSignal): Promise<Identity>;
   observe(plan: ConservationPlan): Promise<Reading>;
+  finalizedHead(signal: AbortSignal): Promise<string>;
   wallet(request: WalletRequest): Promise<Uint8Array | 'declined' | 'unavailable'>;
   broadcast(signed: Uint8Array): Promise<void>;
   finalized(tx: string, after: number): Promise<Inclusion | null>;
@@ -29,8 +35,33 @@ const sameDraft = (state: State, draft: Prepared) => {
 export function artistWriter(root: string, artist: Identity, bounds: Limits, wire: Protocol, port: Port, clock = Date.now) {
   const config = configuration(root, artist, bounds);
   const { who, directory } = config;
-  async function current() {
-    assert.deepEqual(identity.parse(await port.registered()), who, 'Artist account or runtime changed');
+  const { session } = port;
+  async function current(signal = session) {
+    signal.throwIfAborted();
+    const registered = await port.registered(signal);
+    signal.throwIfAborted();
+    assert.deepEqual(identity.parse(registered), who, 'Artist account or runtime changed');
+  }
+  // A renewal can spend quota without changing the nonce while the journal
+  // or directory is slow. Reuse the pinned reading only at the same tip.
+  function settledHead() {
+    return withDeadline(session, BULLETIN_RPC_READ_MS, async signal => {
+      let abort!: () => void;
+      const interrupted = new Promise<never>((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+      });
+      try {
+        // Even an adapter ignoring cancellation must release the account lock.
+        await Promise.race([current(signal), interrupted]);
+        signal.throwIfAborted();
+        const head = await Promise.race([port.finalizedHead(signal), interrupted]);
+        signal.throwIfAborted();
+        return head;
+      } finally {
+        signal.removeEventListener('abort', abort);
+      }
+    });
   }
   async function inspect(state: State, plan: ConservationPlan) {
     await current();
@@ -149,20 +180,22 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         await persist();
         // A final local refusal is distinguishable from a lost network
         // acknowledgement. Only this pre-broadcast path may clear the marker.
-        let valid: boolean;
+        let refusal: 'review-expired' | 'review-changed' | undefined;
         try {
-          await current();
+          const settled = await settledHead();
+          session.throwIfAborted();
           const now = clock();
-          valid = Number.isSafeInteger(now) && now >= state.lastSeen && now < job.expires;
+          if (!Number.isSafeInteger(now) || now < state.lastSeen || now >= job.expires) refusal = 'review-expired';
+          else if (settled !== again.point.blockHash) refusal = 'review-changed';
         } catch (error) {
           job.pending = null;
           await persist();
           throw error;
         }
-        if (!valid) {
+        if (refusal) {
           job.pending = null;
           await persist();
-          return { status: 'review-expired' } as const;
+          return { status: refusal } as const;
         }
         try {
           await port.broadcast(signed);
