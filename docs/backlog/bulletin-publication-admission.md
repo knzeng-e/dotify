@@ -1,5 +1,12 @@
 # Bulletin publication beyond the synthetic pilot
 
+## Match publication to listening
+
+The [Studio and first-sound comparison](../operations/publication-comparison.md)
+records each part of publication and requires a separate guest confirmation.
+Two authorized fresh releases, exact builds, comparable devices and the
+dependency cost record remain required for the hosted decision.
+
 ## Active publication scope — 6 December 2026
 
 Adang Fobe was published and played solo and in Room on Product 0.1.94 according to the owner. The publication profile is still bounded. #521 adds stage feedback and an offline compact comparison. #522 prepares automatic admission of registered artists. Both PRs merged after the FFmpeg fixture correction. [Registered-artist admission was delivered on 8 December](../operations/studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026).
