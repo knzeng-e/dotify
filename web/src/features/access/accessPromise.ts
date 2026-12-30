@@ -157,7 +157,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
     return {
       track,
       title: 'Verification needed',
-      message: `"${track.title}" is free for verified humans. Connect to check your access, including any previous purchase.`,
+      message: `"${track.title}" requires Polkadot verification. Connect to check your access, including any previous purchase.`,
       hint: 'No payment is required for this check.',
       actionType: 'signin'
     };
@@ -167,7 +167,7 @@ export function buildAccessGate(input: { track: CatalogTrack; connected: boolean
     return {
       track,
       title: 'Verification needed',
-      message: `"${track.title}" is free for verified humans while the track remains active.`,
+      message: `"${track.title}" requires Polkadot verification. You can’t get verified in Dotify yet.`,
       hint: 'Previous buyers can use the account they paid with. No new payment is required.',
       actionType: 'personhood'
     };

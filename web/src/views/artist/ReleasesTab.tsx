@@ -1,6 +1,7 @@
 import { trackCountLabel } from '../../i18n/trackCount';
 import { useStudioCopy } from '../../i18n/studioViews';
 import { ReleaseAccessEditor } from './ReleaseAccessEditor';
+import { conservationEnabled, TrackConservation } from './TrackConservation';
 import { MusicSearchField } from '../../shared/ui/MusicSearchField';
 import { searchCatalog } from '../../features/catalog/searchCatalog';
 import { Fragment, useEffect, useState, useRef } from 'react';
@@ -18,6 +19,7 @@ import { formatRoyaltyPercent } from '../../features/artist-studio/releaseForm';
 import type { AccessMode, CatalogTrack, PersonhoodLevel } from '../../shared/types';
 
 type ReleasesTabProps = {
+  personhoodRehearsal?: boolean;
   mode?: 'releases' | 'rights';
   onManageRights?: () => void;
   artistTracks: CatalogTrack[];
@@ -43,6 +45,7 @@ function releaseDomId(trackId: string) {
 }
 
 export function ReleasesTab({
+  personhoodRehearsal = false,
   mode = 'releases',
   onManageRights,
   artistTracks,
@@ -168,7 +171,7 @@ export function ReleasesTab({
                           ? `${t.decimal(track.priceDot)} ${nativePaymentSymbol}`
                           : track.accessMode === 'free'
                             ? t('Free')
-                            : t('Verified humans')}
+                            : t('Polkadot verification')}
                   </span>
                 </button>
               );
@@ -206,7 +209,7 @@ export function ReleasesTab({
                       ? `${t.decimal(selectedRelease.priceDot)} ${nativePaymentSymbol}`
                       : selectedRelease.accessMode === 'free'
                         ? t('Free')
-                        : t('Free with human verification')}
+                        : t('Polkadot verification')}
                 </span>
                 <span className='access-chip' data-tone={selectedReleaseActive ? 'ready' : 'locked'}>
                   {selectedReleaseActive ? t('Active') : t('Inactive')}
@@ -255,6 +258,7 @@ export function ReleasesTab({
 
           {mode === 'releases' && (
             <div>
+              {conservationEnabled && runtimeAddress && <TrackConservation runtime={runtimeAddress} hash={selectedRelease.hash} />}
               {historyStatus === 'stale' && (
                 <p className='earnings-freshness' role='status'>
                   {t('Update delayed. Showing the last complete reading.')}
@@ -304,6 +308,7 @@ export function ReleasesTab({
                     selectedRelease.personhoodLevel
                   ])}
                   track={selectedRelease}
+                  personhoodRehearsal={personhoodRehearsal}
                   symbol={nativePaymentSymbol}
                   busy={isBusy}
                   saving={isAccessBusy}
@@ -340,8 +345,8 @@ export function ReleasesTab({
                       : selectedRelease.accessMode === 'free'
                         ? t('Free for everyone')
                         : selectedRelease.personhoodLevel === 'DIM2'
-                          ? t('Free with extended human verification')
-                          : t('Free with basic human verification')
+                          ? t('Free with Polkadot Full')
+                          : t('Free with Polkadot Lite or Full')
                 }
               />
               <EndpointRow

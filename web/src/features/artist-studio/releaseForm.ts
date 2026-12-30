@@ -16,7 +16,7 @@ export const ROYALTY_BPS_DENOMINATOR = 10_000;
 
 /** Check the entered amount without rounding it. The writer still verifies
  * the actual artist runtime's native precision before a submission. */
-export function listeningPriceDraft(mode: AccessMode, price: string, symbol: string) {
+export function listeningPriceDraft(mode: AccessMode | null, price: string, symbol: string) {
   if (mode !== 'classic') return { amount: null, error: '' };
   try {
     const amount = parseExactEvmAmount(price);
@@ -99,7 +99,7 @@ export function royaltySplitRemaining(primaryBps: number, additionalSplits: Pick
 }
 
 export function releaseRoyaltySplitPreflightError(
-  _accessMode: AccessMode,
+  _accessMode: AccessMode | null,
   primaryBps: number,
   additionalSplits: Pick<ReleaseRoyaltySplitDraft, 'bps'>[]
 ): string | null {
@@ -133,13 +133,13 @@ export function releaseAccessConditionLabel(accessMode: AccessMode, priceDot: st
   if (accessMode === 'subscription') return 'Included in the artist’s monthly selection.';
   if (accessMode === 'free') return 'Free for everyone; no payment or wallet check is required.';
   if (accessMode === 'human-free') {
-    return personhoodLevel === 'DIM2' ? 'Free after extended human verification.' : 'Free after basic human verification.';
+    return personhoodLevel === 'DIM2' ? 'Free with Polkadot Full' : 'Free with Polkadot Lite or Full';
   }
   return studioText('{amount} before protected audio opens.', { amount: releasePaymentAmountLabel(accessMode, priceDot, nativePaymentSymbol) });
 }
 
 export function buildReleaseValueFlowRows(input: {
-  accessMode: AccessMode;
+  accessMode: AccessMode | null;
   artistRecipient: string;
   primaryBps: number;
   additionalSplits: ReleaseRoyaltySplitDraft[];

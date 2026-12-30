@@ -1,15 +1,19 @@
 // Explicit operator invocation only. No application configuration or seed file.
+import { artistForecast } from '../services/artistConservation.js';
 import { dirname } from 'node:path';
 import { createClient } from 'polkadot-api';
 import { getWsProvider } from 'polkadot-api/ws';
 import { WebSocket } from 'ws';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { conservationPlanSchema, assessBulletinConservation } from '../services/bulletinConservation.js';
-import { readBulletinConservation } from '../services/bulletinConservationRpc.js';
+import { assertRenewalAccount, checkBulletinRenewal, readBulletinConservation } from '../services/bulletinConservationRpc.js';
+import type { BulletinRpc } from '../services/bulletinTransport.js';
 
 const args = process.argv.slice(2);
 const offline = args[0] === '--snapshot';
-const [file, endpoint, ...extra] = offline ? args.slice(1) : args;
+const budget = args[0] === '--artist-budget';
+const renewal = budget || args[0] === '--renewal-account';
+const [file, endpoint, ...extra] = args.slice(offline ? 1 : renewal ? 2 : 0);
 let client: ReturnType<typeof createClient> | undefined;
 const controller = new AbortController();
 const stop = () => controller.abort();
@@ -17,12 +21,13 @@ process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 try {
   if (!file || !endpoint || extra.length) throw new Error('Expected plan file and explicit endpoint');
+  if (renewal) assertRenewalAccount(args[1]);
   await privateDirectory(dirname(file));
   const plan = conservationPlanSchema.parse(await load(file));
-  let snapshot: unknown;
+  let report;
   if (offline) {
     await privateDirectory(dirname(endpoint));
-    snapshot = await load(endpoint);
+    report = assessBulletinConservation(plan, await load(endpoint));
   } else {
     const url = new URL(endpoint);
     if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash)
@@ -34,13 +39,27 @@ try {
     }
     client = createClient(getWsProvider(url.toString(), { websocketClass: BoundedSocket as unknown as typeof globalThis.WebSocket }));
     const selected = client;
-    snapshot = await readBulletinConservation(
-      plan,
-      (method, params) => selected._request(method, params),
-      AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
-    );
+    const request: BulletinRpc = (method, params) => selected._request(method, params);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(budget ? 300_000 : renewal ? 120_000 : 60_000)]);
+    if (renewal) {
+      const read = await checkBulletinRenewal(plan, args[1], request, signal);
+      report = budget
+        ? {
+            schema: 'dotify.artist-budget.v1',
+            writes: 0,
+            head: read.head,
+            blockHash: read.blockHash,
+            genesis: read.genesis,
+            payer: read.renewalAccount,
+            grant: read.authorization,
+            grantAbsent: read.grantAbsent,
+            checks: read.checks,
+            severity: read.severity,
+            ...artistForecast(plan, read, Date.now())
+          }
+        : read;
+    } else report = assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
   }
-  const report = assessBulletinConservation(plan, snapshot);
   console.log(JSON.stringify(report, null, 2));
   process.exitCode = report.severity === 'ok' ? 0 : report.severity === 'warning' ? 2 : 3;
 } catch {
