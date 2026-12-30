@@ -83,6 +83,7 @@ import { runSerializedRefresh, type RefreshGate } from './useVisibleRefresh';
 import { createReleaseUpdates, type RefreshRelease, type ReleaseUpdateState } from '../features/artist-studio/releaseUpdate';
 import { usePublicationConfirmation } from '../features/artist-studio/usePublicationConfirmation';
 import { usePublicationSession } from '../features/artist-studio/usePublicationSession';
+import { startPublicationTiming } from '../features/artist-studio/publicationTiming';
 import { storeArtistName } from '../features/artist-studio/artistCredit';
 
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
@@ -1025,6 +1026,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
     const finishPublication = beginPublication();
     if (!finishPublication) return;
+    const timing = startPublicationTiming(isArtistPublishE2e);
     let preparingAssets = true;
     const operationId = `publication:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`;
     preparation.start(operationId);
@@ -1114,11 +1116,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const uploadIdentity = await getUploadIdentity();
       if (!preparation.ready()) return;
       const serial = Boolean(uploadIdentity);
+      timing.mark('prepared');
       let audioResolved = false;
       const uploadAudioForCurrentRuntime = () =>
         preparation.ready()
           ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: file.type }, fileHash, {
               ...uploadIdentity!,
+              onAudioTransfer: timing.transfer,
               onAudioPreparation: (phase, progress) => {
                 if (audioResolved) return;
                 const title = phase === 'publishing' || phase === 'ready' ? 'Saving your audio' : 'Preparing your music';
@@ -1146,6 +1150,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           });
           // A delayed audio update must leave the cover status in place.
           audioResolved = true;
+          timing.mark('audio');
           if (serial && coverFile && protectedAudioUploadToRef(audio)) {
             showAssetProgress('Saving your cover', 'Your audio is saved. Dotify is uploading the cover for this track.');
           }
@@ -1153,11 +1158,11 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         },
         cover: () => {
           if (!preparation.ready()) return Promise.resolve('');
-          return resolvePreparedUpload(coverUploadRef, () =>
-            coverFile && preparation.ready()
-              ? uploadFileToPinata(coverFile, coverFile.name, { app: 'dotify', type: 'cover' }, { ...uploadIdentity!, contentHash: fileHash })
-              : Promise.resolve('')
-          );
+          return resolvePreparedUpload(coverUploadRef, () => {
+            if (!coverFile || !preparation.ready()) return Promise.resolve('');
+            timing.postingCover();
+            return uploadFileToPinata(coverFile, coverFile.name, { app: 'dotify', type: 'cover' }, { ...uploadIdentity!, contentHash: fileHash });
+          });
         }
       });
 
@@ -1168,6 +1173,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         throw new Error('Audio upload did not complete. Select the audio file again and retry.');
       }
       const resolvedAudioCID = resolvedAudioUpload ? protectedAudioUploadToCID(resolvedAudioUpload) : '';
+      timing.assets(resolvedAudioRef, Boolean(resolvedCoverCID), serial);
 
       if (resolvedAudioCID) setAudioCID(resolvedAudioCID);
       if (resolvedCoverCID) setCoverCID(resolvedCoverCID);
@@ -1191,6 +1197,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const metadataCID = await uploadJsonToPinata(manifest, `${manifest.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, uploadIdentity);
       if (!preparation.ready()) return;
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
+      timing.mark('details');
 
       if (isArtistPublishE2e) {
         if (!runtimeAddress) {
@@ -1203,7 +1210,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           throw new Error('E2E registration transaction rejected.');
         }
         publicationStage = 'registry';
+        timing.mark('approval');
         submittedRegistrationTxHash = E2E_ARTIST_RELEASE_TX_HASH;
+        timing.mark('submitted');
         if (e2eScenario === 'transaction-timeout') {
           recordArtistPublishTrackRegistration();
           recordArtistPublishTransactionFailure();
@@ -1255,8 +1264,10 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           publishArtistPublishE2eTrack(track);
         }
         registrationTransactionConfirmed = true;
+        timing.mark('confirmed');
         publicationStage = 'catalog';
         publication.confirm({
+          timing,
           account: activeEvmAddress,
           runtime: targetRuntimeAddress,
           hash: fileHash,
@@ -1337,6 +1348,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
       preparation.finish(operationId);
       requestedApproval = true;
+      timing.mark('approval');
       const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, {
         contentHash: fileHash,
         ...details,
@@ -1351,6 +1363,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         royaltyShares
       });
       submittedRegistrationTxHash = txHash;
+      timing.mark('submitted');
 
       setRightsStatus('Waiting for your approval to confirm');
       setPublicationFeedback({
@@ -1362,11 +1375,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: buildReleasePublicationRoadmap(publicationStage, txHash)
       });
       await runtimeWriter.waitForTransaction(txHash);
+      timing.mark('confirmed');
       registrationTransactionConfirmed = true;
       publicationStage = 'catalog';
       // An already submitted approval can settle after switching accounts.
       // Store the proof under its original scope. Only that scope can see it.
       publication.confirm({
+        timing,
         account: activeEvmAddress,
         runtime: targetRuntimeAddress,
         hash: fileHash,
