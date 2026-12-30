@@ -216,7 +216,9 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://dotify_test:local-ci-fixture@127.0.0.1:5432/dotify_w36_test
           TMPDIR: ${{ runner.temp }}/dotify-w36
-        run: npm run test:shared-state
+        run: |
+          npm run test:shared-state
+          npm run test:catalog-export
 
   api:
     name: W01 / API tests and typecheck
