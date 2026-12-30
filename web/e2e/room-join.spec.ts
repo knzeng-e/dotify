@@ -166,7 +166,7 @@ async function openHostRoom(
 test('operator times real guest playback only after explicit audible confirmation', async ({ browser }) => {
   test.setTimeout(60_000);
   const host = await browser.newContext();
-  const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const guest = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     const code = await openHostRoom(await host.newPage(), 'public', PUBLIC_TITLE, { captureMode: 'web-audio', autoplay: true, sync: true });
     const page = await guest.newPage();
@@ -174,13 +174,35 @@ test('operator times real guest playback only after explicit audible confirmatio
     await page.goto('/?e2eRoom=listener&e2eReadiness=true');
     await page.getByRole('button', { name: 'You', exact: true }).click();
     const panel = page.locator('[aria-labelledby="first-sound-evidence-title"]');
+    const solo = panel.getByRole('button', { name: 'Start sample' });
+    const room = panel.getByRole('button', { name: 'Time next room join' });
+    const probe = page.locator('.qa-room-clock');
     await panel.getByRole('button', { name: 'Use this candidate' }).click();
     await panel.getByRole('button', { name: 'Use this test profile' }).click();
-    await panel.getByRole('button', { name: 'Time next room join' }).click();
-    const probe = page.locator('.qa-room-clock');
+    await room.press('Enter');
+    await expect(solo).toBeDisabled();
+    await expect(room).toBeDisabled();
+    await panel.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
+    await expect(probe).toHaveCount(0);
+    await expect(room).toBeDisabled();
+
+    await panel.getByRole('button', { name: 'Use this candidate' }).click();
+    await panel.getByRole('button', { name: 'Use this test profile' }).click();
+    await solo.click();
+    await expect(room).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await room.click();
+    await panel.getByLabel('Connection profile').selectOption('mobile');
+    await panel.getByRole('button', { name: 'Use this test profile' }).click();
+    await expect(probe).toHaveCount(0);
+    await expect(solo).toBeEnabled();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await room.click();
     await expect(probe).toContainText('Join a room');
     await expect(probe.getByRole('button', { name: 'I hear the room' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+    await expect(page.locator('.first-sound-marker')).toHaveCount(0);
     await page.getByRole('button', { name: 'Join by link', exact: true }).click();
     await page.getByLabel('Room code or link').fill(code);
     await page.getByRole('button', { name: 'Join', exact: true }).first().click();
@@ -197,7 +219,7 @@ test('operator times real guest playback only after explicit audible confirmatio
     expect(raw).not.toContain(PUBLIC_TITLE);
     expect(raw).not.toContain('peerId');
     const sample = JSON.parse(raw);
-    expect(sample).toMatchObject({ source: 'fixture', schema: 'dotify-room-sound-v1', measurement: 'human-confirmed' });
+    expect(sample).toMatchObject({ source: 'fixture', schema: 'dotify-room-sound-v1', measurement: 'human-confirmed', profile: { connection: 'mobile' } });
     expect(sample.ms.playing).toBeGreaterThanOrEqual(sample.ms.joined);
     expect(sample.ms.heard).toBeGreaterThanOrEqual(sample.ms.playing);
     await probe.getByRole('button', { name: 'Done' }).click();
