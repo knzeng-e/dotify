@@ -97,7 +97,6 @@ function reviewMessage(input: Request) {
 
 export function delivery(db: DatabaseSync, contract: Address, reader: Reader, now = Date.now) {
   const reserve = privateDelivery(db, contract, reader, now);
-  db.exec('CREATE TABLE IF NOT EXISTS originals (recording TEXT PRIMARY KEY, digest TEXT NOT NULL, bytes INTEGER NOT NULL)');
   return async (input: { request: Request; signature: Hex; secret: Uint8Array; offset: number }, vault: ReturnType<typeof sealFixture>) => {
     const { signature, offset } = input;
     const r = structuredClone(input.request);

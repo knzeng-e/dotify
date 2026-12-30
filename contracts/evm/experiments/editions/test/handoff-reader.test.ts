@@ -1,3 +1,4 @@
+import { memoryFixture } from '../ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import hre from 'hardhat';
@@ -54,7 +55,7 @@ async function setup(db: DatabaseSync) {
 describe('Local handoff evidence', () => {
   let db: DatabaseSync;
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = memoryFixture();
   });
   afterEach(() => db.close());
 

@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { verifyMessage, type Address, type Hex } from 'viem';
 import type { HolderReader, Ownership } from './localReader';
-import { copyFence, setupLedger } from './copyLedger';
+import { atomic, copyFence, setupLedger } from './copyLedger';
 import { address, ref, clock, reference } from './orderTerms';
 
 export type Benefit = Pick<Ownership, 'artist' | 'runtime' | 'contract' | 'edition'> & {
@@ -55,9 +55,11 @@ function presentation(c: Challenge) {
 export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReader, currentOffer: (campaign: Hex) => Benefit | null, now = Date.now) {
   address(venue);
   setupLedger(db);
-  db.exec(`
+  atomic(db, () =>
+    db.exec(`
     CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-  `);
+  `)
+  );
   function active(benefit: Benefit) {
     const t = now();
     clock(t);
@@ -75,8 +77,10 @@ export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReade
     const start = active(benefit);
     const challenge: Challenge = { current, benefit, start, nonce: ('0x' + randomBytes(32).toString('hex')) as Hex };
     const message = presentation(challenge);
-    db.prepare('DELETE FROM challenges WHERE expires<=?').run(start);
-    db.prepare('INSERT INTO challenges VALUES (?,?)').run(reference(message), start + 60000);
+    atomic(db, () => {
+      db.prepare('DELETE FROM challenges WHERE expires<=?').run(start);
+      db.prepare('INSERT INTO challenges VALUES (?,?)').run(reference(message), start + 60000);
+    });
     return { challenge, message };
   }
   async function redeem(input: Challenge, signature: Hex) {
@@ -85,8 +89,7 @@ export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReade
     const { holder, copy, contract } = c.current;
     assert.ok(await verifyMessage({ address: holder, message, signature }), 'Approval mismatch');
     assert.deepEqual(await inspect(holder, copy), c.current, 'Owner changed');
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    return atomic(db, () => {
       const t = active(c.benefit);
       assert.ok(t >= c.start && t < c.start + 60000, 'Check expired');
       assert.equal(db.prepare('DELETE FROM challenges WHERE id=? AND expires>?').run(reference(message), t).changes, 1, 'Unknown or completed check');
@@ -96,12 +99,8 @@ export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReade
         const claim = admissionKey(contract, c.benefit.campaign, copy);
         assert.equal(db.prepare('INSERT OR IGNORE INTO admissions VALUES (?)').run(claim).changes, 1, 'Offer already used');
       }
-      db.exec('COMMIT');
       return { campaign: c.benefit.campaign, accepted: true };
-    } catch (error) {
-      db.exec('ROLLBACK');
-      throw error;
-    }
+    });
   }
   return { prepare, redeem };
 }

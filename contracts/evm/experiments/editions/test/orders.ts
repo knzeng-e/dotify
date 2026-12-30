@@ -1,3 +1,4 @@
+import { provisionLedger, reopenLedger, type Binding } from '../ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -9,10 +10,11 @@ import { privateDelivery } from '../privateDelivery';
 import { artistFixture } from './artist.fixture';
 
 describe('Private checkout · isolated local credit', () => {
-  let path: string, db: DatabaseSync;
+  let path: string, db: DatabaseSync, binding: Binding;
   beforeEach(() => {
     path = mkdtempSync(join(tmpdir(), 'dotify-orders-'));
-    db = new DatabaseSync(join(path, 'shop'));
+    binding = provisionLedger(join(path, 'shop'), join(path, 'witness'));
+    db = reopenLedger(binding);
   });
   afterEach(() => {
     db.close();
@@ -90,7 +92,7 @@ describe('Private checkout · isolated local credit', () => {
     const copy = await f.issue(order.issue);
     await f.handoff(copy);
     db.close();
-    db = new DatabaseSync(join(path, 'shop'));
+    db = reopenLedger(binding);
     const recovered = store(db, f.vault, f.sources, f.now);
     const bad = store(
       db,

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
 import hre from 'hardhat';
 import type { Address, Hex } from 'viem';
 import { nextPeriod, offerMessage, purchaseMessage, reference, type Offer, type Purchase, type SignedOrder } from '../orderTerms';
@@ -142,4 +143,11 @@ export async function artistFixture(db: DatabaseSync) {
     sources,
     owner: adapter.owner
   };
+}
+
+// Keep independent rehearsal suites on the same connection lifecycle.
+export { memoryFixture };
+export function openHistory(path: string) {
+  const binding = provisionLedger(path, path + '.witness');
+  return () => reopenLedger(binding);
 }

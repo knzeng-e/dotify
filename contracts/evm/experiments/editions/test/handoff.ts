@@ -1,10 +1,12 @@
+import { provisionLedger, reopenLedger, type Binding } from '../ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sha256, type Hex } from 'viem';
 import { artistFixture } from './artist.fixture';
+import { store } from '../privateOrders';
 import { reference } from '../orderTerms';
 import { venueDesk, type Benefit } from '../holderBenefits';
 import { localHandoff } from '../localHandoff';
@@ -79,12 +81,12 @@ async function fixture(db: DatabaseSync) {
 }
 
 describe('Giving a copy, after a private review', () => {
-  let db: DatabaseSync, other: DatabaseSync, folder: string, path: string;
+  let db: DatabaseSync, other: DatabaseSync, folder: string, path: Binding;
   beforeEach(() => {
     folder = mkdtempSync(join(tmpdir(), 'dotify-test-handoff-'));
-    path = join(folder, 'temporary.sqlite');
-    db = new DatabaseSync(path);
-    other = new DatabaseSync(path);
+    path = provisionLedger(join(folder, 'book'), join(folder, 'witness'));
+    db = reopenLedger(path);
+    other = reopenLedger(path);
   });
   afterEach(() => {
     db.close();
@@ -254,7 +256,7 @@ describe('Giving a copy, after a private review', () => {
     const review = await f.inspect(o);
     const decision = await review.accept(f.access(other));
     other.close();
-    other = new DatabaseSync(path);
+    other = reopenLedger(path);
     await assert.rejects(review.accept(f.access(other)));
     await assert.rejects(f.claim(other)(target, reference('restart')), /Transfer review/);
     await assert.rejects(admit(), /Transfer review/);
@@ -328,5 +330,99 @@ describe('Giving a copy, after a private review', () => {
     await assert.rejects(f.reconcile(latest, tx));
     await assert.rejects(f.claim(other)(f.singleSelection, reference('no release')), /Transfer review/);
     assert.equal((await f.reconcile(latest, await f.move())).sameTerms, true);
+  });
+  it('refuses yesterday’s three-use backup after the last dispatch and an event, even after a transfer', async () => {
+    const f = await fixture(db);
+    const first = f.claim(db);
+    for (let i = 0; i < 3; i++) await first(f.singleSelection, reference('saved ' + i));
+    const backup = join(folder, 'three');
+    const oldWitness = join(folder, 'old-witness');
+    // Simulate an operator with a verified offline copy of the primary file.
+    db.close();
+    other.close();
+    copyFileSync(path.ledger, backup);
+    copyFileSync(path.witness, oldWitness);
+    db = reopenLedger(path);
+    other = reopenLedger(path);
+    const results = await Promise.allSettled([db, other].map((handle, i) => f.claim(handle)(f.singleSelection, reference('last ' + i))));
+    const [granted] = results.filter(r => r.status === 'fulfilled');
+    assert.equal(results.filter(r => r.status === 'fulfilled').length, 1);
+    assert.ok(granted.status === 'fulfilled' && granted.value.remaining === 0);
+    const desk = venueDesk(db, f.publisher, f.owner, () => f.ticket, f.now);
+    const { challenge, message } = await desk.prepare(f.listener, f.copy, f.ticket.campaign);
+    await desk.redeem(challenge, await f.sign(message, f.buyer));
+    await f.move();
+    db.close();
+    other.close();
+    const latest = join(folder, 'current');
+    const witness = join(folder, 'current-witness');
+    copyFileSync(path.ledger, latest);
+    copyFileSync(path.witness, witness);
+    // Keep path, ownership and mode unchanged to distinguish old content.
+    copyFileSync(backup, path.ledger);
+    assert.throws(() => reopenLedger(path), /recovery/);
+    copyFileSync(latest, path.ledger);
+    copyFileSync(oldWitness, path.witness);
+    assert.throws(() => reopenLedger(path), /recovery/);
+    copyFileSync(witness, path.witness);
+    db = reopenLedger(path);
+    other = reopenLedger(path);
+    const target = { ...f.singleSelection, holder: f.recipient };
+    await assert.rejects(f.claim(db)(target, reference('fifth')), /limit/);
+    const current = venueDesk(other, f.publisher, f.owner, () => f.ticket, f.now);
+    const attempt = await current.prepare(f.recipient, f.copy, f.ticket.campaign);
+    await assert.rejects(current.redeem(attempt.challenge, await f.sign(attempt.message)), /already used/);
+    assert.equal((await f.claim(db)({ ...target, track: f.monthly }, reference('separate'))).remaining, 3);
+  });
+
+  it('keeps the paid refill, remaining uses and artist proceeds together through an interrupted witness write', async () => {
+    const f = await fixture(db);
+    const claim = f.claim(db);
+    for (let i = 0; i < 4; i++) await claim(f.singleSelection, reference('used ' + i));
+    const order = await f.approve(f.terms('extend'), 'again', { selection: { copy: f.copy, version: 0n, cycle: 1 } });
+    const balance = f.shop.balance(f.listener);
+    const prior = f.shop.earnings(f.issuer);
+    const redeem = await f.admission();
+    db.exec("CREATE TEMP TRIGGER fail_head BEFORE UPDATE ON witness.proof BEGIN SELECT RAISE(ABORT,'witness unavailable'); END");
+    await assert.rejects(f.shop.accept(order), /witness unavailable/);
+    await assert.rejects(redeem(), /witness unavailable/);
+    assert.equal(f.shop.balance(f.listener), balance);
+    assert.deepEqual(f.shop.earnings(f.issuer), prior);
+    await assert.rejects(f.claim(other)(f.singleSelection, reference('no bonus')), /limit/);
+    db.exec('DROP TRIGGER temp.fail_head');
+    await redeem();
+    const success = await f.shop.accept(order);
+    const recipient = f.shop.balance(f.listener);
+    assert.equal(recipient, balance - order.purchase.offer.price);
+    const credits = f.shop.earnings(f.issuer);
+    assert.equal(credits.length, prior.length + 1);
+    db.close();
+    other.close();
+    db = reopenLedger(path);
+    other = reopenLedger(path);
+    const recovered = store(db, f.vault, f.sources, f.now);
+    assert.deepEqual(await recovered.accept(order), success);
+    assert.equal(recovered.balance(f.listener), recipient);
+    assert.deepEqual(recovered.earnings(f.issuer), credits);
+    assert.equal((await f.claim(other)(f.singleSelection, reference('new use'))).remaining, 3);
+    other.exec('DELETE FROM extensions');
+    await assert.rejects(recovered.accept(order), /recovery/);
+    assert.throws(() => recovered.balance(f.listener), /recovery/);
+  });
+
+  it('checks both open handles again after selective deletion before a download, gift review or payment', async () => {
+    const f = await fixture(db);
+    const a = f.claim(db),
+      b = f.claim(other);
+    await a(f.singleSelection, reference('first'));
+    const o = await f.open();
+    const invitation = await f.inspect(o);
+    other.exec('DELETE FROM deliveries');
+    await assert.rejects(a(f.singleSelection, reference('second')), /recovery/);
+    await assert.rejects(b(f.singleSelection, reference('third')), /recovery/);
+    await assert.rejects(invitation.accept(), /recovery/);
+    assert.throws(() => f.shop.earnings(f.issuer), /recovery/);
+    assert.throws(() => f.access(other), /recovery/);
+    assert.throws(() => reopenLedger(path), /recovery/);
   });
 });

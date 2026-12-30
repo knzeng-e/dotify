@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Hex } from 'viem';
+import { change } from './ledgerCustody';
 import { clock } from './orderTerms';
 
 export const limit = 4;
@@ -11,8 +12,9 @@ export const digest = (items: string[]) => createHash('sha256').update(JSON.stri
 export const itemKey = (contract: string, copy: bigint, track: Hex) => digest(['31337', contract.toLowerCase(), copy.toString(), track.toLowerCase()]);
 
 export function setupLedger(db: DatabaseSync) {
-  db.exec(`
-    PRAGMA busy_timeout=2000;
+  change(db, () =>
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS originals (recording TEXT PRIMARY KEY, digest TEXT NOT NULL, bytes INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS deliveries (
       request TEXT PRIMARY KEY, holder TEXT NOT NULL, item TEXT NOT NULL,
       started INTEGER NOT NULL, next_byte INTEGER NOT NULL, bytes INTEGER NOT NULL
@@ -30,23 +32,13 @@ export function setupLedger(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS handoff_fences (
       token TEXT PRIMARY KEY, version TEXT NOT NULL, stamp INTEGER NOT NULL, until_ms INTEGER NOT NULL
     );
-  `);
+  `)
+  );
 }
 
 // The writer lock covers only synchronous validation and mutations. No I/O
 // to the chain, wallet, registry or file service while this transaction is open.
-export function atomic<T>(db: DatabaseSync, run: () => T): T {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = run();
-    assert.ok(!(result instanceof Promise), 'Asynchronous ledger mutation');
-    db.exec('COMMIT');
-    return result;
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
-}
+export { change as atomic } from './ledgerCustody';
 
 export function observe(db: DatabaseSync, contract: string, point: { height: bigint; blockHash: Hex }, time: number) {
   const height = Number(point.height);

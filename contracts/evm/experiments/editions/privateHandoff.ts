@@ -30,20 +30,24 @@ async function signed(wallet: Address, message: string, signature: Hex) {
 export function privateHandoff(db: DatabaseSync, contract: Address, source: HandoffSource, campaigns: Campaigns, now = Date.now) {
   address(contract);
   setupLedger(db);
-  db.exec(`
+  atomic(db, () =>
+    db.exec(`
     CREATE TABLE IF NOT EXISTS gifts (
       id TEXT PRIMARY KEY, expires INTEGER NOT NULL, stamp INTEGER NOT NULL,
       phase TEXT NOT NULL, review TEXT, terms TEXT, accepted_height INTEGER,
       accepted_hash TEXT, until_ms INTEGER, movement TEXT UNIQUE
     );
     CREATE TABLE IF NOT EXISTS gift_requests (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-  `);
+  `)
+  );
 
   function mutate<T>(run: (time: number) => T) {
-    const stamp = now();
-    witnessTime(db, stamp);
-    db.prepare('DELETE FROM gift_requests WHERE expires<=?').run(stamp);
-    db.prepare('DELETE FROM gifts WHERE expires<=?').run(stamp);
+    atomic(db, () => {
+      const stamp = now();
+      witnessTime(db, stamp);
+      db.prepare('DELETE FROM gift_requests WHERE expires<=?').run(stamp);
+      db.prepare('DELETE FROM gifts WHERE expires<=?').run(stamp);
+    });
     return atomic(db, () => {
       const time = now();
       witnessTime(db, time);

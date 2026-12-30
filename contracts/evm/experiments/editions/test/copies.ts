@@ -1,3 +1,4 @@
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -85,7 +86,7 @@ describe('Isolated local edition · a copy has its own lifecycle', () => {
   });
   it('credits only one matching extension for an exhausted track and never mints another copy', async () => {
     const [holder, recipient, other, contract] = (await hre.viem.getWalletClients()).map(w => w.account.address);
-    const db = new DatabaseSync(':memory:');
+    const db = memoryFixture();
     try {
       const target = { holder, copy: 5n, track: id('first') };
       const quote: Extension = { ...target, network: 31337, contract, version: 0n, cycle: 1, recipient, units: 25n, asset: 'DEMO', kind: 'extend' };
@@ -153,8 +154,8 @@ describe('Isolated local edition · a copy has its own lifecycle', () => {
     const { copies, client, issue, addr, buyer, next, edition } = await setup();
     const copy = await issue('new');
     const dir = mkdtempSync(join(tmpdir(), 'dotify-test-'));
-    const file = join(dir, 'private.db');
-    let db = new DatabaseSync(file);
+    const file = provisionLedger(join(dir, 'book'), join(dir, 'witness'));
+    let db = reopenLedger(file);
     let other: DatabaseSync | undefined;
     let time = 100;
     let subject = addr[1],
@@ -224,7 +225,7 @@ describe('Isolated local edition · a copy has its own lifecycle', () => {
       const takeBack = () => copies.write.safeTransferFrom([addr[2], addr[1], copy, 1n, '0x'], { account: next.account });
       await give();
       db.close();
-      db = new DatabaseSync(file);
+      db = reopenLedger(file);
       get = prepare(db);
       await assert.rejects(get(mine, id('d3'), third.end));
       await assert.rejects(get(yours, id('d3'), third.end));
@@ -235,7 +236,7 @@ describe('Isolated local edition · a copy has its own lifecycle', () => {
       await takeBack();
       await assert.rejects(get(mine, id('d3'), third.end), /no longer/);
       await give();
-      other = new DatabaseSync(file);
+      other = reopenLedger(file);
       const attempts = await Promise.allSettled([get(yours, id('d4')), prepare(other)(yours, id('d5'))]);
       assert.equal(attempts.filter(x => x.status === 'fulfilled').length, 1);
       await assert.rejects(get(yours, id('d6')), /limit/);
