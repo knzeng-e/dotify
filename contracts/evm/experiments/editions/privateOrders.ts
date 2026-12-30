@@ -182,16 +182,18 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     return row ? { start: Number(row.start), end: Number(row.finish), anchor: Number(row.anchor) } : null;
   }
   function existing(id: Hex, key: Hex): Result | null {
-    const row = db
-      .prepare(
-        `SELECT p.state,p.commitment,p.token,c.state AS issuance FROM purchases p
-        LEFT JOIN issuance_checks c ON c.purchase=p.id WHERE p.id=?`
-      )
-      .get(id);
+    const row = db.prepare('SELECT state,commitment,token FROM purchases WHERE id=?').get(id);
     if (!row) return null;
     time();
     assert.equal(row.commitment, key, 'Conflicting order');
-    assert.ok(row.issuance === null || row.issuance === 'verified', 'Issuance under review');
+    // A settled copy can be held after a later finality check. Confirm the
+    // same copy and order are still available at the time of this reply.
+    if (row.token !== null) {
+      const current = db.prepare(`SELECT 1 FROM purchases p LEFT JOIN issuance_checks c ON c.purchase=p.id
+        WHERE p.id=? AND p.commitment=? AND p.token=? AND p.state='paid'
+        AND (c.purchase IS NULL OR c.state='verified')`).get(id, key, row.token);
+      assert.ok(current, 'Issuance under review');
+    }
     return { state: row.state as State, key, copy: row.token === null ? null : BigInt(String(row.token)) };
   }
   function record(p: Purchase, key: Hex, t: number): Result {
