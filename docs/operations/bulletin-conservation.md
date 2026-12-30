@@ -18,6 +18,10 @@ for an example of missing storage positions and a separate writer alert.
 
 ## Prepare the inventory
 
+For the two disposable Studio directories, follow the separate
+[artist receipt review](artist-trial-receipts.md). Its five generated blocks
+do not belong in a release or Product plan.
+
 Create an owned `0700` directory and a regular owned `0600` JSON plan, without
 symlinks/hardlinks. Never include a seed, content key, signed request or credentials.
 Use this shape; replace the account, root and dependency entries with verified
