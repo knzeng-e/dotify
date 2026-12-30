@@ -623,6 +623,66 @@ for (const width of [320, 390, 1280, 1440]) {
   });
 }
 
+for (const french of [true, false]) {
+  test(`Studio privately reads installed tools ${french ? 'FR' : 'EN'}`, async ({ page }, info) => {
+    const api = process.env.VITE_DOTIFY_API_URL;
+    test.skip(!api || process.env.VITE_DOTIFY_ARTIST_INVENTORY !== 'true', 'Opt-in technical inventory');
+    await page.setViewportSize({ width: french ? 320 : 1280, height: 824 });
+    const artist = '0x000000000000000000000000000000000000a711';
+    await page.addInitScript(
+      ({ api, artist, french }) => {
+        localStorage.setItem('dotify.language', french ? 'fr' : 'en');
+        localStorage.setItem(
+          'dotify:session:v2:' + encodeURIComponent(api) + ':' + artist + ':420420417:eip191',
+          JSON.stringify({ token: 'studio-artist-local-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+        );
+      },
+      { api: api!, artist, french }
+    );
+    let reads = 0;
+    await page.route('**/api/artist/modules', async route => {
+      expect(route.request().headers().authorization).toBe('Bearer studio-artist-local-fixture');
+      const observedAt = Date.now() - 4000;
+      reads++;
+      await route.fulfill({
+        json: {
+          artist: reads === 2 ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          runtime: E2E_ARTIST_RUNTIME,
+          admin: french ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          chainId: 420420417,
+          metadata: french ? 'missing' : 'installed',
+          contributions: 'installed',
+          transferPending: french,
+          block: 25,
+          observedAt,
+          expiresAt: observedAt + 3600000
+        }
+      });
+    });
+    if (french) {
+      await openArtistScenario(page, 'happy');
+      await page.getByTestId('artist-name-input').fill('E2E Artist');
+      await page.getByRole('checkbox', { name: /écoute partagée.*qui rejoignent leur salle/ }).check();
+      await page.getByTestId('create-artist-profile').click();
+      await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+    } else await createArtistProfile(page);
+    await page.getByRole('tab', { name: french ? 'Aperçu' : 'Overview', exact: true }).click();
+    const panel = page.locator('.studio-tools');
+    await panel.locator('summary').click();
+    expect(reads).toBe(0);
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Un transfert est en attente' : 'You approve technical updates');
+    await expect(panel).toContainText(french ? 'Définir le partage' : 'Set how support is shared');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await panel.screenshot({ path: info.outputPath('studio-tools.png'), animations: 'disabled' });
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Aucune vérification récente' : 'No recent check available');
+    await expect(panel.locator('code')).toHaveCount(0);
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect(reads).toBe(2);
+  });
+}
+
 test('Studio checks a first storage allowance before publication', async ({ page }) => {
   const api = process.env.VITE_DOTIFY_API_URL;
   test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
