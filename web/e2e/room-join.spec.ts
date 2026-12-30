@@ -740,7 +740,7 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
   const listenerContext = await browser.newContext();
   try {
     const host = await hostContext.newPage();
-    const roomId = await openHostRoom(host, 'protected-unauthorized', PROTECTED_TITLE);
+    const roomId = await openHostRoom(host, 'protected-unauthorized', PROTECTED_TITLE, { sync: true });
 
     // Access model v2: there is no preview fallback. An unauthorized host
     // streams nothing at all - the unlock gate is the whole answer - and no
@@ -758,6 +758,16 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
     // playback starts on the explicit Play (e2e disables autoplay).
     await host.keyboard.press('Escape');
     await host.getByRole('button', { name: 'Next track' }).click();
+    // The sample must outlast the initial negotiation and the one allowed
+    // audio retry, otherwise the queue advances back into the access gate.
+    await expect
+      .poll(() =>
+        host
+          .locator('audio.native-player-source')
+          .first()
+          .evaluate((audio: HTMLAudioElement) => audio.duration)
+      )
+      .toBe(60);
     await host.getByRole('button', { name: 'Play', exact: true }).click();
 
     // The room now streams the public track in full.
@@ -765,9 +775,11 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
     await expect(listener.getByTestId('room-playback-mode')).toHaveAttribute('data-mode', 'full');
     await expect(listener.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE, { timeout: 20_000 });
 
+    await expectRemoteAudioPlaying(listener, { requireOutput: true });
+
     // The locked track never produced a key request, for host or listener.
-    const listenerState = await readRoomJoinState(listener);
-    expect(listenerState?.keyRequests ?? 0).toBe(0);
+    expect((await readRoomJoinState(host))?.keyRequests).toBe(0);
+    expect((await readRoomJoinState(listener))?.keyRequests).toBe(0);
   } finally {
     await hostContext.close();
     await listenerContext.close();
