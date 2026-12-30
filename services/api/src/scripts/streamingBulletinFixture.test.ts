@@ -19,8 +19,11 @@ export async function writeBulletinCodecFixture(output: string, files: PinataFil
     clear.fill(0);
   }
   const signal = new AbortController().signal;
+  const started = performance.now();
   const standard = await buildBulletinMediaGraph(files, signal);
+  const packed = performance.now();
   const compact = await buildBulletinCompactMediaGraph(files, signal);
+  const finished = performance.now();
   const blocks: Record<string, string> = {};
   function describe(graph: BulletinGraph, layout: 'unixfs-files-v1' | 'rendition-pack-v1') {
     const byCid = new Map(graph.blocks.map(block => [block.cid, block]));
@@ -52,4 +55,5 @@ export async function writeBulletinCodecFixture(output: string, files: PinataFil
   };
   await mkdir(dirname(resolve(output)), { recursive: true });
   await writeFile(output, JSON.stringify(fixture));
+  return { standard: packed - started, compact: finished - packed };
 }

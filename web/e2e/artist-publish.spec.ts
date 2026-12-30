@@ -92,15 +92,15 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
-  await expect(page.getByText('Audio ready', { exact: true })).toBeVisible();
+  await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
   await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
-  await expect(page.getByText('Cover ready', { exact: true })).toBeVisible();
+  await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('release-title-input').fill('E2E Published Signal');
@@ -129,6 +129,7 @@ async function completeReleaseDraft(page: Page, options: { royaltySharePercent?:
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
   await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
+  await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
   await expect(page.getByTestId('release-preflight-panel')).toContainText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   await expect(page.getByTestId('release-editorial-review')).toContainText('Album track');
@@ -397,9 +398,13 @@ test('opening someone else’s track before Studio never imports its audio, cred
   await expect(page.getByTestId('release-artist-name-input')).toHaveValue('E2E Artist');
   await expect(page.getByTestId('release-description-input')).toHaveValue('');
   await page.getByRole('button', { name: '3 Listening', exact: true }).click();
-  await expect(page.getByTestId('release-access-select')).toHaveValue('human-free');
+  await expect(page.getByTestId('release-access-select')).toHaveValue('');
+  await expect(page.getByTestId('release-access-select').locator('option[value="human-free"]')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '4 Review', exact: true }).click();
   await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Choose listening access', exact: true }).click();
+  await expect(page.getByTestId('release-access-select')).toHaveValue('');
   await page.getByRole('button', { name: '1 Music', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(path.join(fixtureDir, 'continuity-tone.mp3'));
   const preview = page.locator('audio[aria-label="Listen to your draft"]');
@@ -564,7 +569,7 @@ for (const width of [320, 390, 1280, 1440]) {
     await next.click();
     const field = page.getByTestId('release-artist-name-input');
     await expect(field).toHaveValue('Gift');
-    await expect(page.locator('.release-preview-card .access-badges')).toContainText('Vérification de base');
+    await expect(page.locator('.release-preview-card .access-badges')).toContainText('Accès à définir');
     await page.getByTestId('release-title-input').fill('Music');
     await page.getByTestId('release-description-input').fill('Check visibility');
     await capture('fr-credit');
@@ -578,6 +583,10 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(field).toHaveValue('Gift');
     await setLanguage('fr');
     await next.click();
+    await expect(next).toBeDisabled();
+    await expect(page.getByTestId('release-access-select').locator('option:checked')).toHaveText('Choisir l’accès');
+    await expect(page.getByTestId('release-access-select').locator('option[value="human-free"]')).toBeDisabled();
+    await capture('fr-access-choice');
     await page.getByTestId('release-access-select').selectOption('classic');
     await page.getByTestId('release-price-input').fill('0');
     await expect(page.getByTestId('release-price-input')).toHaveAccessibleDescription(/Indique un prix supérieur/);
@@ -593,6 +602,7 @@ for (const width of [320, 390, 1280, 1440]) {
     await capture('fr-listening');
     await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
+    await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
     await expect(page.getByTestId('release-value-flow')).toContainText('Tu reçois');
     await expect(page.locator('.release-review')).toContainText('Music');
@@ -609,9 +619,108 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(page.getByRole('button', { name: 'Suivre la publication · Titre publié' })).toBeVisible();
     await expect(page.locator('[data-task="releases"]')).toContainText('Music');
     await capture('fr-released');
+    await page.getByRole('button', { name: 'Suivre la publication · Titre publié' }).click();
+    const success = page.getByRole('dialog', { name: 'Titre publié' });
+    await expect(success.getByText('Temps de publication')).toBeVisible();
+    await success.getByText('Détails techniques').click();
+    await expect(success.getByText('Apparition au catalogue')).toBeVisible();
+    await expect(success.getByRole('button', { name: 'Copier les durées sans données personnelles' })).toBeVisible();
+    await capture('fr-publication-timings');
     expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   });
 }
+
+test('Studio checks a first storage allowance before publication', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.addInitScript(origin => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, api!);
+  let checks = 0;
+  await page.route('**/api/artist/availability', async route => {
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const status = ['allowance', 'fits', 'shortfall'][checks++];
+    await route.fulfill({
+      json: {
+        observedAt: Date.now() - 1000,
+        tracks: [],
+        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status, months: 6, bytes: 30100000, operations: 124, renewals: 12 }]
+      }
+    });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  const panel = page.locator('.track-conservation');
+  const check = panel.getByRole('button', { name: 'Check allowance' });
+  await expect(check).toBeVisible();
+  expect(checks).toBe(0);
+  await check.click();
+  await expect(panel).toContainText('No storage allowance found');
+  await expect(panel).toContainText('6 months · 12 estimated renewals');
+  await expect(panel).toContainText('30.1 MB');
+  await expect(panel.getByRole('button', { name: 'Request app storage' })).toHaveCount(0);
+  await check.click();
+  await expect(panel).toContainText('covers the estimated start');
+  await check.click();
+  await expect(panel).toContainText('exceeds the available capacity');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
+
+test('Studio holds an artist budget for this recording, then releases it without an upload', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(origin => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, api!);
+  const observedAt = Date.now() - 1000;
+  const options = [6, 12].map(months => {
+    const d = new Date(observedAt),
+      day = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + months, 1);
+    d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+    return { months, until: d.getTime(), cycles: months * 2, observedBlock: 10, reviewBlock: 400000 };
+  });
+  let plans: object[] = [];
+  const actions: string[] = [];
+  await page.route('**/api/artist/availability', async route => {
+    await route.fulfill({
+      json: {
+        observedAt,
+        tracks: [],
+        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status: 'fits', months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
+        choices: [{ runtime: E2E_ARTIST_RUNTIME, plans, extensions: [], options }]
+      }
+    });
+  });
+  await page.route('**/api/artist/availability/plan', async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe('Bearer artist-fixture');
+    const input = request.postDataJSON();
+    expect(input).toMatchObject({ runtime: E2E_ARTIST_RUNTIME, previousUntil: null, months: 12, observedAt });
+    expect(input.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    actions.push(input.action);
+    plans = input.action === 'reserve' ? [{ hash: input.hash, accepted: false, months: 12, holdUntil: Date.now() + 86400000, until: options[1].until }] : [];
+    await route.fulfill({ json: { plans } });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check allowance' }).click();
+  await panel.getByRole('button', { name: '12 months' }).click();
+  await expect(panel).toContainText('24 renewals');
+  await panel.getByRole('button', { name: 'Reserve this budget' }).click();
+  await expect(panel).toContainText('Reserved until');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.getByRole('button', { name: 'Release hold' }).click();
+  await expect(panel).toContainText('Hold released');
+  expect(actions).toEqual(['reserve', 'release']);
+  expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
 
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);
@@ -892,6 +1001,13 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
 });
 
 test('artist publish remains recoverable while catalog read-back is delayed', async ({ page }) => {
+  const copied: string[] = [];
+  await page.exposeFunction('saveTestCopy', (value: string) => copied.push(value));
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (window as unknown as { saveTestCopy: (value: string) => Promise<number> }).saveTestCopy }
+    })
+  );
   await createArtistProfile(page, 'catalog-delay');
   await completeReleaseDraft(page);
   await page.getByTestId('publish-release-button').click();
@@ -908,6 +1024,17 @@ test('artist publish remains recoverable while catalog read-back is delayed', as
   expect(state?.registerTrackTransactions).toBe(1);
 
   await expect(dialog).toContainText('Track published', { timeout: 15000 });
+  await expect(dialog.getByText('Time to publish')).toBeVisible();
+  await expect(dialog.getByText('Catalog wait')).not.toBeVisible();
+  await dialog.getByText('Technical details').click();
+  expect(copied).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Copy timings without personal details' }).click();
+  await expect.poll(() => copied.length).toBe(1);
+  const timing = JSON.parse(copied[0]);
+  expect(timing).toMatchObject({ schema: 'dotify-publication-v1', layout: 'unixfs-files-v1', source: 'fixture' });
+  expect(timing.ms.catalog).toBeGreaterThanOrEqual(1000);
+  expect(timing.checks).toBeGreaterThan(0);
+  expect(copied[0]).not.toMatch(/0x|ipfs|E2E Published Signal|Qm/);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('[data-task="releases"]')).toBeVisible();

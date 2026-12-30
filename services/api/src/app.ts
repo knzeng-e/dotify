@@ -29,6 +29,7 @@ import { keyRoutes } from './routes/keys.js';
 import { turnRoutes } from './routes/turn.js';
 import { createUploadRoutes } from './routes/uploads.js';
 import { createCatalogRoutes } from './routes/catalog.js';
+import { artistAvailability } from './routes/artistAvailability.js';
 import { createMediaRoutes } from './routes/media.js';
 import { NativeContributionLedger } from './services/nativeContributionLedger.js';
 import { createContributionHistoryRoutes } from './routes/contributionHistory.js';
@@ -310,6 +311,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (catalog === defaultCatalogReadModel) mediaPrewarmer?.close();
     });
     await app.register(createCatalogRoutes({ catalog }));
+    if (config.ARTIST_RENEWAL_STATUS_DIRECTORY)
+      await app.register(artistAvailability(catalog, config.ARTIST_RENEWAL_STATUS_DIRECTORY, undefined, config.ARTIST_PLANNING_DIRECTORY));
     await app.register(createMediaRoutes({ catalog }));
     await app.register(createPublicAssetRoutes());
   }

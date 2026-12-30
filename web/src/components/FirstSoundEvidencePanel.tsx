@@ -36,6 +36,7 @@ import {
   type FirstSoundSurface
 } from '../features/catalog/firstSoundEvidence';
 import { normalizeIpfsCid } from '../shared/utils/ipfsCid';
+import { roomSoundRequests } from '../features/observability/roomSound';
 
 type FirstSoundEvidencePanelProps = {
   context: FirstSoundEvidenceContext;
@@ -491,6 +492,16 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
               Cancel
             </button>
           </>
+        )}
+        {!draft?.activeAttempt && (
+          <button
+            type='button'
+            className='secondary-action compact-action'
+            disabled={!candidateActive || !profileActive || (surfaceNeedsProductCandidate(surface) && !productReady)}
+            onClick={() => roomSoundRequests.dispatchEvent(new Event('arm'))}
+          >
+            Time next room join
+          </button>
         )}
         <button
           className='secondary-action compact-action'

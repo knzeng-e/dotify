@@ -12,6 +12,13 @@ current Polkadot Humanity / Individuality direction and Product SDK host APIs.
 
 Human free is central to Dotify's philosophical identity, but it must not be faked in production.
 
+## Research result · 29 December 2026
+
+The [decision and questions for PCF](../research/proof-of-personhood-integration.md)
+favor a runtime read with a verified Host binding. The [W17 control](implementation/evidence/W17.md)
+checked None on the deployed readers. Keep #12 open for the unanswered
+enrollment, account binding, privacy and real-device checks.
+
 ## Questions to answer
 
 - What is the canonical live source for humanity / individuality status in the

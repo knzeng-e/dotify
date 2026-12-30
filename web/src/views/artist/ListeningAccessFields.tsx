@@ -3,7 +3,8 @@ import { useId } from 'react';
 import type { AccessMode, PersonhoodLevel } from '../../shared/types';
 
 type Props = {
-  mode: AccessMode;
+  mode: AccessMode | null;
+  personhoodRehearsal: boolean;
   price: string;
   level: PersonhoodLevel;
   symbol: string;
@@ -15,7 +16,7 @@ type Props = {
 };
 
 /** Keep the same choices and consequences when publishing and when editing later. */
-export function ListeningAccessFields({ mode, price, level, symbol, disabled, priceError, onMode, onPrice, onLevel }: Props) {
+export function ListeningAccessFields({ mode, price, level, symbol, disabled, priceError, onMode, onPrice, onLevel, personhoodRehearsal }: Props) {
   const t = useStudioCopy();
   const id = useId();
   return (
@@ -26,14 +27,24 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
           id={id}
           className='field'
           data-testid='release-access-select'
-          value={mode}
-          onChange={event => onMode(event.target.value as AccessMode)}
+          value={mode ?? ''}
+          onChange={event => {
+            const next = event.target.value;
+            if (next === 'free' || next === 'classic' || (next === 'human-free' && personhoodRehearsal)) onMode(next);
+          }}
           disabled={disabled}
           aria-describedby={id + '-hint'}
         >
+          {mode === null && (
+            <option value='' disabled>
+              {t('Choose listening access')}
+            </option>
+          )}
           <option value='free'>{t('Everyone · free')}</option>
-          <option value='human-free'>{t('Verified humans · free')}</option>
           <option value='classic'>{t('Paid listening access')}</option>
+          <option value='human-free' disabled={!personhoodRehearsal}>
+            {personhoodRehearsal ? t('Polkadot verification · demo') : t('Polkadot verification · on hold')}
+          </option>
           {mode === 'subscription' && (
             <option value='subscription' disabled>
               {t('Artist subscription · rehearsal only')}
@@ -43,10 +54,15 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
       </div>
       {mode === 'human-free' && (
         <label className='release-editor-field'>
-          <span>{t('Human verification level')}</span>
-          <select className='field' value={level} disabled={disabled} onChange={event => onLevel(event.target.value as PersonhoodLevel)}>
-            <option value='DIM1'>{t('Basic verification')}</option>
-            <option value='DIM2'>{t('Extended verification')}</option>
+          <span>{t('Polkadot status')}</span>
+          <select
+            className='field'
+            value={level}
+            disabled={disabled || !personhoodRehearsal}
+            onChange={event => onLevel(event.target.value as PersonhoodLevel)}
+          >
+            <option value='DIM1'>{t('Lite or Full · attested account')}</option>
+            <option value='DIM2'>{t('Full · verified person')}</option>
           </select>
         </label>
       )}
@@ -78,7 +94,9 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
         </p>
       )}
       <p id={id + '-hint'} className='release-listening-hint'>
-        {t('Anyone who can play this track can host it live. Guests need their own access to replay it alone.')}
+        {mode === 'human-free' && !personhoodRehearsal
+          ? t('Verification is on hold for new offers. Existing access stays in place.')
+          : t('Anyone who can play this track can host it live. Guests need their own access to replay it alone.')}
       </p>
     </>
   );
