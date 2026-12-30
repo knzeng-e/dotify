@@ -51,6 +51,7 @@ import { RoomChat } from '../components/RoomChat';
 import { RoomReactions } from '../components/RoomReactions';
 import { RoomQrCode } from '../components/RoomQrCode';
 import { Dialog } from '../components/Dialog';
+import { isLocalCatalogTrack } from '../features/catalog/trackModel';
 import { isPolicyManagedTrack, trackHasAccess } from '../features/access/accessPolicy';
 import { isChosenDisplayName } from '../features/identity/walletIdentity';
 import { roomHostDisplayName, roomListenerSyncLabel, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
@@ -130,6 +131,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     [catalog.allCatalogTracks, catalog.selectedTrackId, mode, roomId, selectedTrack, trackInfo]
   );
   const contributionTrack = contribution.state === 'ready' ? contribution.track : null;
+  // A device-only song has no payout route. Don't put a disabled action
+  // and a failure message between its title and the transport.
+  const localSolo = !roomId && selectedTrack && isLocalCatalogTrack(selectedTrack) && !trackInfo?.runtimeAddress && selectedTrack.hash === trackInfo?.hash;
+  const showUnresolvedTip = trackInfo && !localSolo && contribution.state !== 'ready';
   const tipStatus = t('Tips unavailable. We couldn’t confirm the recipient.');
   const roomLight = useRef<HTMLCanvasElement>(null);
   const swipe = useTrackSwipe(playback, roomId, currentTrack);
@@ -734,7 +739,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 ))}
               {(roomId || !lagonEnabled) && ownerCredit}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
-              {trackInfo && contribution.state !== 'ready' && (
+              {showUnresolvedTip && (
                 <button
                   className='secondary-action contribution-action contribution-action-unavailable'
                   data-kind='tip'
@@ -752,8 +757,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </button>
               )}
             </div>
-            {trackInfo && contribution.state !== 'ready' && (
-              <p className='room-tip-status' id='tip-status' role='status'>
+            {showUnresolvedTip && (
+              <p className={roomId ? 'room-tip-status' : 'sr-only'} id='tip-status' role='status'>
                 {tipStatus}
               </p>
             )}

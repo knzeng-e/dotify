@@ -332,8 +332,8 @@ test('release details remain bound to the track that opened them', async ({ page
 
 test('browser Back dismisses contextual sheets without leaving or stopping the player', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(fixture);
-  await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
+  await page.goto(fixture.replace('e2eRoom=public', 'e2eRoom=protected-authorized'));
+  await page.getByRole('button', { name: /^Play E2E Protected Room Track by/ }).click();
   for (const name of ['Track info', 'Queue', 'Tip this track']) {
     const trigger = page.getByRole('button', { name, exact: true });
     await trigger.focus();
@@ -343,7 +343,7 @@ test('browser Back dismisses contextual sheets without leaving or stopping the p
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(trigger).toBeFocused();
     await expect(page.locator('.transport-play')).toHaveAttribute('aria-label', 'Pause');
-    await expect(page.locator('.track-copy h2')).toHaveText('E2E Public Room Track');
+    await expect(page.locator('.track-copy h2')).toHaveText('E2E Protected Room Track');
   }
   await page.getByRole('button', { name: 'Queue', exact: true }).click();
   await page.getByRole('button', { name: 'Close queue', exact: true }).click();
