@@ -1,11 +1,12 @@
 // One finalized, read-only metadata snapshot. The chosen RPC is trusted for
 // canonical chain data; this is not a light client or a payload availability test.
 import assert from 'node:assert/strict';
-import { Bytes, Option, u32 } from '@polkadot-api/substrate-bindings';
+import { AccountId, Bytes, Option, u32 } from '@polkadot-api/substrate-bindings';
 import { CID } from 'multiformats/cid';
 import { z } from 'zod';
 import { bulletinBytes, bulletinHex, createBulletinCodecs } from './bulletinReceipt.js';
 import { conservationPlanSchema, conservationSnapshotSchema, type ConservationSnapshot } from './bulletinConservation.js';
+import { assessRenewalAccount } from './bulletinRenewalCheck.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -14,7 +15,25 @@ const opaque = Option(Bytes());
 const methods = new Set(['chain_getBlockHash', 'chain_getFinalizedHead', 'chain_getHeader', 'state_call', 'state_getStorage']);
 
 export async function readBulletinConservation(input: unknown, request: BulletinRpc, signal: AbortSignal): Promise<ConservationSnapshot> {
-  const plan = conservationPlanSchema.parse(input);
+  return (await inspectInventory(conservationPlanSchema.parse(input), request, signal)).snapshot;
+}
+
+export function assertRenewalAccount(account: string) {
+  const ss58 = AccountId(42);
+  assert.ok(account.length <= 64 && ss58.dec(ss58.enc(account)) === account, 'Expected a public SS58 address (prefix 42)');
+}
+
+// Evaluate the proposed payer in isolation. Keep the saved inventory and its
+// existing reserve intact. This check grants no authority to use that account.
+export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal) {
+  const inventory = conservationPlanSchema.parse(input);
+  assertRenewalAccount(account);
+  const plan = { ...inventory, identity: { ...inventory.identity, account } };
+  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal);
+  return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
+}
+
+async function inspectInventory(plan: z.infer<typeof conservationPlanSchema>, request: BulletinRpc, signal: AbortSignal) {
   const rpc = async (method: string, params: unknown[]) => {
     assert.ok(methods.has(method), 'Conservation RPC method is not read-only');
     signal.throwIfAborted();
@@ -44,7 +63,8 @@ export async function readBulletinConservation(input: unknown, request: Bulletin
   const metadata = opaque.dec(encoded);
   assert.ok(metadata, 'Conservation requires metadata v15');
   assert.deepEqual(opaque.enc(metadata), encoded, 'Malformed metadata envelope');
-  const { builder } = createBulletinCodecs(metadata);
+  const codecs = createBulletinCodecs(metadata);
+  const { builder } = codecs;
   const storage = async (name: string, args: unknown[]) => {
     const entry = builder.buildStorage('TransactionStorage', name);
     const value = await rpc('state_getStorage', [entry.keys.enc(...args), at]);
@@ -136,7 +156,7 @@ export async function readBulletinConservation(input: unknown, request: Bulletin
       }
     })
   );
-  return conservationSnapshotSchema.parse({
+  const snapshot = conservationSnapshotSchema.parse({
     schema: 'dotify.bulletin.conservation-snapshot.v1',
     identity: plan.identity,
     head,
@@ -145,4 +165,5 @@ export async function readBulletinConservation(input: unknown, request: Bulletin
     ...(authorizationAbsent ? { authorizationAbsent: true } : {}),
     observations
   });
+  return { snapshot, codecs, rpc, retention };
 }

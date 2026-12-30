@@ -1,6 +1,7 @@
 # Dotify implementation playbook
 
-Start with the [selected execution sequence](listening-and-publication-readiness.md).
+Start with the [selected execution sequence](listening-and-publication-readiness.md#storage-roles-and-verification).
+The next conservation experiment uses disposable material and two accounts.
 Its [bounded recovery slice](listening-and-publication-readiness.md#bounded-recovery-before-the-public-pilot)
 is deferred by the owner until after publication latency, Room startup, reliable
 lock-screen artwork and bounded CASH research. It ends with one real independently

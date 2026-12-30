@@ -1143,6 +1143,18 @@ button.you-panel:hover {
   overflow-wrap: anywhere;
 }
 
+.track-conservation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1rem 0;
+}
+.track-conservation > div { flex: 1 1 15rem; min-width: 0; }
+.track-conservation h4 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.track-conservation p { margin: 0.35rem 0 0; font-size: 0.9rem; line-height: 1.5; }
+
 .release-value-summary {
   display: grid;
   gap: 0.4rem;

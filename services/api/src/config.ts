@@ -196,6 +196,7 @@ const envSchema = z.object({
   BULLETIN_PUBLIC_ASSET_POLICY: optionalNonEmptyString,
   STREAMING_STATE_PATH: z.string().default('.data/streaming'),
   CATALOG_SNAPSHOT_PATH: z.string().default('.data/catalog.json'),
+  ARTIST_RENEWAL_STATUS_DIRECTORY: z.string().startsWith('/').optional(),
   // A stable epoch keeps sessions valid across redeploys; rotating it signs
   // everyone out. Unset keeps the per-process random epoch.
   SESSION_EPOCH: z.preprocess(

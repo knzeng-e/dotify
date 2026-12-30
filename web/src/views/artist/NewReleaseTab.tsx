@@ -4,8 +4,10 @@ import { isBackendConfigured } from '../../services/pinata';
 import { CoverImage } from '../../components/CoverImage';
 import { TransactionFactValue } from '../../components/TransactionFactValue';
 import { ListeningAccessFields } from './ListeningAccessFields';
+import { conservationEnabled } from './TrackConservation';
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { accessModeLabelFromState } from '../../shared/utils/format';
+import { listeningOfferIssue } from '../../features/artist-studio/listeningOffer';
 import {
   buildReleasePublicationFacts,
   buildReleaseTechnicalFacts,
@@ -88,7 +90,8 @@ type NewReleaseTabProps = {
   title: string;
   description: string;
   releaseMetadata: ReleaseEditorialMetadata;
-  accessMode: AccessMode;
+  accessMode: AccessMode | null;
+  personhoodRehearsal?: boolean;
   personhoodLevel: PersonhoodLevel;
   priceDot: string;
   nativePaymentSymbol: string;
@@ -136,6 +139,7 @@ export function NewReleaseTab({
   description,
   releaseMetadata,
   accessMode,
+  personhoodRehearsal = false,
   personhoodLevel,
   priceDot,
   nativePaymentSymbol,
@@ -188,7 +192,8 @@ export function NewReleaseTab({
   const creditError = visited.artistName && detailsErrors.artistName;
   const descriptionError = visited.description && detailsErrors.description;
   const priceError = listeningPriceDraft(accessMode, priceDot, nativePaymentSymbol).error;
-  const releaseCanPublish = assetAction === 'idle' && canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError;
+  const offerIssue = listeningOfferIssue(accessMode, personhoodRehearsal);
+  const releaseCanPublish = assetAction === 'idle' && canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError && !offerIssue;
   const filesDisabled = assetAction !== 'idle' || draftLocked;
   const releaseValueFlowRows = buildReleaseValueFlowRows({
     accessMode,
@@ -196,14 +201,17 @@ export function NewReleaseTab({
     primaryBps: royaltyBps,
     additionalSplits: additionalRoyaltySplits
   });
-  const releasePublicationFacts = buildReleasePublicationFacts({
-    accessMode,
-    priceDot,
-    nativePaymentSymbol,
-    personhoodLevel,
-    artistRecipient: activeEvmAddress ?? '',
-    runtimeAddress: artistRuntimeAddress
-  });
+  const releasePublicationFacts =
+    !accessMode || offerIssue
+      ? []
+      : buildReleasePublicationFacts({
+          accessMode,
+          priceDot,
+          nativePaymentSymbol,
+          personhoodLevel,
+          artistRecipient: activeEvmAddress ?? '',
+          runtimeAddress: artistRuntimeAddress
+        });
   const releaseTechnicalFacts = buildReleaseTechnicalFacts({
     artistRecipient: activeEvmAddress ?? '',
     runtimeAddress: artistRuntimeAddress,
@@ -560,6 +568,7 @@ export function NewReleaseTab({
           <div className='wizard-panel'>
             <div className='fields-grid'>
               <ListeningAccessFields
+                personhoodRehearsal={personhoodRehearsal}
                 mode={accessMode}
                 price={priceDot}
                 priceError={priceError}
@@ -668,13 +677,17 @@ export function NewReleaseTab({
                 </strong>
               </div>
             </div>
-            <div className='rights-status'>
-              {accessMode === 'free'
-                ? t('Everyone can listen without an account or payment.')
-                : accessMode === 'human-free'
-                  ? t('Listening is free after the configured human-verification service confirms the selected level.')
-                  : t('Listeners see the access price and recipients before they confirm payment.')}
-            </div>
+            {(accessMode !== 'human-free' || personhoodRehearsal) && (
+              <div className='rights-status'>
+                {offerIssue
+                  ? t.known(offerIssue.message)
+                  : accessMode === 'free'
+                    ? t('Everyone can listen without an account or payment.')
+                    : accessMode === 'human-free'
+                      ? t('Local demo only. Lite confirms an account. Full verifies a person.')
+                      : t('Listeners see the access price and recipients before they confirm payment.')}
+              </div>
+            )}
           </div>
         )}
 
@@ -695,6 +708,14 @@ export function NewReleaseTab({
                   }}
                 >
                   {t('Complete track details')}
+                </button>
+              </div>
+            )}
+            {offerIssue && !publicationVisibility && (
+              <div className='error-box' role='alert'>
+                <p>{t.known(offerIssue.message)}</p>
+                <button className='secondary-action compact-action' type='button' onClick={() => onSetReleaseStep('access')}>
+                  {t('Choose listening access')}
                 </button>
               </div>
             )}
@@ -733,6 +754,14 @@ export function NewReleaseTab({
                   ))}
                 </dl>
               </div>
+              <details className='artist-technical-disclosure'>
+                <summary>{t('Track storage')}</summary>
+                <p>
+                  {conservationEnabled
+                    ? t('Each track has its own schedule. After publication, check renewal under Tracks. Keep your original recording.')
+                    : t('Keep your original recording. Storage is temporary during testing.')}
+                </p>
+              </details>
               <div className='release-review-editorial' data-testid='release-editorial-review'>
                 <h4>{t('Track details')}</h4>
                 <span>{t.known(releaseKindLabel(releaseMetadata.releaseKind))}</span>
@@ -806,7 +835,12 @@ export function NewReleaseTab({
                       : t('Publish this track')}
             </button>
           ) : (
-            <button className='primary-action compact-action' type='button' onClick={onGoToNextStep} disabled={releaseStep === 'access' && Boolean(priceError)}>
+            <button
+              className='primary-action compact-action'
+              type='button'
+              onClick={onGoToNextStep}
+              disabled={releaseStep === 'access' && Boolean(priceError || offerIssue)}
+            >
               {t('Continue')}
             </button>
           )}
@@ -829,9 +863,9 @@ export function NewReleaseTab({
               {releaseMetadata.releaseDate && <span>{releaseMetadata.releaseDate}</span>}
             </div>
             <div className='access-badges'>
-              <span>{t.known(accessModeLabelFromState(accessMode))}</span>
+              <span>{accessMode ? t.known(accessModeLabelFromState(accessMode)) : t('Access to choose')}</span>
               {accessMode === 'classic' && <span>{`${t.decimal(priceDot)} ${nativePaymentSymbol}`}</span>}
-              {accessMode === 'human-free' && <span>{t(personhoodLevel === 'DIM2' ? 'Extended verification' : 'Basic verification')}</span>}
+              {accessMode === 'human-free' && <span>{t(personhoodLevel === 'DIM2' ? 'Free with Polkadot Full' : 'Free with Polkadot Lite or Full')}</span>}
             </div>
           </div>
         </div>

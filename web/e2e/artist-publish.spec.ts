@@ -129,6 +129,7 @@ async function completeReleaseDraft(page: Page, options: { royaltySharePercent?:
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
   await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
+  await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
   await expect(page.getByTestId('release-preflight-panel')).toContainText(`0.75 ${E2E_NATIVE_PAYMENT_SYMBOL}`);
   await expect(page.getByTestId('release-editorial-review')).toContainText('Album track');
@@ -397,9 +398,13 @@ test('opening someone else’s track before Studio never imports its audio, cred
   await expect(page.getByTestId('release-artist-name-input')).toHaveValue('E2E Artist');
   await expect(page.getByTestId('release-description-input')).toHaveValue('');
   await page.getByRole('button', { name: '3 Listening', exact: true }).click();
-  await expect(page.getByTestId('release-access-select')).toHaveValue('human-free');
+  await expect(page.getByTestId('release-access-select')).toHaveValue('');
+  await expect(page.getByTestId('release-access-select').locator('option[value="human-free"]')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '4 Review', exact: true }).click();
   await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Choose listening access', exact: true }).click();
+  await expect(page.getByTestId('release-access-select')).toHaveValue('');
   await page.getByRole('button', { name: '1 Music', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(path.join(fixtureDir, 'continuity-tone.mp3'));
   const preview = page.locator('audio[aria-label="Listen to your draft"]');
@@ -564,7 +569,7 @@ for (const width of [320, 390, 1280, 1440]) {
     await next.click();
     const field = page.getByTestId('release-artist-name-input');
     await expect(field).toHaveValue('Gift');
-    await expect(page.locator('.release-preview-card .access-badges')).toContainText('Vérification de base');
+    await expect(page.locator('.release-preview-card .access-badges')).toContainText('Accès à définir');
     await page.getByTestId('release-title-input').fill('Music');
     await page.getByTestId('release-description-input').fill('Check visibility');
     await capture('fr-credit');
@@ -578,6 +583,10 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(field).toHaveValue('Gift');
     await setLanguage('fr');
     await next.click();
+    await expect(next).toBeDisabled();
+    await expect(page.getByTestId('release-access-select').locator('option:checked')).toHaveText('Choisir l’accès');
+    await expect(page.getByTestId('release-access-select').locator('option[value="human-free"]')).toBeDisabled();
+    await capture('fr-access-choice');
     await page.getByTestId('release-access-select').selectOption('classic');
     await page.getByTestId('release-price-input').fill('0');
     await expect(page.getByTestId('release-price-input')).toHaveAccessibleDescription(/Indique un prix supérieur/);
@@ -593,6 +602,7 @@ for (const width of [320, 390, 1280, 1440]) {
     await capture('fr-listening');
     await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
+    await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
     await expect(page.getByTestId('release-value-flow')).toContainText('Tu reçois');
     await expect(page.locator('.release-review')).toContainText('Music');

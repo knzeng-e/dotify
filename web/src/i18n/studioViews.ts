@@ -4,6 +4,33 @@ import { studioMessages } from './studio';
 // Keep the editor and dashboard vocabulary in the lazy ArtistShell.
 export const useStudioCopy = createCopy({
   ...studioMessages,
+  'Check your wallet…': 'Regarde ton portefeuille…',
+  'Request accepted. Check again after the network confirms. Renewal still needs approval.':
+    'Demande acceptée. Vérifie le quota après confirmation. Le renouvellement reste à approuver.',
+  'Request declined. Your track is unchanged.': 'Demande refusée. Ton titre reste tel quel.',
+  'Your account changed. Check again.': 'Tu as changé de compte. Relance la vérification.',
+  'This wallet cannot request storage here.': 'Ce portefeuille ne permet pas de demander de quota ici.',
+  'Request unconfirmed. Check your account before trying again.': 'Demande à confirmer. Vérifie ton compte avant de réessayer.',
+  'Your artist account needs a storage allowance. Requesting it won’t publish or renew any tracks.':
+    'Ton compte artiste a besoin d’un quota de stockage. La demande seule ne publie ni ne renouvelle tes titres.',
+  'Request storage': 'Demander un quota',
+  'Track storage': 'Conservation du titre',
+  'Check renewal': 'Vérifier le suivi',
+  'Keep your original recording. Storage is temporary during testing.': 'Garde ton enregistrement original. Pendant les essais, le stockage est temporaire.',
+  'Each track has its own schedule. After publication, check renewal under Tracks. Keep your original recording.':
+    'Chaque titre a sa propre échéance. Après publication, retrouve le suivi dans Titres. Garde ton enregistrement original.',
+  'Check the renewal plan for this track. Your wallet may ask you to sign in.':
+    'Consulte le suivi de ce titre. Ton portefeuille peut te demander de te connecter.',
+  'We couldn’t confirm the schedule. Try again later.': 'Échéance à confirmer. Réessaie un peu plus tard.',
+  'Auto-renewal is active. Review by {date}. Keep your storage allowance current.':
+    'Renouvellement actif. Fais le point avant le {date} et garde ton quota à jour.',
+  'Renewal still needs your approval. Checking here never spends your allowance.':
+    'Le renouvellement attend ton accord. Cette vérification ne consomme aucun quota.',
+  'Review date reached. Check your account before extending or stopping renewal.':
+    'Échéance atteinte. Vérifie ton compte avant de prolonger ou d’arrêter le renouvellement.',
+  'We’re setting up renewal. Check back soon.': 'Renouvellement en préparation. Reviens dans un instant.',
+  'Some files need restoring. Keep your original and contact Dotify.': 'Des fichiers sont à restaurer. Garde ton original et contacte Dotify.',
+  'Renewal needs attention. Contact Dotify before uploading again.': 'Le renouvellement est à vérifier. Contacte Dotify avant de renvoyer le titre.',
   '1 credited contributor(s)': '1 personne créditée',
   '{count} credited contributor(s)': '{count} personnes créditées',
   'Skip to studio': 'Aller au Studio',
@@ -132,11 +159,14 @@ export const useStudioCopy = createCopy({
     'Les revenus d’un titre couvrent tous les bénéficiaires. Le montant reçu est ta part déjà versée, collaborations comprises. Le montant à retirer t’est réservé. Les dons directs et les frais de réseau sont exclus.',
   'Payments are checked every 15 seconds while this space is visible. A delayed update keeps the last complete reading. Older access receipts can prove revenue without proving its recipient settlement.':
     'Dotify vérifie les paiements toutes les 15 secondes tant que cet écran est visible. En cas de retard, le dernier relevé complet reste affiché. Certains reçus anciens attestent du paiement sans confirmer le versement à chaque bénéficiaire.',
-  'Verified humans · free': 'Personnes vérifiées · gratuit',
+  'Choose listening access': 'Choisir l’accès',
+  'Access to choose': 'Accès à définir',
+  'Polkadot verification · demo': 'Vérification Polkadot · démo',
+  'Polkadot verification · on hold': 'Vérification Polkadot · en pause',
   'Artist subscription · rehearsal only': 'Abonnement à l’artiste · essai',
-  'Human verification level': 'Niveau de vérification humaine',
-  'Basic verification': 'Vérification de base',
-  'Extended verification': 'Vérification renforcée',
+  'Polkadot status': 'Statut Polkadot',
+  'Lite or Full · attested account': 'Lite ou Full · compte attesté',
+  'Full · verified person': 'Full · personne vérifiée',
   Price: 'Prix',
   'Anyone who can play this track can host it live. Guests need their own access to replay it alone.':
     'Toute personne ayant accès à ce titre peut le diffuser en salle. Pour le réécouter en solo, chaque invité doit avoir son propre accès.',
@@ -430,8 +460,7 @@ export const useStudioCopy = createCopy({
   'rights holder': 'ayant droit',
   'You receive 100%': 'Tu reçois 100 %',
   'Everyone can listen without an account or payment.': 'Tout le monde peut écouter sans compte ni paiement.',
-  'Listening is free after the configured human-verification service confirms the selected level.':
-    'L’écoute est gratuite une fois le niveau choisi confirmé par le service de vérification humaine.',
+  'Local demo only. Lite confirms an account. Full verifies a person.': 'Démo locale. Lite confirme un compte. Full vérifie une personne.',
   'Listeners see the access price and recipients before they confirm payment.':
     'Le public voit le prix d’accès et les bénéficiaires avant de confirmer le paiement.',
   'artist name needed': 'nom d’artiste à renseigner',
@@ -449,7 +478,6 @@ export const useStudioCopy = createCopy({
   Inactive: 'Désactivé',
   Published: 'Publié',
   'Published tracks': 'Titres publiés',
-  'Free with human verification': 'Gratuit avec vérification humaine',
   'No tracks match this search.': 'Aucun titre ne correspond à cette recherche.',
   'Your first track will appear here.': 'Ton premier titre apparaîtra ici.',
   'Published track': 'Titre publié',

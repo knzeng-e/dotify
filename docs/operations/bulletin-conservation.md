@@ -1,5 +1,9 @@
 # Check declared Bulletin retention
 
+For six- and twelve-month estimates on a complete catalog plan, see
+[per-artist sizing](artist-renewals.md#size-the-rolling-budget).
+The read-only command stays separate from the optional signing process.
+
 The separately approved [0.1.78 application rollout](../backlog/implementation/evidence/product-0.1.78-rollout-2026-11-06.md) performs bounded immediate one-off renewal of its retained dependencies, with durable intents and independent canonical expiry/byte readback. It does not add a writer to this read-only command, activate a scheduler or conserve every historical graph. Its cumulative future floor is 391 transactions / 131,511,566 bytes; older example floors below are not current defaults.
 
 The final check examines **every declared dependency**, account authorization
@@ -193,6 +197,56 @@ identity; inspect the schema in `bulletinConservation.ts`. They contain finalize
 head/hash, authorization counters and per-CID observations. An offline report is
 only as current and trustworthy as that supplied snapshot. It does not contact
 the network or refresh an old deadline.
+
+## Test a separate renewal account
+
+Use this optional, live, **read-only** check to answer whether one payer could
+cover the declared set in one window. Build from `services/api` as above.
+Use a public prefix-42 SS58 account. Keep the report private. The chosen RPC
+can see the account and content identifiers in these queries.
+
+```sh
+npm run --silent bulletin:conservation -- --renewal-account PUBLIC_SS58_ACCOUNT /PRIVATE/plan.json wss://EXPLICIT_REVIEWED_RPC
+```
+
+The command checks the plan’s network and preserves its sources and entire
+reserve floor. `inventoryAccount` identifies the original plan. All grant
+checks in this report apply to `renewalAccount`. Run the usual inventory
+check separately for the original writer. Never sum two grants or assume the
+plan covers other commitments of a proposed payer. There is no snapshot mode
+for this check. It allows up to 120 seconds for live reads.
+
+Read `dotify.bulletin.renewal-check.v1` in this order.
+
+1. Check the genesis and finalized hash. `inventory.sources` lists each root
+   and the number of other blocks. Count shared CIDs once using
+   `inventory.uniqueBlocks` and `inventory.bytes`. Confirm completeness from
+   deployment and publication records before drawing conclusions.
+2. Review `blocks` in expiry order. A block without a confirmed retained
+   position gets `not-retained`. A pre-existing registration gets
+   `registered`. Reconcile its owner and renewal history separately before
+   proposing a write. `unknown` requires a fresh check. Do not retry a refused
+   or ambiguous operation blindly.
+3. For each remaining block the reader asks
+   `BulletinTransactionStorageApi_can_renew` about **that digest alone** at
+   the same block hash. Every `eligible` result starts with the same full
+   remaining budget. No balance is held or spent. For the entire set check
+   the active grant, the payer’s renewal bytes, global renewal headroom and
+   Dotify’s conservative operation reserve in `checks`. The counters in
+   `shortfall` express these distinct constraints. A null payer deficit means
+   there is no confirmed active grant. A network limit cannot be remedied
+   by adding a personal allowance.
+4. `nextKnownDeadline` is the earlier of grant expiry and earliest known
+   content expiry when both exist. Subtract the plan’s warning margin to get
+   `warningAt`. These are **block heights**. Act immediately on missing data,
+   a lapsed grant, insufficient headroom or a failed check even if the warning
+   block is in the future. The exit codes above apply. A known registration
+   prevents an all-new pass and is critical for this scenario.
+
+For the [0.1.112 example](../backlog/implementation/evidence/bulletin-roles-2026-12-29.md#why-23-blocks),
+all 23 queries succeeded and the aggregate report was critical. To prove a
+renewal, independently reconcile the finalized registration, subsequent expiry
+movement and cold retrieval. This command never performs those writes.
 
 ## Next conservation gates
 

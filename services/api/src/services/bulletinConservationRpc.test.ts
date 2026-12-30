@@ -4,7 +4,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { fixture, codecs, rpcFixture } from './bulletinTransport.fixture.js';
 import { bulletinHex } from './bulletinReceipt.js';
-import { readBulletinConservation } from './bulletinConservationRpc.js';
+import { checkBulletinRenewal, readBulletinConservation } from './bulletinConservationRpc.js';
 import { assessBulletinConservation, type ConservationPlan } from './bulletinConservation.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
@@ -35,6 +35,164 @@ test('captured runtime reads one finalized head, with no signing, nonce, payload
       assert.ok(['Metadata_metadata_at_version', 'BulletinTransactionStorageApi_account_authorization'].includes(String(c.params[0])));
   }
 });
+// Exercise a sponsor distinct from the original account with captured SCALE
+// codecs. The only network operation a rehearsal can model is a read.
+function rehearsal() {
+  const f = rpcFixture();
+  const input = plan();
+  const payer = '5DDa6Wx3AV7UNCF7rf7dvHuU29Q6scojoQMohpMnCUiQN7BJ';
+  const api = 'BulletinTransactionStorageApi';
+  const grant = codecs.builder.buildRuntimeCall(api, 'account_authorization');
+  const can = codecs.builder.buildRuntimeCall(api, 'can_renew');
+  const usage = codecs.builder.buildStorage('DataRenewal', 'PermanentStorageUsed');
+  const registration = codecs.builder.buildStorage('DataRenewal', 'Renewals');
+  const digest = bulletinHex(CID.parse(fixture.query.cid).multihash.digest);
+  const expectedHashes = [digest];
+  const control = {
+    renewal: '0x01',
+    granted: true,
+    auth: {
+      expires_at: f.state.head + 10000,
+      transactions_allowance: 10,
+      transactions_used: 0,
+      bytes_allowance: 2100n,
+      bytes_used: 2100n,
+      bytes_permanent_used: 100n
+    },
+    hashes: [] as string[]
+  };
+  const max = codecs.constant('DataRenewal', 'MaxPermanentStorageSize') as bigint;
+  const capacity = (remaining: bigint) => f.state.values.set(usage.keys.enc(), bulletinHex(usage.value.enc(max - remaining)));
+  capacity(2000n);
+  const request: BulletinRpc = async (method, params, s) => {
+    assert.ok(['chain_getBlockHash', 'chain_getFinalizedHead', 'chain_getHeader', 'state_getStorage', 'state_call'].includes(method));
+    if (method === 'state_call' && params[0] !== 'Metadata_metadata_at_version') {
+      f.calls.push({ method, params });
+      if (params[0] === api + '_account_authorization') {
+        assert.equal(params[1], bulletinHex(grant.args.enc([payer])));
+        return bulletinHex(grant.value.enc(control.granted ? control.auth : undefined));
+      }
+      assert.equal(params[0], api + '_can_renew');
+      const requested = expectedHashes.find(value => params[1] === bulletinHex(can.args.enc([payer, { type: 'ContentHash', value }])));
+      assert.ok(requested);
+      control.hashes.push(requested);
+      if (control.renewal === 'error') throw Error('private provider detail');
+      return control.renewal;
+    }
+    return f.request(method, params, s);
+  };
+  const check = () => checkBulletinRenewal(input, payer, request, signal());
+  return { ...f, input, check, capacity, payer, request, control, registration, digest, expectedHashes };
+}
+
+test('renewal checks only the proposed payer, pins all reads and counts shared dependencies once', async () => {
+  const f = rehearsal();
+  f.input.sources.push({ ...f.input.sources[0], id: 'audio:shared' });
+  const result = await f.check();
+  assert.equal(result.renewalAccount, f.payer);
+  assert.equal(result.inventoryAccount, fixture.identity.account);
+  assert.deepEqual(f.input.identity, fixture.identity);
+  assert.equal(result.severity, 'ok');
+  assert.equal(result.writes, 0);
+  assert.equal(result.bytesRetrievabilityTested, false);
+  assert.equal(result.counts.eligible, 1);
+  assert.equal(result.inventory.uniqueBlocks, 1);
+  assert.equal(result.inventory.bytes, '117');
+  assert.deepEqual(result.inventory.sources.map(s => s.otherBlocks), [0, 0]);
+  assert.equal(result.nextKnownDeadline, Math.min(f.control.auth.expires_at, result.earliestBlockExpiry!));
+  assert.equal(result.warningAt, result.nextKnownDeadline! - f.input.warningBlocks);
+  assert.deepEqual(result.shortfall, { dotifyOperations: 0, payerRenewBytes: '0', chainRenewBytes: '0' });
+  assert.equal(result.blocks[0].sources.length, 2);
+  assert.equal(result.remainingChainRenewBytes, '2000');
+  assert.deepEqual(f.control.hashes, [f.digest]);
+  assert.equal(f.calls.filter(c => c.method === 'chain_getFinalizedHead').length, 1);
+  for (const c of f.calls) if (c.method.startsWith('state_')) assert.equal(c.params.at(-1), result.blockHash);
+});
+
+test('one individually eligible block cannot consume a larger reserve or bypass Dotify operation limits', async () => {
+  const f = rehearsal();
+  f.capacity(1999n);
+  f.control.auth.transactions_used = 1;
+  f.control.auth.bytes_permanent_used = 101n;
+  const result = await f.check();
+  assert.equal(result.severity, 'critical');
+  assert.equal(result.checks.individuallyEligible, true);
+  assert.deepEqual(result.shortfall, { dotifyOperations: 1, payerRenewBytes: '1', chainRenewBytes: '1' });
+  assert.equal(result.checks.accountBytesFit, false);
+  assert.equal(result.checks.chainBytesFit, false);
+  assert.equal(result.checks.operationsFit, false);
+  f.control.auth.expires_at = f.state.head;
+  assert.equal((await f.check()).checks.grantConfirmedActive, false);
+  f.control.granted = false;
+  const missing = await f.check();
+  assert.equal(missing.severity, 'critical');
+  assert.equal(missing.nextKnownDeadline, null);
+  assert.equal(missing.warningAt, null);
+  assert.deepEqual(missing.shortfall, { dotifyOperations: null, payerRenewBytes: null, chainRenewBytes: '1' });
+});
+
+test('two individually eligible entries can exceed the remaining global and account capacity together', async () => {
+  const f = rehearsal();
+  const hash = new Uint8Array(32).fill(5);
+  const cid = CID.createV1(0x70, create(0xb220, hash)).toString();
+  const digest = bulletinHex(hash);
+  f.expectedHashes.push(digest);
+  f.input.retainedReserve = { transactions: 0, bytes: '0' };
+  f.input.sources[0].blocks.push({ cid, bytes: 117 });
+  const block = fixture.receipt.block;
+  const tx = codecs.builder.buildStorage('TransactionStorage', 'Transactions');
+  const original = tx.value.dec(Uint8Array.from(Buffer.from(f.state.values.get(tx.keys.enc(block))!.slice(2), 'hex')));
+  const position = codecs.builder.buildStorage('TransactionStorage', 'TransactionByContentHash');
+  f.state.values.set(position.keys.enc(digest), bulletinHex(position.value.enc([block - 2, 0])));
+  f.state.values.set(tx.keys.enc(block - 2), bulletinHex(tx.value.enc([{ ...original[0], content_hash: digest }])));
+  f.capacity(233n);
+  f.control.auth.bytes_permanent_used = 2100n - 233n;
+  const result = await f.check();
+  assert.equal(result.counts.eligible, 2);
+  assert.equal(result.inventory.uniqueBlocks, 2);
+  assert.equal(result.inventory.sources[0].otherBlocks, 1);
+  assert.equal(result.inventory.bytes, '234');
+  assert.equal(result.blocks[0].cid, cid);
+  assert.deepEqual(result.requiredRenewalReserve, { transactions: 2, bytes: '234' });
+  assert.equal(result.checks.accountBytesFit, false);
+  assert.equal(result.checks.chainBytesFit, false);
+  assert.equal(result.severity, 'critical');
+});
+
+test('an existing renewal from any payer is not an invitation to register another one', async () => {
+  const f = rehearsal();
+  const key = f.registration.keys.enc(f.digest);
+  f.state.values.set(key, bulletinHex(f.registration.value.enc({ account: fixture.identity.account, paid: true, recurring: true })));
+  const result = await f.check();
+  assert.equal(result.counts.registered, 1);
+  assert.deepEqual(result.blocks[0].registration, { own: false, paid: true, recurring: true });
+  f.state.values.set(key, bulletinHex(f.registration.value.enc({ account: f.payer, paid: false, recurring: true })));
+  assert.deepEqual((await f.check()).blocks[0].registration, { own: true, paid: false, recurring: true });
+  assert.equal(result.severity, 'critical');
+  f.state.values.set(key, '0x12');
+  assert.equal((await f.check()).counts.unknown, 1);
+  f.state.values.delete(key);
+  f.state.values.delete(codecs.builder.buildStorage('TransactionStorage', 'TransactionByContentHash').keys.enc(f.digest));
+  assert.equal((await f.check()).counts['not-retained'], 1);
+  assert.deepEqual(f.control.hashes, []);
+});
+
+test('per-entry refusal, incomplete state, cancellation and invalid public accounts fail closed', async () => {
+  const f = rehearsal();
+  await assert.rejects(checkBulletinRenewal(f.input, 'not-an-account', f.request, signal()));
+  await assert.rejects(checkBulletinRenewal(f.input, f.payer, f.request, AbortSignal.abort()));
+  assert.equal(f.calls.length, 0);
+  for (const renewal of ['0x00', '0x02', '0x0100', 'error']) {
+    f.control.renewal = renewal;
+    const result = await f.check();
+    assert.equal(result.severity, 'critical');
+    assert.equal(result.blocks[0].renewal, renewal === '0x00' ? 'refused' : 'unknown');
+    assert.doesNotMatch(JSON.stringify(result), /private provider detail/);
+  }
+  f.state.values.delete(codecs.builder.buildStorage('DataRenewal', 'PermanentStorageUsed').keys.enc());
+  await assert.rejects(f.check());
+});
+
 test('Product SHA-256 metadata and media BLAKE2b use explicit matching codec and hashing', async () => {
   const f = rpcFixture(),
     input = plan();
