@@ -101,5 +101,8 @@ independent artists and grant recovery remain open.
 
 Use the [local Studio rehearsal](../how-to/rehearse-artist-funding.md) to
 check that the artist can name the payer, distinguish the first renewal
-from the reserve, and decline a revised estimate without losing progress.
+from the reserve, compare the cost of six and twelve months, and see
+a shortfall before storage begins. After a lost reply, confirm the
+original receipt and show any renewals already paid. Declining the
+remaining work preserves the confirmed part and its renewal.
 The exercise uses a generated example and cannot activate a writer.

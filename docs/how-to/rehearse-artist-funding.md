@@ -15,8 +15,9 @@ npm --prefix web run test:studio-funding
 
 The test owns port 5354 on loopback. It starts an isolated developer build
 with a fictional registered artist and blocks outside origins. It checks
-a desktop keyboard journey, an interrupted mobile journey and French at
-320 pixels. Inspect the panel captures in `web/test-results` before the
+keyboard navigation, a lost reply and insufficient quota in English
+and French. At 320 pixels the test scrolls to the amounts and checks
+that the controls remain reachable below the fixed header. Inspect the panel captures in `web/test-results` before the
 next Playwright run. They contain only the example. To watch, append
 `-- --headed` to the command. No wallet, grant or audio file is needed.
 
@@ -32,8 +33,24 @@ The test uses the isolated fixture and selects no files.
 du large*. No draft values or callbacks reach the simulation. The example
 separates the initial storage calls, the first renewal and the untouched
 reserve. Open **Storage details** for byte counts. Choose six or twelve
-months to set the next review date. The date is a forecast. Later renewal
-requires available capacity and may continue beyond that date.
+months. Compare the dates, future debits and total allowance needed
+through each review. The date is a forecast. A grant can expire earlier.
+Automatic renewals may continue past a review date.
+
+## Rehearse a shortfall
+
+1. Choose **Insufficient allowance**. Iria has enough to start. She
+   cannot yet cover renewals through the proposed date.
+2. Switch periods. Check the revised shortfall before deciding whether
+   to simulate a top-up. A shorter period can require fewer renewals.
+3. Choose **Simulate a top-up**. The artist can still decline. Confirming
+   a proposed budget is separate from making space for the recording.
+
+This exercise deliberately compresses retention to 1,024 blocks.
+The generated recording needs 33 stores and 33 first prepayments. The
+opening requirement of 266 operations includes 200 in reserve. The
+later debit estimates in this example are specific to its short cycles.
+Do not use these figures for a live allowance request.
 
 ## Rehearse a lost reply
 
@@ -43,11 +60,14 @@ requires available capacity and may continue beyond that date.
    twice. No new operation should appear. Stopping returns to the choices.
 3. Simulate a matching receipt after 24 hours. Both original calls now
    count. The previous decision has expired. Check the revised date and
-   the remaining work. Declining must leave the count intact.
+   the remaining work. The first stored part has gone through 14 short
+   cycles. The first was prepaid. Thirteen further debits are excluded
+   from the new estimate. Declining leaves both receipts in the tab and
+   the first part's simulated renewal active.
 4. Reopen and approve only the remaining operations. Completion means the
    simulation ended. Nobody has received a track or listening rights.
 
-The tab keeps only the two choices and a step name in session storage.
+The tab keeps only the selected period, scenario and step in session storage.
 An unreadable entry stops the simulation. A failed write keeps the current
 step. Use a fresh tab for a clean run. The ordinary editor retains its
 existing draft lifetime. Reloading can discard a real unsaved draft.
@@ -55,7 +75,7 @@ existing draft lifetime. Reloading can discard a real unsaved draft.
 ## Verify the example when storage changes
 
 The sample in `web/src/features/artist-studio/funding/sample.json` comes
-from a [generated recording](https://github.com/knzeng-e/dotify/blob/b405a5aa6a211f0e220dd2c92144346cd98b4fb0/docs/operations/artist-funded-recordings.md#reproduce-the-studio-example).
+from a [generated recording](https://github.com/knzeng-e/dotify/blob/8282917738b7ad026514f29acddb42d405167890/docs/operations/artist-funded-recordings.md#reproduce-the-studio-example).
 Compare it with the `# Studio sample` line from that test after any
 encoder, inventory or policy change. One generated recording cannot price
 another. The number of signed calls also cannot predict wallet prompts.
