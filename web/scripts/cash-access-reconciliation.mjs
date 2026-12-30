@@ -121,6 +121,18 @@ function observePayment(orders, order, payment, now) {
     )
   )
     return null;
+  // A previously bound receipt explicitly losing canonicality is a
+  // contradiction even when the reader still calls the payment finalized.
+  if (
+    receipt &&
+    payment.status === 'finalized' &&
+    payment.canonical === false &&
+    payment.receiptId === receipt.receiptId &&
+    payment.settlementId === receipt.settlementId
+  ) {
+    order.paymentReview ??= 'noncanonical';
+    return null;
+  }
   // A partial or failed payment may lack a full amount or final receipt.
   // Keep the first attributable failure even if a later read looks successful.
   if (paymentFailures.has(payment.status)) {

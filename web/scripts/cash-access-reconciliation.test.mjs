@@ -176,10 +176,13 @@ test('an independent terminal result survives restart, late Host completion and 
 });
 
 test('a reversal on either payment read blocks initial and previously confirmed access without erasing its bindings', async () => {
-  for (const { reversalRead, confirmed } of [
+  for (const { reversalRead, confirmed, status = 'reverted' } of [
     { reversalRead: 2, confirmed: false },
     { reversalRead: 1, confirmed: true },
-    { reversalRead: 2, confirmed: true }
+    { reversalRead: 2, confirmed: true },
+    { reversalRead: 2, confirmed: false, status: 'finalized' },
+    { reversalRead: 1, confirmed: true, status: 'finalized' },
+    { reversalRead: 2, confirmed: true, status: 'finalized' }
   ]) {
     const f = fixture(),
       q = quote(),
@@ -191,12 +194,27 @@ test('a reversal on either payment read blocks initial and previously confirmed 
     if (confirmed) assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).allowsPlayback, true);
     const before = f.get(q.paymentId);
     let reads = 0;
-    const reversing = f.restart(() => (++reads === reversalRead ? { ...payment, status: 'reverted', canonical: false } : payment));
+    const reversing = f.restart(() => (++reads === reversalRead ? { ...payment, status, canonical: false } : payment));
     assert.deepEqual(await reversing.reconcile(q.paymentId, title, issuedAt), review);
     assert.equal(reads, reversalRead);
     assert.deepEqual(await f.restart().reconcile(q.paymentId, title, issuedAt), review);
-    assert.deepEqual(f.get(q.paymentId), { ...before, paymentReview: 'reverted' });
+    assert.deepEqual(f.get(q.paymentId), { ...before, paymentReview: status === 'reverted' ? 'reverted' : 'noncanonical' });
     assert.equal((await f.restart().reserve(q, issuedAt)).requestAllowed, false);
+  }
+});
+
+test('an unrelated noncanonical receipt cannot freeze a previously confirmed order', async () => {
+  const f = fixture();
+  const q = quote();
+  const app = f.restart();
+  await app.reserve(q, reviewedAt);
+  const payment = f.payment(q.paymentId);
+  await app.reconcile(q.paymentId, title, issuedAt);
+  f.grant(q.paymentId);
+  for (const mismatch of [{ receiptId: hex('99') }, { settlementId: hex('33') }, { receiptId: null }, { quoteDigest: 'another quote' }]) {
+    const reader = f.restart(() => ({ ...payment, ...mismatch, canonical: false }));
+    assert.deepEqual(await reader.reconcile(q.paymentId, title, issuedAt), review);
+    assert.equal((await f.restart().reconcile(q.paymentId, title, issuedAt)).allowsPlayback, true);
   }
 });
 

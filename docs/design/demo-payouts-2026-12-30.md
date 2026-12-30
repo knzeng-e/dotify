@@ -50,6 +50,25 @@ on hold durably. A crash during that read cannot leave a stale confirmation in
 the totals. A delayed success cannot override a newer observation. A missing
 reply never leads to a second automatic transfer.
 
+### When evidence changes after checkout
+
+The [order journal](../../contracts/evm/experiments/editions/privateOrders.ts)
+pauses fresh payouts for a paid order before rechecking issuance. A fresh
+exact outcome can finish an interrupted check. A missing, disputed or
+contradictory outcome requires review even if an older success arrives
+later. Keep the original debit, historical earnings, token and pending
+payment IDs intact. Existing payout receipts can still be reconciled.
+The audit holds unreserved shares once and keeps independent orders
+available. No command in this exercise releases an adjudication hold.
+
+The [separate listening harness](../../web/scripts/cash-access-reconciliation.mjs)
+stores an attributable partial payment, failure or reversal on either
+payment read. An explicit loss of canonicality for the bound receipt and
+settlement also requires review. This survives a successful journal write
+and restart. A timeout alone leaves room for a later verified read. Wrong
+identities or an unrelated receipt cannot place a hold on another order.
+No payment callback grants music or keys.
+
 Every amount in the audit is an integer. The balance equation is
 
 ```text
