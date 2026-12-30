@@ -21,6 +21,7 @@ import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
 import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
+import { blankWatch, collectWatch, compareObservations, watchHealth, watchSchema } from './artistWatch.js';
 
 const cid = (n: number) => CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(n))).toString();
 const runtime = '0x' + '11'.repeat(20),
@@ -97,6 +98,102 @@ function artistPolicy() {
     artists: [{ ...policy.artists[0], owner: deriveProductAccountH160(AccountId(42).enc(payer)), account: payer }]
   });
 }
+function watchScan(n = 2000) {
+  const read = scan();
+  read.head = n;
+  read.blockHash = '0x' + n.toString(16).padStart(64, '0');
+  for (const block of read.blocks) {
+    block.registration = { ...owned, paid: true };
+    block.renewal = 'registered';
+  }
+  return read;
+}
+test('lost registration stays visible through another pass and a later recovery does not claim an offline renewal', () => {
+  const config = artistPolicy(),
+    scope = artistScope(config, runtime);
+  const { held } = enrolled();
+  let state = blankWatch(config);
+  function observe(read: RenewalRead) {
+    const now = start + read.head * 1000;
+    const pass = compareObservations(scope, state, read, held, now);
+    state = collectWatch(config, state, [pass], now);
+    return pass;
+  }
+  const first = observe(watchScan());
+  assert.equal(first.metrics.scheduled, 3);
+  const next = watchScan(2100);
+  next.blocks[0].registration = null;
+  next.blocks[0].renewal = 'eligible';
+  next.blocks[1].expiresAt = 40000;
+  next.blocks[1].registration!.paid = false;
+  next.authorization!.remainingRenewBytes = '490';
+  const second = observe(next);
+  assert.equal(second.metrics.lost, 1);
+  assert.equal(second.metrics.moved, 1);
+  assert.equal(second.delta, '10');
+  assert.ok(second.blockers.has('registration-lost'));
+  const repeated = observe(next);
+  assert.equal(repeated.metrics.lost, 1);
+  assert.equal(repeated.metrics.moved, 0);
+  const bad = watchScan(2200);
+  bad.blocks[0].expiresAt = 35000;
+  const reset = observe(bad);
+  assert.equal(reset.metrics.lost, 0);
+  assert.equal(reset.metrics.moved, 0);
+  assert.ok(reset.blockers.has('expiry-regression'));
+});
+test('rejects stale, conflicting or incomplete finalized observations and allows the last reference to expire', () => {
+  const config = artistPolicy(),
+    scope = artistScope(config, runtime),
+    read = watchScan();
+  const { held } = enrolled();
+  const blank = blankWatch(config);
+  const watched = collectWatch(config, blank, [compareObservations(scope, blank, read, held, start)], start);
+  const check = (r: RenewalRead, now = start) => compareObservations(scope, watched, r, held, now);
+  assert.throws(() => check(watchScan(1999)));
+  assert.throws(() => check(read, start + 600000));
+  assert.throws(() => check({ ...read, blockHash: '0x' + 'f'.repeat(64) }));
+  assert.throws(() => check({ ...read, blocks: [] }));
+  assert.throws(() => check(scan()));
+  assert.throws(() => compareObservations(scope, watched, watchScan(2100), new Map(), start + 1));
+  const after = compareObservations(scope, watched, watchScan(90000), new Map(), termEnd(start, 6));
+  assert.equal(after.metrics.lost, 0);
+  const health = (extra: object = {}, time = start) => watchHealth(config, { ...watched, ...extra }, time);
+  assert.equal(health().code, 0);
+  assert.equal(health({}, start + 600000).code, 1);
+  assert.equal(health({ attempt: start }, start + 240000).code, 1);
+  assert.throws(() => health({ accounts: {} }));
+  assert.equal(health({ counts: { ...watched.counts, reminders: 1 } }).code, 2);
+  assert.equal(health({ counts: { ...watched.counts, blocking: 1 } }).code, 3);
+  assert.throws(() => watchSchema.parse({ ...watched, counts: { ...watched.counts, scheduled: 2 } }));
+  assert.equal(watchHealth({ ...config, chainId: 888 }, watched, start).code, 1);
+  for (const secret of [runtime, owner, payer, read.blockHash, read.blocks[0].cid, firstHash()]) assert.ok(!JSON.stringify(health()).includes(secret));
+  function firstHash() {
+    return Object.keys(watched.accounts)[0];
+  }
+});
+test('two artists cannot independently claim the same unregistered digest', () => {
+  const config = artistPolicy(),
+    account = AccountId(42).dec(new Uint8Array(32).fill(9)),
+    runtime2 = '0x' + '23'.repeat(20);
+  config.artists.push({ ...config.artists[0], runtime: runtime2, account, owner: deriveProductAccountH160(AccountId(42).enc(account)) });
+  const blank = blankWatch(config);
+  const passes = config.artists.map(a => {
+    const read = watchScan();
+    read.renewalAccount = a.account;
+    for (const block of read.blocks) {
+      block.registration = null;
+      block.renewal = 'eligible';
+      block.expiresAt = 19000;
+    }
+    return compareObservations(artistScope(config, a.runtime), blank, read, enrolled().held, start);
+  });
+  const result = collectWatch(config, blank, passes, start);
+  assert.equal(result.counts.collisions, 3);
+  assert.equal(result.counts.atRisk, 6);
+  assert.equal(watchHealth(config, result, start).code, 3);
+  for (const pass of passes) assert.ok(pass.blockers.has('shared-payer-conflict'));
+});
 test('artist monitor binds each native account to an owner and excludes secrets, duplicate owners and padded EVM identities', () => {
   const a = artistPolicy();
   const entry = a.artists[0];

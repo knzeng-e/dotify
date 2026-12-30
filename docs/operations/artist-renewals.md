@@ -62,7 +62,28 @@ npm run bulletin:artist-monitor -- "$MONITOR" --check
 npm run bulletin:artist-monitor -- "$MONITOR" --observe
 ```
 
-`--check` previews a single observation. `--observe` also persists `artist-terms.json`, `monitor.json` and optionally the owner-filtered API source `availability.json`. Both modes read finalized chain metadata. Neither writes to Bulletin. Exit 1 indicates an incomplete pass. Exit 3 requires attention. A waiting artist with no matched track can have no blockers, so exit 0 alone does not confirm renewal. Set an external cadence shorter than the status freshness window and verify it under load before enabling status. Each pass has a 240-second RPC budget. Monitor last success, each account’s independent grant lifetime, approaching block expiries, unscheduled or lost registrations, and terms awaiting review. When a grant expires, re-establish authorization explicitly and re-read the graph. Suppress further approvals on ambiguous evidence. No hosted process or notification service is installed.
+`--check` previews a single observation. `--observe` also persists `artist-terms.json`, `monitor.json` and optionally the owner-filtered API source `availability.json`. Both modes read finalized chain metadata. Neither writes to Bulletin. Exit 1 indicates an incomplete pass. Exit 2 flags an upcoming review. Exit 3 requires attention. A waiting artist with no matched track can have no blockers, so exit 0 alone does not confirm renewal. Set an external cadence shorter than the status freshness window and verify it under load before enabling status. Each pass has a 240-second RPC budget. Monitor last success, each account’s independent grant lifetime, approaching block expiries, unscheduled or lost registrations, and terms awaiting review. When a grant expires, re-establish authorization explicitly and re-read the graph. Suppress further approvals on ambiguous evidence. No hosted process or notification service is installed.
+
+## Check the last observation
+
+On a new monitor, `--init` creates the private comparison state. When upgrading an existing monitor, stop it, back up the state and run `npm run bulletin:artist-monitor -- "$MONITOR" --init-watch` once. It refuses to overwrite an existing comparison. Record a successful observation before relying on its health.
+
+```sh
+npm run --silent bulletin:artist-monitor -- "$MONITOR" --health
+```
+
+This local check needs only the monitor configuration and its private state. It opens no connection and prints aggregate counts. Wire the exit status to an operator-controlled alert channel. Test the notification path before enrolling artists.
+
+| Exit | Operator action |
+| --- | --- |
+| 0 | A fresh pass completed. Inspect `blocks` and `scheduled` separately. An empty graph has no coverage to prove. |
+| 1 | Investigate missing evidence, a failed pass, a pass running for four minutes, a policy mismatch or ten minutes without a fresh observation or progressing finalized head. Check the process and lock before restart. |
+| 2 | Review upcoming terms, remaining headroom or approaching unregistered expiries. |
+| 3 | Resolve blockers including interrupted coverage, contested registrations and lost or unreadable blocks. Suspend further approvals until resolved. |
+
+Keep `artist-watch.json` private alongside the terms. It remembers prior recurring registrations through the last active reference. A missing registration remains flagged until confirmed again or released by expiry. Two active artists claiming one digest both enter review. An outstanding term, owner or account cannot disappear silently. Keep the supervised scope within 8,192 active references across all artists. Back up the journals as a unit and review any policy migration explicitly.
+
+The private `monitor.json` compares successive finalized observations. An expiry moving forward while recurring coverage remains present is useful evidence. An allowance decrease can include unrelated work. Archive signed receipts and matching network events independently before attributing a particular charge to a renewal. No audio or key is read by this check.
 
 ## Size the rolling budget
 

@@ -1,6 +1,6 @@
 // Private, operator-selected read endpoint. This command has no signing path.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
 import { createClient } from 'polkadot-api';
@@ -16,6 +16,7 @@ import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
 import { applyPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
+import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
 const history = z.record(z.string().regex(/^0x[0-9a-f]{40}$/), journalSchema);
@@ -26,14 +27,23 @@ class BoundedSocket extends WebSocket {
   }
 }
 async function run() {
-  assert.ok(file && isAbsolute(file) && !rest.length && ['--check', '--init', '--init-plans', '--observe'].includes(mode));
+  assert.ok(file && isAbsolute(file) && !rest.length && ['--check', '--init', '--init-plans', '--init-watch', '--health', '--observe'].includes(mode));
   await privateDirectory(dirname(file));
   const config = monitorSchema.parse(await load(file));
   const planning = config.planningDirectory;
+  const watchPath = join(config.directory, watchFile);
+  if (mode === '--health') {
+    await privateDirectory(config.directory);
+    const report = watchHealth(config, await load(watchPath), Date.now());
+    console.log(JSON.stringify(report));
+    process.exitCode = report.code;
+    return;
+  }
   if (planning) assert.ok(config.statusDirectory && new Set([config.statusDirectory, config.directory, planning].map(p => resolve(p))).size === 3);
   if (mode === '--init') {
     await mkdir(config.directory, { mode: 0o700 });
     await save(config.directory, filename, {});
+    await save(config.directory, watchFile, blankWatch(config));
     await sync(dirname(config.directory));
     if (planning) await initializePlans(planning);
     return;
@@ -49,12 +59,24 @@ async function run() {
   assert.equal(new Set(paths.map(p => resolve(p))).size, paths.length);
   assert.ok(!config.artists.some(a => a.account === profile.account));
   const unlock = await acquireBulletinPublisherLock(config);
+  let interrupted: ReturnType<typeof blankWatch> | undefined;
   try {
     const prior = history.parse(await load(join(config.directory, filename)));
+    if (mode === '--init-watch') {
+      await writeFile(watchPath, JSON.stringify(blankWatch(config)), { flag: 'wx', mode: 0o600, flush: true });
+      await sync(config.directory);
+      return;
+    }
     if (mode === '--init-plans') {
       assert.ok(planning);
       await initializePlans(planning);
       return;
+    }
+    const previous = watchSchema.parse(await load(watchPath));
+    const passes: WatchPass[] = [];
+    if (mode === '--observe') {
+      await save(config.directory, watchFile, { ...previous, attempt: Date.now() });
+      interrupted = previous;
     }
     const snapshot = planning ? await withPlans(planning, async p => p, false) : null;
     const plans = structuredClone(snapshot);
@@ -86,6 +108,7 @@ async function run() {
           assert.ok(!Object.keys(old.terms).length);
           const grant = await readArtistGrant(scope.payer, (method, params) => client._request(method, params), signal);
           const draft = draftStorage(scope, profile, grant, now);
+          passes.push(compareObservations(scope, previous, grant, new Map(), now));
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
           const offer = makeOffer(scope, draft, grant);
@@ -106,6 +129,7 @@ async function run() {
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
         const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
         const report = inspectArtist(scope, terms, plan, read);
+        passes.push(compareObservations(scope, previous, read, terms.held, now, plan.warningBlocks, plan.criticalBlocks));
         if (conflicts.size) {
           report.summary.blockers.push('plan-mismatch');
           for (const track of report.status) if (conflicts.has(runtime + ':' + track.hash)) track.status = 'review';
@@ -133,6 +157,23 @@ async function run() {
       for (const report of reports) report.blockers.push('shared-renewal-reserve');
       for (const track of tracks) if (track.status === 'scheduled') track.status = 'review';
     }
+    const watch = collectWatch(config, previous, passes, now);
+    const comparisons = reports.map((report, i) => {
+      const { runtime, blockers, metrics, delta } = passes[i];
+      assert.equal(runtime, report.runtime);
+      if (blockers.size) {
+        report.blockers.push(...blockers);
+        report.draft.status = 'review';
+        delete offers[runtime];
+        for (const t of tracks) if (t.runtime === runtime && t.status !== 'recover' && t.status !== 'ended') t.status = 'review';
+      }
+      return { runtime, observedExpiryMoves: metrics.moved, lostRegistrations: metrics.lost, renewAllowanceDecrease: delta };
+    });
+    watch.counts.blocking = reports.filter(r => r.blockers.length).length;
+    watch.counts.reminders = reports.reduce(
+      (n, r) => n + ('reviews' in r ? r.reviews.length : 0) + (r.draft.status !== 'fits' && !r.blockers.length ? 1 : 0),
+      0
+    );
     const view = statusSchema.parse({
       chainId: config.chainId,
       directoryAddress: config.directoryAddress,
@@ -141,7 +182,7 @@ async function run() {
       drafts,
       ...(planning ? { offers } : {})
     });
-    const result = { observedAt: now, writesOnBulletin: 0, artists: reports };
+    const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };
     if (mode === '--observe') {
       if (planning && plans) {
         await withPlans(planning, async current => {
@@ -156,9 +197,14 @@ async function run() {
         await privateDirectory(config.statusDirectory);
         await save(config.statusDirectory, 'availability.json', view);
       }
+      await save(config.directory, watchFile, watch);
+      interrupted = undefined;
     }
     console.log(JSON.stringify(result));
-    if (reports.some(r => r.blockers.length)) process.exitCode = 3;
+    process.exitCode = watchHealth(config, watch, Date.now()).code;
+  } catch (error) {
+    if (interrupted) await save(config.directory, watchFile, { ...interrupted, attempt: 0 });
+    throw error;
   } finally {
     await unlock();
   }
@@ -166,6 +212,7 @@ async function run() {
 try {
   await run();
 } catch {
-  console.error('ARTIST_MONITOR_INCOMPLETE: verify the approved inventory, account binding and finalized reads.');
+  if (mode === '--health') console.log(JSON.stringify({ code: 1, state: 'incomplete' }));
+  else console.error('ARTIST_MONITOR_INCOMPLETE: verify the approved inventory, account binding and finalized reads.');
   process.exitCode = 1;
 }

@@ -484,6 +484,7 @@ approved Bulletin endpoint and separate projection directory. The monitor
 checks each native Product account and signs nothing. Confirm current
 retention, control of the registered owner, correct genesis, grant life,
 a completed account-specific renewal and cancellation before rollout.
+Include `artist-watch.json` in backups. Configure an independent [local health check](artist-renewals.md#check-the-last-observation) with an interval shorter than ten minutes and verify the external alert destination. No destination is configured by the repository.
 
 The optional service worker requires `funding: "explicit-service-sponsorship"`
 in its policy. It is disabled by default. It also requires a
