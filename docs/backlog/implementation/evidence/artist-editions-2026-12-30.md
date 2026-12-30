@@ -2,7 +2,16 @@
 
 **Decision.** Accept the [rehearsal](../../../reference/artist-month.md#make-and-pass-on-an-album) for local review. Keep [live settlement](../../product-cash-access-settlement.md) and real file delivery closed. See the [rights and transfer model](../../../design/artist-editions-2026-12-30.md) for what the experiments cover.
 
-## Browser and builds
+## Signed orders, protected segments and admission
+
+Reviewed `0fb8b5fcaa4ef138c3b6125543f99a00710d5647` with the merged #568 base `e2aff1e5`, Node 22.13.1 and the locked dependencies.
+
+* In `web`, 1,558 tests passed across 200 files with `npm run test:unit -- --maxWorkers=3`. The two artist-month files passed 23 tests. All ten Chromium cases passed again with the command below, including a one-use admission on mobile in French, a reusable discount on desktop in English, a handoff and a recharge. Amounts in French use a decimal comma.
+* Web formatting, lint, ordinary build and frozen Product build passed. A search of both JavaScript outputs for the sample account, album builder and holder offer prompts found no matches. Bundle size warnings remain.
+* In `contracts/evm`, `npm run test:editions` type-checked and passed 16 tests. They exercise fictional deposits, signed prices and purposes, allocation, interrupted and cancelled issuance, authorization after transfer, current proof, same-session continuation, corrupted encrypted data, single-use admission and reusable benefits. Tests read the local contract and use a test registry. No external authority was consulted. The existing 136 tests and formatting passed. Regenerating ABIs left the tracked bindings unchanged.
+* The rehearsal remains separate from the contract tests. SQLite is experimental in this Node release. A verified chunk in the test process cannot establish that a real listener received and saved a file. No public payment, grant, issuance or venue admission took place.
+
+## Initial browser and builds
 
 Reviewed `1aaaa82ae49a48e9745552d7389c671317ca0cbd` from the development line at `7ba2859a`, using Node 22.13.1 and the locked web dependencies.
 
