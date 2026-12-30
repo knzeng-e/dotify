@@ -453,6 +453,12 @@ The [resource-envelope exercise](bulletin-resource-envelope.md) uses the unchang
 API/encoder images on an internal Docker network, with 1-GiB/512-MiB cgroups,
 no swap and generated 97/900-second profiles. Its temporary settings are never
 Fly/Netlify environment variables; no service capacity or hosted load is accepted.
+The [Bulletin conservation commands](bulletin-conservation.md) run separately
+from deployment. Preserve the verified outer Product index and icon alongside
+the delivery receipt. Keep catalog and Product writer plans separate. Only the
+operator selects the public read endpoints. No environment variable, hosted
+service, renewal or scheduler is added.
+
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately
 arranged stopped-writer maintenance, private canonical paths and a reviewed
 compiled revision. It adds no environment variable, transfer, key export or

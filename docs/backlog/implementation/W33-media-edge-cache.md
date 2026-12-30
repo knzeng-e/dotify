@@ -1,5 +1,15 @@
 # W33 - Bulletin conservation and protected delivery
 
+## Catalog and Product dependency checks, 28 December 2026
+
+The [operator commands](../../operations/bulletin-conservation.md) expand
+catalog graphs from verified indexes and Product dependencies from offline
+delivery artifacts. Each source reports its earliest known expiry and any
+gaps separately from writer authorization and quota.
+The [0.1.112 observations](evidence/bulletin-catalog-conservation-2026-12-28.md) require
+follow-up for *Adang Fobe* and both writer accounts. The checks send no
+renewal and leave the recovery and pilot gates open.
+
 ## Remaining conservation scope — 6 December 2026
 
 Track the full dependency graph for the active Product and retained releases. Monitor writer authorization, storage and renewal counters, earliest dependency expiry and finalized renewal results. Establish actionable alerts and rehearse bounded renewal and cold readback of every required dependency. Verify that write allowance exhaustion leaves already-retained content playable. Rehearse content expiry/recovery separately with disposable material. Reuse #451/#453 for encrypted archive and independent authentication evidence. The deferred real recovery rehearsal remains a public-pilot gate.

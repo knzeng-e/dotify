@@ -131,3 +131,35 @@ test('known dependencies may raise but cannot lower the reserve floor', () => {
   plan.retainedReserve = { transactions: 0, bytes: '0' };
   assert.deepEqual(assessBulletinConservation(plan, snapshot).requiredRenewalReserve, { transactions: 4, bytes: '700' });
 });
+
+test('an earlier shared expiry affects both sources, missing and unreadable siblings only their own', () => {
+  const { plan, snapshot } = fixture();
+  snapshot.observations[image] = { state: 'present', cid: image, bytes: 200, block: 1, index: 0, expiresAt: 1200 };
+  snapshot.observations[media] = { state: 'missing' };
+  snapshot.observations[second] = { state: 'unavailable' };
+  const r = assessBulletinConservation(plan, snapshot);
+  assert.equal(r.authorizationState, 'active');
+  assert.equal(r.quotaSufficient, true);
+  assert.equal(r.severity, 'critical');
+  assert.deepEqual(
+    r.sources.map(s => s.severity),
+    ['warning', 'critical']
+  );
+  assert.deepEqual(r.sources[0].earliestKnown, { cid: image, expiresAt: 1200 });
+  assert.deepEqual(r.sources[1].earliestKnown, r.sources[0].earliestKnown);
+  assert.deepEqual(r.sources[1].counts, { retained: 1, missing: 1, unknown: 1, expired: 0, invalid: 0 });
+  snapshot.observations[image] = { state: 'missing' };
+  assert.equal(assessBulletinConservation(plan, snapshot).sources[1].earliestKnown, null);
+});
+
+test('legacy null grant means unknown, and a snapshot cannot both assert and deny permission', () => {
+  const { plan, snapshot } = fixture();
+  assert.throws(() => assessBulletinConservation(plan, { ...snapshot, authorizationAbsent: true }), /Contradictory/);
+  const r = assessBulletinConservation(plan, { ...snapshot, authorization: null });
+  assert.equal(r.authorizationState, 'unknown');
+  assert.equal(r.severity, 'critical');
+  assert.equal(
+    r.sources.every(s => s.severity === 'ok'),
+    true
+  );
+});
