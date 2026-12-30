@@ -27,6 +27,7 @@ import {
   type RoomQualityPhase,
   type RoomQualityRole
 } from '../features/rooms/roomQualityTelemetry';
+import { safeRoomDiagnostic } from '../../shared/room-diagnostic.mjs';
 import { createRoomRealtime, describeSignalConnectError, publishPlayerState } from '../features/rooms/signalClient';
 import { useRoomRealtimeObservation } from './useRoomRealtimeObservation';
 import { diagnoseSignalFailure } from '../features/rooms/signalDiagnostics';
@@ -390,23 +391,21 @@ export function useSession(deps: UseSessionDeps) {
     return iceServers;
   }
 
-  function emitWebRtcDiagnostic(phase: string, error?: unknown, details: WebRtcDiagnosticDetails = {}) {
-    const described = error === undefined ? { errorName: '', message: '' } : describeWebRtcError(error);
-    const peer = details.peer;
-    socketRef.current?.emit('webrtc:diagnostic', {
+  function emitWebRtcDiagnostic(phase: string, { peer, errorCode }: WebRtcDiagnosticDetails = {}) {
+    const port = socketRef.current;
+    if (!port?.connected || !roomIdRef.current) return;
+    const diagnostic = safeRoomDiagnostic(modeRef.current, {
       phase,
-      errorName: described.errorName,
-      message: described.message,
-      errorCode: details.errorCode,
+      errorCode,
       peerConnectionAvailable: typeof window.RTCPeerConnection === 'function',
       turnRelayAvailable: turnRelayAvailableRef.current,
-      protocol: window.location.protocol,
       embedded: window.self !== window.top,
       connectionState: peer?.connectionState,
       iceConnectionState: peer?.iceConnectionState,
       iceGatheringState: peer?.iceGatheringState,
       signalingState: peer?.signalingState
     });
+    if (diagnostic.phase) port.emit('webrtc:diagnostic', diagnostic);
   }
 
   function createRoomPeerConnection(iceServers: RTCIceServer[]) {
@@ -616,8 +615,6 @@ export function useSession(deps: UseSessionDeps) {
       setIsRefreshingRooms(false);
       setError('Room service unavailable.');
       console.error('Dotify signaling connection failed', {
-        origin: window.location.origin,
-        signalUrl,
         reason: describeSignalConnectError(connectError)
       });
       if (diagnosisStarted) return;
@@ -1213,8 +1210,8 @@ export function useSession(deps: UseSessionDeps) {
             }
             upsertListenerStatus(listener.id, getPeerStatus(peer.connectionState));
             return;
-          } catch (replaceError) {
-            console.warn('replaceTrack failed; renegotiating listener stream', replaceError);
+          } catch {
+            console.warn('Could not replace the room track. Reconnecting audio.');
           }
         }
 
@@ -1285,7 +1282,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         listenerCount: listenersRef.current.length
       });
-      emitWebRtcDiagnostic('host:connection-timeout', undefined, { peer });
+      emitWebRtcDiagnostic('host:connection-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
     hostConnectionTimersRef.current.set(listenerId, timer);
   }
@@ -1334,7 +1331,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current),
         detail: listenerOfferReceivedRef.current ? 'connection-timeout' : 'offer-timeout'
       });
-      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', undefined, { peer });
+      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
   }
 
@@ -1367,7 +1364,8 @@ export function useSession(deps: UseSessionDeps) {
       }
     };
     peer.onicecandidateerror = event => {
-      emitWebRtcDiagnostic('host:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+      if (hostPeersRef.current.get(listenerId) !== peer) return;
+      emitWebRtcDiagnostic('host:ice-candidate-error', {
         errorCode: event.errorCode,
         peer
       });
@@ -1452,7 +1450,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         detail: 'create-offer-failed'
       });
-      emitWebRtcDiagnostic('host:create-offer-failed', offerError);
+      emitWebRtcDiagnostic('host:create-offer-failed');
     }
   }
 
@@ -1506,7 +1504,8 @@ export function useSession(deps: UseSessionDeps) {
         }
       };
       peer.onicecandidateerror = event => {
-        emitWebRtcDiagnostic('listener:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+        if (!peer || listenerPeerRef.current !== peer) return;
+        emitWebRtcDiagnostic('listener:ice-candidate-error', {
           errorCode: event.errorCode,
           peer
         });
@@ -1533,7 +1532,7 @@ export function useSession(deps: UseSessionDeps) {
             peerId: from,
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
-          emitWebRtcDiagnostic('listener:connection-failed', undefined, { peer });
+          emitWebRtcDiagnostic('listener:connection-failed', { peer });
         } else if (state === 'disconnected') {
           setSessionStatus('Reconnecting audio');
           void publishPeerRoomQuality('peer-disconnected', 'listener', peer, {
@@ -1565,7 +1564,7 @@ export function useSession(deps: UseSessionDeps) {
       startListenerConnectionTimeout();
     } catch (answerError) {
       clearListenerConnectionTimer();
-      emitWebRtcDiagnostic(`listener:${phase}-failed`, answerError, { peer });
+      emitWebRtcDiagnostic(`listener:${phase}-failed`, { peer });
       const detail = describeWebRtcError(answerError).message;
       setError(`Live audio could not start on this device (${phase}): ${detail}`);
       setSessionStatus('WebRTC error');
@@ -1602,8 +1601,8 @@ export function useSession(deps: UseSessionDeps) {
     for (const candidate of pending) {
       try {
         await peer.addIceCandidate(candidate);
-      } catch (candidateError) {
-        console.warn('ICE candidate rejected', candidateError);
+      } catch {
+        console.warn('ICE candidate rejected');
       }
     }
   }
@@ -1618,8 +1617,8 @@ export function useSession(deps: UseSessionDeps) {
 
     try {
       await peer.addIceCandidate(candidate);
-    } catch (candidateError) {
-      console.warn('ICE candidate rejected', candidateError);
+    } catch {
+      console.warn('ICE candidate rejected');
     }
   }
 

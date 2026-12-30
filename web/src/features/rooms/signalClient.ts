@@ -83,6 +83,16 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       socket.off(event as string, handler as (...args: unknown[]) => void);
     },
     emit: (event, ...args) => {
+      if (event === 'webrtc:diagnostic') {
+        // A sleeping transport can expire within emit even while connected.
+        // Leave already queued packets alone. Let busy polling drain normally.
+        if (!socket.connected || socket.io.engine?._hasPingExpired() !== false) return;
+        const index = socket.sendBuffer.length;
+        socket.emit(event, ...args);
+        const packet = socket.sendBuffer[index];
+        if (packet?.data?.[0] === event && packet.data[1] === args[0]) socket.sendBuffer.splice(index, 1);
+        return;
+      }
       socket.emit(event, ...args);
     },
     emitVolatile: (event, ...args) => {
@@ -112,19 +122,12 @@ export function createRoomRealtime(signalUrl: string): RoomRealtimePort {
 }
 
 export function describeSignalConnectError(error: unknown): string {
-  if (!(error instanceof Error)) return String(error);
-
-  const transportError = error as Error & {
-    description?: unknown;
-    context?: { status?: unknown };
-  };
-  const details = [
-    transportError.message,
-    typeof transportError.description === 'string' ? transportError.description : '',
-    transportError.context?.status === undefined ? '' : `HTTP ${String(transportError.context.status)}`
-  ].filter(Boolean);
-
-  return [...new Set(details)].join(' - ');
+  // WebViews may include a URL, response body or address in error text.
+  if (error instanceof Error) {
+    const status = (error as Error & { context?: { status?: unknown } }).context?.status;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599) return `HTTP ${status}`;
+  }
+  return 'Transport unavailable';
 }
 
 /** Periodic samples may be dropped; explicit host transitions must survive backpressure. */
