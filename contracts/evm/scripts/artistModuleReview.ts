@@ -257,10 +257,11 @@ export async function reviewMetadataAdd(hre: HardhatRuntimeEnvironment, trusted:
     async function readBack(hash?: Hex) {
       if (reading) throw new Error('Reconciliation already in progress');
       if (hash !== undefined && (!validHash(hash) || (known && known !== hash))) throw new Error('Conflicting acknowledgement');
-      known ??= hash;
       reading = true;
       try {
-        const result = await reconcile(ctx, reviewed, known);
+        // An acknowledgement constrains this attempt. Only the canonical
+        // child transaction and its exact successful receipt can bind retries.
+        const result = await reconcile(ctx, reviewed, known ?? hash);
         if (result.transactionHash) known = result.transactionHash;
         return result;
       } finally {

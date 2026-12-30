@@ -222,6 +222,9 @@ describe('Local review of the metadata module', () => {
     const review = await reviewMetadataAdd(reader, metadataTarget(f));
     const pending = await approve(f, review);
     const hash = await f.add();
+    // A plausible acknowledgement can refer to an unrelated transaction.
+    // It may block this read, but cannot bind a future one to the wrong hash.
+    await refuses(pending.readBack(before.hash), 'Transaction does not match');
     const reading = pending.readBack();
     await refuses(pending.readBack(), 'in progress');
     expect(await reading).to.deep.equal({ state: 'pending', transactionHash: hash });
@@ -277,7 +280,7 @@ describe('Local review of the metadata module', () => {
       ['canonical', 'no longer canonical']
     ]) {
       fault = kind;
-      await refuses(pending.readBack(hash), message);
+      await refuses(pending.readBack(kind === 'disconnect' ? undefined : hash), message);
     }
     fault = '';
     expect(await pending.readBack()).to.include({ state: 'finalized', transactionHash: hash });
