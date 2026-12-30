@@ -28,6 +28,8 @@ with #85 before offering a personal allowance. Keep the original account,
 graph, reservation and receipts together on retry. Do not silently switch
 writers or borrow the deployment pool.
 
+The [disposable-block candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) isolates the artist signer in Studio Overview. Verify consent, a shared block, a real offline cycle and retirement on both accounts. Retain the current music writer for actual titles until the full encrypted path passes.
+
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.

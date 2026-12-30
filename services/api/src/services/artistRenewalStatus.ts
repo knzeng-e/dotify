@@ -22,6 +22,15 @@ export const draftSchema = z
   })
   .strict();
 export type DraftStorage = z.infer<typeof draftSchema>;
+export const trialPolicy = z.object({ id: z.string().regex(/^[0-9a-f]{32}$/), admitUntil: integer.min(1) }).strict();
+export const trialProjection = trialPolicy
+  .extend({
+    reserveBytes: integer.min(1),
+    reserveOperations: integer.min(1),
+    floor: integer.min(1),
+    available: z.boolean()
+  })
+  .strict();
 export const statusSchema = z
   .object({
     chainId: integer,
@@ -29,6 +38,7 @@ export const statusSchema = z
     observedAt: integer,
     drafts: z.array(draftSchema).max(64).optional(),
     offers: z.record(address, offerSchema).optional(),
+    trials: z.record(address, trialProjection).optional(),
     tracks: z
       .array(
         z

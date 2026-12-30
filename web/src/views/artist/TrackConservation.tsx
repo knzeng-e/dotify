@@ -1,7 +1,7 @@
 import { draftReading, trackReading, type DraftReading, type Reading } from '../../features/artist-studio/trackReading';
 import { requestArtistStorage, type StorageRequest } from '../../features/artist-studio/productStorage';
 import { CalendarClock } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useWalletContext } from '../../app/providers';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
 import { useStudioCopy } from '../../i18n/studioViews';
@@ -11,6 +11,7 @@ import { StoragePlanPanel } from './StoragePlanPanel';
 const url = import.meta.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
 export const conservationEnabled = Boolean(url && import.meta.env.VITE_DOTIFY_ARTIST_RENEWALS === 'true');
 export const draftConservationEnabled = conservationEnabled && import.meta.env.VITE_DOTIFY_ARTIST_ALLOWANCE === 'true';
+const Trial = import.meta.env.VITE_DOTIFY_ARTIST_STORAGE_TRIAL === 'true' ? lazy(() => import('../../features/artist-studio/storage-trial/panel')) : null;
 type Target = { runtime: string; hash?: string; draftHash?: string };
 export function TrackConservation({ runtime, hash, draftHash }: Target) {
   const wallet = useWalletContext();
@@ -18,7 +19,16 @@ export function TrackConservation({ runtime, hash, draftHash }: Target) {
   if (!identity?.evmAddress || !wallet.expectedChainId) return null;
   return (
     <ReadingPanel
-      key={[runtime, hash, draftHash, identity.evmAddress, wallet.expectedChainId, identity.keyRequestSigner?.signatureScheme, identity.method].join(':')}
+      key={[
+        runtime,
+        hash,
+        draftHash,
+        identity.evmAddress,
+        wallet.expectedChainId,
+        identity.keyRequestSigner?.signatureScheme,
+        identity.method,
+        identity.keyRequestSigner?.signatureScheme === 'product-sr25519-v1' ? identity.keyRequestSigner.productPublicKey : undefined
+      ].join(':')}
       runtime={runtime}
       hash={hash}
       draftHash={draftHash}
@@ -35,6 +45,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
   const afterAllocation = useRef(0);
   const active = useRef<AbortController | null>(null);
   const [plan, setPlan] = useState<StoragePlan | null>(null);
+  const [trialProjection, setTrialProjection] = useState<unknown>(null);
   const [saving, setSaving] = useState<'busy' | 'failed' | 'released' | null>(null);
   const target = (hash ?? draftHash)?.toLowerCase();
   useEffect(() => () => active.current?.abort(), []);
@@ -57,6 +68,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     setRequest(null);
     setReading('busy');
     setPlan(null);
+    setTrialProjection(null);
     setSaving(released ? 'released' : null);
     try {
       const token = await artistVisitSession({
@@ -77,6 +89,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       if (!controller.signal.aborted) {
         setReading(result && result.observedAt <= afterAllocation.current ? 'waiting' : (result ?? 'unknown'));
         if (result && target && result.observedAt > afterAllocation.current) setPlan(readStoragePlan(data, runtime, target, !!hash, Date.now()));
+        if (Trial && !hash && !draftHash && result && data?.trials && result.observedAt > afterAllocation.current) setTrialProjection(data);
       }
     } catch {
       if (!controller.signal.aborted) setReading('unknown');
@@ -219,6 +232,11 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         {saving === 'released' && <p role='status'>{t('Hold released. Wait for a new check before reserving again.')}</p>}
         {plan && target && reading && typeof reading !== 'string' && !request && saving !== 'released' && (
           <StoragePlanPanel plan={plan} hash={target} busy={saving === 'busy'} save={(action, months) => void savePlan(action, months)} />
+        )}
+        {Trial && draft && mayAsk && !request && trialProjection != null && !hash && saving !== 'busy' && (
+          <Suspense fallback={null}>
+            <Trial key={draft.observedAt} projection={trialProjection} runtime={runtime} owner={signer.address} publicKey={signer.productPublicKey} />
+          </Suspense>
         )}
         {mayAsk && !request && reading && typeof reading !== 'string' && reading.status === 'allowance' && (
           <>

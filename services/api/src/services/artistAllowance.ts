@@ -10,12 +10,12 @@ import { assertRenewalAccount } from './bulletinConservationRpc.js';
 import { integer } from './bulletinMediaState.js';
 import { allowance, type Enrollment, type EnrollmentPolicy } from './artistRenewalPolicy.js';
 import { artistInventory, renewalCycles, type RenewalRead } from './artistConservation.js';
-import { draftSchema, reviewWindow } from './artistRenewalStatus.js';
+import { draftSchema, reviewWindow, trialPolicy } from './artistRenewalStatus.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 
 const path = z.string().refine(isAbsolute);
-const artist = allowance.extend({ account: z.string() }).strict();
+const artist = allowance.extend({ account: z.string(), trial: trialPolicy.optional() }).strict();
 const accounts = AccountId(42);
 export const monitorSchema = z
   .object({
@@ -31,7 +31,10 @@ export const monitorSchema = z
     artists: z.array(artist).min(1).max(64)
   })
   .strict()
-  .superRefine(({ artists }, ctx) => {
+  .superRefine(({ artists, chainId, statusDirectory }, ctx) => {
+    const ids = artists.flatMap(a => (a.trial ? [a.trial.id] : []));
+    if (ids.length && (chainId !== 420420417 || !statusDirectory || new Set(ids).size !== ids.length))
+      ctx.addIssue({ code: 'custom', message: 'Storage trials require dedicated IDs and the DevNet projection' });
     for (const item of artists) {
       try {
         assertRenewalAccount(item.account);

@@ -57,6 +57,16 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
         });
         const drafts = eligible?.map(({ runtime, months, bytes, operations, renewals, status }) => ({ runtime, months, bytes, operations, renewals, status }));
         const write = request.method === 'POST';
+        const trials: NonNullable<typeof data.trials> = {};
+        for (const entry of eligible ?? []) {
+          const option = data.trials?.[entry.runtime];
+          if (!option || snapshot.chainId !== 420420417) continue;
+          trials[entry.runtime] = {
+            ...option,
+            available: option.available && option.admitUntil > now && entry.status === 'fits' && !tracks.some(t => t.runtime === entry.runtime)
+          };
+        }
+        const trialData = Object.keys(trials).length ? { trials } : {};
         if (planning && write) {
           const parsed = planRequest.safeParse(request.body);
           if (!parsed.success) return reply.status(400).send({});
@@ -93,9 +103,10 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
               }),
             false
           );
-          return { observedAt: data.observedAt, tracks, drafts, choices };
+          for (const choice of choices) if (trials[choice.runtime] && choice.plans.some(p => !p.accepted)) trials[choice.runtime].available = false;
+          return { observedAt: data.observedAt, tracks, drafts, choices, ...trialData };
         }
-        return { observedAt: data.observedAt, tracks, ...(drafts ? { drafts } : {}) };
+        return { observedAt: data.observedAt, tracks, ...(drafts ? { drafts } : {}), ...trialData };
       } catch (error) {
         if (error instanceof PlanConflict) return reply.status(409).send({});
         return reply.status(503).send({});

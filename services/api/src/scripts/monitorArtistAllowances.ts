@@ -174,12 +174,28 @@ async function run() {
       (n, r) => n + ('reviews' in r ? r.reviews.length : 0) + (r.draft.status !== 'fits' && !r.blockers.length ? 1 : 0),
       0
     );
+    const trials: NonNullable<z.infer<typeof statusSchema>['trials']> = {};
+    for (const { runtime, trial, maxBytes } of config.artists) {
+      if (!trial) continue;
+      const report = reports.find(r => r.runtime === runtime);
+      assert.ok(report);
+      // Permit new test stores only on an empty, explicitly enrolled account.
+      // Preserve inspection and cancellation after the admission window ends.
+      trials[runtime] = {
+        ...trial,
+        reserveBytes: maxBytes + report.draft.bytes,
+        reserveOperations: report.draft.operations,
+        floor: report.head,
+        available: trial.admitUntil > now && report.draft.status === 'fits' && !report.blockers.length && !tracks.some(t => t.runtime === runtime)
+      };
+    }
     const view = statusSchema.parse({
       chainId: config.chainId,
       directoryAddress: config.directoryAddress,
       observedAt: now,
       tracks,
       drafts,
+      ...(Object.keys(trials).length ? { trials } : {}),
       ...(planning ? { offers } : {})
     });
     const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };

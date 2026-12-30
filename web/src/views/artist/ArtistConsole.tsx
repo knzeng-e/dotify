@@ -15,6 +15,7 @@ import { isTrackManagedByArtist } from '../../features/catalog/trackModel';
 import { useLibraryPlayback } from '../../app/providers/LibraryPlayback';
 import { useReleaseForm, useWalletContext, useCatalogContext, useSessionContext, useArtistStudio } from '../../app/providers';
 import { OverviewTab } from './OverviewTab';
+import { draftConservationEnabled, TrackConservation } from './TrackConservation';
 import { PublishingPause } from './PublishingPause';
 import { NewReleaseTab } from './NewReleaseTab';
 import { ReleasesTab } from './ReleasesTab';
@@ -79,7 +80,7 @@ export function ArtistConsole() {
     releaseStep,
     setReleaseStep
   } = draft;
-  const { activeEvmAddress } = useWalletContext();
+  const { activeEvmAddress, connectedWallet, expectedChainId } = useWalletContext();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { artistConsole, totalRoyaltyWei } = useArtistStudio();
@@ -290,6 +291,15 @@ export function ArtistConsole() {
             onOpenRelease={openReleaseDetails}
           />
         )}
+
+        {artistTab === 'overview' &&
+          artistRuntimeAddress &&
+          !session.roomId &&
+          !artistStudioLocked &&
+          connectedWallet?.method === 'product-host' &&
+          expectedChainId === 420420417 &&
+          draftConservationEnabled &&
+          import.meta.env.VITE_DOTIFY_ARTIST_STORAGE_TRIAL === 'true' && <TrackConservation runtime={artistRuntimeAddress} />}
 
         {artistTab === 'new' && session.roomId && (
           <section className='doc-panel' role='status'>

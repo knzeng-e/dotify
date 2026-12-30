@@ -74,6 +74,8 @@
 		"@parity/product-sdk-statement-store": "0.7.10",
 		"@parity/product-sdk-tx": "0.5.10",
 		"@polkadot-api/descriptors": "file:.papi/descriptors",
+		"@polkadot-api/metadata-builders": "0.15.2",
+		"bulletin-bindings": "npm:@polkadot-api/substrate-bindings@0.21.2",
 		"@polkadot-apps/chain-client": "^2.0.5",
 		"@polkadot-apps/descriptors": "^1.0.1",
 		"@polkadot-apps/keys": "^0.4.4",

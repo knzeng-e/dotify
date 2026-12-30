@@ -61,6 +61,8 @@ source or a passing codec test does not identify a shipping device’s account.
 
 ### Smallest useful Host experiment
 
+The [30 December candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) takes the direct Host chain path with the account verified before and after the wallet prompt. The installed DevNet descriptor predates the separate `DataRenewal` pallet. The candidate binds the live runtime metadata to two reviewed encodings and checks the signed call independently. It uses disposable blocks only. The supported shipping Host and the actual quota debits still require the following checks.
+
 1. On a named mobile and Desktop build, let an artist choose to try personal
    storage. Show what will be written and who keeps it available. Exercise
    `Rejected`, `NotAvailable`, unsupported transport, cancellation and timeout

@@ -156,6 +156,50 @@ test('exclusive persistence refuses competing writers and resumes the same reser
   assert.equal(await withPlans(plans, async p => p.agreements.length, false), 1);
   await assert.rejects(initializePlans(plans));
 });
+test('only an enrolled owner can see their disposable DevNet graph and a held publication takes precedence', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-trial-')),
+    api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const planning = join(dir, 'planning');
+  await initializePlans(planning);
+  const { request, draft, offer, owner, scope } = setup();
+  const observedAt = Date.now() - 50,
+    chainId = 420420417;
+  const model = {
+    getMetadata: () => ({ state: 'empty' }),
+    getSnapshot: () => ({
+      chainId,
+      directoryAddress: scope.directoryAddress,
+      artists: [{ runtimeAddress: draft.runtime, artistAddress: owner, releaseCount: 0 }],
+      releases: [],
+      catchingUp: false
+    }),
+    refresh: async () => {}
+  } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({ valid: true, chainId, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), planning)
+  );
+  const trial = { id: 'ab'.repeat(16), floor: 1, admitUntil: observedAt + 90000, available: true, reserveBytes: 100, reserveOperations: 30 };
+  await save(dir, 'availability.json', {
+    chainId,
+    directoryAddress: scope.directoryAddress,
+    observedAt,
+    tracks: [],
+    drafts: [draft],
+    offers: { [draft.runtime]: offer },
+    trials: { [draft.runtime]: trial }
+  });
+  const url = '/api/artist/availability';
+  const get = (token: string) => api.inject({ url, headers: { authorization: 'Bearer ' + token } });
+  assert.equal((await get('other')).body.includes(trial.id), false);
+  assert.deepEqual((await get('mine')).json().trials[draft.runtime], trial);
+  const res = await api.inject({ method: 'POST', url: url + '/plan', payload: { ...request, observedAt }, headers: { authorization: 'Bearer mine' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal((await get('mine')).json().trials[draft.runtime].available, false);
+});
 test('owner adjusts the exact draft through a fresh projection. No grant, private account or second artist leaks', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-'));
   const api = Fastify();

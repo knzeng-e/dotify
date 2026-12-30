@@ -25,7 +25,8 @@ The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-st
    store, renew and operations. Demonstrate a supported Host request, refusal,
    account change and fresh grant read without spending either service quota.
 2. On disposable media prove artist-approved storage and registration for
-   the full graph from the first publication. Check receipts, denial, recovery
+   the full graph from the first publication. Start with the [isolated Studio test](../../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks).
+   Check receipts, denial, recovery
    after interruption and another track sharing a cover. Observe a real cycle
    with the artist offline and the actual quota charged. Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
