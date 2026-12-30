@@ -4,6 +4,26 @@ import { studioMessages } from './studio';
 // Keep the editor and dashboard vocabulary in the lazy ArtistShell.
 export const useStudioCopy = createCopy({
   ...studioMessages,
+  'Another draft is on hold for up to 24 hours. Return to it or wait for the hold to expire.':
+    'Le budget est réservé pour un autre brouillon. Reprends-le ou attends la fin des 24 h.',
+  'Planned through {date}.': 'Conservation prévue jusqu’au {date}.',
+  'Check back after the next update.': 'Revérifie après la prochaine mise à jour.',
+  'Reserved until {date}. The music service still handles this upload.': 'Réservation jusqu’au {date}. Dotify se charge toujours de l’envoi.',
+  'Release hold': 'Libérer le budget',
+  'Storage period': 'Durée de conservation',
+  '{months} months': '{months} mois',
+  'Through {date} · about {count} renewals': 'Jusqu’au {date} · environ {count} renouvellements',
+  'Renewal estimate with one extra cycle · {size} MB across {operations} operations.':
+    'Renouvellements, avec un cycle de marge · environ {size} Mo pour {operations} opérations.',
+  'Check your allowance again in about {days} days.': 'Pense à vérifier ton quota dans environ {days} jours.',
+  'The extra time starts on your review date. Renewal still depends on your allowance.':
+    'La prolongation commence à l’échéance prévue. Les renouvellements dépendent toujours de ton quota.',
+  'We’ll hold this budget for 24 hours. Dotify still handles the upload. Your wallet approves renewal separately.':
+    'On réserve ce budget pendant 24 h. Dotify se charge de l’envoi. Tu valideras le renouvellement dans ton portefeuille.',
+  'Extend my plan': 'Prolonger la conservation',
+  'Reserve this budget': 'Réserver ce budget',
+  'Plan unconfirmed. Check your budget before retrying.': 'Réservation à confirmer. Vérifie ton quota avant de réessayer.',
+  'Hold released. Wait for a new check before reserving again.': 'Budget libéré. Attends la prochaine mise à jour avant de le réserver à nouveau.',
   'Check your wallet…': 'Regarde ton portefeuille…',
   'The wallet confirmed a Product allocation. Check the artist account again after the next update.':
     'Le portefeuille a confirmé une allocation pour l’app. Revérifie le compte artiste après la prochaine mise à jour.',

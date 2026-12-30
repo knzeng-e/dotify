@@ -754,7 +754,7 @@ export function NewReleaseTab({
                   ))}
                 </dl>
               </div>
-              {draftConservationEnabled && artistRuntimeAddress && !draftLocked && <TrackConservation runtime={artistRuntimeAddress} />}
+              {draftConservationEnabled && artistRuntimeAddress && !draftLocked && <TrackConservation runtime={artistRuntimeAddress} draftHash={fileHash} />}
               <details className='artist-technical-disclosure'>
                 <summary>{t('Track storage')}</summary>
                 <p>

@@ -1154,6 +1154,27 @@ button.you-panel:hover {
 .track-conservation > div { flex: 1 1 15rem; min-width: 0; }
 .track-conservation h4 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
 .track-conservation p { margin: 0.35rem 0 0; font-size: 0.9rem; line-height: 1.5; }
+.storage-choice {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 2px solid var(--action);
+}
+.storage-choice [role='group'] { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.storage-choice .compact-action { min-height: 44px; white-space: normal; }
+.storage-choice .compact-action[aria-pressed='true'] { border-color: currentColor; color: var(--action); }
+.artist-storage-reminder {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  color: var(--ink-soft);
+  line-height: 1.5;
+  font-size: var(--text-sm);
+  margin: 0 0.4rem 0.5rem;
+}
+.artist-storage-reminder svg { flex: none; margin-block-start: 0.1rem; color: var(--action); }
 
 .release-value-summary {
   display: grid;

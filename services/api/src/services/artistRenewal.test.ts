@@ -151,7 +151,7 @@ test('first and subsequent drafts account for new stores, first renewals and the
   read.authorization!.remainingRenewBytes = '130';
   read.authorization!.remainingTransactions = 16;
   const check = () => draftStorage(scope, profile, read, start);
-  assert.deepEqual(check(), { runtime, owner: scope.artists[0].owner, months: 6, bytes: 30, operations: 16, renewals: 12, status: 'fits' });
+  assert.deepEqual(check(), { runtime, owner: scope.artists[0].owner, months: 6, bytes: 30, storeBlocks: 3, operations: 16, renewals: 12, status: 'fits' });
   assert.equal(draftStorage(scope, profile, read, start, { terms: enrolled(), read, blockers: [] }).status, 'shortfall');
   read.authorization!.remainingTransactions = 15;
   assert.equal(check().status, 'shortfall');

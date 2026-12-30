@@ -662,6 +662,59 @@ test('Studio checks a first storage allowance before publication', async ({ page
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 
+test('Studio holds an artist budget for this recording, then releases it without an upload', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.addInitScript(origin => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, api!);
+  const observedAt = Date.now() - 1000;
+  const options = [6, 12].map(months => {
+    const d = new Date(observedAt),
+      day = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + months, 1);
+    d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+    return { months, until: d.getTime(), cycles: months * 2, observedBlock: 10, reviewBlock: 400000 };
+  });
+  let plans: object[] = [];
+  const actions: string[] = [];
+  await page.route('**/api/artist/availability', async route => {
+    await route.fulfill({
+      json: {
+        observedAt,
+        tracks: [],
+        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status: 'fits', months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
+        choices: [{ runtime: E2E_ARTIST_RUNTIME, plans, extensions: [], options }]
+      }
+    });
+  });
+  await page.route('**/api/artist/availability/plan', async route => {
+    const request = route.request();
+    expect(request.headers().authorization).toBe('Bearer artist-fixture');
+    const input = request.postDataJSON();
+    expect(input).toMatchObject({ runtime: E2E_ARTIST_RUNTIME, previousUntil: null, months: 12, observedAt });
+    expect(input.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    actions.push(input.action);
+    plans = input.action === 'reserve' ? [{ hash: input.hash, accepted: false, months: 12, holdUntil: Date.now() + 86400000, until: options[1].until }] : [];
+    await route.fulfill({ json: { plans } });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check allowance' }).click();
+  await panel.getByRole('button', { name: '12 months' }).click();
+  await expect(panel).toContainText('24 renewals');
+  await panel.getByRole('button', { name: 'Reserve this budget' }).click();
+  await expect(panel).toContainText('Reserved until');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.getByRole('button', { name: 'Release hold' }).click();
+  await expect(panel).toContainText('Hold released');
+  expect(actions).toEqual(['reserve', 'release']);
+  expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
+
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);
   await completeReleaseDraft(page);

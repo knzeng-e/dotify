@@ -114,3 +114,10 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
     minimumReserve: read.requiredRenewalReserve
   };
 }
+
+// UTC elapsed days to the agreed review date, independent of chain expiry.
+export function reviewWindow(until: number | null, now: number) {
+  if (!until || until <= now) return null;
+  const days = (until - now) / 86400000;
+  return days <= 7 ? 7 : days <= 30 ? 30 : null;
+}

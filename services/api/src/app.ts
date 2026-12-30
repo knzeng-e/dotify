@@ -311,7 +311,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (catalog === defaultCatalogReadModel) mediaPrewarmer?.close();
     });
     await app.register(createCatalogRoutes({ catalog }));
-    if (config.ARTIST_RENEWAL_STATUS_DIRECTORY) await app.register(artistAvailability(catalog, config.ARTIST_RENEWAL_STATUS_DIRECTORY));
+    if (config.ARTIST_RENEWAL_STATUS_DIRECTORY)
+      await app.register(artistAvailability(catalog, config.ARTIST_RENEWAL_STATUS_DIRECTORY, undefined, config.ARTIST_PLANNING_DIRECTORY));
     await app.register(createMediaRoutes({ catalog }));
     await app.register(createPublicAssetRoutes());
   }

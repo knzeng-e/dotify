@@ -5,24 +5,28 @@ import { useEffect, useRef, useState } from 'react';
 import { useWalletContext } from '../../app/providers';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
 import { useStudioCopy } from '../../i18n/studioViews';
+import { readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
+import { StoragePlanPanel } from './StoragePlanPanel';
 
 const url = import.meta.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
 export const conservationEnabled = Boolean(url && import.meta.env.VITE_DOTIFY_ARTIST_RENEWALS === 'true');
 export const draftConservationEnabled = conservationEnabled && import.meta.env.VITE_DOTIFY_ARTIST_ALLOWANCE === 'true';
-export function TrackConservation({ runtime, hash }: { runtime: string; hash?: string }) {
+type Target = { runtime: string; hash?: string; draftHash?: string };
+export function TrackConservation({ runtime, hash, draftHash }: Target) {
   const wallet = useWalletContext();
   const identity = wallet.connectedWallet;
   if (!identity?.evmAddress || !wallet.expectedChainId) return null;
   return (
     <ReadingPanel
-      key={[runtime, hash, identity.evmAddress, wallet.expectedChainId, identity.keyRequestSigner?.signatureScheme, identity.method].join(':')}
+      key={[runtime, hash, draftHash, identity.evmAddress, wallet.expectedChainId, identity.keyRequestSigner?.signatureScheme, identity.method].join(':')}
       runtime={runtime}
       hash={hash}
+      draftHash={draftHash}
     />
   );
 }
 
-function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
+function ReadingPanel({ runtime, hash, draftHash }: Target) {
   const wallet = useWalletContext(),
     t = useStudioCopy();
   const [reading, setReading] = useState<Reading | DraftReading | 'waiting' | 'busy' | 'unknown' | null>(null);
@@ -30,6 +34,9 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
   const signer = wallet.connectedWallet?.keyRequestSigner;
   const afterAllocation = useRef(0);
   const active = useRef<AbortController | null>(null);
+  const [plan, setPlan] = useState<StoragePlan | null>(null);
+  const [saving, setSaving] = useState<'busy' | 'failed' | 'released' | null>(null);
+  const target = (hash ?? draftHash)?.toLowerCase();
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     if (!reading || typeof reading === 'string') return;
@@ -43,12 +50,14 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
     const timer = setTimeout(() => setReading('unknown'), Math.max(0, expires - Date.now()));
     return () => clearTimeout(timer);
   }, [reading]);
-  async function check() {
+  async function check(released = false) {
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;
     setRequest(null);
     setReading('busy');
+    setPlan(null);
+    setSaving(released ? 'released' : null);
     try {
       const token = await artistVisitSession({
         account: wallet.connectedWallet?.evmAddress,
@@ -67,9 +76,41 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
       const result = hash ? trackReading(data, runtime, hash, Date.now()) : draftReading(data, runtime, Date.now());
       if (!controller.signal.aborted) {
         setReading(result && result.observedAt <= afterAllocation.current ? 'waiting' : (result ?? 'unknown'));
+        if (result && target && result.observedAt > afterAllocation.current) setPlan(readStoragePlan(data, runtime, target, !!hash, Date.now()));
       }
     } catch {
       if (!controller.signal.aborted) setReading('unknown');
+    }
+  }
+  async function savePlan(action: 'reserve' | 'extend' | 'release', months: 6 | 12) {
+    if (!plan || !target || saving === 'busy' || plan.observedAt + 600000 <= Date.now()) return;
+    const controller = new AbortController();
+    active.current?.abort();
+    active.current = controller;
+    setSaving('busy');
+    try {
+      const token = await artistVisitSession({
+        account: wallet.connectedWallet?.evmAddress,
+        signer,
+        chainId: wallet.expectedChainId,
+        getWalletClient: wallet.getActiveWalletClient
+      });
+      if (controller.signal.aborted) return;
+      const response = await fetch(url + '/api/artist/availability/plan', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        cache: 'no-store',
+        redirect: 'error',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+        body: JSON.stringify({ action, months, runtime: runtime.toLowerCase(), hash: target, previousUntil: plan.previousUntil, observedAt: plan.observedAt })
+      });
+      if (!response.ok) throw Error();
+      if (!controller.signal.aborted) await check(action === 'release');
+    } catch {
+      if (!controller.signal.aborted) {
+        setSaving('failed');
+        setPlan(null);
+      }
     }
   }
   const mayAsk =
@@ -162,13 +203,22 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
         )}
         {draft && !request && (
           <p>
-            {t('Plan · {months} months · {cycles} estimated renewals', { months: draft.months, cycles: draft.renewals })}
-            <br />
+            {!plan && (
+              <>
+                {t('Plan · {months} months · {cycles} estimated renewals', { months: draft.months, cycles: draft.renewals })}
+                <br />
+              </>
+            )}
             {t('Studio limit per track · {size} MB. Allow {operations} operations including the renewal reserve.', {
               size: new Intl.NumberFormat(t.locale, { maximumFractionDigits: 2 }).format(Math.ceil(draft.bytes / 10000) / 100),
               operations: draft.operations
             })}
           </p>
+        )}
+        {saving === 'failed' && <p role='alert'>{t('Plan unconfirmed. Check your budget before retrying.')}</p>}
+        {saving === 'released' && <p role='status'>{t('Hold released. Wait for a new check before reserving again.')}</p>}
+        {plan && target && reading && typeof reading !== 'string' && !request && saving !== 'released' && (
+          <StoragePlanPanel plan={plan} hash={target} busy={saving === 'busy'} save={(action, months) => void savePlan(action, months)} />
         )}
         {mayAsk && !request && reading && typeof reading !== 'string' && reading.status === 'allowance' && (
           <>
@@ -179,7 +229,12 @@ function ReadingPanel({ runtime, hash }: { runtime: string; hash?: string }) {
           </>
         )}
       </div>
-      <button className='secondary-action compact-action' type='button' onClick={() => void check()} disabled={reading === 'busy' || request === 'busy'}>
+      <button
+        className='secondary-action compact-action'
+        type='button'
+        onClick={() => void check()}
+        disabled={reading === 'busy' || request === 'busy' || saving === 'busy'}
+      >
         {hash ? t('Check renewal') : t('Check allowance')}
       </button>
     </section>

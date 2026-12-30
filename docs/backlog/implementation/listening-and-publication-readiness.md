@@ -18,7 +18,7 @@ The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
 back in scope. Prioritize the two still-retained titles by earliest expiry
 while locating the authenticated backup and key for the missing track.
 
-The local Studio now checks the first and subsequent publication estimates and shows 30-day and seven-day reminders on request. The [operator guide](../../operations/artist-renewals.md) covers the separate Product storage slot and account verification.
+The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
 
 1. Run the read-only monitor for two consenting artists. Bind each native
    account to the correct registered owner. Verify independent headroom for

@@ -25,6 +25,7 @@ export const monitorSchema = z
     publisherFile: path,
     catalogFile: path,
     statusDirectory: path.optional(),
+    planningDirectory: path.optional(),
     chainId: integer.min(1),
     directoryAddress: z.string().regex(/^0x[0-9a-f]{40}$/),
     artists: z.array(artist).min(1).max(64)
@@ -131,6 +132,7 @@ export function draftStorage(
     months: artist.months,
     bytes,
     operations: budget.operations,
+    storeBlocks: blocks,
     renewals: cycles,
     status
   });

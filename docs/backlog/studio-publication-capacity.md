@@ -8,6 +8,8 @@ Any artist who controls a registered Dotify space can publish without asking an 
 
 ## Storage account choice
 
+The [local per-recording reservation](../operations/artist-renewals.md#plan-a-track-in-studio) protects a rolling reserve during planning. Delivery still requires an eligible payer, a fresh observation and the existing publication admission check.
+
 The [artist-funded pilot](../operations/artist-renewals.md) targets artist
 approval of both initial storage and recurring renewal. Dotify deploys the
 application, coordinates publication and checks the resulting registrations.

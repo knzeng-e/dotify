@@ -509,6 +509,10 @@ Host response. No artist upload or renewal signature is requested here.
 Unset both client flags and the API setting to remove status. Keep managing existing
 on-chain registrations until explicitly retired.
 
+For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
+
+Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
+
 ### Custody recovery and local checks
 
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately
