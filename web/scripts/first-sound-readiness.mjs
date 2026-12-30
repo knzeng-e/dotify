@@ -2,7 +2,17 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-const SURFACES = ['standalone-chrome', 'standalone-firefox', 'standalone-safari', 'ios-safari', 'android-chrome', 'product-desktop', 'product-web-gateway'];
+const SURFACES = [
+  'standalone-chrome',
+  'standalone-firefox',
+  'standalone-safari',
+  'ios-safari',
+  'android-chrome',
+  'product-desktop',
+  'product-ios',
+  'product-android',
+  'product-web-gateway'
+];
 const FLOWS = ['free', 'authorized-protected', 'warm-next-track'];
 const CACHE_STATES = ['cold', 'warm'];
 const CONNECTIONS = ['wifi', 'mobile', 'ethernet', 'other'];
@@ -53,7 +63,7 @@ function gate(id, label, status, detail) {
   return { id, label, status, detail };
 }
 
-function validateCandidate(candidate) {
+export function validateCandidate(candidate) {
   if (!exactKeys(candidate, ['gitSha', 'buildConfigDigest', 'productAppVersion', 'deployedCid']))
     return 'candidate must contain only gitSha, buildConfigDigest, productAppVersion, and deployedCid';
   if (!FULL_SHA.test(candidate.gitSha ?? '')) return 'candidate.gitSha must be a full 40-character SHA';
@@ -64,7 +74,7 @@ function validateCandidate(candidate) {
   return null;
 }
 
-function validateProfile(profile) {
+export function validateProfile(profile) {
   if (!exactKeys(profile, ['surface', 'device', 'os', 'browser', 'productHostVersion', 'connection']))
     return 'profile must contain only surface, device, os, browser, productHostVersion, and connection';
   if (!SURFACES.includes(profile.surface)) return `profile.surface ${profile.surface} is unsupported`;
@@ -72,6 +82,12 @@ function validateProfile(profile) {
   if (!OS_FAMILIES.includes(profile.os)) return `profile.os ${profile.os} is unsupported`;
   if (!BROWSER_FAMILIES.includes(profile.browser)) return `profile.browser ${profile.browser} is unsupported`;
   if (!CONNECTIONS.includes(profile.connection)) return `profile.connection ${profile.connection} is unsupported`;
+  if (profile.surface === 'product-ios' || profile.surface === 'product-android') {
+    if (profile.os !== profile.surface.slice(8) || profile.browser !== 'product-webview' || !['phone', 'tablet'].includes(profile.device))
+      return 'Mobile Product evidence requires a phone or tablet, the corresponding OS and the Product webview';
+  }
+  if (profile.surface === 'product-desktop' && (['phone', 'tablet'].includes(profile.device) || ['android', 'ios'].includes(profile.os)))
+    return 'Mobile observations cannot count toward Product Desktop';
   if (profile.surface.startsWith('product-')) {
     if (!PRODUCT_HOST_VERSION.test(profile.productHostVersion ?? '')) return 'Product profiles require a numeric productHostVersion';
   } else if (profile.productHostVersion !== null) {
@@ -128,8 +144,20 @@ function validateSample(sample) {
   if (sample.hostTerminalReason !== null && !HOST_TERMINAL_REASONS.includes(sample.hostTerminalReason)) return 'sample.hostTerminalReason is invalid';
   if (sample.outcome === 'first-audio' && sample.hostTerminalReason !== null) return 'successful sample cannot carry a terminal host reason';
   if (typeof sample.capturedAt !== 'string' || !Number.isFinite(Date.parse(sample.capturedAt))) return 'sample.capturedAt is invalid';
-  if (!exactKeys(sample.streaming, ['observed', 'compatibilityReader', 'gatewayRecovered', 'firstObjectBytes', 'keyAuthorizationMs', 'authenticationFailed']))
+  const hasBitrate = isRecord(sample.streaming) && Object.hasOwn(sample.streaming, 'firstBitrateKbps');
+  if (
+    !exactKeys(sample.streaming, [
+      'observed',
+      'compatibilityReader',
+      'gatewayRecovered',
+      'firstObjectBytes',
+      'keyAuthorizationMs',
+      'authenticationFailed',
+      ...(hasBitrate ? ['firstBitrateKbps'] : [])
+    ])
+  )
     return 'sample.streaming contains unknown or missing fields';
+  if (hasBitrate && (!sample.streaming.observed || ![96, 160, 320].includes(sample.streaming.firstBitrateKbps))) return 'Unexpected first rendition';
   for (const field of ['observed', 'compatibilityReader', 'gatewayRecovered', 'authenticationFailed']) {
     if (typeof sample.streaming[field] !== 'boolean') return `sample.streaming.${field} must be boolean`;
   }
@@ -138,8 +166,16 @@ function validateSample(sample) {
   }
   if (sample.streaming.keyAuthorizationMs !== null && (!Number.isFinite(sample.streaming.keyAuthorizationMs) || sample.streaming.keyAuthorizationMs < 0))
     return 'sample.streaming.keyAuthorizationMs is invalid';
-  if ((sample.streaming.authenticationFailed || sample.streaming.keyAuthorizationMs !== null) && !sample.streaming.observed)
+  if (
+    (sample.streaming.authenticationFailed ||
+      sample.streaming.keyAuthorizationMs !== null ||
+      sample.streaming.compatibilityReader ||
+      sample.streaming.gatewayRecovered ||
+      sample.streaming.firstObjectBytes !== null) &&
+    !sample.streaming.observed
+  )
     return 'streaming proof signals require streaming.observed=true';
+  if (sample.outcome === 'first-audio' && sample.streaming.authenticationFailed) return 'Authentication failure cannot prove successful playback';
   return null;
 }
 
@@ -160,19 +196,33 @@ function controlledScenarioProofMatches(sample) {
   }
 }
 
+// Earlier v6 exports do not contain this session aggregate. An export can
+// overlap an earlier one, so report each snapshot separately and never sum.
+function validContinuity(value) {
+  if (!exactKeys(value, ['playingMs', 'waitingMs', 'nextLatencyMs', 'rebufferRatio'])) return false;
+  const duration = n => Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER;
+  const { playingMs, waitingMs, nextLatencyMs, rebufferRatio } = value;
+  if (!duration(playingMs) || !duration(waitingMs) || !Array.isArray(nextLatencyMs) || nextLatencyMs.length > 40 || !nextLatencyMs.every(duration))
+    return false;
+  const expected = playingMs + waitingMs === 0 ? 0 : waitingMs / (playingMs + waitingMs);
+  return Number.isFinite(rebufferRatio) && rebufferRatio >= 0 && rebufferRatio <= 1 && Math.abs(rebufferRatio - expected) < 1e-12;
+}
+
 export function validateFirstSoundEvidence(evidence) {
   const problems = [];
-  if (!exactKeys(evidence, ['schemaVersion', 'candidate', 'profile', 'capturedAt', 'samples', 'privacy'])) {
+  const hasContinuity = isRecord(evidence) && Object.hasOwn(evidence, 'continuity');
+  if (!exactKeys(evidence, ['schemaVersion', 'candidate', 'profile', 'capturedAt', 'samples', 'privacy', ...(hasContinuity ? ['continuity'] : [])])) {
     problems.push('evidence contains unknown or missing top-level fields');
     return problems;
   }
   if (evidence.schemaVersion !== 6) problems.push('schemaVersion must be 6');
+  if (hasContinuity && !validContinuity(evidence.continuity)) problems.push('continuity must be a bounded, consistent playback summary');
   const candidateProblem = validateCandidate(evidence.candidate);
   if (candidateProblem) problems.push(candidateProblem);
   const profileProblem = validateProfile(evidence.profile);
   if (profileProblem) problems.push(profileProblem);
   if (typeof evidence.capturedAt !== 'string' || !Number.isFinite(Date.parse(evidence.capturedAt))) problems.push('capturedAt is invalid');
-  if (!Array.isArray(evidence.samples)) problems.push('samples must be an array');
+  if (!Array.isArray(evidence.samples) || evidence.samples.length > 120) problems.push('samples must be an array with at most 120 entries');
   else {
     for (const [index, sample] of evidence.samples.entries()) {
       const sampleProblem = validateSample(sample);
@@ -416,6 +466,27 @@ export function buildFirstSoundReadinessReport(evidenceFiles, options = {}) {
   // must still satisfy the same physical first-sound and denial gates above.
   const streamingSamples = ordinarySamples.filter(sample => sample.streaming.observed);
   const compatibilityCount = streamingSamples.filter(sample => sample.streaming.compatibilityReader).length;
+  const startingRenditions = [96, 160, 320, null].map(kbps => ({
+    kbps,
+    samples: streamingSamples.filter(s => (s.streaming.firstBitrateKbps ?? null) === kbps).length
+  }));
+  const continuity = candidateMismatch
+    ? []
+    : evidence.flatMap(({ profile, continuity: snapshot }, exportIndex) => {
+        if (!snapshot) return [];
+        return [
+          {
+            exportIndex,
+            profileIndex: profileGroups.indexOf(profileGroupsByKey.get(profileKey(profile))),
+            surface: profile.surface,
+            playingMs: snapshot.playingMs,
+            waitingMs: snapshot.waitingMs,
+            rebufferRatio: snapshot.rebufferRatio,
+            changes: snapshot.nextLatencyMs.length,
+            nextP75Ms: percentile(snapshot.nextLatencyMs, 0.75)
+          }
+        ];
+      });
 
   const counts = {
     pass: gates.filter(item => item.status === 'pass').length,
@@ -432,6 +503,8 @@ export function buildFirstSoundReadinessReport(evidenceFiles, options = {}) {
     scenarios,
     budgets,
     profileBudgets,
+    startingRenditions,
+    continuity,
     readers: { samples: streamingSamples.length, compatibility: compatibilityCount }
   };
 }
@@ -454,6 +527,24 @@ export function renderFirstSoundReadinessMarkdown(report) {
     '| --- | --- | --- | --- | --- | --- |',
     ...profileRows,
     '',
+    ...((report.readers?.samples ?? 0) > 0 && report.startingRenditions
+      ? ['First segment · ' + report.startingRenditions.map(r => `${r.kbps === null ? 'Unobserved' : r.kbps + ' kb/s'} × ${r.samples}`).join(' · '), '']
+      : []),
+    ...((report.continuity?.length ?? 0) > 0
+      ? [
+          '## Playback in this session',
+          '',
+          'Each export is independent. Session windows may overlap. Waiting time and track transitions do not establish audible output.',
+          '',
+          '| Export | Profile | Surface | Playing (s) | Waiting (s) | Waiting share | Changes | Next p75 (ms) |',
+          '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |',
+          ...report.continuity.map(
+            row =>
+              `| ${row.exportIndex + 1} | ${row.profileIndex + 1} | ${row.surface} | ${(row.playingMs / 1000).toFixed(1)} | ${(row.waitingMs / 1000).toFixed(1)} | ${(row.rebufferRatio * 100).toFixed(2)}% | ${row.changes} | ${row.nextP75Ms === null ? '—' : Math.round(row.nextP75Ms)} |`
+          ),
+          ''
+        ]
+      : []),
     '| Gate | Status | Evidence |',
     '| --- | --- | --- |',
     ...report.gates.map(item => `| ${item.label} | ${item.status} | ${item.detail.replaceAll('|', '\\|')} |`),

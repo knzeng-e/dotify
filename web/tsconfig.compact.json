@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["src/vite-env.d.ts", "e2e/compact-audio.spec.ts", "e2e/fixtures/compact-audio.ts", "playwright.compact.config.ts"]
+  "include": ["src/vite-env.d.ts", "e2e/compact-audio.spec.ts", "e2e/fixtures/compact-audio.ts", "playwright.compact.config.ts", "e2e/storage-comparison.pilot.ts", "playwright.storage.config.ts"]
 }
