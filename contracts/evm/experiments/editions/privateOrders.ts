@@ -1,11 +1,23 @@
 // Private settlement experiment on Hardhat only. Local DEMO units have no
 // monetary value. The readers below are trusted service boundaries. The
 // exercise has no public HTTP route, Host bridge, payment key or deploy script.
+import { change, inspect } from './ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { encodeAbiParameters, keccak256, type Address, type Hex } from 'viem';
-import { address, ref, units, clock, verifyOrder, nextPeriod, offerMessage, type Offer, type Period, type Purchase, type SignedOrder } from './orderTerms';
-import { change, inspect } from './ledgerCustody';
+import {
+  address,
+  ref,
+  units,
+  clock,
+  verifyOrder,
+  nextPeriod,
+  offerMessage,
+  type Offer,
+  type Period,
+  type Purchase,
+  type SignedOrder
+} from './orderTerms';
 import { privateDelivery, type Reader } from './privateDelivery';
 
 export type Funding = { id: Hex; payer: Address; amount: bigint };
@@ -251,7 +263,10 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     address(listener);
     const outcome = await source.outcome(contract, key);
     if (outcome.kind === 'unknown') return existing(id, key)!;
-    assert.ok(outcome.network === 31337 && outcome.final === true && outcome.contract === contract && outcome.order === key, 'Not final for this purchase');
+    assert.ok(
+      outcome.network === 31337 && outcome.final === true && outcome.contract === contract && outcome.order === key,
+      'Not final for this purchase'
+    );
     if (outcome.kind === 'issued') {
       assert.ok(outcome.copy === tokenId(key, contract, edition) && outcome.recipient === listener && outcome.edition === edition, 'Wrong copy');
     } else {
