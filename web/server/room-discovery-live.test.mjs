@@ -159,8 +159,9 @@ test('held background room renews only with live host activity, then reconnects 
   await tick();
   assert.equal(guest.pushed.at(-1).data.reply.results[0].connection, 'reconnecting');
   f.advance(7000);
+  assert.equal(f.service.resumeLease('ABCDEF', 'nearby'), 'nearby');
   f.room.hostId = 'host';
-  f.service.resumed('ABCDEF');
+  f.service.changed('ABCDEF');
   await tick();
   assert.equal(guest.pushed.at(-1).data.reply.results[0].connection, 'online');
   f.room.hostId = null;
@@ -195,4 +196,47 @@ test('public artist seal requires a connected announced artist for the current r
   });
   assert.equal(roomProfile({ name: 'a'.repeat(61), introduction: '' }), null);
   assert.equal(roomProfile({ name: '', introduction: '', artistPresent: true }), null);
+});
+
+test('a private resume removes the held invitation from both watches, pending searches and later heartbeats', async t => {
+  let slow = false;
+  let artwork;
+  const f = fixture(t, async () => {
+    if (!slow) return null;
+    artwork = Promise.withResolvers();
+    return artwork.promise;
+  });
+  f.room.track = { runtimeAddress: `0x${'11'.repeat(20)}`, hash: `0x${'22'.repeat(32)}` };
+  const host = f.client('host', 'host');
+  const listeners = [f.client('first'), f.client('second')];
+  const search = listener => listener.request('nearby:search', { ...area, schemaVersion: 5, watchId: randomUUID() });
+  const published = await host.request('nearby:publish', area);
+  assert.equal(published.expiresInMs, 90_000);
+  assert.equal((await host.request('nearby:hold', {})).ok, true);
+  for (const listener of listeners) assert.equal((await search(listener)).results[0].connection, 'online');
+  f.room.hostId = null;
+  f.service.disconnected('ABCDEF');
+  await tick();
+  for (const listener of listeners) assert.equal(listener.pushed.at(-1).data.reply.results[0].connection, 'reconnecting');
+
+  f.advance(7000);
+  slow = true;
+  const pending = search(f.client('late'));
+  assert.ok(artwork, 'the search is waiting for metadata');
+  assert.equal(f.service.resumeLease('ABCDEF'), undefined);
+  f.room.hostId = 'returning';
+  f.service.touch('ABCDEF');
+  artwork.resolve({ title: 'Private track' });
+  assert.deepEqual((await pending).results, []);
+  await tick();
+  for (const listener of listeners) {
+    assert.deepEqual(listener.pushed.at(-1).data.reply.results, []);
+    assert.equal(listener.pushed.at(-1).data.reply.sequence, 3);
+  }
+  for (let elapsed = 0; elapsed <= 2 * published.expiresInMs; elapsed += 25_000) {
+    f.advance(25_000);
+    f.service.touch('ABCDEF');
+    assert.equal(f.service.publicVisibility('ABCDEF'), null);
+    for (const listener of listeners) assert.deepEqual((await search(listener)).results, []);
+  }
 });

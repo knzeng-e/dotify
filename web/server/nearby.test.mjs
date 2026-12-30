@@ -81,6 +81,51 @@ test('rate limits include repeated probes and reconnects, but never prevent revo
   assert.equal(guest('nearby:search', area()).ok, true);
 });
 
+test('affirming the original scope cannot revive an unswept lease past either deadline', () => {
+  for (const [beforeDrop, disconnected] of [
+    [0, 8000],
+    [NEARBY_TTL_MS - 1000, 1000]
+  ]) {
+    const f = fixture();
+    const host = f.client('host', 'host');
+    const room = f.rooms.get('ROOM');
+    assert.equal(f.service.resumeLease('ROOM', 'nearby'), undefined);
+    assert.equal(host('nearby:publish', area()).ok, true);
+    assert.equal(host('nearby:hold', {}).ok, true);
+    f.advance(beforeDrop);
+    room.hostId = null;
+    f.service.disconnected('ROOM');
+    f.advance(disconnected);
+    assert.equal(f.service.resumeLease('ROOM', 'nearby'), undefined);
+    room.hostId = 'host';
+    f.service.touch('ROOM');
+    assert.equal(f.service.publicVisibility('ROOM'), null);
+  }
+});
+
+test('heartbeats renew a retained listing only after the new host connection requests a hold', () => {
+  for (const holdAgain of [false, true]) {
+    const f = fixture();
+    const host = f.client('host', 'host');
+    const room = f.rooms.get('ROOM');
+    assert.equal(host('nearby:publish', area()).ok, true);
+    assert.equal(host('nearby:hold', {}).ok, true);
+    room.hostId = null;
+    f.service.disconnected('ROOM');
+    f.advance(7999);
+    assert.equal(f.service.resumeLease('ROOM', 'nearby'), 'nearby');
+    room.hostId = 'returning';
+    f.service.changed('ROOM');
+    assert.equal(host('nearby:hold', {}).code, 'HOST_REQUIRED');
+    if (holdAgain) assert.equal(f.client('returning', 'host')('nearby:hold', {}).ok, true);
+    f.advance(NEARBY_TTL_MS - 1);
+    assert.equal(f.service.publicVisibility('ROOM'), 'nearby');
+    f.service.touch('ROOM');
+    f.advance(1);
+    assert.equal(f.service.publicVisibility('ROOM'), holdAgain ? 'nearby' : null);
+  }
+});
+
 test('live sockets: default availability and explicit off, no leakage, disconnect cleanup and wallet-free Join', async () => {
   for (const setting of ['off', undefined]) {
     const enabled = setting === undefined;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { io } from 'socket.io-client';
 import { adaptSocketRealtime } from './signalClient';
+import { coarseNearbyCell } from '../../../shared/nearby-v2.mjs';
 
 function setup(writable = true) {
   const socket = io('http://localhost', { autoConnect: false, forceNew: true });
@@ -11,6 +12,35 @@ function setup(writable = true) {
 }
 
 describe('Socket.IO realtime port', () => {
+  it.each(['nearby:publish', 'nearby:search'] as const)('rejects %s on a heartbeat-expired socket before disconnect', event => {
+    const { socket, packet, port } = setup();
+    socket.io.engine._hasPingExpired = () => true;
+    const reply = vi.fn();
+    port.request(event, { schemaVersion: 2, radiusKm: 5, cell: coarseNearbyCell(0, 0)! }, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(socket.sendBuffer).toHaveLength(0);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
+  });
+
+  it('removes just the scoped request if the heartbeat expires inside emit', () => {
+    const { socket, packet, port } = setup();
+    socket.connected = false;
+    socket.emit('unrelated', {});
+    socket.connected = true;
+    socket.io.engine._hasPingExpired = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const reply = vi.fn();
+    port.request('nearby:off', {}, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(socket.sendBuffer.map(item => item.data)).toEqual([['unrelated', {}]]);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet.mock.calls.map(([packet]) => packet.data)).toEqual([['unrelated', {}]]);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
+  });
+
   it('delivers connected chat during polling backpressure instead of dropping it', () => {
     const { socket, packet, port } = setup(false);
     const reply = vi.fn();

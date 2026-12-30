@@ -66,7 +66,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const chatMemory = useRoomChatMemory(session.roomId, session.mode, activeIdentityAddress);
   const programme = useRoomProgramme(session.mode === 'host' ? session.roomId : null, activeIdentityAddress, expectedChainId);
   const hostSocket = session.socketRef.current;
-  const nearbyHost = useNearby(hostSocket, true, session.mode === 'host' ? session.roomId : '');
+  const nearbyHost = useNearby(hostSocket, session.hostDiscovery);
   const enableNearbyForRoom = useRoomVisibilityIntent(session.mode === 'host' ? session.roomId : '', nearbyHost.session);
   const hostAccount = connectedWallet?.evmAddress;
   const hostTipBinding = useHostTipBinding({

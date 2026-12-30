@@ -18,6 +18,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Server } from 'socket.io';
+import { exactKeys } from '../shared/nearby-v2.mjs';
 import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
 import { createRoomContributions } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
@@ -689,12 +690,17 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         return;
       }
 
+      // Room authority alone cannot renew discovery. Reconcile the old lease
+      // before any roster update or host activity could expose or extend it.
+      const requested = exactKeys(payload, ['roomId', 'hostResumeToken', 'resumeDiscovery']) ? payload.resumeDiscovery : undefined;
+      const resumedDiscovery = nearby.resumeLease(roomId, requested);
       if (socket.data.role !== 'host' || socket.data.roomId !== roomId) leaveRoom(socket);
       room.hostId = socket.id;
+      room.lastHostSeenAt = Date.now();
       socket.data.roomId = roomId;
       socket.data.role = 'host';
       socket.join(roomId);
-      touchHost(room);
+      if (resumedDiscovery) nearby.changed(roomId);
 
       logEvent('room:resumed', {
         roomId,
@@ -711,9 +717,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         chatHistory: room.chat,
         ...life.snapshot(room),
         lineup: room.lineup,
+        ...(resumedDiscovery ? { resumedDiscovery } : {}),
         expiresAt: room.createdAt + config.roomTtlMs
       });
-      nearby.resumed(roomId);
       io.to(roomId).emit('room:host-connection', { status: 'online' });
       emitRoomArtist(roomId, room);
       for (const listener of room.listeners.values()) {

@@ -18,6 +18,9 @@ export function NearbyControls({ nearby }: { nearby: ReturnType<typeof useNearby
   if (!session) return null;
   const selection = session.selection();
   const activeMode: DiscoveryMode = selection.source?.kind === 'worldwide' ? 'everyone' : selection.source ? 'nearby' : 'link';
+  const unchanged = mode === activeMode && (mode !== 'nearby' || radius === selection.radius);
+  const canRetryRemoval = state.revocationPending && state.revocationRetryable;
+  const retryLabel = mode === 'link' ? t('Retry removal') : t('Retry visibility change');
   const busy = state.phase === 'locating' || state.phase === 'checking';
   const unavailable = ['stale', 'denied', 'disconnected'].includes(state.phase);
   const label = activeMode === 'everyone' ? t('Worldwide') : activeMode === 'nearby' ? t('Nearby · {radius} km', { radius: selection.radius }) : t('Link only');
@@ -29,10 +32,11 @@ export function NearbyControls({ nearby }: { nearby: ReturnType<typeof useNearby
   };
   const apply = () => {
     setOpen(false);
-    if (mode === 'link') session.stop();
-    else if (mode !== activeMode || (mode === 'nearby' && radius !== selection.radius) || unavailable) {
+    if (unchanged && state.revocationPending) void session.retryRemoval();
+    else if (mode === 'link') session.stop();
+    else if (!unchanged || unavailable) {
       // Cancel a pending grant before changing mode; late replies cannot publish.
-      session.stop();
+      if (busy) session.stop();
       void session.start({ kind: mode === 'everyone' ? 'worldwide' : 'device' }, radius);
     }
   };
@@ -44,7 +48,9 @@ export function NearbyControls({ nearby }: { nearby: ReturnType<typeof useNearby
           <small>{t('Who can find this room?')}</small>
           <strong>
             {state.revocationPending
-              ? t('Updating visibility…')
+              ? canRetryRemoval
+                ? t('Removal unconfirmed')
+                : t('Updating visibility…')
               : state.phase === 'locating'
                 ? t('Finding your area…')
                 : busy
@@ -61,7 +67,7 @@ export function NearbyControls({ nearby }: { nearby: ReturnType<typeof useNearby
           {localizedNearbyStatus(t, state.message)}
         </p>
       )}
-      {unavailable && activeMode !== 'link' && (
+      {unavailable && !state.revocationPending && activeMode !== 'link' && (
         <button className='text-action' type='button' onClick={() => void session.start(selection.source!, selection.radius)}>
           {t('Retry visibility')}
         </button>
@@ -80,18 +86,24 @@ export function NearbyControls({ nearby }: { nearby: ReturnType<typeof useNearby
           </header>
           <DiscoveryChoice value={mode} labelledBy={`${id}-title`} onChange={setMode} />
           {mode === 'nearby' && <NearbyRadius value={radius} onChange={setRadius} label={t('Visibility range')} />}
-          <p className='nearby-hint'>
-            {mode === 'nearby'
-              ? t('Your area updates while Dotify is on screen. In the background, your room stays visible around its last area while connected.')
-              : mode === 'everyone'
-                ? t('Anyone can see your room and join. Your location is not shared.')
-                : state.revocationPending
-                  ? t('Removal is not confirmed yet. The room may remain discoverable for up to 90 seconds.')
+          {state.revocationPending && (
+            <p className='nearby-hint'>{t('Removal is not confirmed yet. The room may remain discoverable for up to 90 seconds.')}</p>
+          )}
+          {(mode !== 'link' || !state.revocationPending) && (
+            <p className='nearby-hint'>
+              {mode === 'nearby'
+                ? t('Your area updates while Dotify is on screen. In the background, your room stays visible around its last area while connected.')
+                : mode === 'everyone'
+                  ? t('Anyone can see your room and join. Your location is not shared.')
                   : t('Only people with your link or room code can find you.')}
-          </p>
+            </p>
+          )}
           {mode !== 'link' && <p className='nearby-hint'>{t('The artist can also find your public room, wherever they are.')}</p>}
+          {unchanged && canRetryRemoval && mode !== 'link' && (
+            <p className='nearby-hint'>{t('Once the previous invitation is removed, Dotify will apply your visibility choice.')}</p>
+          )}
           <button type='button' className='primary-action discovery-done' onClick={apply}>
-            {t('Done')}
+            {unchanged && canRetryRemoval ? retryLabel : t('Done')}
           </button>
         </Dialog>
       )}

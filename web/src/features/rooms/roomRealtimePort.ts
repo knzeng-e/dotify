@@ -3,6 +3,7 @@ import type {
   CreateRoomResponse,
   JoinRoomResponse,
   ResumeRoomResponse,
+  RoomDiscoveryScope,
   TurnCapabilityResponse,
   OpenRoom,
   TrackInfo,
@@ -114,7 +115,7 @@ export type RoomRequests = {
     input: { roomId: string; displayName: string; announceArtist?: boolean; artistToken?: string; listenerResumeToken?: string };
     output: JoinRoomResponse;
   };
-  'room:resume': { input: { roomId: string; hostResumeToken: string }; output: ResumeRoomResponse };
+  'room:resume': { input: { roomId: string; hostResumeToken: string; resumeDiscovery?: RoomDiscoveryScope }; output: ResumeRoomResponse };
   'room:turn-capability': { input: Record<string, never>; output: TurnCapabilityResponse };
   'room:rename': { input: { displayName: string }; output: { ok: boolean; displayName?: string; error?: string } };
   'room:chat': { input: { text: string; replyTo?: string; mentions?: string[] }; output: { ok?: boolean; message?: string } };
