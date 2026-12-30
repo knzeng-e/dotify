@@ -539,6 +539,11 @@ transfer method and stopped-writer scope.
 The [published-graph archive CLI](bulletin-published-archive.md) captures one explicit root with an explicit read-only HTTPS source, then verifies offline. It adds private local artifacts, not hosted settings, credentials, a public archive route or a scheduled backup. Custody checkpoints, recovered keys and canonical-history validation remain distinct.
 Source availability is not a deployment or permission to apply an extension.
 
+The [artist handoff rehearsal](artist-key-portability.md) runs only with
+isolated test inputs and disposable operator keys. There is no hosted route,
+new production secret, startup option or migration. Keep real keys, operator
+packages and private mirrors out of the test environment.
+
 The browser harness alone sets `DOTIFY_E2E_LOCAL_FONTS=true` on its local Vite
 dev server to remove external font links. This is not a `VITE_*` runtime flag;
 it has no build effect and belongs in neither Netlify nor Fly settings. See

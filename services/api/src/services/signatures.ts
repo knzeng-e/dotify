@@ -291,7 +291,8 @@ function verifyProductSr25519Payload(args: {
   return { valid: true };
 }
 
-async function verifySignatureEnvelope(
+/** Verify the wallet envelope only. Callers must also check their own action, scope, expiry and nonce. */
+export async function verifySignatureEnvelope(
   request: SignatureFields & { requester: string },
   message: string,
   invalidSignatureReason: string

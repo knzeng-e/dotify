@@ -120,8 +120,8 @@ The exact `DAV2` binary layout and browser playback contract are documented in
 
 ### Content-key custody and rotation
 
-`CONTENT_KEY_MASTER_SECRET` remains the backwards-compatible source for legacy
-`dotify-content-key-v1` and current `dotify-content-key-v2` releases. Operators
+`CONTENT_KEY_MASTER_SECRET` supplies the release-bound `dotify-content-key-v2`
+secret. The current vault refuses the older unscoped v1 format. Operators
 can add `CONTENT_KEY_MASTER_SECRETS` as a JSON map from key version to 32+ byte
 hex secret, and set `CONTENT_KEY_ACTIVE_VERSION` to the version used for new
 server-encrypted uploads.
@@ -130,7 +130,6 @@ Example shape, with placeholder values only:
 
 ```json
 {
-  "dotify-content-key-v1": "<old-hex>",
   "dotify-content-key-v2": "<old-hex>",
   "dotify-content-key-v3": "<new-hex>"
 }
@@ -150,12 +149,12 @@ If key material is compromised, recovery may require publishing new encrypted
 objects and updating releases to point at the new refs; config rotation alone
 does not make already-disclosed audio unknowable.
 
-The next custody step is artist export and alternative-operator recovery. That
-design needs an artist-authenticated export flow, an encrypted handoff format
-for retained key-version material, and continuity checks that prove the new
-operator controls the same artist authority before it can serve keys. Until
-that exists, the backend key service remains operationally indispensable and
-Dotify should not claim complete artist-sovereign recovery.
+The [artist recovery rehearsal](../operations/artist-key-portability.md)
+moves only the selected release keys to an independently pinned operator.
+Both historical work authority and present artist control have to agree.
+This tests v3 audio with generated recordings in separate processes.
+Real releases still depend on the configured key service and its retained
+secrets until a separately approved migration has been proven.
 
 Audio, cover, and metadata capabilities are separate. A cover capability cannot
 upload audio, and a completed capability cannot be replayed. Reserved and
