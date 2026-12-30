@@ -654,24 +654,6 @@ maintenance conditions and check active Rooms before a restart. An empty Room
 count does not by itself authorize deployment. Preserve the configured single
 signaling machine until shared-state scaling has been implemented and accepted.
 
-#### Signaling log check
-
-The [diagnostic change](../reference/socket-events.md#bounded-room-diagnostics)
-requires no new variables. Update the signaling service first. Verify both
-browser and Product clients before relying on the smaller payload. Older
-clients can transmit exception text, and a previous server can still write
-invitation codes and socket identifiers. A rollback restores that exposure.
-Review log collectors, access restrictions and existing retention separately.
-This change cannot erase earlier records or control reverse-proxy logs.
-
-Before a release, run `npm run test:signal` from `web`. Use the isolated
-`e2e/room-diagnostics.spec.ts` with tracing off for polling and WebSocket.
-Confirm an injected ICE error keeps its phase and code, drops the synthetic
-address and private text, and leaves incoming audio audible. Review
-`peer:route` dashboards for the separate `peerEvent` field. Correlate a
-single synthetic test by its short time window. Never collect a private
-invitation to identify a failure.
-
 ### Room preview candidate
 
 For the December 25 development candidate, test the
@@ -699,6 +681,24 @@ After explicitly joining, stall the first audio connection. Confirm the
 stays on **Connecting audio** until a connection and stream are available.
 Restore the network and check actual sound, one guest entry and no extra
 approval. If both attempts time out, check **Retry audio**.
+
+### Signaling log check
+
+The [diagnostic change](../reference/socket-events.md#bounded-room-diagnostics)
+requires no new variables. Update the signaling service first. Verify both
+browser and Product clients before relying on the smaller payload. Older
+clients can transmit exception text, and a previous server can still write
+invitation codes and socket identifiers. A rollback restores that exposure.
+Review log collectors, access restrictions and existing retention separately.
+This change cannot erase earlier records or control reverse-proxy logs.
+
+Before a release, run `npm run test:signal` from `web`. Use the isolated
+`e2e/room-diagnostics.spec.ts` with tracing off for polling and WebSocket.
+Confirm an injected ICE error keeps its phase and code, drops the synthetic
+address and private text, and leaves incoming audio audible. Review
+`peer:route` dashboards for the separate `peerEvent` field. Correlate a
+single synthetic test by its short time window. Never collect a private
+invitation to identify a failure.
 
 ## Validation checklist
 
