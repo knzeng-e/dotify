@@ -432,6 +432,11 @@ than copying an old release table.
 
 Every `VITE_*` value is public. Keep wallet secrets, upload credentials,
 content-key secrets and private worker tokens out of frontend builds and logs.
+For pilot room checks, distinguish a credential grant from the
+[path actually selected](../explanation/listening-rooms.md#quality-telemetry).
+The local relay rehearsal needs no deployment variables. Keep its process,
+test switch and one-run credentials off shared and deployed hosts.
+
 Use the [key-delivery threat model](../security/content-key-delivery-threat-model.md)
 for authority and revocation, and the [environment reference](../reference/environment-variables.md)
 for variable names and ownership. Preserve retained content-key versions needed

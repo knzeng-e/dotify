@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
 import { dragTrack } from './fixtures/dragTrack';
+import { withLocalRelay } from './fixtures/isolatedRelay';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
 //
@@ -506,6 +507,19 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
         return Boolean(quality?.events.some(event => event.phase === 'offer-sent'));
       })
       .toBe(true);
+    // Both contexts use the real connection with host-only ICE. The QA
+    // export must identify this direct route without exposing either ID.
+    for (const page of [listener, host]) {
+      await expect
+        .poll(async () => {
+          const quality = await readRoomQuality(page);
+          return quality?.events.find(event => event.phase === 'peer-connected')?.stats?.relay;
+        })
+        .toBe(false);
+      const quality = await readRoomQuality(page);
+      expect(quality?.relayConnectionCount).toBe(0);
+      expect(quality?.events.every(event => !('roomId' in event) && !('peerId' in event))).toBe(true);
+    }
     await expect(listener.getByTestId('room-playback-mode')).toHaveAttribute('data-mode', 'full');
     await expectRoomGuestAccessBoundary(listener);
     await expect(host.locator('.listener-list')).toContainText('Nomad', { timeout: 20_000 });
@@ -535,6 +549,52 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
     await secondListenerContext.close();
   }
 });
+
+if (process.env.DOTIFY_E2E_LOOPBACK_TURN === 'true') {
+  for (const iceOnly of [false, true]) {
+    test(`a relay-only guest receives audio and both peers identify the selected route (${iceOnly ? 'ICE-only' : 'peer state'})`, async ({ browser }, info) => {
+      if (
+        info.project.use.trace !== 'off' ||
+        (info.project.use.video && info.project.use.video !== 'off') ||
+        (info.project.use.screenshot && info.project.use.screenshot !== 'off')
+      )
+        throw Error('Run the local relay check with --trace off and recording disabled.');
+      test.setTimeout(60_000);
+      await withLocalRelay(async install => {
+        const sender = await browser.newContext();
+        const receiver = await browser.newContext();
+        try {
+          for (const context of [sender, receiver]) {
+            if (iceOnly)
+              await context.addInitScript(() => {
+                if (window.RTCPeerConnection) Object.defineProperty(RTCPeerConnection.prototype, 'connectionState', { get: () => undefined });
+              });
+            await install(context);
+          }
+          const host = await sender.newPage();
+          receiver.setDefaultTimeout(10_000);
+          sender.setDefaultTimeout(10_000);
+          const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { autoplay: true, sync: true });
+          const guest = await joinAsListener(receiver, roomId, { displayName: 'Nomad' });
+          await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+          await expectRemoteAudioPlaying(guest, { requireOutput: true });
+          await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__testDecodedAudio')?.())).toBe(true);
+          await expectRoomGuestAccessBoundary(guest);
+          expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+          for (const page of [guest, host]) {
+            await expect.poll(async () => (await readRoomQuality(page))?.events.find(event => event.phase === 'peer-connected')?.stats?.relay).toBe(true);
+            const quality = await readRoomQuality(page);
+            expect(quality?.relayConnectionCount).toBeGreaterThan(0);
+            expect(quality?.events.every(event => !('roomId' in event) && !('peerId' in event))).toBe(true);
+            expect(JSON.stringify(quality).includes('127.0.0.1')).toBe(false);
+          }
+        } finally {
+          await Promise.all([receiver.close(), sender.close()]);
+        }
+      });
+    });
+  }
+}
 
 test('embedded Product Web guest can join a private room by link before media permission', async ({ browser }) => {
   const hostContext = await browser.newContext();
