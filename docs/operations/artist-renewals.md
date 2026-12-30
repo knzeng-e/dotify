@@ -142,6 +142,23 @@ before trusting an earlier plan. The API withholds stale observations.
 
 ## Size the rolling budget
 
+The observation-only monitor and the optional planner use the same capacity
+check. In each pass take the lowest chain-wide renewal headroom seen across
+the enrolled accounts. Deduct each active artist’s rolling reserve and any
+pending first registrations **once**, then test each draft against what
+remains. An empty artist needs room for their first reserve too. Only the
+planner can save an offer or hold capacity between requests.
+
+For example, two active reserves of 130 bytes each need 260 bytes in total.
+With all other checks healthy, 200 bytes produces a blocking alert
+(`shared-renewal-reserve`, exit 3). The track moves to review even if every
+current registration is prepaid. Counts still describe the observed blocks.
+At 260 to 289 bytes the existing terms fit but a 30-byte draft needs attention
+(exit 2). At 290 bytes either draft fits on its own (exit 0). A single spare
+30-byte window cannot fund both. Recheck after a reservation or grant change.
+This comparison covers one monitor’s enrollment. Other writers can still
+consume network capacity before the next observation.
+
 The monitor checks the registered artist’s native account even when the catalog has no tracks. Confirm the directory entry, network and owner mapping before reading the grant. For an empty inventory, read the account allowance and the chain’s remaining renewal capacity at one finalized block. For an existing catalog, include every track’s current commitment. The draft estimate and the track status are independent.
 
 Use separate ceilings for each artist. Existing terms take priority. Validate store bytes, renewal bytes, total transaction count and chain-wide renewal capacity. The [draft estimate](../../services/api/src/services/artistAllowance.ts) uses the base audio, cover and metadata ceilings. It assumes no reuse for the next track. Count stores, first registrations for the new graph, pending registrations for existing commitments and one full policy window. The displayed operation count covers that opening envelope. The renewal count estimates the entire term at six seconds per block. A fit applies to this estimate only. A larger prepared graph, simultaneous draft or expired grant requires a new check. The service writer’s admission is separate.

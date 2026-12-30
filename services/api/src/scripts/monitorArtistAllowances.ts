@@ -114,7 +114,7 @@ async function run() {
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
           const offer = makeOffer(scope, draft, grant);
-          if (planning && offer && !unmatched.length) offers[runtime] = offer;
+          if (offer && !unmatched.length) offers[runtime] = offer;
           drafts.push(draft);
           reports.push({
             runtime,
@@ -148,7 +148,7 @@ async function run() {
           remaining: read.remainingChainRenewBytes,
           obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
-        if (planning && offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
+        if (offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
         drafts.push(draft);
         prior[runtime] = terms.state;
         tracks.push(...report.status);
@@ -158,9 +158,11 @@ async function run() {
     } finally {
       client.destroy();
     }
-    if (planning && !poolOffers(windows, offers, drafts, active)) {
+    // Accounts share a chain limit even when observed at different heads.
+    // Pool in memory on every pass. Only the optional planner saves offers.
+    if (!poolOffers(windows, offers, drafts, active)) {
       for (const report of reports) report.blockers.push('shared-renewal-reserve');
-      for (const track of tracks) if (track.status === 'scheduled') track.status = 'review';
+      for (const track of tracks) if (track.status === 'scheduled' || track.status === 'approval') track.status = 'review';
     }
     const watch = collectWatch(config, previous, passes, now);
     const comparisons = reports.map((report, i) => {

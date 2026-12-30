@@ -509,6 +509,11 @@ stop the new monitor first and rebuild a fresh compatible projection with
 the previous monitor. Never overwrite the terms or planning journals during
 rollback. No additional client flag is required.
 
+Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
+in each mode during qualification. A monitor without a planning directory
+must still report a shared reserve shortfall. No private planning offers
+should appear in its status file.
+
 For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
 missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
