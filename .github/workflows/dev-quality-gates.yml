@@ -253,6 +253,9 @@ jobs:
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
+      - name: Rehearse artist recovery on an independent reader
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
+
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
 
