@@ -2,6 +2,12 @@ import { grantFixtureLocation } from './fixtures/nearby-location';
 import { changeLanguage } from './fixtures/change-language';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
+// These journeys load two full clients, discover a public room, interact
+// and explicitly end the host session. Keep each action bounded. The shared
+// 30 s default could expire before the guest even navigated on a cold runner.
+test.describe.configure({ timeout: 75_000 });
+test.use({ navigationTimeout: 20_000, actionTimeout: 10_000 });
+
 const PUBLIC_TITLE = 'E2E Public Room Track';
 const fix = { latitude: 0.392, longitude: 9.454, accuracy: 100 };
 async function hostRoom(browser: Browser, scope: 'Nearby' | 'Everyone' = 'Nearby') {
