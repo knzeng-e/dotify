@@ -30,6 +30,11 @@ writers or borrow the deployment pool.
 
 The [disposable-block candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) isolates the artist signer in Studio Overview. Verify consent, a shared block, a real offline cycle and retirement on both accounts. Retain the current music writer for actual titles until the full encrypted path passes.
 
+The [full recording rehearsal](../operations/artist-funded-recordings.md)
+exercises two isolated artist writers, interruption, a shared cover and
+partial withdrawal. [Results](implementation/evidence/artist-funded-recordings-2026-12-30.md)
+separate local signatures from actual Host approval and renewal.
+
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.

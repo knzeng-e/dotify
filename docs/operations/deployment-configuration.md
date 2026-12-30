@@ -475,6 +475,11 @@ the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
 
+The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
+uses generated audio, isolated wallets and a private temporary directory.
+It adds no production setting. Keep the existing music writer until the
+real Host, approval count, recovery and independent payer checks pass.
+
 ### Artist renewal worker
 
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
