@@ -25,6 +25,17 @@ blocks, grants, dispatch and retrieval.
   network, runtime, canonical position and inclusion. A partial withdrawal
   waited for previously prepaid work before the artist could stop it.
 
+## When terms or registrations change
+
+[Follow-up 91b56ae1](https://github.com/knzeng-e/dotify/commit/91b56ae1c64ad7ac53baa53a4d7301512f68fab5) passed type checking, build, 757 API tests and nine separate recording journeys.
+Three added journeys cover a delayed or declined wallet decision, an interval
+change after review and retirement during a sibling outage. A grant can be
+unchanged while a shorter interval requires more renewals. A fresh review
+was required. The simulated archive showed that both missing and expired
+blocks may still have registrations. A withdrawal skipped a block only
+after separately observing the absence of its registration at the same head.
+An unresolved broadcast remained pending.
+
 ## Decision
 
 Keep the normal Studio writer. The call count above is specific to this

@@ -39,7 +39,8 @@ temporary state on completion. No deployment variable enables this writer.
    and cover roots. The writer receives a prepared graph. Access keys,
    plaintext and private wallet material stay out of the outbox.
 4. Call `review` to show the artist a six or twelve month review horizon,
-   unique stores, first payments and the shared cover count. Operations and
+   unique stores, first payments, retention interval in blocks and shared
+   cover count. Operations and
    renewal bytes include one policy window in reserve. The grant belongs to
    the account. A local reservation cannot prevent another application
    from spending it. Repeat with the returned fingerprint only after an
@@ -69,7 +70,13 @@ temporary state on completion. No deployment variable enables this writer.
   artist's grant. A scarce chain-wide capacity requires waiting or a new
   storage decision. Read the counters again before continuing.
 - Keep the same prepared ciphertext, roots and receipt history. Reconfirm
-  the remaining plan with `resume` after 24 hours. An unresolved send
+  the remaining plan with `resume` after 24 hours or a change to the chain's
+  retention interval. A shorter interval can mean more renewals for the same
+  listening period. An older draft without an approved interval also needs
+  a review. Recheck the changed interval with the artist before continuing.
+- If the final local account check fails before the broadcast function
+  is invoked, no send was attempted. The writer clears the pending marker
+  and the artist may return to the same draft. An unresolved send
   can only be observed. Supply the exact finalized location and repeat
   `next`. A timeout, later nonce or successful gateway response cannot
   release the lock on that transaction. An unprovable outcome requires
@@ -79,7 +86,19 @@ temporary state on completion. No deployment variable enables this writer.
   before approving removal of just those registrations. A stored block
   may still be retrievable until it expires. A completed recording uses
   a separate `stop` review. Keep a shared block until the last dependent
-  recording retires.
+  recording retires. A different song with a lost registration stays visible
+  in the portfolio for repair. Its condition cannot require a new grant
+  just to end this track's renewals.
+- A confirmed absence in the renewal registry needs no cancellation.
+  For missing or expired media, inspect that registry independently at the
+  same finalized block. A missing file by itself leaves the registration
+  unresolved. Stop on uncertainty or a foreign registration. If a scheduled
+  renewal dropped while a stop was in progress, review the remaining calls
+  with `resume`. Recheck every affected registration at the end.
+  The pinned [validation for cancellation](https://github.com/paritytech/polkadot-bulletin-chain/blob/e0190de902b41b820844ec530ec21f5af04d1f11/pallets/data-renewal/src/extension.rs#L187-L201)
+  checks the owner's signature and unspent prepayment status. This isolated
+  writer can request removal after the prepaid cycle without requiring
+  another window of upload allowance. Confirm actual Host behavior separately.
 - Keep service sponsorship, app deployment and ordinary listening separate.
   No fallback writer is available through this interface.
 
