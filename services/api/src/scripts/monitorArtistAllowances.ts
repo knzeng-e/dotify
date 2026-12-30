@@ -12,6 +12,7 @@ import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
 import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
+import { recordingCoverage, type Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
@@ -81,6 +82,7 @@ async function run() {
     const snapshot = planning ? await withPlans(planning, async p => p, false) : null;
     const plans = structuredClone(snapshot);
     const offers: Record<string, Offer> = {};
+    const coverage: Record<string, Coverage> = {};
     const windows: Array<{ remaining: string; obligations: bigint }> = [];
     const active = new Set<string>();
     assert.ok(Object.keys(prior).every(runtime => config.artists.some(a => a.runtime === runtime)));
@@ -129,6 +131,9 @@ async function run() {
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
         const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
         const report = inspectArtist(scope, terms, plan, read);
+        const detail = recordingCoverage(scope, terms, plan, read, catalog);
+        if (unmatched.length || conflicts.size) detail.budget = null;
+        coverage[runtime] = detail;
         passes.push(compareObservations(scope, previous, read, terms.held, now, plan.warningBlocks, plan.criticalBlocks));
         if (conflicts.size) {
           report.summary.blockers.push('plan-mismatch');
@@ -163,6 +168,7 @@ async function run() {
       assert.equal(runtime, report.runtime);
       if (blockers.size) {
         report.blockers.push(...blockers);
+        if (coverage[runtime]) coverage[runtime].budget = null;
         report.draft.status = 'review';
         delete offers[runtime];
         for (const t of tracks) if (t.runtime === runtime && t.status !== 'recover' && t.status !== 'ended') t.status = 'review';
@@ -195,6 +201,7 @@ async function run() {
       observedAt: now,
       tracks,
       drafts,
+      ...(Object.keys(coverage).length ? { coverage } : {}),
       ...(Object.keys(trials).length ? { trials } : {}),
       ...(planning ? { offers } : {})
     });
