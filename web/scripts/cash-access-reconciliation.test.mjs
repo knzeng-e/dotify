@@ -9,6 +9,7 @@ const finalizedAt = reviewedAt + 2_000;
 const issuedAt = reviewedAt + 3_000;
 const monthEnd = Date.UTC(2026, 1, 28, 12, 0, 3);
 const title = hex('aa');
+const review = { status: 'review-required', allowsPlayback: false };
 
 function quote(overrides = {}) {
   return {
@@ -43,11 +44,11 @@ function fixture() {
       saved = JSON.stringify(state);
     }
   };
-  const restart = () =>
+  const restart = (readPayment = id => payments.get(id)) =>
     cashAccessRehearsal({
       network,
       store,
-      readPayment: id => payments.get(id),
+      readPayment,
       readGrant: (id, requestedRelease) => (grants.has(id) ? { requestedRelease, ...grants.get(id) } : null)
     });
   const get = id => store.read().orders.find(order => order.quote.paymentId === id);
@@ -134,21 +135,118 @@ test('one reviewed reference is committed before the Host request and restart on
   assert.equal(f.store.read().orders.length, 1);
 });
 
-test('Host completion, partial delivery, inclusion and unknown finality never enable playback', async () => {
+test('Host completion, inclusion and unknown finality never enable playback', async () => {
   const f = fixture(),
     q = quote(),
     app = f.restart();
   await app.reserve(q, reviewedAt);
   await app.observeHost(q.paymentId, 'completed');
   assert.deepEqual(await app.reconcile(q.paymentId, title, issuedAt), { status: 'awaiting-payment', allowsPlayback: false });
-  for (const status of ['partial', 'included', 'unknown', 'failed']) {
+  for (const status of ['included', 'unknown']) {
     f.payment(q.paymentId, { status });
-    assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).allowsPlayback, false);
+    assert.deepEqual(await app.reconcile(q.paymentId, title, issuedAt), { status: 'awaiting-payment', allowsPlayback: false });
     assert.equal(f.get(q.paymentId).receipt, null);
   }
   f.payment(q.paymentId, { canonical: false });
   assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).status, 'review-required');
   assert.equal(f.get(q.paymentId).receipt, null);
+});
+
+test('an independent terminal result survives restart, late Host completion and a matching receipt and grant', async () => {
+  for (const status of ['partial', 'failed', 'reverted']) {
+    const f = fixture(),
+      q = quote(),
+      app = f.restart();
+    await app.reserve(q, reviewedAt);
+    f.payment(q.paymentId, { status, canonical: false, amount: status === 'partial' ? '1' : q.amount, receiptId: null, settlementId: null });
+    assert.deepEqual(await app.reconcile(q.paymentId, title, issuedAt), review);
+    assert.equal(f.get(q.paymentId).receipt, null);
+    const recovered = f.restart();
+    await recovered.observeHost(q.paymentId, 'completed');
+    f.payment(q.paymentId);
+    assert.deepEqual(await recovered.reconcile(q.paymentId, title, issuedAt), review);
+    assert.equal(f.get(q.paymentId).receipt.receiptId, hex('81'));
+    f.grant(q.paymentId);
+    assert.deepEqual(await f.restart().reconcile(q.paymentId, title, issuedAt), review);
+    assert.equal(f.get(q.paymentId).paymentReview, status);
+    assert.equal(f.get(q.paymentId).grant, null);
+    assert.equal((await recovered.reserve(q, issuedAt)).requestAllowed, false);
+    await assert.rejects(recovered.reserve({ ...q, paymentId: hex('32') }, issuedAt), /existing order/);
+  }
+});
+
+test('a reversal on either payment read blocks initial and previously confirmed access without erasing its bindings', async () => {
+  for (const { reversalRead, confirmed } of [
+    { reversalRead: 2, confirmed: false },
+    { reversalRead: 1, confirmed: true },
+    { reversalRead: 2, confirmed: true }
+  ]) {
+    const f = fixture(),
+      q = quote(),
+      app = f.restart();
+    await app.reserve(q, reviewedAt);
+    const payment = f.payment(q.paymentId);
+    await app.reconcile(q.paymentId, title, issuedAt);
+    f.grant(q.paymentId);
+    if (confirmed) assert.equal((await app.reconcile(q.paymentId, title, issuedAt)).allowsPlayback, true);
+    const before = f.get(q.paymentId);
+    let reads = 0;
+    const reversing = f.restart(() => (++reads === reversalRead ? { ...payment, status: 'reverted', canonical: false } : payment));
+    assert.deepEqual(await reversing.reconcile(q.paymentId, title, issuedAt), review);
+    assert.equal(reads, reversalRead);
+    assert.deepEqual(await f.restart().reconcile(q.paymentId, title, issuedAt), review);
+    assert.deepEqual(f.get(q.paymentId), { ...before, paymentReview: 'reverted' });
+    assert.equal((await f.restart().reserve(q, issuedAt)).requestAllowed, false);
+  }
+});
+
+test('a concurrent failure between receipt and grant commits blocks the queued grant', async () => {
+  const f = fixture(),
+    q = quote(),
+    app = f.restart();
+  await app.reserve(q, reviewedAt);
+  const payment = f.payment(q.paymentId);
+  await app.reconcile(q.paymentId, title, issuedAt);
+  f.grant(q.paymentId);
+  let reads = 0;
+  const concurrent = f.restart(() => (++reads === 2 ? { ...payment, status: 'failed' } : payment));
+  const results = await Promise.all([concurrent.reconcile(q.paymentId, title, issuedAt), concurrent.reconcile(q.paymentId, title, issuedAt)]);
+  assert.deepEqual(results, [review, review]);
+  assert.equal(reads, 2);
+  assert.equal(f.get(q.paymentId).grant, null);
+  assert.deepEqual(await f.restart().reconcile(q.paymentId, title, issuedAt), review);
+});
+
+test('a timeout, absent grant and unrelated terminal evidence do not permanently hold the order', async () => {
+  const f = fixture(),
+    q = quote(),
+    app = f.restart();
+  await app.reserve(q, reviewedAt);
+  const offline = f.restart(() => {
+    throw Error('payment reader timed out');
+  });
+  assert.deepEqual(await offline.reconcile(q.paymentId, title, issuedAt), review);
+  for (const change of [
+    { productId: 'other.dot' },
+    { paymentId: hex('32') },
+    { quoteDigest: 'another-offer' },
+    { payer: hex('42') },
+    { recipient: hex('53') },
+    { paymentGenesis: hex('12') },
+    { assetId: 'PAS' }
+  ]) {
+    f.payment(q.paymentId, { status: 'failed', ...change });
+    assert.deepEqual(await app.reconcile(q.paymentId, title, issuedAt), review);
+  }
+  f.payment(q.paymentId);
+  assert.equal((await f.restart().reconcile(q.paymentId, title, issuedAt)).status, 'paid-awaiting-access');
+  f.grant(q.paymentId);
+  for (const change of [{ receiptId: hex('82') }, { settlementId: hex('92') }]) {
+    f.payment(q.paymentId, { status: 'reverted', ...change });
+    assert.deepEqual(await app.reconcile(q.paymentId, title, issuedAt), review);
+  }
+  f.payment(q.paymentId);
+  assert.deepEqual(await f.restart().reconcile(q.paymentId, title, issuedAt), { status: 'access-confirmed', allowsPlayback: true });
 });
 
 test('a terminal Host failure or partial result keeps a contradictory independent receipt under review', async () => {
@@ -309,12 +407,14 @@ test('receipt, settlement and runtime grant identifiers cannot be borrowed by an
   f.grant(first.paymentId);
   await app.reconcile(first.paymentId, title, issuedAt);
   for (const change of [{ settlementId: hex('92') }, { receiptId: hex('82') }]) {
+    f.payment(second.paymentId, { ...change, status: 'reverted' });
+    assert.deepEqual(await app.reconcile(second.paymentId, title, issuedAt), review);
     f.payment(second.paymentId, change);
     assert.equal((await app.reconcile(second.paymentId, title, issuedAt)).status, 'review-required');
     assert.equal(f.get(second.paymentId).receipt, null);
   }
   f.payment(second.paymentId, { receiptId: hex('82'), settlementId: hex('92') });
-  await app.reconcile(second.paymentId, title, issuedAt);
+  assert.equal((await f.restart().reconcile(second.paymentId, title, issuedAt)).status, 'paid-awaiting-access');
   f.grant(second.paymentId);
   assert.equal((await app.reconcile(second.paymentId, title, issuedAt)).status, 'review-required');
   f.grant(second.paymentId, { grantId: hex('a2') });

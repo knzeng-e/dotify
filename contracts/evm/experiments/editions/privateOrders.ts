@@ -3,6 +3,7 @@
 // exercise has no public HTTP route, Host bridge, payment key or deploy script.
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { isDeepStrictEqual as same } from 'node:util';
 import { encodeAbiParameters, keccak256, type Address, type Hex } from 'viem';
 import { privateSettlement } from './privateSettlement';
 import {
@@ -86,6 +87,10 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     CREATE TABLE IF NOT EXISTS allocations (
       purchase TEXT NOT NULL REFERENCES purchases(id), track TEXT NOT NULL, role TEXT NOT NULL, beneficiary TEXT NOT NULL,
       amount TEXT NOT NULL, PRIMARY KEY(purchase,track,role,beneficiary)
+    );
+    CREATE TABLE IF NOT EXISTS issuance_checks (
+      purchase TEXT PRIMARY KEY REFERENCES purchases(id), generation INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('checking','verified','review'))
     );
     CREATE INDEX IF NOT EXISTS by_artist ON purchases(listener,artist,runtime,kind,finish);
     CREATE INDEX IF NOT EXISTS by_recipient ON allocations(beneficiary);
@@ -177,9 +182,16 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     return row ? { start: Number(row.start), end: Number(row.finish), anchor: Number(row.anchor) } : null;
   }
   function existing(id: Hex, key: Hex): Result | null {
-    const row = db.prepare('SELECT state,commitment,token FROM purchases WHERE id=?').get(id);
+    const row = db
+      .prepare(
+        `SELECT p.state,p.commitment,p.token,c.state AS issuance FROM purchases p
+        LEFT JOIN issuance_checks c ON c.purchase=p.id WHERE p.id=?`
+      )
+      .get(id);
     if (!row) return null;
+    time();
     assert.equal(row.commitment, key, 'Conflicting order');
+    assert.ok(row.issuance === null || row.issuance === 'verified', 'Issuance under review');
     return { state: row.state as State, key, copy: row.token === null ? null : BigInt(String(row.token)) };
   }
   function record(p: Purchase, key: Hex, t: number): Result {
@@ -255,8 +267,22 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
   }
   async function reconcile(id: Hex): Promise<Result> {
     ref(id);
-    const row = db.prepare('SELECT * FROM purchases WHERE id=?').get(id);
-    assert.ok(row && row.kind === 'purchase', 'No purchase');
+    const { row, generation } = atomic(() => {
+      const row = db.prepare('SELECT * FROM purchases WHERE id=?').get(id);
+      assert.ok(row && row.kind === 'purchase', 'No purchase');
+      if (row.state !== 'paid') return { row, generation: null };
+      // Suspend fresh payouts before the read. A new exact check can recover
+      // an interrupted one, but cannot clear a recorded contradiction.
+      const check = db
+        .prepare(
+          `INSERT INTO issuance_checks VALUES (?,1,'checking')
+          ON CONFLICT(purchase) DO UPDATE SET generation=generation+1,state='checking'
+          WHERE state!='review' RETURNING generation`
+        )
+        .get(id);
+      assert.ok(check, 'Issuance under review');
+      return { row, generation: check.generation };
+    });
     const contract = row.contract,
       key = row.commitment,
       edition = row.edition,
@@ -265,28 +291,43 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     ref(key);
     ref(edition);
     address(listener);
-    const outcome = await source.outcome(contract, key);
-    if (outcome.kind === 'unknown') return existing(id, key)!;
-    assert.ok(
-      outcome.network === 31337 && outcome.final === true && outcome.contract === contract && outcome.order === key,
-      'Not final for this purchase'
-    );
-    if (outcome.kind === 'issued') {
-      assert.ok(outcome.copy === tokenId(key, contract, edition) && outcome.recipient === listener && outcome.edition === edition, 'Wrong copy');
-    } else {
-      assert.ok(outcome.kind === 'void' && outcome.copy === 0n && outcome.edition === null && outcome.recipient === null, 'Not cancelled');
+    let outcome: Outcome | null;
+    try {
+      outcome = await source.outcome(contract, key);
+    } catch {
+      outcome = null;
     }
-    return atomic(() => {
-      const state = outcome.kind === 'issued' ? 'paid' : 'void';
-      const previous = existing(id, key)!;
-      if (previous.state !== 'pending') {
-        assert.equal(previous.state, state, 'Conflicting outcome');
-        return previous;
+    const expected = { network: 31337, final: true, contract, order: key };
+    const copy = tokenId(key, contract, edition);
+    const issued = same(outcome, { ...expected, kind: 'issued', copy, recipient: listener, edition });
+    const voided = same(outcome, { ...expected, kind: 'void', copy: 0n, recipient: null, edition: null });
+    const result = atomic(() => {
+      const current = db.prepare('SELECT state,token FROM purchases WHERE id=? AND commitment=?').get(id, key);
+      assert.ok(current, 'Conflicting order');
+      if (current.state === 'paid') {
+        // A late contradiction still matters. Only the newest matching read
+        // may reopen settlement. Keep the historical debit and copy intact.
+        if (!issued || current.token !== copy.toString()) {
+          db.prepare(
+            `INSERT INTO issuance_checks VALUES (?,1,'review')
+            ON CONFLICT(purchase) DO UPDATE SET state='review'`
+          ).run(id);
+          return null;
+        }
+        db.prepare("UPDATE issuance_checks SET state='verified' WHERE purchase=? AND generation=? AND state='checking'").run(id, generation);
+      } else if (!same(outcome, { kind: 'unknown' })) {
+        assert.ok(issued || voided, 'Unverified issuance');
+        if (current.state === 'void') assert.ok(voided, 'Conflicting outcome');
+        else {
+          if (voided) move(listener, BigInt(String(row.amount)));
+          db.prepare('UPDATE purchases SET state=?,token=? WHERE id=?').run(issued ? 'paid' : 'void', issued ? copy.toString() : null, id);
+        }
       }
-      if (state === 'void') move(listener, BigInt(String(row.amount)));
-      db.prepare('UPDATE purchases SET state=?,token=? WHERE id=?').run(state, state === 'paid' ? outcome.copy.toString() : null, id);
       return existing(id, key)!;
     });
+    // Reject only after committing the hold.
+    assert.ok(result, 'Issuance under review');
+    return result;
   }
   // A positive month is private selection evidence only. A playback service
   // must still check the recording's current release status and signed caller.

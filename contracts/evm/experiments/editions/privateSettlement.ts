@@ -95,6 +95,12 @@ export function privateSettlement(db: DatabaseSync, treasury: Address, atomic: A
       assert.ok(existing.purpose === purpose && existing.commitment === commitment, 'Conflicting command');
       return { id, state: existing.state === 'checking' ? 'pending' : (existing.state as Result['state']) };
     }
+    // An earlier command may already have moved value. Leave its receipt
+    // recoverable and block only new reservations against a disputed copy.
+    if (line) {
+      const hold = db.prepare("SELECT 1 FROM issuance_checks WHERE purchase=? AND state!='verified'").get(line.purchase);
+      assert.ok(!hold, 'Issuance under review');
+    }
     db.prepare('INSERT INTO disbursements (id,purpose,commitment,recipient,amount,purchase,track,role) VALUES (?,?,?,?,?,?,?,?)').run(
       id,
       purpose,
@@ -216,10 +222,12 @@ export function privateSettlement(db: DatabaseSync, treasury: Address, atomic: A
       const funded = total('SELECT amount FROM deposits');
       const available = total('SELECT amount FROM credit');
       const pendingOrders = total("SELECT amount FROM purchases WHERE state='pending'");
-      const due = total(`SELECT a.amount FROM allocations a JOIN purchases p ON p.id=a.purchase
+      const unreserved = `SELECT a.amount FROM allocations a JOIN purchases p ON p.id=a.purchase
+        LEFT JOIN issuance_checks c ON c.purchase=p.id
         LEFT JOIN disbursements d ON d.purchase=a.purchase AND d.track=a.track AND d.role=a.role AND d.recipient=a.beneficiary
-        WHERE p.state='paid' AND d.id IS NULL`);
-      const held = total("SELECT amount FROM disbursements WHERE state!='confirmed'");
+        WHERE p.state='paid' AND d.id IS NULL`;
+      const due = total(unreserved + " AND (c.state IS NULL OR c.state='verified')");
+      const held = total(unreserved + " AND c.state!='verified'") + total("SELECT amount FROM disbursements WHERE state!='confirmed'");
       const payouts = total("SELECT amount FROM disbursements WHERE state='confirmed' AND purpose='payout'");
       const returned = total("SELECT amount FROM disbursements WHERE state='confirmed' AND purpose='withdrawal'");
       assert.equal(funded, available + pendingOrders + due + held + payouts + returned, 'Unbalanced DEMO ledger');

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { Hex } from 'viem';
 import { reference } from '../orderTerms';
-import { store } from '../privateOrders';
+import { store, tokenId, type Outcome, type Sources } from '../privateOrders';
 import { withdrawalMessage, type Allocation, type Command, type Confirmation, type Withdrawal } from '../privateSettlement';
 import { artistFixture } from './artist.fixture';
 import host from './shared-status.json';
@@ -58,7 +58,30 @@ describe('Private treasury · DEMO only', () => {
     const result = await f.shop.accept(signedOrder);
     const { id: purchase, offer } = signedOrder.purchase;
     const shares = offer.lines.flatMap(line => line.shares.map(share => ({ ...share, purchase, commitment: result.key, track: line.track })));
-    return { ...result, purchase, shares };
+    return { ...result, purchase, shares, signedOrder };
+  }
+  async function issued(label: string) {
+    const album = await order(label);
+    const copy = await f.issue(album.issue);
+    const paid = await f.shop.reconcile(album.purchase);
+    assert.deepEqual(paid, { state: 'paid', key: album.key, copy });
+    const proof = await f.sources.outcome(f.contract, album.key);
+    assert.equal(proof.kind, 'issued');
+    return { ...album, paid, proof };
+  }
+  function observer(outcome: Sources['outcome']) {
+    return store(second, f.vault, { ...f.sources, outcome }, f.now);
+  }
+  function delayed(id: Hex) {
+    let finish!: (value: Outcome) => void;
+    const shop = observer(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        })
+    );
+    const result = shop.reconcile(id);
+    return { result, finish };
   }
 
   it('reserves each exact paid share once across orders and connections, preserving gross earnings', async () => {
@@ -112,6 +135,165 @@ describe('Private treasury · DEMO only', () => {
     assert.equal(f.shop.earnings(f.issuer).length, 6);
     assert.equal(f.shop.earnings(f.publisher).length, 6);
     assert.deepEqual(other.audit(), { funded: 1000n, available: 400n, pendingOrders: 0n, due: 0n, held: 0n, payouts: 600n, returned: 0n });
+  });
+
+  it('holds missing issuance across restarts without undoing earned shares, outstanding commands or another purchase', async () => {
+    await f.shop.fund(f.deposit('start'));
+    const a = await issued('lost proof'),
+      b = await issued('separate');
+    const earnings = f.shop.earnings(f.issuer);
+    const reserved = ledger.payout(a.shares[0]);
+    const missing = observer(async () => ({ kind: 'unknown' }));
+    await assert.rejects(missing.reconcile(a.purchase), /Issuance under review/);
+    assert.throws(() => ledger.payout(a.shares[1]), /Issuance under review/);
+    assert.deepEqual(other.audit(), { funded: 1000n, available: 400n, pendingOrders: 0n, due: 300n, held: 300n, payouts: 0n, returned: 0n });
+    db.close();
+    second.close();
+    db = new DatabaseSync(join(path, 'ledger'));
+    second = new DatabaseSync(join(path, 'ledger'));
+    const restored = store(db, f.vault, f.sources, f.now);
+    ledger = restored.settlements(read);
+    other = reopen(second);
+    await assert.rejects(restored.reconcile(a.purchase), /Issuance under review/);
+    await assert.rejects(restored.accept(a.signedOrder), /Issuance under review/);
+    assert.deepEqual(restored.earnings(f.issuer), earnings);
+    assert.deepEqual(other.payout(a.shares[0]), { id: reserved.id, state: 'pending' });
+    evidence.set(reserved.id, confirmed(reserved.command!));
+    assert.equal((await ledger.reconcile(reserved.id)).state, 'confirmed');
+    assert.deepEqual(other.payout(a.shares[0]), { id: reserved.id, state: 'confirmed' });
+    for (const share of a.shares.slice(1)) assert.throws(() => other.payout(share), /Issuance under review/);
+    assert.deepEqual(ledger.audit(), { funded: 1000n, available: 400n, pendingOrders: 0n, due: 300n, held: 229n, payouts: 71n, returned: 0n });
+    assert.deepEqual(await restored.reconcile(b.purchase), b.paid);
+    assert.deepEqual(await restored.accept(b.signedOrder), b.paid);
+    assert.ok(other.payout(b.shares[0]).command);
+  });
+
+  it('keeps lost finality, disconnected readers and every contradiction under review even after a later exact match', async () => {
+    const changes = [
+      new Error('disconnected'),
+      { final: false },
+      { network: 1 },
+      { contract: f.issuer },
+      { order: reference('other') },
+      { recipient: f.recipient },
+      { edition: f.outside },
+      { copy: 0n },
+      { canonical: false },
+      { kind: 'void', copy: 0n, recipient: null, edition: null }
+    ] as const;
+    const amount = BigInt(changes.length) * 300n;
+    await f.shop.fund(f.deposit('start', amount));
+    for (const [i, change] of changes.entries()) {
+      const a = await issued('changed ' + i);
+      const bad = observer(async () => {
+        if (change instanceof Error) throw change;
+        return { ...a.proof, ...change };
+      });
+      await assert.rejects(bad.reconcile(a.purchase), /Issuance under review/);
+      await assert.rejects(f.shop.reconcile(a.purchase), /Issuance under review/);
+      await assert.rejects(f.shop.accept(a.signedOrder), /Issuance under review/);
+      assert.throws(() => ledger.payout(a.shares[0]), /Issuance under review/);
+    }
+    assert.deepEqual(ledger.audit(), { funded: amount, available: 0n, pendingOrders: 0n, due: 0n, held: amount, payouts: 0n, returned: 0n });
+  });
+
+  it('only releases the latest exact recheck and retains contradictions arriving in either order', async () => {
+    await f.shop.fund(f.deposit('start'));
+    const a = await issued('new contradiction'),
+      b = await issued('old contradiction');
+    const first = delayed(a.purchase);
+    const newer = delayed(a.purchase);
+    first.finish(a.proof);
+    await assert.rejects(first.result, /Issuance under review/);
+    assert.throws(() => ledger.payout(a.shares[0]), /Issuance under review/);
+    await assert.rejects(f.shop.accept(a.signedOrder), /Issuance under review/);
+    newer.finish(a.proof);
+    assert.deepEqual(await newer.result, a.paid);
+    assert.equal(ledger.audit().due, 600n);
+    const slow = delayed(a.purchase);
+    await assert.rejects(observer(async () => ({ kind: 'unknown' })).reconcile(a.purchase), /Issuance under review/);
+    slow.finish(a.proof);
+    await assert.rejects(slow.result, /Issuance under review/);
+    const late = delayed(b.purchase);
+    assert.deepEqual(await f.shop.reconcile(b.purchase), b.paid);
+    late.finish({ ...b.proof, final: false });
+    await assert.rejects(late.result, /Issuance under review/);
+    assert.equal(ledger.audit().held, 600n);
+    for (const album of [a, b]) assert.throws(() => other.payout(album.shares[0]), /Issuance under review/);
+  });
+
+  it('recovers an interrupted check only with fresh evidence on the right ledger and clock', async () => {
+    await f.shop.fund(f.deposit('start'));
+    const a = await issued('interrupted');
+    second.exec(
+      "CREATE TEMP TRIGGER fail_verify BEFORE UPDATE OF state ON issuance_checks WHEN NEW.state='verified' BEGIN SELECT RAISE(ABORT,'write failure'); END"
+    );
+    const interrupted = delayed(a.purchase);
+    assert.equal(ledger.audit().held, 300n);
+    interrupted.finish(a.proof);
+    await assert.rejects(interrupted.result, /write failure/);
+    second.close();
+    second = new DatabaseSync(join(path, 'ledger'));
+    assert.throws(() => store(second, f.publisher, f.sources, f.now), /Wrong ledger or clock/);
+    const recovered = store(second, f.vault, f.sources, f.now);
+    f.environment.now--;
+    await assert.rejects(recovered.reconcile(a.purchase), /Wrong ledger or clock/);
+    await assert.rejects(recovered.accept(a.signedOrder), /Wrong ledger or clock/);
+    f.environment.now++;
+    assert.throws(() => ledger.payout(a.shares[0]), /Issuance under review/);
+    assert.deepEqual(await recovered.reconcile(a.purchase), a.paid);
+    assert.equal(ledger.audit().due, 300n);
+    assert.ok(ledger.payout(a.shares[0]).command);
+  });
+
+  it('keeps unissued orders recoverable and a final cancellation immutable', async () => {
+    await f.shop.fund(f.deposit('start', 600n));
+    const a = await order('pending'),
+      b = await order('cancelled');
+    const offline = observer(async () => {
+      throw new Error('disconnected');
+    });
+    await assert.rejects(offline.reconcile(a.purchase), /Unverified issuance/);
+    assert.equal((await f.shop.reconcile(a.purchase)).state, 'pending');
+    assert.equal((await f.shop.accept(a.signedOrder)).issue, undefined);
+    assert.equal(other.audit().pendingOrders, 600n);
+    await f.issue(a.issue);
+    assert.equal((await f.shop.reconcile(a.purchase)).state, 'paid');
+    const stale = delayed(b.purchase);
+    const conflict = delayed(b.purchase);
+    await f.copies.write.voidForTest([b.key], { account: f.authority.account });
+    const cancelled = await f.shop.reconcile(b.purchase);
+    assert.equal(cancelled.state, 'void');
+    stale.finish({ kind: 'unknown' });
+    assert.deepEqual(await stale.result, cancelled);
+    conflict.finish({
+      kind: 'issued',
+      network: 31337,
+      contract: f.contract,
+      final: true,
+      order: b.key,
+      edition: f.edition,
+      recipient: f.listener,
+      copy: tokenId(b.key, f.contract, f.edition)
+    });
+    await assert.rejects(conflict.result, /Conflicting outcome/);
+    await assert.rejects(offline.reconcile(b.purchase), /Unverified issuance/);
+    assert.deepEqual(await f.shop.accept(b.signedOrder), cancelled);
+    assert.throws(() => ledger.payout(b.shares[0]), /No matching paid/);
+    assert.deepEqual(ledger.audit(), { funded: 600n, available: 300n, pendingOrders: 0n, due: 300n, held: 0n, payouts: 0n, returned: 0n });
+  });
+
+  it('holds a late cancellation if another connection has already confirmed the first issuance', async () => {
+    await f.shop.fund(f.deposit('start', 300n));
+    const a = await order('issuance race');
+    const stale = delayed(a.purchase);
+    await f.issue(a.issue);
+    assert.equal((await f.shop.reconcile(a.purchase)).state, 'paid');
+    stale.finish({ kind: 'void', network: 31337, contract: f.contract, final: true, order: a.key, edition: null, recipient: null, copy: 0n });
+    await assert.rejects(stale.result, /Issuance under review/);
+    await assert.rejects(f.shop.reconcile(a.purchase), /Issuance under review/);
+    assert.throws(() => ledger.payout(a.shares[0]), /Issuance under review/);
+    assert.deepEqual(other.audit(), { funded: 300n, available: 0n, pendingOrders: 0n, due: 0n, held: 300n, payouts: 0n, returned: 0n });
   });
 
   it('never pays a void, releases it internally once and only returns credit through an independent signed withdrawal', async () => {
