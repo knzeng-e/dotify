@@ -1143,6 +1143,50 @@ button.you-panel:hover {
   overflow-wrap: anywhere;
 }
 
+.track-conservation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  padding: 1rem 0;
+}
+.track-conservation > div { flex: 1 1 15rem; min-width: 0; }
+.track-conservation h4 { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.track-conservation p { margin: 0.35rem 0 0; font-size: 0.9rem; line-height: 1.5; }
+.trial-panel {
+  margin-block: 0.85rem;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.trial-panel summary { cursor: pointer; padding: 0.5rem 0; }
+.trial-panel :is(button, code, strong) { display: block; margin-top: 0.65rem; }
+.trial-panel button { max-width: 100%; white-space: normal; }
+.trial-panel pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; font-size: 0.78rem; }
+.storage-choice {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 2px solid var(--action);
+}
+.storage-choice [role='group'] { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.storage-choice .compact-action { min-height: 44px; white-space: normal; }
+.storage-choice .compact-action[aria-pressed='true'] { border-color: currentColor; color: var(--action); }
+.artist-storage-reminder {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  color: var(--ink-soft);
+  line-height: 1.5;
+  font-size: var(--text-sm);
+  margin: 0 0.4rem 0.5rem;
+}
+.artist-storage-reminder svg { flex: none; margin-block-start: 0.1rem; color: var(--action); }
+
 .release-value-summary {
   display: grid;
   gap: 0.4rem;

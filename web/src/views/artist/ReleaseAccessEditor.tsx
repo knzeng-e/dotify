@@ -2,10 +2,12 @@ import { useStudioCopy } from '../../i18n/studioViews';
 import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { listeningPriceDraft } from '../../features/artist-studio/releaseForm';
+import { listeningOfferIssue } from '../../features/artist-studio/listeningOffer';
 import type { AccessMode, CatalogTrack, PersonhoodLevel } from '../../shared/types';
 import { ListeningAccessFields } from './ListeningAccessFields';
 
 type Props = {
+  personhoodRehearsal?: boolean;
   track: CatalogTrack;
   symbol: string;
   busy: boolean;
@@ -15,7 +17,7 @@ type Props = {
 
 // A changed release or confirmed policy starts a new draft before any action
 // can run. Switching modes within that draft preserves an unsaved price.
-export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Props) {
+export function ReleaseAccessEditor({ track, symbol, busy, saving, personhoodRehearsal = false, onSave }: Props) {
   const t = useStudioCopy();
   const [mode, setMode] = useState(track.accessMode);
   const [price, setPrice] = useState(track.priceDot);
@@ -25,7 +27,7 @@ export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Pro
     mode !== track.accessMode ||
     (mode === 'human-free' && level !== (track.personhoodLevel ?? 'DIM1')) ||
     (mode === 'classic' && draft.amount !== (track.pricePlanck ?? listeningPriceDraft(mode, track.priceDot, symbol).amount));
-  const canSave = track.active !== false && changed && !draft.error && !busy;
+  const canSave = track.active !== false && changed && !draft.error && !busy && !listeningOfferIssue(mode, personhoodRehearsal);
   return (
     <form
       className='release-access-editor'
@@ -36,6 +38,7 @@ export function ReleaseAccessEditor({ track, symbol, busy, saving, onSave }: Pro
       }}
     >
       <ListeningAccessFields
+        personhoodRehearsal={personhoodRehearsal}
         mode={mode}
         price={price}
         level={level}

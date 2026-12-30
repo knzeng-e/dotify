@@ -1,9 +1,10 @@
+import { CopyTerms } from './EditionReview';
 import { useArtistMonthCopy } from '../../i18n/artistMonth';
 import { Disc3, ShieldCheck, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
-import { access, begin, buySingle, cash, reserve, type Offer, type Release, type Terms } from './month';
+import { access, begin, buySingle, reserve, type Offer, type Release, type Terms } from './month';
 import { pilotNow, type Pilot } from './pilot';
-import { date, useOperation } from './controls';
+import { cash, date, useOperation } from './controls';
 
 export type Review = { kind: 'month'; terms: Terms } | { kind: 'single' | 'proof'; release: Release; revision: number };
 
@@ -23,7 +24,8 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         else if (review.kind === 'single') buySingle(s.book, current, review.release.id, review.release.price, review.revision);
         else {
           if (current.revision !== review.revision) throw Error('Review the current verification level.');
-          if (s.book.level < review.release.level) s.book.level = review.release.level;
+          if (s.book.proofOwner !== s.book.payer || s.book.level !== 2) s.book.level = review.release.level;
+          s.book.proofOwner = s.book.payer;
         }
       })
     )
@@ -65,15 +67,17 @@ export function ReviewDialog({ offer, state, review, close }: { offer: Offer; st
         </>
       ) : proof ? (
         <p>
-          {copy(review.release.level === 2 ? 'Extended proof of personhood.' : 'Basic proof of personhood.')}{' '}
+          {copy(review.release.level === 2 ? 'Polkadot Full · verified person.' : 'Polkadot Lite or Full · attested account or verified person.')}{' '}
           {copy('This rehearsal uses a simulated check. No identity data or payment is requested.')}
         </p>
       ) : (
         <p>
           {access(book, offer, review.release.id, pilotNow()) && copy('You can already listen this month. Your monthly plan stays unchanged.') + ' '}
-          {copy('Pay once to listen solo or host a room while this track is available. You keep access after a subscription ends.')}
+          {copy('Use an active copy to listen beyond your subscription.')}
         </p>
       )}
+      {review.kind === 'single' && <CopyTerms />}
+      {review.kind === 'month' && <p>{copy('One month gives you listening access only.')}</p>}
       {!proof && (
         <dl className='choice-receipt'>
           <div>

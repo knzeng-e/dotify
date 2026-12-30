@@ -108,7 +108,8 @@ describe('release publication disclosure helpers', () => {
     expect(releasePaymentAmountLabel('classic', '0.75', 'PAS')).toBe('0.75 PAS');
     expect(releasePaymentAmountLabel('free', '0.75', 'PAS')).toBe('No listener payment');
     expect(releaseAccessConditionLabel('classic', '0.75', 'PAS', 'DIM1')).toContain('0.75 PAS');
-    expect(releaseAccessConditionLabel('human-free', '0.75', 'PAS', 'DIM2')).toContain('extended human verification');
+    expect(releaseAccessConditionLabel('human-free', '0.75', 'PAS', 'DIM2')).toContain('Polkadot Full');
+    expect(releaseAccessConditionLabel('human-free', '', 'PAS', 'DIM1')).toContain('Polkadot Lite or Full');
   });
 
   it('shows listening, payment, fee, and publication boundary once in the main review', () => {

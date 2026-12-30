@@ -1,5 +1,14 @@
 # W33 - Bulletin conservation and protected delivery
 
+## Artist terms, 30 December 2026
+
+The [artist monitor and budget model](../../operations/artist-renewals.md) are ready
+for an isolated rehearsal. Test the artist as the payer first, with Dotify
+monitoring. A separate sponsor must opt in explicitly. [Evidence](evidence/artist-renewals-2026-12-30.md)
+includes *Adang Fobe*. Keep #288 open through actual renewal, grant rotation,
+restore, alerts, expiry and device checks in the
+[delivery order](listening-and-publication-readiness.md#storage-roles-and-verification).
+
 ## Catalog and Product dependency checks, 28 December 2026
 
 The [operator commands](../../operations/bulletin-conservation.md) expand
@@ -20,6 +29,14 @@ after prepayment. Removing one directory must leave the other covered.
 Track the full dependency graph for the active Product and retained releases. Monitor writer authorization, storage and renewal counters, earliest dependency expiry and finalized renewal results. Establish actionable alerts and rehearse bounded renewal and cold readback of every required dependency. Verify that write allowance exhaustion leaves already-retained content playable. Rehearse content expiry/recovery separately with disposable material. Reuse #451/#453 for encrypted archive and independent authentication evidence. The deferred real recovery rehearsal remains a public-pilot gate.
 
 #523 owns admission and the draft refill experience. #407 owns publication latency. #524 tracks the Capacity provider comparison. Existing duties to retain published data continue while those items are evaluated.
+
+## Separate renewal payer — 29 December 2026
+
+The [read-only check](../../operations/bulletin-conservation.md#test-a-separate-renewal-account)
+compares a designated payer with all declared dependencies. The
+[Product and metadata results](evidence/bulletin-roles-2026-12-29.md) cover
+eligibility only. Next follow the [synthetic two-account exercise](listening-and-publication-readiness.md#storage-roles-and-verification)
+before relying on registration or recurring retention.
 
 ## Listening controls published in 0.1.74, 2026-11-05
 

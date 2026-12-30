@@ -113,7 +113,7 @@ it('keeps private files, terms, credit, split and preparation handles apart for 
       title: DEFAULT_TRACK_TITLE,
       description: '',
       releaseMetadata: { credits: [] },
-      accessMode: 'human-free',
+      accessMode: null,
       priceDot: '0.5',
       additionalRoyaltySplits: [],
       artistTab: 'overview',

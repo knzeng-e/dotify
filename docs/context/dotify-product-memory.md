@@ -1,5 +1,14 @@
 # Dotify product memory
 
+## Publishing and listening · 29 December 2026
+
+The [next conservation test](../backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification)
+asks whether a song stays available after an uploader’s permission expires.
+The Studio candidate asks artists to choose free or paid listening and
+explains when Dotify’s music storage needs attention. Verification stays
+on hold for new offers while [PCF account binding](../research/proof-of-personhood-integration.md)
+is unresolved. Guests can join a Room without proving a status.
+
 ## Paid-access decision, 2026-11-20
 
 The owner selected [A05](../reference/paid-release-access.md): earlier Classic

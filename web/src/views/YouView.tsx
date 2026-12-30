@@ -1,4 +1,5 @@
 import { trackCountLabel } from '../i18n/trackCount';
+import { StorageReminder } from '../features/artist-studio/StorageReminder';
 import { MyArtists } from '../features/artist-month/MyArtists';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { useNavigation } from '../app/providers/NavigationProvider';
@@ -92,6 +93,9 @@ export function YouView({
               <ArrowRight className='you-card-arrow' size={18} />
             </span>
           </button>
+          {import.meta.env.VITE_DOTIFY_ARTIST_RENEWALS === 'true' && wallet && artistRuntimeAddress && (
+            <StorageReminder key={[identityAddress, artistRuntimeAddress, wallet.method, wallet.chainId].join(':')} runtime={artistRuntimeAddress} />
+          )}
           {isConnected && (
             <button
               className='you-panel wallet-pass-panel'

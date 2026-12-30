@@ -2,11 +2,11 @@
 
 Start with the [December 2026 presentation](presentation/README.md) for the
 English and French slides, speaker notes and two-device demo. The
-[0.1.108 readback](backlog/implementation/evidence/product-0.1.108-rollout-2026-12-23.md)
+[0.1.112 readback](backlog/implementation/evidence/product-0.1.112-rollout-2026-12-28.md)
 records the Web and Product delivery behind the [public release record](public-status.json).
 See [how to keep the Dashboard current](operations/deployment-configuration.md#public-delivery-record).
 The
-[listening and publication plan](backlog/implementation/listening-and-publication-readiness.md)
+[listening and publication plan](backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification)
 tracks what remains before a pilot. See the [two-browser listening demonstration](backlog/implementation/evidence/lagon-le-fil-2026-12-22.md)
 and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
 for the latest local checks and outstanding device work.
@@ -172,9 +172,13 @@ media and native payment acceptance.
 
 ## Look something up
 
+- [Compact Bulletin and Capacity for protected audio](research/compact-and-capacity-2026-12-30.md)
 - [Artist rights, SACEM and listener privacy in Polkadot Products](research/artist-rights-and-product-privacy-2026-12-10.md)
+- [Album editions, ownership, downloads and holder offers](design/artist-editions-2026-12-30.md) · [Local evidence](backlog/implementation/evidence/artist-editions-2026-12-30.md)
 - [CASH listening access and royalty reconciliation](design/product-cash-access-reconciliation-2026-12-19.md)
+- [App, track and renewal accounts](research/bulletin-roles-2026-12-29.md) · [Check a separate payer](operations/bulletin-conservation.md#test-a-separate-renewal-account) · [Why 23 blocks](backlog/implementation/evidence/bulletin-roles-2026-12-29.md#why-23-blocks)
 - [Artist storage on Products Devnet and production design questions](research/polkadot-storage-and-artist-publication-2026-12-06.md)
+- [Lite, Full and the PCF integration questions](research/proof-of-personhood-integration.md) · [Finalized reader control](backlog/implementation/evidence/W17.md)
 - [Muzinga open catalog design proposal](design/muzinga-open-catalog.md)
 - [Paid release access while active](reference/paid-release-access.md): mode changes, deactivation, signed keys and trust boundaries
 - [Directory page bounds](reference/contracts-api.md#directory-page-bounds-a08): maximum page size, cursor handling and compatible readers
@@ -207,6 +211,8 @@ media and native payment acceptance.
 - [Deployment history](operations/deployment-configuration-history.md): preserved dated checkpoints, outside the operating procedure.
 - [Product publication](operations/product-devnet-deployment.md): package identity, signer boundary, publish and rollback.
 - [Check Bulletin conservation](operations/bulletin-conservation.md) for catalog dependencies, the Product package and each writer’s renewal reserve.
+- [Monitor each artist’s allowance and per-track renewal](operations/artist-renewals.md) · [Artist budgets and recovery status](backlog/implementation/evidence/artist-renewals-2026-12-30.md)
+- [Plan a track, hold a budget and extend a term](operations/artist-renewals.md#plan-a-track-in-studio)
 - [Quality gates](operations/dev-quality-gates.md): automated verification.
 - [Generated Bulletin resource envelope](operations/bulletin-resource-envelope.md): real encoding and standard/compact readback inside bounded local containers; hosted capacity remains separate.
 - [Data-only custody checkpoint](operations/bulletin-custody-checkpoint.md): inspect a settled store, copy an exact plan and verify private data without keys or writer activation; operational use remains separate.

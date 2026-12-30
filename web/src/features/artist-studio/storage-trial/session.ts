@@ -1,0 +1,293 @@
+import { digest, network, number, requireTrial, trialGraph, type Item, type Digest, type Operation } from './fixture';
+import { hashBytes } from '../../../shared/utils/hash';
+
+export type Scope = {
+  id: string;
+  runtime: string;
+  owner: string;
+  publicKey: Digest;
+  observed: number;
+  admitUntil: number;
+  reserveBytes: number;
+  reserveOperations: number;
+  floor: number;
+  available: boolean;
+};
+export type Intent = { op: Operation; hash: Digest; nonce: number; after: number };
+export type Receipt = Intent & { height: number; tx: Digest; at: Digest; index: number; storageIndex?: number };
+export type Entry = { height: number; position: number; expires: number; registration: 'none' | 'prepaid' | 'ongoing' | 'other'; eligible: boolean };
+export type Snapshot = {
+  at: Digest;
+  genesis: string;
+  head: number;
+  publicKey: Digest;
+  nonce: number;
+  grantEnd: number;
+  ops: number;
+  store: bigint;
+  renew: bigint;
+  shared: bigint;
+  inventory: Record<Digest, Entry | null>;
+};
+export type Stage = 'one' | 'two' | 'second-only' | 'closing';
+export type Book = { version: 1; binding: Digest; stage: Stage; receipts: Receipt[]; pending: Intent | null; confirmed: Receipt | null };
+export type Action =
+  | { kind: 'ask'; intent: Intent; item: Item }
+  | { kind: 'advance'; to: Stage }
+  | { kind: 'prepaid' | 'closed' | 'shortfall' | 'review' | 'uncertain' };
+export type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>;
+
+export function scopeForTrial(projection: unknown, runtime: string, owner: string, key: string, now: number): Scope | null {
+  try {
+    const { observedAt, trials } = projection as { observedAt: number; trials: Record<string, Omit<Scope, 'runtime' | 'owner' | 'observed' | 'publicKey'>> };
+    runtime = runtime.toLowerCase();
+    owner = owner.toLowerCase();
+    const offer = trials?.[runtime];
+    if (
+      !offer ||
+      typeof offer.available !== 'boolean' ||
+      !/^0x[0-9a-f]{40}$/.test(runtime) ||
+      !/^0x[0-9a-f]{40}$/.test(owner) ||
+      !digest(key) ||
+      !Number.isSafeInteger(observedAt) ||
+      now < observedAt ||
+      now - observedAt >= 600000 ||
+      !Number.isSafeInteger(offer.admitUntil) ||
+      !number(offer.floor) ||
+      offer.floor < 1 ||
+      !Number.isSafeInteger(offer.reserveBytes) ||
+      offer.reserveBytes < 1 ||
+      !number(offer.reserveOperations) ||
+      offer.reserveOperations < 1 ||
+      !/^[a-f0-9]{32}$/.test(offer.id)
+    )
+      return null;
+    return {
+      runtime,
+      owner,
+      observed: observedAt,
+      publicKey: key,
+      id: offer.id,
+      reserveBytes: offer.reserveBytes,
+      reserveOperations: offer.reserveOperations,
+      floor: offer.floor,
+      admitUntil: offer.admitUntil,
+      available: offer.available
+    };
+  } catch {
+    return null;
+  }
+}
+function binding(s: Scope) {
+  return hashBytes(new TextEncoder().encode([network, s.publicKey, s.owner, s.runtime, s.id].join('/')));
+}
+export function keyFor(s: Scope) {
+  return 'dotify:storage-trial:v1:' + binding(s);
+}
+function validIntent(i: Intent, items: Item[]) {
+  return !!i && ['store', 'enable', 'disable'].includes(i.op) && items.some(b => b.digest === i.hash) && number(i.nonce) && number(i.after);
+}
+function matches(a: Intent, b: Intent) {
+  return a.op === b.op && a.hash === b.hash && a.nonce === b.nonce && a.after === b.after;
+}
+function validReceipt(r: Receipt, items: Item[]) {
+  return (
+    validIntent(r, items) &&
+    digest(r.tx) &&
+    digest(r.at) &&
+    number(r.height) &&
+    r.height > r.after &&
+    number(r.index) &&
+    (r.op === 'store' ? number(r.storageIndex) : r.storageIndex === undefined)
+  );
+}
+export function readTrial(s: Scope, storage: Storage): Book {
+  const raw = storage.getItem(keyFor(s));
+  if (raw === null) return { version: 1, binding: binding(s), stage: 'one', receipts: [], pending: null, confirmed: null };
+  requireTrial(raw.length <= 16384);
+  const b: Book = JSON.parse(raw),
+    items = trialGraph(s.id);
+  requireTrial(
+    b.version === 1 &&
+      b.binding === binding(s) &&
+      ['one', 'two', 'second-only', 'closing'].includes(b.stage) &&
+      Array.isArray(b.receipts) &&
+      b.receipts.length <= 15
+  );
+  let height = 0,
+    nonce = -1;
+  const history = new Set<string>();
+  for (const r of b.receipts) {
+    requireTrial(validReceipt(r, items) && !history.has(r.op + r.hash) && !history.has(r.tx) && r.after >= height && r.nonce > nonce);
+    if (r.op !== 'store') requireTrial(history.has((r.op === 'enable' ? 'store' : 'enable') + r.hash));
+    history.add(r.op + r.hash);
+    history.add(r.tx);
+    height = r.height;
+    nonce = r.nonce;
+  }
+  requireTrial(
+    b.pending === null || (validIntent(b.pending, items) && b.pending.after >= height && b.pending.nonce > nonce && !history.has(b.pending.op + b.pending.hash))
+  );
+  requireTrial(b.confirmed === null || (b.pending && validReceipt(b.confirmed, items) && matches(b.pending, b.confirmed)));
+  return b;
+}
+export function saveTrial(s: Scope, book: Book, storage: Storage) {
+  const data = JSON.stringify(book);
+  storage.setItem(keyFor(s), data);
+  requireTrial(JSON.stringify(readTrial(s, storage)) === data);
+}
+function validSnapshot(s: Scope, b: Book, read: Snapshot, now: number) {
+  requireTrial(
+    read.publicKey === s.publicKey &&
+      read.genesis === network &&
+      digest(read.at) &&
+      number(read.head) &&
+      number(read.nonce) &&
+      now >= s.observed &&
+      now - s.observed < 600000 &&
+      read.head >= s.floor &&
+      number(read.grantEnd) &&
+      number(read.ops) &&
+      [read.store, read.renew, read.shared].every(x => typeof x === 'bigint' && x >= 0n)
+  );
+  const latest = b.receipts[b.receipts.length - 1];
+  requireTrial(!latest || (latest.height <= read.head && latest.nonce < read.nonce));
+}
+export function reconcile(s: Scope, b: Book, read: Snapshot, now: number): Book {
+  validSnapshot(s, b, read, now);
+  const r = b.confirmed;
+  // Even a matching storage position cannot substitute for a finalized signer receipt.
+  if (!r) return b;
+  requireTrial(b.pending && matches(r, b.pending) && validReceipt(r, trialGraph(s.id)) && read.head >= r.height && read.nonce > r.nonce);
+  const item = read.inventory[r.hash];
+  requireTrial(item && item.expires > read.head);
+  if (r.op === 'store') requireTrial(item.height === r.height && item.position === r.storageIndex);
+  else if (r.op === 'enable') requireTrial(item.registration === 'prepaid' || item.registration === 'ongoing');
+  else requireTrial(item.registration === 'none');
+  return { ...b, receipts: [...b.receipts, r], pending: null, confirmed: null };
+}
+export function nextStep(s: Scope, b: Book, read: Snapshot, now: number): Action {
+  validSnapshot(s, b, read, now);
+  if (b.pending) return { kind: 'uncertain' };
+  const items = trialGraph(s.id);
+  const end = now >= s.admitUntil || !s.available;
+  const active = b.stage === 'one' ? [1] : b.stage === 'two' ? [1, 2] : b.stage === 'second-only' ? [2] : [];
+  const wanted = (item: Item) => item.copies.some(n => active.includes(n));
+  const stores: Item[] = [],
+    enables: Item[] = [],
+    stops: Item[] = [];
+  let prepaid = false;
+  const receipt = (op: Operation, item: Item) => b.receipts.find(r => r.op === op && r.hash === item.digest);
+  for (const item of items) {
+    const current = read.inventory[item.digest],
+      stored = receipt('store', item),
+      renewal = receipt('enable', item),
+      disabled = receipt('disable', item);
+    if (current === null && stored && !wanted(item) && (!renewal || disabled)) continue;
+    if (current === undefined || current?.registration === 'other' || !!stored !== !!current) return { kind: 'review' };
+    if (current) {
+      if (
+        !number(current.expires) ||
+        current.expires <= read.head ||
+        !number(current.height) ||
+        current.height > read.head ||
+        !number(current.position) ||
+        !stored ||
+        current.height < stored.height ||
+        (current.height === stored.height && current.position !== stored.storageIndex) ||
+        !['none', 'prepaid', 'ongoing'].includes(current.registration)
+      )
+        return { kind: 'review' };
+      if ((current.registration !== 'none') !== !!(renewal && !disabled)) return { kind: 'review' };
+    }
+    if (!wanted(item)) {
+      if (current?.registration === 'prepaid') prepaid = true;
+      if (current?.registration === 'ongoing') stops.push(item);
+    } else if (!current) stores.push(item);
+    else if (!renewal) {
+      if (!current.eligible || current.expires <= read.head + 100) return { kind: 'review' };
+      enables.push(item);
+    } else if (disabled) return { kind: 'review' };
+  }
+  if (end && b.stage !== 'closing') return { kind: 'advance', to: 'closing' };
+  const ask = (op: Operation, item: Item): Action => ({ kind: 'ask', intent: { op, hash: item.digest, nonce: read.nonce, after: read.head }, item });
+  if (stops.length) return read.ops > 0 && read.grantEnd > read.head + 100 ? ask('disable', stops[0]) : { kind: 'shortfall' };
+  if (prepaid) return { kind: 'prepaid' };
+  if (!stores.length && !enables.length) {
+    if (b.stage === 'closing') return { kind: 'closed' };
+    return { kind: 'advance', to: b.stage === 'one' ? 'two' : b.stage === 'two' ? 'second-only' : 'closing' };
+  }
+  // Keep room for one recovery upload and the next complete renewal window.
+  const bytes = (blocks: Item[]) => blocks.reduce((sum, i) => sum + BigInt(i.data.length), 0n);
+  const renew = BigInt(s.reserveBytes) + bytes(items) + bytes([...stores, ...enables]);
+  if (
+    read.grantEnd <= read.head + 20000 ||
+    read.store < bytes(stores) + bytes(items) + BigInt(s.reserveBytes) ||
+    read.shared < renew ||
+    read.renew < renew ||
+    read.ops < s.reserveOperations + stores.length * 2 + enables.length + items.length * 3
+  )
+    return { kind: 'shortfall' };
+  return stores.length ? ask('store', stores[0]) : ask('enable', enables[0]);
+}
+
+export type TrialPort = {
+  inspect: (signal: AbortSignal) => Promise<Snapshot>;
+  send: (intent: Intent, item: Item, signal: AbortSignal) => Promise<Receipt | 'declined' | 'not-sent'>;
+  destroy: () => void;
+};
+type Approval = { intent: Intent; at: Digest; expires: number };
+export function approval(step: Action, read: Snapshot, now: number): Approval | null {
+  return step.kind === 'ask' ? { intent: step.intent, at: read.at, expires: now + 60000 } : null;
+}
+export async function runTrial(s: Scope, port: TrialPort, storage: Storage, choice: Approval | Stage | 'read', signal: AbortSignal, clock = Date.now) {
+  const fresh = async () => {
+    const r = await port.inspect(signal);
+    signal.throwIfAborted();
+    return r;
+  };
+  const before = readTrial(s, storage);
+  let read = await fresh(),
+    book = reconcile(s, before, read, clock());
+  if (before !== book) saveTrial(s, book, storage);
+  let action = nextStep(s, book, read, clock());
+  if (choice !== 'read') {
+    // A previous interrupt may only be reconciled by a read. Never queue another signature with it.
+    requireTrial(before === book && !before.pending);
+    if (typeof choice === 'string') {
+      requireTrial((action.kind === 'advance' && action.to === choice) || choice === 'closing');
+      book = { ...book, stage: choice };
+      saveTrial(s, book, storage);
+    } else {
+      requireTrial(
+        action.kind === 'ask' &&
+          choice.expires > clock() &&
+          choice.expires <= clock() + 60000 &&
+          choice.intent.op === action.intent.op &&
+          choice.intent.hash === action.intent.hash &&
+          choice.intent.nonce === action.intent.nonce &&
+          choice.intent.after <= read.head &&
+          read.head - choice.intent.after <= 10 &&
+          (read.head !== choice.intent.after || choice.at === read.at)
+      );
+      const { intent, item } = action;
+      book = { ...book, pending: intent };
+      saveTrial(s, book, storage);
+      signal.throwIfAborted();
+      const result = await port.send(intent, item, signal);
+      if (result === 'declined' || result === 'not-sent') {
+        book = { ...book, pending: null };
+        saveTrial(s, book, storage);
+        return { action: { kind: result }, book, read, approval: null };
+      }
+      requireTrial(validReceipt(result, trialGraph(s.id)) && matches(intent, result));
+      book = { ...book, confirmed: result };
+      saveTrial(s, book, storage);
+      read = await fresh();
+      book = reconcile(s, book, read, clock());
+      saveTrial(s, book, storage);
+    }
+    action = nextStep(s, book, read, clock());
+  }
+  return { action, book, read, approval: approval(action, read, clock()) };
+}
