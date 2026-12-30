@@ -4,11 +4,11 @@
 
 ## Browser and builds
 
-Reviewed `43cf7f5040c634b4e5b52f3958117a1eb67afb07` from the development line at `7ba2859a`, using Node 22.13.1 and the locked web dependencies.
+Reviewed `1aaaa82ae49a48e9745552d7389c671317ca0cbd` from the development line at `7ba2859a`, using Node 22.13.1 and the locked web dependencies.
 
-* In `web`, `npm run test:unit -- --maxWorkers=3` passed 1,556 tests across 200 files. The focused run of `npm run test:unit -- src/features/artist-month` passed 21 tests.
+* In `web`, `npm run test:unit -- --maxWorkers=3` passed 1,557 tests across 200 files. The focused run of `npm run test:unit -- src/features/artist-month` passed 22 tests.
 * `npm run build`, `npm run lint`, `npm run fmt:check` and `npm run build:product-devnet:frozen` passed. The ordinary and frozen Product JavaScript outputs did not contain the sample wallet ID, demo album or copy IDs, or the selected English/French test buttons. This spot check complements the development-mode guard. Large bundle warnings remain.
-* `npx playwright test -c playwright.artist-month.config.ts --workers=1` passed 10 Chromium cases. Two cases exercised the album journey in French at 375 × 812 and English at 1400 × 950. They covered inclusion, the ownership review, a failed test file request (HTTP 503) without lost credit, transfer and return, a recipient proving eligibility separately, exhaustion, the holder offer and the reviewed extension for one recording. The suite also checked single sales, months, activation, withdrawal and room playback. The downloaded fixture is a test tone.
+* `npx playwright test -c playwright.artist-month.config.ts --workers=1` passed 10 Chromium cases. Two cases exercised the album journey in French at 375 × 812 and English at 1400 × 950. They covered inclusion, the ownership review, a failed test file request (HTTP 503) without lost credit, transfer and return, a recipient proving eligibility separately, exhaustion, the holder offer and the reviewed extension for one recording. In both cases the new holder downloaded the included subscription track without subscribing or proving identity. Only the gated recording awaited proof. The artist selected Full in the French case. The English case accepted Lite or Full. A separate unit test rejected Lite for a Full recording without charging a slot. The suite also checked single sales, months, activation, withdrawal and room playback. The downloaded fixture is a test tone.
 * These are desktop browser and simulated viewport results. They establish neither physical device acceptance nor a native Product Host result. The demo uses editable tab state and fictional receipts.
 
 ## Local contracts and delivery
