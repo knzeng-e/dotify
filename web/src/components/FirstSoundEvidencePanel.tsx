@@ -1,5 +1,5 @@
 import { Clipboard, Download, Play, RefreshCcw, Square } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 
 import { useUiFeedback } from '../app/providers/UiFeedbackProvider';
 import { clearAudioStartupTelemetry, getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics } from '../features/catalog/audioStartupTelemetry';
@@ -97,6 +97,7 @@ const PROFILE_LABELS: Record<FirstSoundDeviceClass | FirstSoundOsFamily | FirstS
 export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProps) {
   const { pushNotice } = useUiFeedback();
   const [draft, setDraft] = useState(() => readFirstSoundEvidenceDraft());
+  const roomRequest = useSyncExternalStore(roomSoundRequests.subscribe, roomSoundRequests.snapshot);
   const [deployedCid, setDeployedCid] = useState(() => readFirstSoundEvidenceDraft()?.candidate.deployedCid ?? '');
   const [surface, setSurface] = useState<FirstSoundSurface>(() => readFirstSoundEvidenceDraft()?.profile?.surface ?? 'standalone-chrome');
   const [device, setDevice] = useState<FirstSoundDeviceClass>(() => readFirstSoundEvidenceDraft()?.profile?.device ?? 'laptop');
@@ -126,6 +127,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
     draft.profile.connection === connection
   );
   const productReady = draft ? productCandidateComplete(draft.candidate) : false;
+  const canStart = !roomRequest && candidateActive && profileActive && (!surfaceNeedsProductCandidate(surface) || productReady);
   const evidence = useMemo(() => (draft ? buildFirstSoundEvidence(draft) : null), [draft]);
   const serializedEvidence = useMemo(() => (evidence ? serializeFirstSoundEvidence(evidence) : ''), [evidence]);
   const flowSamples =
@@ -154,6 +156,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
       });
       return;
     }
+    roomSoundRequests.cancel();
     setDraft(next);
     setDeployedCid(next.candidate.deployedCid ?? '');
   }
@@ -177,10 +180,12 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
       });
       return;
     }
+    roomSoundRequests.cancel();
     setDraft(next);
   }
 
   function startAttempt() {
+    if (roomSoundRequests.snapshot()) return;
     const next = beginFirstSoundAttempt(surface, flow, cacheState, scenario);
     if (!next) {
       pushNotice({
@@ -192,6 +197,16 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
     }
     clearAudioStartupTelemetry();
     setDraft(next);
+  }
+
+  function startRoomAttempt() {
+    if (roomSoundRequests.snapshot() || roomSoundRequests.arm(draft)) return;
+    setDraft(readFirstSoundEvidenceDraft());
+    pushNotice({
+      tone: 'error',
+      title: 'Room timing could not start',
+      message: 'The saved setup changed or is unavailable. Check the candidate and test profile before trying again.'
+    });
   }
 
   function captureAttempt() {
@@ -258,6 +273,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
   }
 
   function resetEvidence() {
+    roomSoundRequests.cancel();
     clearFirstSoundEvidence();
     clearAudioStartupTelemetry();
     setDraft(null);
@@ -474,12 +490,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
 
       <div className='product-smoke-actions'>
         {!draft?.activeAttempt ? (
-          <button
-            className='secondary-action compact-action'
-            type='button'
-            disabled={!candidateActive || !profileActive || (surfaceNeedsProductCandidate(surface) && !productReady)}
-            onClick={startAttempt}
-          >
+          <button className='secondary-action compact-action' type='button' disabled={!canStart} onClick={startAttempt}>
             <Play size={15} />
             Start sample
           </button>
@@ -494,12 +505,7 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
           </>
         )}
         {!draft?.activeAttempt && (
-          <button
-            type='button'
-            className='secondary-action compact-action'
-            disabled={!candidateActive || !profileActive || (surfaceNeedsProductCandidate(surface) && !productReady)}
-            onClick={() => roomSoundRequests.dispatchEvent(new Event('arm'))}
-          >
+          <button type='button' className='secondary-action compact-action' disabled={!canStart} onClick={startRoomAttempt}>
             Time next room join
           </button>
         )}
