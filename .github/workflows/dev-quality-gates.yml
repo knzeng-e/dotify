@@ -253,6 +253,9 @@ jobs:
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
+      - name: Verify artist-funded recordings with two isolated wallets
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
+
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
