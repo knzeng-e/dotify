@@ -173,6 +173,7 @@ media and native payment acceptance.
 ## Look something up
 
 - [Artist rights, SACEM and listener privacy in Polkadot Products](research/artist-rights-and-product-privacy-2026-12-10.md)
+- [Album editions, ownership, downloads and holder offers](design/artist-editions-2026-12-30.md) · [Local evidence](backlog/implementation/evidence/artist-editions-2026-12-30.md)
 - [CASH listening access and royalty reconciliation](design/product-cash-access-reconciliation-2026-12-19.md)
 - [App, track and renewal accounts](research/bulletin-roles-2026-12-29.md) · [Check a separate payer](operations/bulletin-conservation.md#test-a-separate-renewal-account) · [Why 23 blocks](backlog/implementation/evidence/bulletin-roles-2026-12-29.md#why-23-blocks)
 - [Artist storage on Products Devnet and production design questions](research/polkadot-storage-and-artist-publication-2026-12-06.md)

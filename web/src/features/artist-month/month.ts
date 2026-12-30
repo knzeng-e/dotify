@@ -1,3 +1,4 @@
+import { collectTrack, owns, ownedListening, hasProof, sellable, type Album, type EditionCopy, type reviewExtension } from './editions';
 import type { AccessMode } from '../../shared/types';
 
 // All amounts are integer hundredths of simulated CASH. No Host denomination
@@ -11,6 +12,11 @@ export function amount(text: string) {
 
 export type Release = { id: string; title: string; mode: AccessMode; active: boolean; level: 1 | 2; price: number };
 export type Offer = {
+  albums?: Album[];
+  extensionPrice?: number;
+  holderOffer?: string;
+  holderUse?: 'standing' | 'event';
+  holderEvent?: number;
   artist: string;
   runtime: string;
   name: string;
@@ -46,12 +52,15 @@ export type Order = Terms & {
 };
 export type Receipt = Terms & { id: string; finality: 'partial' | 'unknown' | 'reverted' | 'final' };
 export type Book = {
+  copies?: EditionCopy[];
+  extensions?: ReturnType<typeof reviewExtension>[];
   payer: string;
   main: number;
   developmentSupport?: number;
   credit: number;
   orders: Order[];
   purchases: {
+    copyId?: string;
     payer: string;
     artist: string;
     runtime: string;
@@ -60,6 +69,7 @@ export type Book = {
     recipient: string;
     revision: number;
   }[];
+  proofOwner?: string;
   level: 0 | 1 | 2;
   funding?: { id: string; expires: number; state: 'quoted' | 'pending' | 'credited' };
 };
@@ -191,7 +201,7 @@ export function payOutstanding(order: Order, part: 'recording' | 'work') {
 
 // Preserve acquired inclusions at each change, including new releases added
 // during a paid period. A withdrawn release still fails the active check.
-export function publish(book: Book, offer: Offer, release: Release, now: number) {
+export function publish(book: Book, offer: Offer, release: Release, now: number, others: Book[] = []) {
   if (
     !offer.releases.some(r => r.id === release.id) ||
     !release.title.trim() ||
@@ -204,7 +214,7 @@ export function publish(book: Book, offer: Offer, release: Release, now: number)
   offer.releases = offer.releases.map(r => (r.id === release.id ? release : r));
   offer.revision++;
   if (release.mode === 'subscription' && release.active) {
-    for (const order of periods(book, offer)) {
+    for (const order of [book, ...others].flatMap(b => periods(b, offer))) {
       if ((order.status !== 'active' || now < order.end) && !order.releases.includes(release.id) && !order.additions.includes(release.id))
         order.additions.push(release.id);
     }
@@ -214,18 +224,22 @@ export function publish(book: Book, offer: Offer, release: Release, now: number)
 export function access(book: Book, offer: Offer, releaseId: string, now: number) {
   const release = offer.releases.find(r => r.id === releaseId);
   if (!release?.active) return false;
-  if (book.payer === offer.artist || release.mode === 'free' || hasPurchase(book, offer, release)) return true;
-  if (release.mode === 'human-free' && book.level >= release.level) return true;
+  if (book.payer === offer.artist || release.mode === 'free') return true;
+  if (release.mode === 'human-free') return hasProof(book, release.level);
+  if (ownedListening(book, offer, release.id) || legacyListening(book, offer, release)) return true;
   return periods(book, offer).some(
     o => o.status === 'active' && o.start <= now && now < o.end && (o.releases.includes(releaseId) || o.additions.includes(releaseId))
   );
 }
 
 export function hasPurchase(book: Book, offer: Offer, release: Release) {
-  return book.purchases.some(p => p.payer === book.payer && p.artist === offer.artist && p.runtime === offer.runtime && p.release === release.id);
+  return owns(book, offer, release.id) || legacyListening(book, offer, release);
+}
+function legacyListening(book: Book, offer: Offer, release: Release) {
+  return book.purchases.some(p => !p.copyId && p.payer === book.payer && p.artist === offer.artist && p.runtime === offer.runtime && p.release === release.id);
 }
 export function forSale(r: Release) {
-  return r.active && (r.mode === 'classic' || r.mode === 'subscription') && Number.isSafeInteger(r.price) && r.price > 0;
+  return r.active && sellable(r);
 }
 export function buySingle(book: Book, offer: Offer, id: string, reviewedPrice: number, reviewedRevision: number) {
   const release = offer.releases.find(r => r.id === id);
@@ -240,8 +254,9 @@ export function buySingle(book: Book, offer: Offer, id: string, reviewedPrice: n
   )
     throw Error('Check access first.');
   if (book.credit < release.price) throw Error('Add ' + cash(release.price - book.credit) + ' to listening credit.');
-  book.credit -= release.price;
+  const copy = collectTrack(book, offer, release);
   book.purchases.push({
+    copyId: copy.id,
     payer: book.payer,
     artist: offer.artist,
     runtime: offer.runtime,
