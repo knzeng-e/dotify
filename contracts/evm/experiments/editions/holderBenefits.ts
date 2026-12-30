@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { verifyMessage, type Address, type Hex } from 'viem';
 import type { HolderReader, Ownership } from './localReader';
+import { copyFence, setupLedger } from './copyLedger';
 import { address, ref, clock, reference } from './orderTerms';
 
 export type Benefit = Pick<Ownership, 'artist' | 'runtime' | 'contract' | 'edition'> & {
@@ -15,7 +16,10 @@ export type Benefit = Pick<Ownership, 'artist' | 'runtime' | 'contract' | 'editi
 };
 type Challenge = { current: Ownership; benefit: Benefit; nonce: Hex; start: number };
 const domain = 'Dotify local holder offer v1 · 31337';
-function campaignText(o: Benefit) {
+export function admissionKey(contract: Address, campaign: Hex, copy: bigint) {
+  return reference([domain, contract, campaign, copy].join('/'));
+}
+export function campaignText(o: Benefit) {
   address(o.artist);
   address(o.runtime);
   address(o.contract);
@@ -33,10 +37,7 @@ function presentation(c: Challenge) {
   ref(nonce);
   address(current.holder);
   assert.ok(
-    current.artist === benefit.artist &&
-      current.runtime === benefit.runtime &&
-      current.contract === benefit.contract &&
-      current.edition === benefit.edition
+    current.artist === benefit.artist && current.runtime === benefit.runtime && current.contract === benefit.contract && current.edition === benefit.edition
   );
   assert.ok(typeof current.copy === 'bigint' && current.copy > 0n && typeof current.version === 'bigint' && current.version >= 0n);
   return [
@@ -53,9 +54,9 @@ function presentation(c: Challenge) {
 }
 export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReader, currentOffer: (campaign: Hex) => Benefit | null, now = Date.now) {
   address(venue);
-  db.exec(`PRAGMA busy_timeout=2000;
+  setupLedger(db);
+  db.exec(`
     CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS admissions (claim TEXT PRIMARY KEY);
   `);
   function active(benefit: Benefit) {
     const t = now();
@@ -89,9 +90,10 @@ export function venueDesk(db: DatabaseSync, venue: Address, inspect: HolderReade
       const t = active(c.benefit);
       assert.ok(t >= c.start && t < c.start + 60000, 'Check expired');
       assert.equal(db.prepare('DELETE FROM challenges WHERE id=? AND expires>?').run(reference(message), t).changes, 1, 'Unknown or completed check');
+      copyFence(db, c.current, t, c.benefit.kind === 'event' ? 'spend' : 'observe');
       if (c.benefit.kind === 'event') {
         // A new venue, holder, end date or text edit cannot reset an admission.
-        const claim = reference([domain, contract, c.benefit.campaign, copy].join('/'));
+        const claim = admissionKey(contract, c.benefit.campaign, copy);
         assert.equal(db.prepare('INSERT OR IGNORE INTO admissions VALUES (?)').run(claim).changes, 1, 'Offer already used');
       }
       db.exec('COMMIT');
