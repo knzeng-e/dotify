@@ -53,6 +53,16 @@ test('offline operator contract: green/warning/critical/incomplete exits and pri
     assert.equal((await invoke(['--snapshot', planFile, join(directory, 'link.json')])).code, 1);
     const invalid = await invoke([planFile, 'wss://user:private-provider-secret@example.invalid']);
     assert.equal(invalid.code, 1);
+    for (const args of [
+      ['--renewal-account', canary, planFile, 'wss://example.invalid'],
+      ['--renewal-account', fixture.identity.account, planFile, snapshotFile],
+      ['--renewal-account', fixture.identity.account, planFile, 'wss://user:private-provider-secret@example.invalid']
+    ]) {
+      const failed = await invoke(args);
+      assert.equal(failed.code, 1);
+      assert.equal(failed.stdout, '');
+      assert.doesNotMatch(failed.stderr, /private-provider-secret|synthetic-signing/);
+    }
     assert.equal(invalid.stdout, '');
     assert.ok(![result, insecure, invalid].some(r => (r.stdout + r.stderr).includes(canary) || (r.stdout + r.stderr).includes('private-provider-secret')));
   } finally {

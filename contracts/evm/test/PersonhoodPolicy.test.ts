@@ -1,7 +1,7 @@
 import { expect } from 'chai';
 import { loadFixture } from '@nomicfoundation/hardhat-network-helpers';
 import hre from 'hardhat';
-import { encodeAbiParameters, keccak256, toBytes, toFunctionSelector, zeroAddress, zeroHash, type AbiFunction } from 'viem';
+import { encodeAbiParameters, keccak256, stringToHex, toBytes, toFunctionSelector, zeroAddress, zeroHash, type AbiFunction } from 'viem';
 
 const precompileAddress = '0x000000000000000000000000000000000a010000';
 const alias = `0x${'ab'.repeat(32)}` as const;
@@ -63,6 +63,29 @@ async function assertDenied(f: Awaited<ReturnType<typeof fixture>>, status = 0) 
   }
 }
 describe('A06 supported personhood evidence', () => {
+  it('rechecks the exact wallet and context when Full falls back to Lite or disappears', async () => {
+    const { listener, access, mock } = await loadFixture(fixture);
+    const account = listener.account.address;
+    const other = (await hre.viem.getWalletClients())[2].account.address;
+    const context = stringToHex('dotify', { size: 32 });
+    const gates = async (wallet: typeof account) => Promise.all([hash('dim1'), hash('dim2')].map(track => access.read.musicAccCanAccess([track, wallet])));
+
+    // The test double models lookup results only. It never issues a Host proof.
+    await mock.write.setPersonhood([account, context, 2, alias]);
+    await mock.write.setPersonhood([other, context, 0, zeroHash]);
+    await mock.write.setPersonhood([other, stringToHex('different-app', { size: 32 }), 2, alias]);
+    expect(await gates(account)).to.deep.equal([true, true]);
+    expect(await gates(other)).to.deep.equal([false, false]);
+
+    await mock.write.setPersonhood([account, context, 1, alias]);
+    expect(await gates(account)).to.deep.equal([true, false]);
+    await mock.write.setPersonhood([account, context, 0, zeroHash]);
+    expect(await access.read.musicAccPersonhoodInfo([account])).to.deep.equal([0, zeroHash, true]);
+    expect(await gates(account)).to.deep.equal([false, false]);
+    expect(await access.read.musicAccCanAccess([hash('paid'), account])).to.equal(true);
+    expect(await access.read.musicAccCanAccess([hash('paid'), other])).to.equal(false);
+  });
+
   it('keeps raw, typed and gated access consistent across all 256 uint8 statuses', async () => {
     const f = await loadFixture(fixture);
     for (let status = 0; status <= 255; status++) {

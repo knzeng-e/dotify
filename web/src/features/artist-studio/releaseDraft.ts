@@ -43,7 +43,7 @@ type Draft = {
   priceDot: string;
   royaltyBps: number;
   additionalRoyaltySplits: ReleaseRoyaltySplitDraft[];
-  accessMode: AccessMode;
+  accessMode: AccessMode | null;
   personhoodLevel: PersonhoodLevel;
   audio: DraftAudio | null;
   audioCID: string;
@@ -65,7 +65,7 @@ function emptyDraft(): Draft {
     priceDot: '0.5',
     royaltyBps: 7000,
     additionalRoyaltySplits: [],
-    accessMode: 'human-free',
+    accessMode: null,
     personhoodLevel: 'DIM1',
     audio: null,
     audioCID: '',

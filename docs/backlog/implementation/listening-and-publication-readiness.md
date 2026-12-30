@@ -1,5 +1,56 @@
 # Publication, listening reliability and CASH — execution order
 
+## Storage roles and verification
+
+**29 December 2026 · direction toward 1.2.0.** The current Product delivery
+is [0.1.112](evidence/product-0.1.112-rollout-2026-12-28.md). The target
+below describes readiness, without changing the shipped version or declaring
+a pilot date. [Project 5](https://github.com/users/knzeng-e/projects/5)
+tracks workflow status. Earlier sections record decisions at their dates.
+
+**30 December · next toward 1.2.0.** The [artist renewal candidate](../../operations/artist-renewals.md)
+uses a separate artist budget for each registered Product owner. Six months
+is the first planning scenario per accepted track, with one year as an option.
+Dotify coordinates publication and monitors the graph. The artist must approve
+the use of their own allowance. The chain processes approved recurring renewals.
+Current uploads still debit the music writer. App delivery remains separate.
+The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
+back in scope. Prioritize the two still-retained titles by earliest expiry
+while locating the authenticated backup and key for the missing track.
+
+The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
+
+1. Run the read-only monitor for two consenting artists. Bind each native
+   account to the correct registered owner. Verify independent headroom for
+   store, renew and operations. Demonstrate a supported Host request, refusal,
+   account change and fresh grant read without spending either service quota.
+2. On disposable media prove artist-approved storage and registration for
+   the full graph from the first publication. Start with the [isolated Studio test](../../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks).
+   Check receipts, denial, recovery
+   after interruption and another track sharing a cover. Observe a real cycle
+   with the artist offline and the actual quota charged. Test a grant refresh,
+   cancellation after the last reference, lost registration and cold recovery.
+   A separate signer funded by Dotify needs its own opt-in experiment.
+   The [earlier result](evidence/bulletin-roles-2026-12-29.md) established
+   individual eligibility only. Restore missing catalog blocks separately.
+3. Before offering a term publicly, reserve upload and renewal together,
+   expose the exact term before confirmation, capture consent, deliver
+   reminders outside Studio 30 and 7 days before expiry and support explicit extension.
+   Qualify a yearly option after measuring the full service cost.
+
+| Order | Work | Evidence needed to move on |
+| --- | --- | --- |
+| First · [#288](W33-media-edge-cache.md) | Reconcile every active app and music root, grant, expiry, registration and reserve. Alert on shortfall, missing data and stale checks. | Simulate alerts and interrupted runs. With a reviewed budget, have the artist store and register a disposable graph. Check the same artist’s quota debit, finalized receipts, expiry movement and cold solo and Room playback after an offline renewal. Deny an unauthorized key request. Rehearse loss separately. A different payer after the uploader’s grant lapses is a separate, optional sponsorship test. |
+| In parallel · [#407](../bulletin-publication-admission.md), [#287](W32-streaming-encoding.md), [#532](../lagon.md) | Measure standard versus compact publication and time to first sound. Keep the two-device playback and navigation checks. | Same input and comparable networks, all blocks costed, cold Web and Product solo and Room journeys. Record failures and device builds as well as timings. |
+| In parallel · [#85](../polkadot-product-readiness-and-killer-dapp-roadmap.md), [#523](../studio-publication-capacity.md) | Qualify the [artist allowance experiment](../../research/bulletin-roles-2026-12-29.md#smallest-useful-host-experiment). Keep current Studio on the music service writer. | Prove supported Host, informed choice, exact signer and receipts, denial and retry. Then run two artists, competing reservations, replenishment and same-draft recovery. Keep service publication available on Web. |
+| Before the public pilot · [#158](W13-pilot-release.md), [#317](../fresh-testnet-streaming-cutover.md) | Keep the [bounded recovery exercise](#bounded-recovery-before-the-public-pilot) and matched deployment checks. | Recover independently authenticated encrypted media and its key, verify artist control, access, value flows and real shared listening. Prove ongoing monitoring and renewal on the supported inventory. |
+| Conditional · [#12](W17-human-free-evidence.md), [#495](../personhood-status-policy.md) | Ask PCF about enrollment, context and consent. The [zero-address control](evidence/W17.md) only covers None. | Offer verified listening only after Lite and Full pass end to end on each supported surface. Optional after pilot. No identity requirement for Room guests. |
+| Conditional · [#406](https://github.com/knzeng-e/dotify/issues/406), [#408](../product-cash-access-settlement.md), [#524](../capacity-media-feasibility.md) | Retain merchant Host and settlement gates. Compare larger encrypted works after the compact baseline. | Prove final payment, entitlement and beneficiaries before CASH. Require measured cost, cold listening and provider recovery before adding storage or video. |
+
+The [storage decision](../../research/bulletin-roles-2026-12-29.md) separates
+deployment, publication, renewal and key delivery. Existing retention
+obligations continue while the experiments run.
+
 ## Full-length release and listening review — 2026-12-22
 
 After [0.1.107](evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md)

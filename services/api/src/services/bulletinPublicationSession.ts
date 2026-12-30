@@ -27,7 +27,7 @@ class BoundedWebSocket extends WebSocket {
     super(url, options);
   }
 }
-export async function loadBulletinSigner(profile: BulletinPublisherProfile): Promise<BulletinSigner> {
+export async function loadBulletinSigner(profile: Pick<BulletinPublisherProfile, 'seedFile' | 'account'>): Promise<BulletinSigner> {
   await privateDirectory(dirname(profile.seedFile));
   const handle = await open(profile.seedFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   const seed = Buffer.alloc(32);

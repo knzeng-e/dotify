@@ -4,7 +4,7 @@ import { privateDirectory, sync } from './bulletinMediaState.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 
 /** Shared by custody and maintenance. Never remove another owner's lock. */
-export async function acquireBulletinPublisherLock(profile: BulletinPublisherProfile): Promise<() => Promise<void>> {
+export async function acquireBulletinPublisherLock(profile: Pick<BulletinPublisherProfile, 'directory'>): Promise<() => Promise<void>> {
   await privateDirectory(profile.directory);
   const lock = await open(join(profile.directory, 'publisher.lock'), 'wx', 0o600);
   const release = async () => {

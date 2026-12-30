@@ -60,7 +60,8 @@ describe('listening terms across Music and the artist profile', () => {
       description: 'Listening terms not confirmed'
     });
     expect(terms({ accessMode: 'free' }, true)).toMatchObject({ canPlay: true, short: 'Free' });
-    expect(terms({ accessMode: 'human-free' }, false)).toMatchObject({ canPlay: false, short: 'Free for verified humans' });
+    expect(terms({ accessMode: 'human-free' }, false)).toMatchObject({ canPlay: false, short: 'Polkadot verification' });
+    expect(terms({ accessMode: 'human-free' }, true)).toMatchObject({ canPlay: true, short: 'Unlocked' });
     expect(terms({ accessMode: 'subscription' }, false)).toMatchObject({ canPlay: false, short: 'Artist subscription' });
   });
 
