@@ -10,7 +10,7 @@ import type { EnrollmentPolicy, Journal } from './artistRenewalPolicy.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import { load, save, sync, integer } from './bulletinMediaState.js';
 import { acquireBulletinPublisherLock } from './bulletinPublisherLock.js';
-import type { DraftStorage } from './artistRenewalStatus.js';
+import type { DraftStorage, statusSchema } from './artistRenewalStatus.js';
 
 const positive = integer.min(1);
 const address = z.string().regex(/^0x[0-9a-f]{40}$/);
@@ -59,6 +59,8 @@ type Agreement = z.infer<typeof agreement>;
 const journal = z
   .object({
     schema: z.literal('dotify.artist-plans.v1'),
+    // Older journals have no binding. Only a fresh monitor pass can set one.
+    projection: hash.optional(),
     lastWrite: integer,
     agreements: z.array(agreement).max(128),
     cancelled: z.record(address, positive)
@@ -97,6 +99,38 @@ export async function withPlans<T>(directory: string, apply: (plans: Plans) => P
   } finally {
     await unlock();
   }
+}
+type Projection = z.infer<typeof statusSchema>;
+function projectionDigest(view: Projection) {
+  // Both sides use the parsed, bounded status schema. Include the whole pool,
+  // even when a caller can see just one artist. A timestamp alone can repeat.
+  assert.ok(view.offers);
+  return '0x' + createHash('sha256').update(JSON.stringify(view)).digest('hex');
+}
+export async function commitObservedPlans(directory: string, snapshot: Plans, next: Plans, view: Projection, saveTerms: () => Promise<void>) {
+  await withPlans(directory, async current => {
+    // A consent that arrived during the RPC read wins. Recompute before committing.
+    assert.deepEqual(current, snapshot, 'Artist choices changed during observation');
+    // The Studio request identifies an offer by observedAt. Never reuse that
+    // time for a later observation, including a pass with no published tracks.
+    assert.ok(view.observedAt > current.lastWrite && view.observedAt >= next.lastWrite, 'Artist observation did not advance');
+    const projection = projectionDigest(view);
+    await saveTerms();
+    // Consumed holds and their replacement budget always advance together.
+    Object.assign(current, next, { projection, lastWrite: view.observedAt });
+  });
+}
+export async function withObservedPlans<T>(directory: string, view: Projection, apply: (plans: Plans) => Promise<T>, write = true) {
+  return withPlans(
+    directory,
+    async plans => {
+      // The status volume may still contain the last pass after an interruption.
+      // Recheck inside the same lock as the read or mutation of the agreements.
+      requirePlan(plans.projection === projectionDigest(view));
+      return apply(plans);
+    },
+    write
+  );
 }
 export function artistBinding(scope: EnrollmentPolicy) {
   const [a] = scope.artists;

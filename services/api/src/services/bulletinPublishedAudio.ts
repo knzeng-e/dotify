@@ -75,64 +75,7 @@ export async function authenticatePublishedBulletinAudio(options: {
     key = deriveReleaseKeyMaterial(master, plan.scope);
     master.fill(0);
     rawKeys.fill(0);
-    const releaseKey = key;
-    const result = await withVerifiedPublishedBulletinArchive(directory, plan.archiveManifestSha256, signal, async archive => {
-      assert.equal(archive.root, reference.root, 'Published archive differs from expected release root');
-      let calls = 0,
-        bytes = 0;
-      const readBlock = async (cid: string, owner: AbortSignal) => {
-        assert.ok(++calls <= 32768, 'Published audio read-count bound exceeded');
-        const block = await archive.readBlock(cid, owner);
-        bytes += block.length;
-        assert.ok(bytes <= 4 * BULLETIN_GRAPH_MAX, 'Published audio read-byte bound exceeded');
-        return block;
-      };
-      const rootNode = dagPB.decode(await readBlock(archive.root, signal));
-      assert.deepEqual(
-        rootNode.Links.map(link => link.Name).sort(),
-        ['96', '160', '320', 'archive', 'manifest.json', ...(reference.layout === 'rendition-pack-v1' ? ['layout.json'] : [])].sort(),
-        'Published audio physical layout differs from expected reference'
-      );
-      const manifestBytes = await readBulletinMediaPath(readBlock, archive.root, 'manifest.json', 256 * 1024, signal);
-      const manifest = parseStreamingManifest(manifestBytes);
-      verifyStreamingManifest(manifest, releaseKey, plan.scope);
-      let authenticatedObjects = 0;
-      const encryptedMaster = await readArchivedBulletinMaster({ root: archive.root, encryptedLength: manifest.master.encryptedLength, readBlock, signal });
-      try {
-        const plain = decryptStreamingObject(encryptedMaster, releaseKey, manifest, manifest.master);
-        try {
-          assert.equal(`0x${Buffer.from(blake2b(plain, { dkLen: 32 })).toString('hex')}`, plan.scope.contentHash, 'Published original content hash differs');
-          authenticatedObjects++;
-        } finally {
-          plain.fill(0);
-        }
-      } finally {
-        encryptedMaster.fill(0);
-      }
-      for (const object of manifest.renditions.flatMap(r => [r.init, ...r.segments])) {
-        signal.throwIfAborted();
-        const encrypted =
-          reference.layout === 'unixfs-files-v1'
-            ? await readBulletinMediaPath(readBlock, archive.root, object.path, object.encryptedLength, signal)
-            : await readAuthenticatedCompactObject({
-                readBlock,
-                root: archive.root,
-                manifestBytes,
-                key: releaseKey,
-                scope: plan.scope,
-                objectPath: object.path,
-                maxBytes: object.encryptedLength,
-                signal
-              });
-        try {
-          decryptStreamingObject(encrypted, releaseKey, manifest, object).fill(0);
-          authenticatedObjects++;
-        } finally {
-          encrypted.fill(0);
-        }
-      }
-      return { authenticatedObjects, originalBytes: manifest.master.plainLength };
-    });
+    const result = await authenticateArchivedReleaseKey(directory, plan, key, signal);
     await privateInput(planFile, directory);
     await privateInput(keyFile, directory);
     assert.equal(checkpointHash(await checkpointMetadata(planFile, 64 * 1024, signal)), expectedPlanSha256, 'Trust plan changed during authentication');
@@ -165,4 +108,76 @@ export async function authenticatePublishedBulletinAudio(options: {
     master?.fill(0);
     key?.fill(0);
   }
+}
+
+/** The same complete archive and original-byte proof for a scoped key.
+ * No global vault or authentication bypass is available through this helper. */
+export async function authenticateArchivedReleaseKey(
+  directory: string,
+  plan: Pick<z.infer<typeof planSchema>, 'archiveManifestSha256' | 'scope' | 'registeredReference'>,
+  releaseKey: Buffer,
+  signal: AbortSignal
+) {
+  signal.throwIfAborted();
+  validateStreamingScope(plan.scope);
+  assert.ok(releaseKey.length === 32);
+  const reference = parseStreamingReference(plan.registeredReference, value => CID.parse(value));
+  assert.ok(reference && reference.keyVersion === plan.scope.keyVersion, 'Mismatched archive key version');
+  return withVerifiedPublishedBulletinArchive(directory, plan.archiveManifestSha256, signal, async archive => {
+    assert.equal(archive.root, reference.root, 'Published archive differs from expected release root');
+    let calls = 0,
+      bytes = 0;
+    const readBlock = async (cid: string, owner: AbortSignal) => {
+      assert.ok(++calls <= 32768, 'Published audio read-count bound exceeded');
+      const block = await archive.readBlock(cid, owner);
+      bytes += block.length;
+      assert.ok(bytes <= 4 * BULLETIN_GRAPH_MAX, 'Published audio read-byte bound exceeded');
+      return block;
+    };
+    const rootNode = dagPB.decode(await readBlock(archive.root, signal));
+    assert.deepEqual(
+      rootNode.Links.map(link => link.Name).sort(),
+      ['96', '160', '320', 'archive', 'manifest.json', ...(reference.layout === 'rendition-pack-v1' ? ['layout.json'] : [])].sort(),
+      'Published audio physical layout differs from expected reference'
+    );
+    const manifestBytes = await readBulletinMediaPath(readBlock, archive.root, 'manifest.json', 256 * 1024, signal);
+    const manifest = parseStreamingManifest(manifestBytes);
+    verifyStreamingManifest(manifest, releaseKey, plan.scope);
+    let authenticatedObjects = 0;
+    const encryptedMaster = await readArchivedBulletinMaster({ root: archive.root, encryptedLength: manifest.master.encryptedLength, readBlock, signal });
+    try {
+      const plain = decryptStreamingObject(encryptedMaster, releaseKey, manifest, manifest.master);
+      try {
+        assert.equal(`0x${Buffer.from(blake2b(plain, { dkLen: 32 })).toString('hex')}`, plan.scope.contentHash, 'Published original content hash differs');
+        authenticatedObjects++;
+      } finally {
+        plain.fill(0);
+      }
+    } finally {
+      encryptedMaster.fill(0);
+    }
+    for (const object of manifest.renditions.flatMap(r => [r.init, ...r.segments])) {
+      signal.throwIfAborted();
+      const encrypted =
+        reference.layout === 'unixfs-files-v1'
+          ? await readBulletinMediaPath(readBlock, archive.root, object.path, object.encryptedLength, signal)
+          : await readAuthenticatedCompactObject({
+              readBlock,
+              root: archive.root,
+              manifestBytes,
+              key: releaseKey,
+              scope: plan.scope,
+              objectPath: object.path,
+              maxBytes: object.encryptedLength,
+              signal
+            });
+      try {
+        decryptStreamingObject(encrypted, releaseKey, manifest, object).fill(0);
+        authenticatedObjects++;
+      } finally {
+        encrypted.fill(0);
+      }
+    }
+    return { authenticatedObjects, originalBytes: manifest.master.plainLength };
+  });
 }
