@@ -323,6 +323,43 @@ test('a later timestamp cannot erase a registered release, artist mapping or the
   assert.deepEqual(await new JsonCatalogSnapshotStore(f.monitor.catalogFile).load(), changed);
 });
 
+test('a later heartbeat cannot change catalog contents at the same block in either mode', async t => {
+  const f = await exportFixture(t);
+  await run(f);
+  const bytes = await readFile(f.monitor.catalogFile);
+  const mutations: ((s: Fixture['current']) => void)[] = [
+    snapshot => {
+      snapshot.releases[0].active = true;
+      snapshot.artists[0].activeReleaseCount = 1;
+    },
+    snapshot => {
+      snapshot.releases[0].audioRef = 'dotify:enc:other-source';
+    },
+    snapshot => {
+      snapshot.releases[0].sourceBlock++;
+    },
+    snapshot => {
+      snapshot.releases[0].accessMode = 'subscription';
+    },
+    snapshot => {
+      snapshot.artists[1].name = 'Different artist name';
+    }
+  ];
+  for (const change of mutations) {
+    const current = { ...structuredClone(f.current), indexedAt: new Date(f.now).toISOString() };
+    change(current);
+    // Each pair is internally valid. The conflicting fact only appears
+    // when compared with the last acknowledged observation on disk.
+    const committed = observation(current, f.now);
+    assert.deepEqual(observedCatalog(f.monitor, committed, 2), current);
+    for (const mode of ['--check', '--export'] as const) {
+      await assert.rejects(run(f, committed, mode), { phase: 'catalog' });
+      assert.deepEqual(await readFile(f.monitor.catalogFile), bytes);
+    }
+  }
+  assert.equal((await run(f)).state, 'unchanged');
+});
+
 test('a constant head keeps its first observation across runs, expires after five minutes and recovers at a later block', async t => {
   const f = await exportFixture(t);
   await run(f);

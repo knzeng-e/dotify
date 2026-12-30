@@ -485,10 +485,11 @@ Use a separate reader for the fixed namespace view, check denial for an unrelate
 role and mount a dedicated persistent directory for the committed catalog.
 Only the exporter gets `CATALOG_DATABASE_URL`. Match `STATE_NAMESPACE`,
 `CATALOG_CONFIRMATIONS` and `CATALOG_POLL_INTERVAL_MS` to the indexer.
-Require a successful export before a monitor pass. A missing checkpoint,
-stalled height or lost track must halt processing. Test rollback and loss of
-the reader's grant before enabling the service. Provisioning and invocation
-remain separate operator actions.
+Require a successful export before a monitor pass. Test rejection of a
+missing checkpoint, conflicting content at the same block, a stalled
+height past the freshness limit and a lost track. Test rollback and loss
+of the reader's grant before enabling the service. Provisioning and
+invocation remain separate operator actions.
 
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable

@@ -234,10 +234,16 @@ indexer nor reads a gateway. Its output is private and includes inactive works.
 A fresh catalog must cover every monitored artist, preserve prior registrations
 and tracks, have no excluded records and reach the configured confirmation
 depth. Data must be at most five minutes old and reconciled within five
-minutes plus one poll on both clocks. A repeated block retains the earlier
-file and age. An advancing timestamp alone cannot keep a stalled index alive.
-The check trusts the W36 writer and clocks. It proves neither storage
-retention nor playback.
+minutes plus one poll on both clocks. The check trusts the W36 writer and
+clocks. It proves neither storage retention nor playback.
+
+At the same indexed height, both commands require the same block hash and
+the same W36 content revision across all artists and tracks. A heartbeat
+alone preserves the original file and age. A change to a track's activity,
+source or listening terms at that height stops the pass in the `catalog`
+phase, even if the new checkpoint is internally consistent. Investigate the
+conflict before running the monitor. A later confirmed block can carry a
+legitimate change while preserving the original registrations.
 
 On exit 1, check the reported phase, stop downstream work and keep the last
 file. Investigate stale data, chain changes or a lost lock before retrying.

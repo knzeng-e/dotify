@@ -86,7 +86,7 @@ function unchanged(previous: CatalogSnapshot, current: CatalogSnapshot) {
   // The directory and registry enumerate every registration, including
   // deactivated tracks. Policy, activity and sourceBlock can legitimately change.
   assertInventory(previous);
-  const { byArtist, byId } = catalogContent(current);
+  const { byArtist, byId, revision } = catalogContent(current);
   for (const artist of previous.artists)
     requireValid(byArtist.get(artist.artistAddress.toLowerCase())?.runtimeAddress.toLowerCase() === artist.runtimeAddress.toLowerCase());
   for (const release of previous.releases) requireValid(byId.get(release.id.toLowerCase())?.registeredAtBlock === release.registeredAtBlock);
@@ -94,7 +94,9 @@ function unchanged(previous: CatalogSnapshot, current: CatalogSnapshot) {
   if (Date.parse(previous.indexedAt) === Date.parse(current.indexedAt)) requireValid(isDeepStrictEqual(previous, current));
   if (previous.lastIndexedBlock !== current.lastIndexedBlock) return false;
   requireValid(previous.lastIndexedBlockHash.toLowerCase() === current.lastIndexedBlockHash.toLowerCase());
-  requireValid(previous.artists.length === current.artists.length && previous.releases.length === current.releases.length);
+  // A checkpoint can update its clocks at the same block. Compare all
+  // ordered content using the same revision that binds W36 progress.
+  requireValid(catalogContent(previous).revision === revision);
   // An indexer heartbeat can refresh indexedAt while its RPC head is stuck.
   // Keep the first observation on disk as the cross-process age limit.
   return true;

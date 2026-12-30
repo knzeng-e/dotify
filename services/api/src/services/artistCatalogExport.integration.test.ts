@@ -125,6 +125,32 @@ test('W36 export reads the committed checkpoint without participating in writer 
   assert.deepEqual(restricted.rows, [
     { namespace, version: 1, chain_id: monitor.chainId, directory: monitor.directoryAddress, content: current, progress: (await read()).progress }
   ]);
+  // A new compact checkpoint can bind a different, internally consistent
+  // catalog to the very same block. Neither command may permit enrollment.
+  const before = await readFile(monitor.catalogFile);
+  const changed = structuredClone(current);
+  changed.indexedAt = new Date().toISOString();
+  changed.releases[0].active = true;
+  changed.artists[0].activeReleaseCount = 1;
+  await writer.asWriter(() => writer.save(changed));
+  assert.deepEqual((await read()).content, changed);
+  for (const mode of ['--check', '--export']) {
+    const conflict = await invokeExport([policy, mode], env);
+    assert.deepEqual(conflict, { code: 1, stdout: '', stderr: '{"state":"incomplete","phase":"catalog"}\n' });
+    assert.deepEqual(await readFile(monitor.catalogFile), before);
+  }
+  const advanced = {
+    ...changed,
+    lastIndexedBlock: changed.lastIndexedBlock + 1,
+    chainHeadBlock: changed.chainHeadBlock + 1,
+    lastIndexedBlockHash: '0x' + '88'.repeat(32),
+    indexedAt: new Date().toISOString()
+  };
+  await writer.asWriter(() => writer.save(advanced));
+  const recovered = await invokeExport([policy, '--export'], env);
+  assert.equal(recovered.code, 0, recovered.stderr);
+  assert.equal(JSON.parse(recovered.stdout).state, 'exported');
+  assert.deepEqual(await reader.load(), advanced);
   await assert.rejects(() => readArtistCatalog({ ...source, STATE_NAMESPACE: namespace + '_other' }, monitor));
   await store.pool.query('UPDATE dotify_state_identity SET identity=$2 WHERE namespace=$1', [namespace, JSON.stringify({ ...identity, extra: true })]);
   await assert.rejects(read);
