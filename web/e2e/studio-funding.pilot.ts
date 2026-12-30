@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const studio = '/artists?e2eArtist=happy';
-const real = 'Dotify · real upload';
+const real = 'Demo allowance · real upload';
 const example = 'My artist account · local simulation';
 const confirm = 'Simulate storage for this track only';
 const finished = 'Storage simulation complete. This test didn’t publish the track or give listeners access.';
@@ -82,6 +82,7 @@ test('the service editor requires an explicit choice and keeps a separate real d
   await page.setViewportSize({ width: 1366, height: 900 });
   await open(page);
   await checkWidth(page);
+  await expect(button(page, real)).toHaveAccessibleDescription('Choosing a cover may make it public right away. You decide when to publish the track.');
   await capture(page, 'choice-en');
   await button(page, real).press('Enter');
   await expect(page.getByTestId('artist-audio-input')).toHaveCount(1);
@@ -155,7 +156,9 @@ test('a lost reply survives reload and requires matching evidence and fresh cons
 test('French narrow view names the payer, forecast and limits of a completed simulation', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await open(page, 'fr');
-  await expect(button(page, 'Dotify · envoi réel')).toBeVisible();
+  await expect(button(page, 'Quota de la démo · envoi réel')).toHaveAccessibleDescription(
+    'Ta pochette peut devenir publique dès sa sélection. Tu choisis quand publier le titre.'
+  );
   await checkWidth(page);
   await capture(page, 'choice-fr');
   await button(page, 'Mon compte artiste · simulation locale').click();

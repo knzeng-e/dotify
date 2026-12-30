@@ -3,7 +3,10 @@ import { createCopy } from '../../../i18n/language';
 export const useFundingCopy = createCopy({
   'Whose storage allowance?': 'Quel quota de stockage utiliser ?',
   'Dotify · real upload': 'Dotify · envoi réel',
-  'Choose files for your draft. Dotify handles storage.': 'Choisis les fichiers de ton brouillon. Dotify se charge du stockage.',
+  'Demo allowance · real upload': 'Quota de la démo · envoi réel',
+  'Dotify uses its own storage allowance. You decide when to publish.': 'Dotify utilise son propre quota. Tu choisis quand publier.',
+  'Choosing a cover may make it public right away. You decide when to publish the track.':
+    'Ta pochette peut devenir publique dès sa sélection. Tu choisis quand publier le titre.',
   'My artist account · local simulation': 'Mon compte artiste · simulation locale',
   'Try a fictional recording. Your draft stays separate.': 'Essaie avec un titre fictif. Ton brouillon reste à part.',
   'An upload is in progress. Return to Dotify to follow it.': 'Un envoi est en cours. Reviens sur Dotify pour le suivre.',

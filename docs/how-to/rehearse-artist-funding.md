@@ -23,8 +23,9 @@ next Playwright run. They contain only the example. To watch, append
 ## Read the two choices
 
 In **Tracks → Publish a track**, the test sees both choices before any
-file picker. **Dotify · real upload** opens the ordinary draft editor.
-Picking a cover in an ordinary developer session can already send bytes.
+file picker. The ordinary editor names Dotify’s allowance when the service
+is configured. A standalone developer session shows **Demo allowance ·
+real upload** and warns that picking a cover may make it public immediately.
 The test uses the isolated fixture and selects no files.
 
 **My artist account · local simulation** starts with Iria Noro’s *L’écho

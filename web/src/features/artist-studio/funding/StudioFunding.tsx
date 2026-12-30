@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowRight, FlaskConical, Upload } from 'lucide-react';
+import { isBackendConfigured } from '../../../services/pinata';
 import { useFundingCopy } from './copy';
 import { Simulation } from './Simulation';
 import './funding.css';
@@ -12,6 +13,8 @@ type Props = {
 
 export default function StudioFunding({ realUpload, busy, onChooseUpload }: Props) {
   const t = useFundingCopy();
+  const hosted = isBackendConfigured();
+  const writer = hosted ? t('Dotify · real upload') : t('Demo allowance · real upload');
   const [simulating, setSimulating] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => title.current?.focus(), [realUpload, simulating]);
@@ -20,7 +23,7 @@ export default function StudioFunding({ realUpload, busy, onChooseUpload }: Prop
     return (
       <div className='funding-selected'>
         <h2 tabIndex={-1} ref={title}>
-          {t('Dotify · real upload')}
+          {writer}
         </h2>
         <button className='text-action' type='button' disabled={busy} onClick={() => onChooseUpload(false)}>
           {t('Change storage choice')}
@@ -45,8 +48,12 @@ export default function StudioFunding({ realUpload, busy, onChooseUpload }: Prop
         >
           <Upload aria-hidden />
           <span>
-            <strong id='funding-service'>{t('Dotify · real upload')}</strong>
-            <span id='funding-service-info'>{t('Choose files for your draft. Dotify handles storage.')}</span>
+            <strong id='funding-service'>{writer}</strong>
+            <span id='funding-service-info'>
+              {hosted
+                ? t('Dotify uses its own storage allowance. You decide when to publish.')
+                : t('Choosing a cover may make it public right away. You decide when to publish the track.')}
+            </span>
           </span>
           <ArrowRight aria-hidden />
         </button>
