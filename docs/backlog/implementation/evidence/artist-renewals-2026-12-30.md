@@ -42,3 +42,13 @@ Revision `bcb3089b41b86ff9294008ac865f97302f37e5c7` supersedes service sponsorsh
 * Local API typecheck, build and 744 tests passed, including validation of artist account binding, independent operations, store and renewal limits, missing or uncertain grants, registration ownership and the explicit sponsor policy. The monitor proposes no Bulletin writes.
 * 1,560 Web tests, formatting, lint, ordinary Web build and frozen Product build passed. The mock Host tests cover a single explicit allowance request, refusal, account changes and uncertain results. A successful response leaves the Studio waiting for a fresh read.
 * The coordinated Product Host and private API, per-artist upload and renewal signing, real quota debit, alert delivery, automatic reauthorization, grant refresh and safe end-of-term handling remain open. No live chain request, device acceptance or deployment accompanied this revision.
+
+## Studio before the first track
+
+The [operator guide](../../../operations/artist-renewals.md#size-the-rolling-budget) covers the estimate at `56352992e63a966caea408ceed3d26b435f567f3`, based on dev after #568. The focused API run passed 28 cases. The captured codec tests include an empty graph, a missing grant, malformed counters and a separate global ceiling. The route tests distinguish a healthy empty catalog with a verified owner from a changing catalog. The term tests cover the 30 and seven day boundaries.
+
+Web passed 1,561 unit tests, lint, formatting and build. The 36 ordinary Studio cases passed. The separate opt-in Chromium case used a 375 × 812 viewport, a test session and a mocked API. It checked the missing, sufficient and insufficient estimates before upload. The browser stayed on the draft. It did not issue a real Host request.
+
+The complete API run passed 747 tests with local HTTP sockets enabled. The API build and typecheck passed.
+
+The local combined review at `15788a2c1dd72e9576bc0e183486064cdd124ffd` passed 1,572 Web tests, ten album and subscription browser journeys and the frozen Product build. This covers source compatibility with the local edition experiment on `feat/artist-editions-568`. The storage estimate is advisory. The approved signer, actual Product slot, real storage charge, recurring registration and subsequent renewal still need a paired Host and chain test.
