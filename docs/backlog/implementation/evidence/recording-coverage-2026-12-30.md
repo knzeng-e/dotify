@@ -25,3 +25,11 @@ No public request, user credential, chain write, payment or deployment was
 needed. The status uses trusted monitor observations. Validate two independent
 artist accounts on the intended Host, including an actual renewal boundary,
 before using these forecasts for a pilot.
+
+## Monitor interruptions
+
+[Follow-up 440c16ba](https://github.com/knzeng-e/dotify/commit/440c16ba7d485e1841fcb6a57b5f83a3fa06fed2) passed API type checking, build, 30 focused checks and all 762 API tests.
+When the monitor stopped between writing a plan and publishing its matching
+observation, a second artist could not reserve the same space. The previous
+format retained its reservations but required a fresh observation before use.
+A new reading restored planning. These checks used private, temporary files.

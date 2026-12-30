@@ -523,6 +523,14 @@ For private planning, add an absolute `planningDirectory` to the artist monitor 
 
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 
+Upgrade the planning API and monitor together while requests are paused.
+Keep the original private journal. A version 1 journal without a projection
+digest needs one successful `--observe` pass from the updated monitor before
+reopening decisions. Verify an existing choice and a fresh estimate. After
+an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
+An older reader cannot validate the new digest. Keep planning offline during
+rollback and use the matching writer to continue observing existing terms.
+
 ### Custody recovery and local checks
 
 The [data-only checkpoint CLI](bulletin-custody-checkpoint.md) needs separately

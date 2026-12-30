@@ -31,6 +31,14 @@ For a new installation set `planningDirectory` and `statusDirectory` before usin
 
 The monitor reads choices before its network pass. A concurrent change aborts the commit. Re-run the observation. After an interruption inspect the lock and both journals before resuming. Never delete an unknown live lock. Back up the projection source and the planning journal separately. A device, push or email reminder while the app is closed is outside this flow.
 
+If Studio asks for a new check after a restart, preserve the current journal.
+Each observation binds the updated choices to the exact private budget shared
+by the artist pool. If publication stops between saving the journal and
+replacing the status file, a prior budget could count a newly committed
+reservation as free. A planning request against that older budget is refused.
+Let the monitor finish a fresh `--observe` pass and reload before deciding.
+An observation cannot change the artist's consent.
+
 ## Observe artist accounts without signing
 
 Build `services/api` with `npm run build`. Use a private policy (0600), absolute paths under owned private directories (0700), the publisher’s approved endpoint, and an up-to-date committed JSON catalog. The operator reads only publisher configuration and inventories. Isolate signing keys, content keys and the optional projection. Use unique registered Product accounts, runtimes and owners. Count at most 64 admitted titles across one monitor. Example limits are illustrative.
