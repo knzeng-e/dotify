@@ -1,0 +1,89 @@
+import { draftReading, trackReading } from './trackReading';
+
+type Option = { months: 6 | 12; until: number; cycles: number; reviewBlock: number; observedBlock: number; forecast?: { operations: number; bytes: number } };
+type Plan = { hash: string; months: 6 | 12; until: number; accepted: boolean; holdUntil: number | null };
+type Choices = { runtime: string; plans: Plan[]; options: Option[]; extensions: Array<{ hash: string; options: Option[] }> };
+const digest = /^0x[0-9a-f]{64}$/;
+export function readStoragePlan(input: unknown, runtime: string, hash: string, extension: boolean, now: number) {
+  const data = input as { observedAt: number; choices: Choices[] };
+  const draft = draftReading(input, runtime, now);
+  const existing = extension ? trackReading(input, runtime, hash, now) : null;
+  if (!draft || !digest.test(hash) || !Array.isArray(data?.choices) || data.choices.length > 64) return null;
+  const mine = data.choices.filter(c => c?.runtime === runtime.toLowerCase());
+  if (mine.length !== 1) return null;
+  const { plans, options, extensions } = mine[0];
+  if (!Array.isArray(plans) || plans.length > 65 || !Array.isArray(extensions) || extensions.length > 64) return null;
+  const previousUntil = existing?.until ?? null;
+  if (extension && (!existing || !previousUntil)) return null;
+  const holds = plans.filter(p => p?.hash === hash || (!extension && p?.accepted === false));
+  if (holds.length > 1) return null;
+  const held: Plan | undefined = holds[0];
+  const future = (n: number) => Number.isSafeInteger(n) && n > now && n <= 8640000000000000;
+  if (
+    held &&
+    (!digest.test(held.hash) ||
+      typeof held.accepted !== 'boolean' ||
+      (held.months !== 6 && held.months !== 12) ||
+      !future(held.until) ||
+      (held.accepted ? held.holdUntil !== null : !future(held.holdUntil!)))
+  )
+    return null;
+  const matching = extensions.filter(e => e?.hash === hash);
+  if (matching.length > 1) return null;
+  const list = extension ? matching[0]?.options : options;
+  const ready = extension ? existing?.status === 'scheduled' && existing.reviewWindow : draft.status === 'fits';
+  const base = previousUntil ?? data.observedAt;
+  const valid = (o: Option, i: number) => {
+    if (
+      o?.months !== (i === 0 ? 6 : 12) ||
+      !future(o.until) ||
+      !Number.isSafeInteger(o.cycles) ||
+      o.cycles < 1 ||
+      !Number.isSafeInteger(o.observedBlock) ||
+      o.observedBlock < 1 ||
+      !Number.isSafeInteger(o.reviewBlock) ||
+      o.reviewBlock <= o.observedBlock ||
+      (o.forecast !== undefined &&
+        (extension ||
+          !Number.isSafeInteger(o.forecast?.operations) ||
+          o.forecast.operations < o.cycles + 1 ||
+          o.forecast.operations % (o.cycles + 1) !== 0 ||
+          !Number.isSafeInteger(o.forecast.bytes) ||
+          o.forecast.bytes !== draft.bytes * (o.cycles + 1)))
+    )
+      return false;
+    const d = new Date(base),
+      day = d.getUTCDate();
+    d.setUTCMonth(d.getUTCMonth() + o.months, 1);
+    d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+    return d.getTime() === o.until;
+  };
+  if (held && (!held.accepted || held.until !== previousUntil)) return { options: [], held, previousUntil, observedAt: data.observedAt };
+  if (!ready || !Array.isArray(list) || list.length !== 2 || !list.every(valid)) return null;
+  return { options: list, held: null, previousUntil, observedAt: data.observedAt };
+}
+export type StoragePlan = NonNullable<ReturnType<typeof readStoragePlan>>;
+
+// Wallet reminders use only an existing session. No notification or signature
+// is requested from a visitor opening a Room or a public artist profile.
+export function storageReminders(data: unknown, now: number) {
+  const rows = (data as { tracks: { runtime: string; hash: string }[] })?.tracks;
+  if (!Array.isArray(rows) || rows.length > 64) return [];
+  return rows
+    .flatMap(r => {
+      if (!/^0x[0-9a-f]{40}$/.test(r?.runtime) || !digest.test(r.hash)) return [];
+      const read = trackReading(data, r.runtime, r.hash, now);
+      if (
+        !read ||
+        (!read.reviewWindow &&
+          read.status !== 'ended' &&
+          read.status !== 'recover' &&
+          read.status !== 'approval' &&
+          read.status !== 'allowance' &&
+          read.status !== 'review')
+      )
+        return [];
+      return [{ ...read, hash: r.hash, runtime: r.runtime }];
+    })
+    .sort((a, b) => Number(b.status === 'recover') - Number(a.status === 'recover') || (a.until ?? 0) - (b.until ?? 0));
+}

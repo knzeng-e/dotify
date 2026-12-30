@@ -2,10 +2,18 @@ import { useSyncExternalStore } from 'react';
 import type { AccessMode, CatalogTrack } from '../../shared/types';
 import { access, forSale, hasPurchase, type Book, type Offer, type Release } from './month';
 
+import { hasProof } from './editions';
 import { pilotEnabled } from './mode';
 export { pilotEnabled };
 const storageKey = 'dotify.artist-month.simulation.v2';
-export type Pilot = { book: Book; offers: Offer[]; following: string[]; offset: number; reminders: string[] };
+export type Pilot = {
+  otherBooks?: Record<string, Book & { following?: string[]; reminders?: string[] }>;
+  book: Book;
+  offers: Offer[];
+  following: string[];
+  offset: number;
+  reminders: string[];
+};
 const hex = (n: number, size = 40): `0x${string}` => ('0x' + n.toString(16).padStart(size, '0')) as `0x${string}`;
 function release(n: number, title: string, mode: AccessMode, active = true): Release {
   return { id: hex(n, 64), title, mode, active, price: mode === 'classic' || n === 2 ? 50 : 0, level: 1 };
@@ -35,12 +43,30 @@ export function initialPilot(): Pilot {
       ]),
       artist(2, 'Sola', 100, [release(6, 'Bord de mer', 'subscription'), release(7, 'Le large', 'subscription')])
     ],
-    book: { payer: 'demo-listener', main: 500, credit: 0, purchases: [], level: 0, orders: [] },
+    book: { payer: 'demo-listener', proofOwner: 'demo-listener', main: 500, credit: 0, purchases: [], level: 0, orders: [] },
     offset: 0,
     following: [],
     reminders: []
   };
 }
+// The wallet switch is confined to this local simulation. Balances, proofs,
+// subscriptions and receipts stay with each listener. Copies move between them.
+export const listeners = ['demo-listener', 'Ari', 'Lou'] as const;
+export function switchListener(state: Pilot, to: string) {
+  const current = state.book;
+  if (to === current.payer || !listeners.some(id => id === to) || !listeners.some(id => id === current.payer)) throw Error('Check access first.');
+  const saved = (state.otherBooks ??= {});
+  const next = saved[to] ?? { payer: to, proofOwner: to, level: 0, orders: [], purchases: [], main: 500, credit: 0 };
+  if (next.payer !== to) throw Error('Check access first.');
+  const { copies, ...wallet } = current;
+  saved[current.payer] = { ...wallet, following: state.following, reminders: state.reminders };
+  delete saved[to];
+  const { following = [], reminders = [], ...rest } = next;
+  state.book = { ...rest, copies };
+  state.following = following;
+  state.reminders = reminders;
+}
+
 function restore(): Pilot {
   const saved = sessionStorage.getItem(storageKey);
   return saved ? JSON.parse(saved) : initialPilot();
@@ -112,7 +138,7 @@ export function pilotAccessLabel(track: CatalogTrack, granted: boolean) {
   const release = offer?.releases.find(r => r.active && r.id === track.hash);
   if (!offer || !release) return undefined;
   if (granted && hasPurchase(snapshot.book, offer, release)) return 'Purchased';
-  if (release.mode === 'human-free' && snapshot.book.level >= release.level && granted) return 'Verified';
+  if (release.mode === 'human-free' && hasProof(snapshot.book, release.level) && granted) return 'Verified';
   if (granted && release.mode !== 'free') return 'Included this month';
   if (release.mode === 'subscription') return forSale(release) ? 'Month or single' : 'Artist subscription';
   if (release.mode === 'human-free') return 'Free with verification';

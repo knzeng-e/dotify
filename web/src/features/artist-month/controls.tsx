@@ -1,9 +1,11 @@
 import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
-import { currentLanguage } from '../../i18n/language';
+import { currentLanguage, decimalLabel } from '../../i18n/language';
+import { cash as quotedCash } from './month';
 import { useState } from 'react';
 import { change } from './pilot';
+export const cash = (units: number) => decimalLabel(quotedCash(units), currentLanguage());
 export const date = (ms: number) => new Date(ms).toLocaleString(currentLanguage() === 'fr' ? 'fr-FR' : 'en-US', { dateStyle: 'medium', timeStyle: 'short' });
-export const label = { free: 'Everyone · free', classic: 'Single purchase', 'human-free': 'Verified humans', subscription: 'Artist subscription' };
+export const label = { free: 'Everyone · free', classic: 'Single purchase', 'human-free': 'Polkadot verification', subscription: 'Artist subscription' };
 export function useOperation() {
   const copy = useArtistMonthCopy();
   const [message, set] = useState('');

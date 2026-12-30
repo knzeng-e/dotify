@@ -117,7 +117,7 @@ export function accessModeLabel(track: CatalogTrack) {
 export function accessModeLabelFromState(mode: AccessMode) {
   if (mode === 'subscription') return 'Artist subscription';
   if (mode === 'free') return 'Free for everyone';
-  return mode === 'human-free' ? 'Free for verified humans' : 'Paid listening access';
+  return mode === 'human-free' ? 'Polkadot verification' : 'Paid listening access';
 }
 
 export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'native token') {
@@ -125,7 +125,7 @@ export function catalogAccessLabel(track: CatalogTrack, nativePaymentSymbol = 'n
   if (pilotEnabled && track.accessMode === 'classic') return 'Single purchase';
   if (track.accessMode === 'subscription') return 'Artist subscription';
   if (track.accessMode === 'free') return 'Free for everyone';
-  return track.accessMode === 'classic' ? `${track.priceDot} ${nativePaymentSymbol}` : 'Free for verified humans';
+  return track.accessMode === 'classic' ? `${track.priceDot} ${nativePaymentSymbol}` : 'Polkadot verification';
 }
 
 /** Short, visible access cue for a catalog card. */
@@ -134,7 +134,7 @@ export function catalogAccessShortLabel(track: CatalogTrack, hasAccess: boolean,
   if (pilotEnabled && track.accessMode === 'classic') return hasAccess ? 'Purchased' : 'Single purchase';
   if (track.accessMode === 'subscription') return hasAccess ? 'Included' : 'Artist subscription';
   if (track.accessMode === 'free') return 'Free';
-  if (track.accessMode === 'human-free') return 'Free for verified humans';
+  if (track.accessMode === 'human-free') return hasAccess ? 'Unlocked' : 'Polkadot verification';
   return hasAccess ? 'Unlocked' : `${track.priceDot} ${nativePaymentSymbol}`;
 }
 

@@ -1,6 +1,8 @@
+import { editionMessages } from './editions';
 import { createCopy } from './language';
 
 export const useArtistMonthCopy = createCopy({
+  ...(import.meta.env?.DEV ? editionMessages : {}),
   // Artist month
   'This track is unavailable.': 'Ce titre est indisponible.',
   'Check payment': 'Vérifier le paiement',
@@ -18,7 +20,8 @@ export const useArtistMonthCopy = createCopy({
   'Choose how to listen': 'Choisir comment écouter',
   'A month with {artist}': 'Un mois avec {artist}',
   'A month with': 'Un mois avec',
-  'Confirm you’re human to listen or host a room.': 'Confirme que tu es une personne pour écouter ce titre ou ouvrir une salle.',
+  'Simulate a Polkadot check to play or host this track.': 'Simule la vérification Polkadot pour écouter ce titre ou le partager en salle.',
+  'Polkadot verification': 'Vérification Polkadot',
   'Listen to {artist}’s selection or buy this track to keep it.': 'Écoute la sélection de {artist} ou achète ce titre pour le garder.',
   'Listen to {artist}’s selection for one month.': 'Écoute la sélection de {artist} pendant un mois.',
   'One purchase, no monthly renewal.': 'Un seul achat, sans renouvellement.',
@@ -35,7 +38,7 @@ export const useArtistMonthCopy = createCopy({
     'Sélection retirée avant l’activation · {amount} restitués à ton crédit d’écoute.',
   'By the track': 'À l’unité',
   'Purchased · yours while the track is available': 'Acheté · accès maintenu tant que le titre est disponible',
-  Verified: 'Identité vérifiée',
+  Verified: 'Vérification simulée',
   'Included this month': 'Inclus ce mois-ci',
   'Included this month · buy to keep listening after expiry': 'Inclus ce mois-ci · achète ce titre pour l’écouter après l’expiration',
   'Also included in the month': 'Également inclus dans le mois',
@@ -52,8 +55,8 @@ export const useArtistMonthCopy = createCopy({
     'Le mois commence à l’activation ou à la fin du mois déjà payé. Le renouvellement est manuel.',
   '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.':
     '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Un titre retiré n’est plus accessible. Si l’activation échoue, vérifie la demande en cours.',
-  'Extended proof of personhood.': 'Vérification humaine avancée.',
-  'Basic proof of personhood.': 'Vérification humaine de base.',
+  'Polkadot Full · verified person.': 'Polkadot Full · personne vérifiée.',
+  'Polkadot Lite or Full · attested account or verified person.': 'Polkadot Lite ou Full · compte attesté ou personne vérifiée.',
   'This rehearsal uses a simulated check. No identity data or payment is requested.':
     'La démo simule la vérification. Elle ne demande ni donnée d’identité ni paiement.',
   'You can already listen this month. Your monthly plan stays unchanged.': 'Tu peux déjà écouter ce titre ce mois-ci. Ton abonnement reste inchangé.',
@@ -148,5 +151,5 @@ export const useArtistMonthCopy = createCopy({
 
 export function localizedMonthStatus(t: ReturnType<typeof useArtistMonthCopy>, message: string) {
   const missing = /^Add (\d+\.\d{2} CASH) to listening credit\.$/.exec(message);
-  return missing ? t('Add {amount} to listening credit.', { amount: missing[1] }) : t.known(message);
+  return missing ? t('Add {amount} to listening credit.', { amount: t.decimal(missing[1]) }) : t.known(message);
 }
