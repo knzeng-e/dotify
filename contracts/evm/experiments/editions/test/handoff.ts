@@ -19,7 +19,11 @@ async function fixture(db: DatabaseSync) {
   const purchase = await f.approve(f.terms('purchase'), 'album');
   const copy = await f.issue((await f.shop.accept(purchase)).issue);
   await f.shop.reconcile(purchase.purchase.id);
-  const facts = { active: true, bytes: 1024, master: sha256(Buffer.alloc(1024)), proof: 0 };
+  const facts = { active: true, proof: 0 };
+  const originals: ReadonlyMap<Hex, { digest: Hex; size: number }> =
+    'originals' in f && f.originals instanceof Map
+      ? f.originals
+      : new Map(purchase.purchase.offer.lines.map(({ track }) => [track, { digest: sha256(Buffer.alloc(1024)), size: 1024 }]));
   const lookedUp: string[] = [];
   const registry = {
     personalProof: async (holder: typeof f.listener, block: { blockHash: Hex }) => {
@@ -28,7 +32,10 @@ async function fixture(db: DatabaseSync) {
       return tier ? { subject: holder, context: 'dotify', tier, blockHash: block.blockHash } : undefined;
     },
     publication: async () => publisher,
-    recording: async () => ({ ...facts }),
+    recording: async (track: Hex) => {
+      const file = originals.get(track);
+      return file ? { ...facts, bytes: file.size, master: file.digest } : { ...facts };
+    },
     unchanged: () => true
   };
   const source = await localHandoff(f.contract, registry);
@@ -115,7 +122,8 @@ describe('Giving a copy, after a private review', () => {
     );
     assert.equal(r.quote.benefits[0].used, true);
     assert.match(r.message, /Already used/);
-    assert.match(r.message, /Excluded/);
+    assert.deepEqual(r.quote.tracks[3], { track: f.outside, included: false, route: 1, proof: 0, active: true, remaining: null });
+    assert.match(r.message, /Excluded · Streaming route month · Proof none · Listed as active/);
     assert.ok(!r.message.includes('subject'));
     await assert.rejects(f.gifts.review(r.challenge.request, r.approval), /used request/);
     await assert.rejects(f.gifts.accept(r.challenge.request, r.message, r.approval), /mismatch/);
@@ -142,7 +150,7 @@ describe('Giving a copy, after a private review', () => {
     await assert.rejects(claim({ ...target, track: f.human }, reference('Lite')), /Proof/);
     f.proofs.set(f.recipient, 2);
     assert.equal((await claim({ ...target, track: f.human }, reference('Full'))).remaining, 3);
-    await assert.rejects(claim({ ...target, track: f.outside }, reference('excluded')));
+    await assert.rejects(claim({ ...target, track: f.outside }, reference('excluded')), /Unavailable/);
     assert.deepEqual(f.lookedUp, [f.recipient, f.recipient, f.recipient]);
     const stored = JSON.stringify(db.prepare('SELECT * FROM gifts').all());
     for (const secret of [f.recipient, f.listener, f.single, r.signature, signature, o.nonce, r.message]) assert.ok(!stored.includes(secret));

@@ -8,11 +8,15 @@ import type { Check, Reader } from './privateDelivery';
 import * as terms from './orderTerms';
 
 type Block = { height: bigint; blockHash: Hex };
-type Recording = { active: boolean; bytes: number; master: Hex };
+type Original = { bytes: number; master: Hex };
+type Track = { track: Hex; route: number; proof: number; active: boolean } & (
+  | ({ included: true } & Original)
+  | { included: false; bytes?: never; master?: never }
+);
 type Registry = {
   personalProof?: (holder: Address, block: Block) => Promise<Check['proof']>;
   publication: (edition: Hex, block: Block) => Promise<Hex | null>;
-  recording: (track: Hex, block: Block) => Promise<Recording & { proof?: number }>;
+  recording: (track: Hex, block: Block) => Promise<{ active: boolean; proof?: number } & Partial<Original>>;
   unchanged?: (block: Block) => boolean;
 };
 export type HandoffState = Block & {
@@ -23,7 +27,7 @@ export type HandoffState = Block & {
   copy: bigint;
   holder: Address;
   version: bigint;
-  tracks: (Recording & { track: Hex; included: boolean; route: number; proof: number })[];
+  tracks: Track[];
 };
 export type HandoffEvent = Block & { tx: Hex; logIndex: number };
 export type HandoffSource = {
@@ -100,18 +104,27 @@ export async function localHandoff(contract: Address, registry: Registry): Promi
     assert.equal(keccak256(encoded), edition, 'Different edition manifest');
     assert.deepEqual(published[0].args, { edition, manifest });
     return Promise.all(
-      rows.map(async ({ recording: track, route, included, proofTier, masterCommitment }) => {
+      rows.map(async ({ recording: track, route, included, proofTier, masterCommitment }): Promise<Track> => {
         terms.ref(track);
-        const { active, bytes, master, proof } = await registry.recording(track, block);
-        terms.ref(master);
-        assert.ok(typeof active === 'boolean' && Number.isSafeInteger(bytes) && bytes > 0, 'Invalid recording');
+        const recording = await registry.recording(track, block);
+        const { active, proof } = recording;
+        assert.ok(typeof active === 'boolean', 'Invalid recording');
         assert.ok((!committed && proof === undefined) || proof === 0 || proof === 1 || proof === 2, 'Unknown proof policy');
+        const policy = { track, route, proof: Math.max(proofTier, proof ?? 0), active };
+        // An excluded title keeps its place and policy even if another edition offers its original.
+        if (!included) {
+          if (committed) assert.equal(masterCommitment, zeroHash, 'Excluded recording has a file commitment');
+          return { ...policy, included: false };
+        }
+        const { bytes, master } = recording;
+        terms.ref(master);
+        assert.ok(typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0, 'Invalid recording');
         if (committed) {
           assert.ok('masterCommitment' in terms && typeof terms.masterCommitment === 'function');
-          const expected = included ? terms.masterCommitment(contract, track, { digest: master, size: bytes }) : zeroHash;
+          const expected = terms.masterCommitment(contract, track, { digest: master, size: bytes });
           assert.equal(masterCommitment, expected, 'Original differs from publication');
         }
-        return { track, included, route, proof: Math.max(proofTier, proof ?? 0), active, bytes, master };
+        return { ...policy, included: true, bytes, master };
       })
     );
   }
@@ -141,8 +154,8 @@ export async function localHandoff(contract: Address, registry: Registry): Promi
     delivery: ({ holder, copy, track }) =>
       snapshot(async block => {
         const state = await stateAt(holder, copy, block);
-        const item = state.tracks.find(row => row.track === track && row.included);
-        assert.ok(item?.active, 'Unavailable');
+        const item = state.tracks.find(row => row.track === track);
+        assert.ok(item?.included && item.active, 'Unavailable');
         const proof = item.proof > 0 ? await registry.personalProof?.(holder, block) : undefined;
         return {
           ...block,

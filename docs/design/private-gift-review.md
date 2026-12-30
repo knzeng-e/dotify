@@ -51,8 +51,11 @@ The [reader](../../contracts/evm/experiments/editions/localHandoff.ts)
 reconstructs the ordered list, including excluded recordings, from a
 successful publication and matches the contract's edition commitment.
 It uses this build's contract ABI. With file commitments it verifies
-the original's digest and size as well. A trusted test registry supplies
-the file facts, including the current tier. The stricter of that tier and
+the original's digest and size for each included recording. An excluded
+title retains its place and listening policy with a zero commitment.
+It needs no downloadable original. Any file details from another sale
+stay out of this review. A trusted test registry supplies availability,
+the current tier and the required file facts. The stricter of that tier and
 the edition floor applies. Only the authenticated file path consults
 personal proof. Active listings cannot guarantee retrievable bytes.
 

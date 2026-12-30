@@ -3,17 +3,24 @@ import { DatabaseSync } from 'node:sqlite';
 import hre from 'hardhat';
 import { decodeFunctionData, sha256, zeroAddress, zeroHash, type Hex } from 'viem';
 import { localHandoff } from '../localHandoff';
+import { delivery, sealFixture, startReview } from '../masterDelivery';
 import { reference } from '../orderTerms';
 import { artistFixture } from './artist.fixture';
 
 type Registry = Parameters<typeof localHandoff>[1];
-const original = { bytes: 1024, master: sha256(Buffer.alloc(1024)) };
+const sample = Buffer.alloc(1024);
+const original = { bytes: sample.length, master: sha256(sample) };
 
 async function setup(db: DatabaseSync) {
   const f = await artistFixture(db);
   const client = await hre.viem.getPublicClient();
   const publish = (await f.copies.getEvents.Published())[0].transactionHash;
   const reads: Hex[] = [];
+  // The earlier publication layout has no originals map. Mirror the artist's purchase mask there too.
+  const originals: ReadonlyMap<Hex, { digest: Hex; size: number }> =
+    'originals' in f && f.originals instanceof Map
+      ? f.originals
+      : new Map([f.single, f.monthly, f.human].map(track => [track, { digest: original.master, size: original.bytes }]));
   const registry: Registry = {
     publication: async (edition, block) => {
       reads.push(block.blockHash);
@@ -21,7 +28,9 @@ async function setup(db: DatabaseSync) {
     },
     recording: async (track, block) => {
       reads.push(block.blockHash);
-      return { ...original, active: track !== f.outside, proof: track === f.monthly ? 1 : 0 };
+      const file = originals.get(track);
+      const policy = { active: track !== f.outside, proof: track === f.monthly ? 1 : 0 };
+      return file ? { ...policy, bytes: file.size, master: file.digest } : policy;
     },
     unchanged: () => true
   };
@@ -68,13 +77,46 @@ describe('Local handoff evidence', () => {
         { track: f.single, included: true, route: 0, proof: 0, active: true, ...original },
         { track: f.monthly, included: true, route: 1, proof: 1, active: true, ...original },
         { track: f.human, included: true, route: 2, proof: 2, active: true, ...original },
-        { track: f.outside, included: false, route: 1, proof: 0, active: false, ...original }
+        { track: f.outside, included: false, route: 1, proof: 0, active: false }
       ]
     });
     assert.deepEqual(f.reads, Array(5).fill(head.hash));
     await assert.rejects(f.source.read(f.recipient, f.copy), /current holder/);
     await assert.rejects(f.source.read(f.listener, 0n));
     await assert.rejects(f.source.read(zeroAddress, f.copy));
+  });
+
+  it('opens the purchased original when the excluded subscription title has no file', async () => {
+    const f = await setup(db);
+    const read = delivery(db, f.contract, f.source.delivery, f.now);
+    const vault = sealFixture(f.contract, f.single, sample);
+    try {
+      const { request, secret, message } = startReview(f.listener, f.copy, 0n, vault.manifest, f.now());
+      const signature = await f.buyer.signMessage({ account: f.buyer.account, message });
+      const result = await read({ request, signature, secret, offset: 0 }, vault);
+      assert.deepEqual(result.body, sample);
+      assert.equal(result.remaining, 3);
+      await assert.rejects(f.source.delivery({ holder: f.listener, copy: f.copy, track: f.outside }), /Unavailable/);
+    } finally {
+      vault.destroy();
+    }
+  });
+
+  it('shows only policy for an active exclusion even when the registry has a file for another edition', async () => {
+    const f = await setup(db);
+    const source = await localHandoff(f.contract, {
+      ...f.registry,
+      recording: async (track, block) => (track === f.outside ? { active: true, proof: 2, ...original } : f.registry.recording(track, block)),
+      personalProof: async () => assert.fail('Excluded recordings must not request proof')
+    });
+    const state = await source.read(f.listener, f.copy);
+    assert.deepEqual(state.tracks[3], { track: f.outside, included: false, route: 1, proof: 2, active: true });
+    await assert.rejects(source.delivery({ holder: f.listener, copy: f.copy, track: f.outside }), /Unavailable/);
+    const unknown = await localHandoff(f.contract, {
+      ...f.registry,
+      recording: async (track, block) => (track === f.outside ? { active: true, proof: 3 } : f.registry.recording(track, block))
+    });
+    await assert.rejects(unknown.read(f.listener, f.copy), /Unknown proof policy/);
   });
 
   it('refuses another publication even when only the position of an excluded track differs', async () => {
@@ -93,11 +135,22 @@ describe('Local handoff evidence', () => {
 
   it('refuses incomplete, inconsistent or disconnected recording reads and permits a fresh retry', async () => {
     const f = await setup(db);
-    const invalid: Partial<Awaited<ReturnType<Registry['recording']>>>[] = [{ master: zeroHash }, { bytes: 0 }, { proof: 3 }];
+    const invalid: Partial<Awaited<ReturnType<Registry['recording']>>>[] = [
+      { master: undefined },
+      { bytes: undefined },
+      { master: zeroHash },
+      { bytes: 0 },
+      { proof: 3 }
+    ];
     if ('originals' in f) invalid.push({ bytes: original.bytes + 1 }, { master: reference('substitution') }, { proof: undefined });
     for (const change of invalid) {
-      const source = await localHandoff(f.contract, { ...f.registry, recording: async () => ({ ...original, active: true, proof: 0, ...change }) });
-      await assert.rejects(source.read(f.listener, f.copy), /Invalid|Unknown proof|differs from publication/);
+      const source = await localHandoff(f.contract, {
+        ...f.registry,
+        recording: async (track, block) => (track === f.single ? { ...original, active: true, proof: 0, ...change } : f.registry.recording(track, block))
+      });
+      const reason = /Invalid|Unknown proof|differs from publication/;
+      await assert.rejects(source.read(f.listener, f.copy), reason);
+      await assert.rejects(source.delivery({ holder: f.listener, copy: f.copy, track: f.single }), reason);
     }
     const stale = await localHandoff(f.contract, { ...f.registry, unchanged: () => false });
     await assert.rejects(stale.read(f.listener, f.copy), /registry changed/);
