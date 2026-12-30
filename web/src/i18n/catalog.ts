@@ -19,6 +19,7 @@ export const useCatalogCopy = createCopy({
   Free: 'Gratuit',
   Included: 'Inclus',
   Purchased: 'Acheté',
+  Received: 'Reçu',
   'Single purchase': 'Achat unique',
   Unlocked: 'Accès ouvert',
   'Access unavailable': 'Accès indisponible',

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { AccessMode, CatalogTrack } from '../../shared/types';
-import { access, forSale, hasPurchase, type Book, type Offer, type Release } from './month';
+import { access, copyOrigin, forSale, type Book, type Offer, type Release } from './month';
 
 import { authorizeDownload, hasProof, listeningProof, type reviewDownload } from './editions';
 import { pilotEnabled } from './mode';
@@ -205,8 +205,9 @@ export function pilotAccessLabel(track: CatalogTrack, granted: boolean) {
   const offer = snapshot.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
   const release = offer?.releases.find(r => r.active && r.id === track.hash);
   if (!offer || !release) return undefined;
-  if (hasPurchase(snapshot.book, offer, release)) {
-    if (granted) return 'Purchased';
+  const origin = copyOrigin(snapshot.book, offer, release);
+  if (origin) {
+    if (granted) return origin;
     if (listeningProof(snapshot.book, offer, release)) return 'Verification needed';
   }
   if (release.mode === 'human-free' && hasProof(snapshot.book, release.level) && granted) return 'Verified';

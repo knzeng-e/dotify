@@ -40,6 +40,18 @@ The [local order book](../../contracts/evm/experiments/editions/privateOrders.ts
 
 This design keeps private listening out of the token transfer log. It introduces a trusted custodian of the test balance and a trusted issuer. A live service needs an explicit decision about that authority, audits of held funds, disputes, and how to resume on a different device. Direct artist payment would limit custody and require a separate means of recovering a finalized payment after failed issuance.
 
+## A choice for each listener
+
+In the [browser rehearsal](../reference/artist-month.md#make-and-pass-on-an-album)
+the sender chooses the recipient explicitly and can withdraw the offer.
+Only the recipient's selected test wallet can accept. An offer leaves the
+current holder in control. A fresh review binds the copy number, ownership
+version, inclusion, lifetime use and recharge counts, current recording
+conditions and artist benefits. Sheet dismissal leaves the offer open.
+On acceptance the rehearsal records one receipt per participant. The
+recipient sees **Received** in the collection and player. A transfer has
+no purchase price and does not create, extend or refund a subscription.
+
 ## Four downloads across all transfers
 
 A copy can circulate without a transfer cap. If Alice uses three downloads of track A and none of track B, Ari receives one for A and four for B. Ari uses the last A and sends the album to Lou. Lou receives zero for A and four for B. Lou can still listen and receive eligible offers. No change of device, month, owner, approval or wallet signature replenishes that allowance.

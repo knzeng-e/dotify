@@ -1,3 +1,4 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
@@ -87,6 +88,7 @@ function SoundBars() {
 
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const t = usePlayerCopy();
+  const catalogCopy = useCatalogCopy();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { requestRoomExit, playback, openTrack } = usePlaybackContext();
@@ -260,8 +262,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         : effectiveAccessMode === 'classic'
           ? t('Full track opened')
           : t('Ready to listen');
+  const pilotPriceLabel = pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined;
   const accessPriceLabel =
-    (pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined) ??
+    (pilotPriceLabel ? catalogCopy(pilotPriceLabel) : undefined) ??
     (isRoomGuest
       ? t('Live room stream · Solo replay needs your own access')
       : selectedTrackInactive

@@ -27,13 +27,14 @@ export type EditionCopy = {
   amount: number;
   revision: number;
   transfers: number;
+  pending?: { id: string; copyId: string; from: string; to: string; version: number; terms: string };
   redeemed?: string[];
   songs: CopyTrack[];
 };
 export type CopyTrack = { id: string; title: string; proof: 0 | 1 | 2; used: number; extensions: number };
 export const downloadLimit = 4;
 export const remaining = (song: CopyTrack) => downloadLimit * (1 + song.extensions) - song.used;
-const digest = (data: unknown) => keccak256(toBytes(JSON.stringify(data)));
+export const digest = (data: unknown) => keccak256(toBytes(JSON.stringify(data)));
 const snapshot = ({ id, title, mode, level, price }: Release): Song => ({ id, title, mode, level, price });
 export const hasProof = (book: Book, level: 0 | 1 | 2) =>
   level === 0 || (book.proofOwner === book.payer && ((level === 1 && book.level === 1) || ((level === 1 || level === 2) && book.level === 2)));
@@ -194,21 +195,7 @@ export function buyAlbum(book: Book, offer: Offer, reviewed: ReturnType<typeof r
   check(deferProof === true || tracks.every(track => hasProof(book, proofFor(track))), 'Verify now or choose to verify later.');
   return issue(book, offer, 'album', album.id, album.title, tracks, album.price);
 }
-export function handOver(book: Book, reviewed: EditionCopy, to: string) {
-  const copy = book.copies?.find(c => c.id === reviewed.id && c.holder === book.payer);
-  if (!copy || JSON.stringify(copy) !== JSON.stringify(reviewed) || to.trim() !== to || to === book.payer || !to)
-    throw Error('This copy cannot be transferred.');
-  copy.holder = to;
-  copy.transfers++;
-}
-
-function activeSong(book: Book, offer: Offer, copyId: string, track: string) {
-  const copy = copies(book, offer).find(c => c.id === copyId);
-  const entry = copy?.songs.find(t => t.id === track);
-  if (!copy || !entry) throw Error('Download unavailable.');
-  const { active, proof } = copyConditions(offer, entry);
-  if (!active) throw Error('Download unavailable.');
-  check(hasProof(book, proof), 'Verify your own access first.');
+export function checkedRemaining(entry: CopyTrack) {
   check(
     Number.isSafeInteger(entry.used) &&
       entry.used >= 0 &&
@@ -218,6 +205,16 @@ function activeSong(book: Book, offer: Offer, copyId: string, track: string) {
       remaining(entry) >= 0 &&
       remaining(entry) <= downloadLimit
   );
+  return remaining(entry);
+}
+function activeSong(book: Book, offer: Offer, copyId: string, track: string) {
+  const copy = copies(book, offer).find(c => c.id === copyId);
+  const entry = copy?.songs.find(t => t.id === track);
+  if (!copy || !entry) throw Error('Download unavailable.');
+  const { active, proof } = copyConditions(offer, entry);
+  if (!active) throw Error('Download unavailable.');
+  check(hasProof(book, proof), 'Verify your own access first.');
+  checkedRemaining(entry);
   return { copy, entry };
 }
 
@@ -258,14 +255,17 @@ export function holderOffer(book: Book, offer: Offer, copyId: string) {
 // Formatting the offer differently never renews an admission. Only a
 // deliberate new event changes its identity. No proof or download is spent.
 export function benefitReview(book: Book, offer: Offer, copyId: string) {
-  const text = holderOffer(book, offer, copyId);
   const copy = copies(book, offer).find(c => c.id === copyId);
-  if (!text || !copy) return;
+  if (copy) return copyBenefit(offer, copy);
+}
+export function copyBenefit(offer: Offer, copy: EditionCopy) {
+  const text = offer.holderOffer?.trim();
+  if (!text) return;
   check(!offer.holderUse || ['standing', 'event'].includes(offer.holderUse));
   const event = offer.holderUse === 'event' ? offer.holderEvent : null;
   if (event !== null) check(Number.isSafeInteger(event) && Number(event) > 0);
   const key = event ? digest(['holder-event', offer.artist, offer.runtime, event]) : null;
-  return { copyId, holder: book.payer, version: copy.transfers, key, text, used: !!key && !!copy.redeemed?.includes(key) };
+  return { copyId: copy.id, holder: copy.holder, version: copy.transfers, key, text, used: !!key && !!copy.redeemed?.includes(key) };
 }
 export type BenefitReview = NonNullable<ReturnType<typeof benefitReview>>;
 export function redeemBenefit(book: Book, offer: Offer, reviewed: BenefitReview) {

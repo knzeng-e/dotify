@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Check, ChevronRight, Plus, ShieldCheck } from 'lucide-react';
 import { AlbumOffer } from './AlbumOffer';
 import { listeningProof } from './editions';
+import { useTransferCopy } from './transferCopy';
 import { currentOffer } from './EditionReview';
 import { ReviewDialog, type Review } from './ReviewDialog';
 import type { CatalogTrack } from '../../shared/types';
-import { access, activate, forSale, hasPurchase, periods, quote, reconcile, reviewSingle, type Offer, type Release } from './month';
+import { access, activate, copyOrigin, forSale, hasPurchase, periods, quote, reconcile, reviewSingle, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
 import { cash, date, toggle, useOperation } from './controls';
 import './month.css';
@@ -36,6 +37,7 @@ export function TrackOffer({ track }: { track: CatalogTrack }) {
 // The player and artist page share the same review, confirmation and recovery path.
 function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; track?: Release }) {
   const copy = useArtistMonthCopy();
+  const transfer = useTransferCopy();
   const { run, status } = useOperation();
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
@@ -188,15 +190,19 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
               <h4>{copy('By the track')}</h4>
               {entries.map(r => {
                 const allowed = access(book, offer, r.id, now);
-                const purchased = hasPurchase(book, offer, r);
+                const origin = copyOrigin(book, offer, r);
                 const proof = !!listeningProof(book, offer, r);
                 return (
                   <div key={r.id} className='month-line offer-item'>
                     <div>
                       <strong>{r.title}</strong>
                       <p>
-                        {purchased
-                          ? copy(allowed ? 'Purchased · yours while the track is available' : 'Verify to listen with your copy')
+                        {origin
+                          ? !allowed
+                            ? copy('Verify to listen with your copy')
+                            : origin === 'Received'
+                              ? transfer('Received · listen without a subscription')
+                              : copy('Purchased · yours while the track is available')
                           : proof
                             ? allowed
                               ? copy('Verified')
@@ -208,7 +214,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                                 : copy('Single purchase · no subscription required')}
                       </p>
                     </div>
-                    {allowed && (purchased || proof) ? <BadgeCheck aria-label={copy('Access confirmed')} /> : trackAction(r)}
+                    {allowed && (origin || proof) ? <BadgeCheck aria-label={copy('Access confirmed')} /> : trackAction(r)}
                   </div>
                 );
               })}

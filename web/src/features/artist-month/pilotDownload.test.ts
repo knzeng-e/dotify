@@ -101,6 +101,35 @@ it('refuses a stale dispatch after another write transfers the copy during the r
   expect(read().book.copies![0].holder).toBe('Ari');
 });
 
+it('persists acceptance, both receipts and the new access label together, even after a failed storage write', async () => {
+  const { change, read, setItem, launch } = await setup();
+  const { demoTracks, pilotAccessLabel, switchListener } = await import('./pilot');
+  const { acceptTransfer, offerTransfer, reviewIncoming, reviewOutgoing } = await import('./transfers');
+  const copy = read().book.copies![0];
+  const track = demoTracks(read()).find(t => t.hash === copy.songs[0].id)!;
+  expect(pilotAccessLabel(track, true)).toBe('Purchased');
+  change(state => offerTransfer(state, reviewOutgoing(state, copy.id), 'Ari'));
+  change(state => switchListener(state, 'Ari'));
+  const before = read();
+  const review = reviewIncoming(before, copy.id, before.book.copies![0].pending!.id);
+  const accept = () => change(state => acceptTransfer(state, review));
+  setItem.mockImplementationOnce(() => {
+    throw Error('Storage full');
+  });
+  expect(accept).toThrow(/Storage full/);
+  expect(read()).toEqual(before);
+  expect(pilotAccessLabel(track, false)).toBe('Month or single');
+  accept();
+  expect(read().book.copies![0]).toMatchObject({ holder: 'Ari', transfers: 1 });
+  expect(read().book.transferReceipts).toHaveLength(1);
+  expect(read().otherBooks?.[copy.holder].transferReceipts).toEqual(read().book.transferReceipts);
+  expect(pilotAccessLabel(track, true)).toBe('Received');
+  const start = vi.fn();
+  expect(() => launch(start)).toThrow();
+  expect(start).not.toHaveBeenCalled();
+  expect(() => accept()).toThrow();
+});
+
 it.each(['thrown', 'ignored'])('keeps the reservation if a rollback write is %s', async refusal => {
   const { launch, used, setItem } = await setup();
   expect(

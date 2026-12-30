@@ -1,4 +1,5 @@
-import { collectTrack, owns, ownedListening, hasProof, sellable, type Album, type EditionCopy, type reviewExtension } from './editions';
+import { collectTrack, copies, ownedListening, hasProof, sellable, type Album, type EditionCopy, type reviewExtension } from './editions';
+import type { TransferReceipt } from './transfers';
 import type { AccessMode } from '../../shared/types';
 
 // All amounts are integer hundredths of simulated CASH. No Host denomination
@@ -53,6 +54,7 @@ export type Order = Terms & {
 export type Receipt = Terms & { id: string; finality: 'partial' | 'unknown' | 'reverted' | 'final' };
 export type Book = {
   copies?: EditionCopy[];
+  transferReceipts?: TransferReceipt[];
   extensions?: ReturnType<typeof reviewExtension>[];
   payer: string;
   main: number;
@@ -239,8 +241,13 @@ export function access(book: Book, offer: Offer, releaseId: string, now: number)
   );
 }
 
+export function copyOrigin(book: Book, offer: Offer, release: Release) {
+  const held = copies(book, offer).filter(c => c.songs.some(song => song.id === release.id));
+  if (held.some(c => c.transfers > 0)) return 'Received';
+  if (held.length || legacyListening(book, offer, release)) return 'Purchased';
+}
 export function hasPurchase(book: Book, offer: Offer, release: Release) {
-  return owns(book, offer, release.id) || legacyListening(book, offer, release);
+  return !!copyOrigin(book, offer, release);
 }
 function legacyListening(book: Book, offer: Offer, release: Release) {
   return book.purchases.some(p => !p.copyId && p.payer === book.payer && p.artist === offer.artist && p.runtime === offer.runtime && p.release === release.id);

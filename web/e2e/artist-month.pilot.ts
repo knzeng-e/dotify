@@ -220,7 +220,8 @@ for (const french of [true, false]) {
   test('A copy travels with its balance, never with someone else’s proof · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
     test.setTimeout(90000);
     page.setDefaultTimeout(12000);
-    await page.setViewportSize(french ? { width: 375, height: 812 } : { width: 1400, height: 950 });
+    const viewport = french ? { width: 375, height: 812 } : { width: 1400, height: 950 };
+    await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.addInitScript(lang => localStorage.setItem('dotify.language', lang), french ? 'fr' : 'en');
     const text = (en: string, fr: string) => (french ? fr : en);
@@ -238,7 +239,6 @@ for (const french of [true, false]) {
       if (process.env.DOTIFY_REVIEW_DIR) {
         // Keep the tested width for review. Expand only the capture height so
         // the fixed mobile bar cannot obscure choices below the first fold.
-        const viewport = page.viewportSize()!;
         const height = await element.evaluate(el => el.scrollHeight + 240);
         if (height > viewport.height) {
           await page.setViewportSize({ width: viewport.width, height });
@@ -250,6 +250,22 @@ for (const french of [true, false]) {
           if (height > viewport.height) await page.setViewportSize(viewport);
         }
       }
+    };
+    // Screenshots can expand the page. Return to the actual viewport before
+    // navigating the scrollable review and reaching its controls with Tab.
+    const reachFirstChoice = async () => {
+      expect(page.viewportSize()).toEqual(viewport);
+      await expect(dialog).toBeFocused();
+      const scrolls = await dialog.evaluate(el => el.scrollHeight > el.clientHeight + 1);
+      if (scrolls) {
+        await page.keyboard.press('End');
+        await expect.poll(() => dialog.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+        await page.keyboard.press('Home');
+        await expect.poll(() => dialog.evaluate(el => el.scrollTop)).toBe(0);
+      }
+      await page.keyboard.press('Tab');
+      await expect(dialog.locator('.library-close')).toBeFocused();
+      await page.keyboard.press('Tab');
     };
     await page.goto('/');
     await me.click();
@@ -370,10 +386,81 @@ for (const french of [true, false]) {
     await expect(dialog.locator('.holder-offer')).toContainText(text('Concert · 20% off', 'Concert · une place'));
     await expect(dialog.locator('.holder-offer')).toContainText(text('Follows the copy', 'Une entrée par exemplaire'));
     await check('.edition-review', 'gift');
-    await button('Confirm transfer to Ari', 'Confirmer la cession à Ari').click();
-    await expect(page.locator('.copy-card')).toHaveCount(0);
+    const to = dialog.getByRole('combobox');
+    const send = button('Offer to Ari', 'Proposer à Ari');
+    await expect(to).toHaveValue('');
+    await expect(to.locator('option:checked')).toHaveText(text('Choose a recipient', 'Choisir un destinataire'));
+    await expect(send).toHaveCount(0);
+    await reachFirstChoice();
+    await expect(to).toBeFocused();
+    await page.keyboard.press('a');
+    await expect(to).toHaveValue('Ari');
+    await expect(dialog).toContainText(text('You keep this copy until Ari accepts', 'Ari doit accepter pour recevoir cet exemplaire'));
+    await page.keyboard.press('Tab');
+    await expect(send).toBeFocused();
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.copy-card')).toHaveCount(1);
+    await expect(button('Cancel offer', 'Annuler la proposition')).toBeEnabled();
+    await expect(button('Download Plein ciel', 'Télécharger « Plein ciel »')).toBeEnabled();
     const wallet = page.getByRole('combobox', { name: text('Test wallet', 'Portefeuille de démo') });
+    await wallet.selectOption('Lou');
+    await expect(page.locator('.incoming-copy')).toHaveCount(0);
     await wallet.selectOption('Ari');
+    await expect(page.locator('.copy-card')).toHaveCount(0);
+    await expect(button('Download Plein ciel', 'Télécharger « Plein ciel »')).toHaveCount(0);
+    const reviewOffer = button('Review offer', 'Voir la proposition');
+    await expect(page.locator('.incoming-copy')).toContainText(text('Offer from Camille', 'Camille te propose un exemplaire'));
+    await expect(page.locator('.incoming-copy')).toContainText(copyId);
+    await check('.incoming-copy', 'offer');
+    await reviewOffer.press('Enter');
+    await expect(dialog).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(reviewOffer).toBeFocused();
+    await reviewOffer.click();
+    await expect(dialog.locator('.copy-label')).toContainText(copyId);
+    await expect(dialog.locator('.copy-label')).toContainText('Naya');
+    await expect(dialog).toContainText(
+      text('Accepting is free. Included tracks need no subscription.', 'Accepter ne coûte rien. Les titres inclus s’écoutent sans abonnement.')
+    );
+    await expect(dialog.locator('.copy-balance dd')).toHaveText([/4 \/ 4/, /4 \/ 4/, /3 \/ 4/]);
+    await expect(dialog.locator('.copy-balance dd').first()).toContainText(text('Can listen', 'Écoute possible'));
+    await expect(dialog.locator('.copy-balance dd').last()).toContainText(text('Lite or Full proof', 'Preuve Full'));
+    await expect(dialog.locator('.copy-balance dd').last()).toContainText(text('Verify to use this copy', 'Vérifie ton accès à cet exemplaire'));
+    await expect(dialog).toContainText(text('Proof is personal.', 'La preuve est personnelle.'));
+    await expect(dialog.locator('.transfer-exclusions')).toContainText('Estuaire');
+    await expect(dialog.locator('.transfer-exclusions')).toContainText(text('Not included', 'Hors de cet exemplaire'));
+    await expect(dialog).toContainText(text('Optional recharge · 0.25 CASH to Naya Studio', 'Recharge facultative · 0,25 CASH à Naya Studio'));
+    await expect(dialog.locator('.holder-offer')).toContainText(text('Concert · 20% off', 'Concert · une place'));
+    const accept = button('Accept', 'Accepter');
+    const decline = button('Decline', 'Refuser');
+    await expect(decline).toBeEnabled();
+    await check('.edition-review', 'receive');
+    await reachFirstChoice();
+    await expect(accept).toBeFocused();
+    await expect(accept).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Tab');
+    await expect(decline).toBeFocused();
+    await expect(decline).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(accept).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(wallet).toBeFocused();
+    await expect(page.locator('.incoming-copy')).toHaveCount(0);
+    await expect(page.locator('.copy-card')).toContainText(text('Received · Version 1', 'Reçu · Version 1'));
+    await expect(page.locator('.copy-card')).not.toContainText(text('Purchased', 'Acheté'));
+    await page.locator('.transfer-receipts summary').click();
+    const receipt = page.locator('.transfer-receipts li');
+    await expect(receipt).toHaveCount(1);
+    await expect(receipt).toContainText(text('Received from Camille', 'Reçu · envoyé par Camille'));
+    await expect(receipt).toContainText(copyId);
+    await expect(receipt).not.toContainText('CASH');
+    await expect(page.locator('.month-collection')).not.toContainText('Les deux rives');
+    await button('View Naya', 'Voir Naya').click();
+    const includedTrack = page.locator('.offer-item').filter({ hasText: 'Plein ciel' });
+    await expect(includedTrack).toContainText(text('Received · listen without a subscription', 'Reçu · écoute sans abonnement'));
+    await expect(includedTrack).not.toContainText(text('Purchased', 'Acheté'));
+    await me.click();
     await expect(button('Download Les voix du soir', 'Télécharger « Les voix du soir »')).toHaveCount(0);
     // The recipient is not subscribed and has no proof. Only the gated track stays locked.
     await button('Download Plein ciel', 'Télécharger « Plein ciel »').click();
@@ -416,10 +503,22 @@ for (const french of [true, false]) {
       await expect(dialog).toContainText('Concert · 20 h 30');
       await expect(dialog).toContainText('Entrée déjà utilisée');
     }
-    await button('Confirm transfer to First listener', 'Confirmer la cession à Premier compte').click();
+    await expect(to).toHaveValue('');
+    await to.selectOption({ label: 'Camille' });
+    await button('Offer to Camille', 'Proposer à Camille').click();
     await wallet.selectOption('demo-listener');
     await page.reload();
     await me.click();
+    await expect(page.locator('.copy-card')).toHaveCount(0);
+    await reviewOffer.click();
+    await expect(dialog).toContainText(text('Offer from Ari', 'Ari te propose un exemplaire'));
+    await expect(dialog.locator('.copy-balance dd')).toHaveText([/3 \/ 4/, /4 \/ 4/, /0 \/ 4/]);
+    await expect(dialog.locator('.copy-balance dd').last()).toContainText(text('Can listen', 'Écoute possible'));
+    await expect(dialog).toContainText(text('Listening uses no downloads.', 'Écouter ne consomme aucun téléchargement.'));
+    await expect(dialog.locator('.holder-offer')).toContainText(text('Follows the copy', 'Entrée déjà utilisée'));
+    await check('.edition-review', 'return');
+    await button('Accept', 'Accepter').click();
+    await expect(page.locator('.copy-card')).toContainText(text('Received · Version 2', 'Reçu · Version 2'));
     await expect(balances).toHaveText(afterTransfer);
     await expect(button('Show copy', 'Présenter mon exemplaire')).toHaveCount(french ? 0 : 1);
     if (french) {
@@ -439,6 +538,74 @@ for (const french of [true, false]) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a recipient can decline or come back later, while a changed tab balance needs another review', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const wallet = page.getByRole('combobox', { name: 'Test wallet' });
+  const dialog = page.getByRole('dialog');
+  const offer = async () => {
+    await button('Transfer copy').click();
+    await dialog.getByRole('combobox').selectOption('Ari');
+    await button('Offer to Ari').click();
+  };
+  await page.goto('/');
+  await button('You').click();
+  await button('Reserve credit').click();
+  await button('View Naya').click();
+  await button('Buy Plein ciel · 0.50 CASH').click();
+  await button('Simulate purchase · 0.50 CASH').click();
+  await button('You').click();
+  await offer();
+  await button('Cancel offer').click();
+  await expect(wallet).toBeFocused();
+  await wallet.selectOption('Ari');
+  await expect(button('Review offer')).toHaveCount(0);
+  await wallet.selectOption('demo-listener');
+  await offer();
+  await wallet.selectOption('Ari');
+  await button('Review offer').click();
+  await button('Decline').press('Enter');
+  await expect(wallet).toBeFocused();
+  await expect(page.locator('.transfer-receipts, .incoming-copy, .copy-card')).toHaveCount(0);
+  await wallet.selectOption('demo-listener');
+  await expect(page.locator('.copy-row .slots')).toContainText('4 of 4');
+  await offer();
+  await wallet.selectOption('Ari');
+  await button('Review offer').click();
+  await button('Decide later').click();
+  await expect(button('Review offer')).toBeFocused();
+  await button('Review offer').click();
+  await expect(dialog.locator('.copy-balance')).toContainText('4 / 4');
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  // Another same-tab write wins. A stale confirmation cannot overwrite it.
+  await page.evaluate(() => {
+    const key = 'dotify.artist-month.simulation.v2';
+    const state = JSON.parse(sessionStorage.getItem(key)!);
+    state.book.copies[0].songs[0].used++;
+    sessionStorage.setItem(key, JSON.stringify(state));
+  });
+  await button('Accept').click();
+  await expect(dialog.getByRole('status')).toContainText('Reload');
+  await page.reload();
+  await button('You').click();
+  await expect(page.locator('.copy-card')).toHaveCount(0);
+  await button('Review offer').click();
+  await expect(dialog.locator('.edition-notice')).toContainText('changed');
+  await expect(dialog.locator('.copy-balance')).toContainText('3 / 4');
+  await button('Accept').click();
+  await expect(page.locator('.copy-row .slots')).toContainText('3 of 4');
+  await expect(page.locator('.copy-card')).toContainText('Received · Version 1');
+  await wallet.selectOption('demo-listener');
+  await expect(page.locator('.copy-card')).toHaveCount(0);
+  await expect(page.locator('.month-collection')).toContainText('Purchased for 0.50 CASH');
+  await page.locator('.transfer-receipts summary').click();
+  await expect(page.locator('.transfer-receipts li')).toContainText('Sent to Ari');
+  await wallet.selectOption('Lou');
+  await expect(page.locator('.transfer-receipts, .incoming-copy, .copy-card')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
 
 test('transfer identifies which copy of the same single carries fewer downloads', async ({ page }) => {
   test.setTimeout(80000);
@@ -464,13 +631,26 @@ test('transfer identifies which copy of the same single carries fewer downloads'
   expect(await file.failure()).toBeNull();
   await file.delete();
   await button('Transfer copy').click();
-  await button('Confirm transfer to Ari').click();
+  await dialog.getByRole('combobox').selectOption('Ari');
+  await button('Offer to Ari').click();
+  await wallet.selectOption('Ari');
+  await button('Review offer').click();
+  await button('Accept').click();
+  await wallet.selectOption('demo-listener');
+  await expect(cards).toHaveCount(0);
   const second = await buy();
   expect(first).not.toBe(second);
   await wallet.selectOption('Ari');
   await button('Transfer copy').click();
-  await button('Confirm transfer to First listener').click();
+  await dialog.getByRole('combobox').selectOption({ label: 'Camille' });
+  await button('Offer to Camille').click();
   await wallet.selectOption('demo-listener');
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator('.incoming-copy')).toContainText(first);
+  await button('Review offer').click();
+  await expect(dialog.locator('.copy-label')).toContainText(first);
+  await expect(dialog.locator('.copy-balance')).toContainText('3 / 4');
+  await button('Accept').click();
   await expect(cards).toHaveCount(2);
   for (const [id, balance] of [
     [first, '3 / 4'],
@@ -794,9 +974,18 @@ test('Ari can verify a transferred Full copy at zero without another purchase', 
   await expect(balance.filter({ hasText: 'Sur le quai' })).toContainText('4 / 4 · Full proof');
   await expect(balance.filter({ hasText: 'Plein ciel' })).toContainText('4 / 4 · Currently unavailable');
   if (process.env.DOTIFY_REVIEW_DIR) await dialog.screenshot({ path: process.env.DOTIFY_REVIEW_DIR + '/handoff-zero.png' });
-  await button('Confirm transfer to Ari').click();
+  await dialog.getByRole('combobox').selectOption('Ari');
+  await button('Offer to Ari').click();
   await expect(page.getByRole('combobox', { name: 'Test wallet' })).toBeFocused();
   await page.getByRole('combobox', { name: 'Test wallet' }).selectOption('Ari');
+  await button('Review offer').click();
+  await expect(balance.filter({ hasText: 'Les voix du soir' })).toContainText('0 / 4 · Full proof');
+  await expect(balance.filter({ hasText: 'Sur le quai' })).toContainText('4 / 4 · Full proof');
+  await expect(balance.filter({ hasText: 'Plein ciel' })).toContainText('4 / 4 · Currently unavailable');
+  await expect(dialog).toContainText('No recharge offered.');
+  await expect(dialog).toContainText('Listening uses no downloads.');
+  await expect(balance.filter({ hasText: 'Les voix du soir' })).toContainText('Verify to use this copy');
+  await button('Accept').click();
   await button('Verify for Les voix du soir').click();
   await expect(dialog).toContainText('Proof of humanity · Full');
   await button('Cancel').click();
@@ -814,7 +1003,8 @@ test('Ari can verify a transferred Full copy at zero without another purchase', 
   await entry.getByRole('button', { name: 'Verify access' }).click();
   await expect(dialog).toContainText('Polkadot Full');
   await button('Simulate verification').click();
-  await expect(entry).toContainText('Purchased · yours');
+  await expect(entry).toContainText('Received · listen without a subscription');
+  await expect(entry).not.toContainText('Purchased');
   await expect(page.getByText(/0.00 CASH available/)).toBeVisible();
   await button('You').click();
   await expect(page.locator('.copy-row').filter({ hasText: 'Les voix du soir' })).toContainText('0 of 4');
@@ -824,4 +1014,19 @@ test('Ari can verify a transferred Full copy at zero without another purchase', 
   await button('Listen to Les voix du soir').click();
   await expect(page.locator('.persistent-audio span audio')).toHaveJSProperty('paused', false, { timeout: 16000 });
   await expect(button('Pause').first()).toBeVisible();
+  await expect(page.getByTestId('full-playback-state')).toContainText('Received');
+  // Change language in the running rehearsal. Keep this track and the same
+  // playback owner as Ari moves through Settings and reopens the player.
+  await button('Pause').first().click();
+  const audio = page.locator('.persistent-audio span audio');
+  const source = await audio.elementHandle();
+  await button('Back to Music').click();
+  await button('You').click();
+  await button('Settings').click();
+  await page.getByRole('radio', { name: 'Français' }).check();
+  await button('Fermer les réglages').click();
+  await expect(page.locator('.copy-card')).toContainText('Reçu · Version 1');
+  await button('Ouvrir Les voix du soir dans le lecteur').first().click();
+  await expect(page.getByTestId('full-playback-state')).toHaveText('Reçu');
+  expect(await audio.evaluate((node, previous) => node === previous, source)).toBe(true);
 });

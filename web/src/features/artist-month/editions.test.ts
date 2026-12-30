@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { initialPilot, switchListener } from './pilot';
+import { initialPilot, switchListener, type Pilot } from './pilot';
+import { acceptTransfer, offerTransfer, reviewIncoming, reviewOutgoing } from './transfers';
 import { access, activate, begin, buySingle, quote, reconcile, reserve, publish, reviewSingle } from './month';
 import {
   compose,
@@ -9,7 +10,7 @@ import {
   publishAlbum,
   reviewAlbum,
   buyAlbum,
-  handOver,
+  type EditionCopy,
   reviewDownload,
   authorizeDownload,
   remaining,
@@ -21,6 +22,12 @@ import {
   owns,
   listed
 } from './editions';
+
+function transfer(state: Pilot, copy: EditionCopy, to: string) {
+  const id = offerTransfer(state, reviewOutgoing(state, copy.id), to);
+  switchListener(state, to);
+  acceptTransfer(state, reviewIncoming(state, copy.id, id));
+}
 
 function setup() {
   const state = initialPilot();
@@ -109,8 +116,7 @@ describe('Artist editions · local rehearsal', () => {
     offer.holderUse = 'event';
     offer.holderEvent = 1;
     const stale = read();
-    handOver(state.book, copy, 'Ari');
-    switchListener(state, 'Ari');
+    transfer(state, copy, 'Ari');
     expect(() => redeemBenefit(state.book, offer, stale)).toThrow();
     authorizeDownload(state.book, offer, reviewDownload(state.book, offer, copy.id, copy.songs[0].id));
     const valid = read();
@@ -120,8 +126,7 @@ describe('Artist editions · local rehearsal', () => {
     offer.revision++;
     expect(read().used).toBe(true);
     expect(() => redeemBenefit(state.book, offer, read())).toThrow();
-    handOver(state.book, copy, 'demo-listener');
-    switchListener(state, 'demo-listener');
+    transfer(state, copy, 'demo-listener');
     expect(read().used).toBe(true);
     expect(() => redeemBenefit(state.book, offer, read())).toThrow();
     expect(state.book.credit).toBe(credit);
@@ -167,15 +172,14 @@ describe('Artist editions · local rehearsal', () => {
     book.level = 2;
     expect(access(book, offer, human.id, 12)).toBe(true);
     download(human.id);
-    handOver(book, copy, 'Ari');
-    switchListener(state, 'Ari');
+    transfer(state, copy, 'Ari');
     expect(state.book.orders).toHaveLength(0);
     expect(() => download(human.id)).toThrow(/Verify/);
     download(sub.id);
     expect(copy.songs.map(remaining)).toEqual([3, 2]);
   });
   it('keeps subscriptions separate before and after purchase, transfer and expiry', () => {
-    const { book, offer, buy, sub } = setup();
+    const { state, book, offer, buy, sub } = setup();
     const terms = quote(book, offer, 10);
     begin(book, offer, terms, 'month', 10);
     reconcile(book, { ...terms, id: 'month', finality: 'final' });
@@ -185,7 +189,7 @@ describe('Artist editions · local rehearsal', () => {
     expect(() => reviewDownload(book, offer, 'month', sub.id)).toThrow();
     const c = buy();
     expect(access(book, offer, sub.id, terms.end)).toBe(true);
-    handOver(book, c, 'Ari');
+    transfer(state, c, 'Ari');
     expect(access(book, offer, sub.id, 11)).toBe(true);
     expect(access(book, offer, sub.id, terms.end)).toBe(false);
     expect(() => reviewDownload(book, offer, c.id, sub.id)).toThrow();
@@ -203,8 +207,7 @@ describe('Artist editions · local rehearsal', () => {
     book.level = 2;
     authorizeDownload(book, offer, review());
     const another = review();
-    handOver(book, c, 'Ari');
-    switchListener(state, 'Ari');
+    transfer(state, c, 'Ari');
     expect(state.book.credit).toBe(0);
     expect(state.reminders).toEqual([]);
     expect(state.following).toEqual([]);
@@ -215,8 +218,7 @@ describe('Artist editions · local rehearsal', () => {
     expect(() => review()).toThrow(/Verify/);
     state.book.proofOwner = 'Ari';
     expect(review().left).toBe(3);
-    handOver(state.book, c, book.payer);
-    switchListener(state, book.payer);
+    transfer(state, c, book.payer);
     expect(() => authorizeDownload(state.book, offer, another)).toThrow();
     expect(review().left).toBe(3);
     expect(state.book.credit).toBe(400);
@@ -232,17 +234,17 @@ describe('Artist editions · local rehearsal', () => {
     offer.holderOffer = 'Concert · tarif préférentiel';
     const c = buy();
     const get = () => reviewDownload(state.book, offer, c.id, classic.id);
-    const old = structuredClone(c);
+    const old = reviewOutgoing(state, c.id);
     const first = get();
     authorizeDownload(book, offer, first);
     expect(() => authorizeDownload(book, offer, first)).toThrow();
-    expect(() => handOver(book, old, 'Lou')).toThrow();
+    expect(() => offerTransfer(state, old, 'Lou')).toThrow();
     for (let i = 0; i < 8; i++) {
       const to = ['Ari', 'Lou', 'demo-listener'][i % 3];
       const before = get().left;
-      handOver(state.book, c, to);
-      expect(holderOffer(state.book, offer, c.id)).toBeUndefined();
-      switchListener(state, to);
+      const previous = state.book;
+      transfer(state, c, to);
+      expect(holderOffer(previous, offer, c.id)).toBeUndefined();
       expect(get().left).toBe(before);
       if (i < 3) authorizeDownload(state.book, offer, get());
     }
@@ -254,7 +256,7 @@ describe('Artist editions · local rehearsal', () => {
     expect(reviewDownload(state.book, offer, c.id, sub.id).left).toBe(4);
   });
   it('recharges one exhausted recording for a reviewed amount, without replay or a new copy', () => {
-    const { book, offer, buy, classic, sub } = setup();
+    const { state, book, offer, buy, classic, sub } = setup();
     const c = buy();
     offer.extensionPrice = 20;
     const recharge = () => reviewExtension(book, offer, c.id, classic.id);
@@ -276,7 +278,7 @@ describe('Artist editions · local rehearsal', () => {
     expect(reviewDownload(book, offer, c.id, sub.id).left).toBe(3);
     for (let i = 0; i < 4; i++) authorizeDownload(book, offer, reviewDownload(book, offer, c.id, classic.id));
     expect(() => extend(book, offer, review)).toThrow();
-    handOver(book, c, 'Lou');
+    transfer(state, c, 'Lou');
     expect(() => extend(book, offer, review)).toThrow();
   });
   it('guards the final review against changed prices, inclusion, duplicates, inactive tracks and cross-artist substitutions', () => {
@@ -309,10 +311,11 @@ describe('Artist editions · local rehearsal', () => {
     expect(access(state.book, offer, classic.id, m.end)).toBe(false);
   });
   it('refuses an old checkout after a later transfer and requires an explicit new purchase', () => {
-    const { book, offer, album } = setup();
+    const { state, book, offer, album } = setup();
     const quote = reviewAlbum(book, offer, album.id);
     const first = buyAlbum(book, offer, quote, true);
-    handOver(book, first, 'Lou');
+    transfer(state, first, 'Lou');
+    switchListener(state, book.payer);
     expect(() => buyAlbum(book, offer, quote, true)).toThrow();
     const second = buyAlbum(book, offer, reviewAlbum(book, offer, album.id), true);
     expect(first.id).not.toBe(second.id);
@@ -332,7 +335,8 @@ describe('Artist editions · local rehearsal', () => {
     expect(state.book.credit).toBe(500);
     buySingle(state.book, offer, reviewed);
     const first = state.book.copies![0];
-    handOver(state.book, first, 'Ari');
+    transfer(state, first, 'Ari');
+    switchListener(state, book.payer);
     expect(() => buySingle(state.book, offer, reviewed)).toThrow();
     expect(state.book.credit).toBe(450);
     expect(state.book.purchases).toHaveLength(1);
@@ -353,8 +357,7 @@ describe('Artist editions · local rehearsal', () => {
     publish(book, offer, { ...sub, active: false }, 13);
     expect(copyConditions(offer, copy.songs[0])).toEqual({ active: true, proof: 2 });
     expect(copyConditions(offer, copy.songs[1]).active).toBe(false);
-    handOver(book, copy, 'Ari');
-    switchListener(state, 'Ari');
+    transfer(state, copy, 'Ari');
     expect(access(state.book, offer, human.id, 14)).toBe(false);
     expect(() => reviewSingle(state.book, offer, human.id)).toThrow();
     expect(listeningProof(state.book, offer, classic)).toBe(2);
@@ -392,14 +395,15 @@ describe('Artist editions · local rehearsal', () => {
     expect(() => review()).toThrow(/unavailable/);
   });
   it('discloses overlap and keeps a separate purchased single after an album is transferred', () => {
-    const { book, offer, album, classic } = setup();
+    const { state, book, offer, album, classic } = setup();
     buySingle(book, offer, reviewSingle(book, offer, classic.id));
     const review = reviewAlbum(book, offer, album.id);
     expect(review.existing).toEqual([classic.id]);
     const c = buyAlbum(book, offer, review, true);
-    handOver(book, c, 'Ari');
+    transfer(state, c, 'Ari');
+    switchListener(state, book.payer);
     expect(owns(book, offer, classic.id)).toBe(true);
-    handOver(book, book.copies![0], 'Lou');
+    transfer(state, book.copies![0], 'Lou');
     expect(owns(book, offer, classic.id)).toBe(false);
     expect(access(book, offer, classic.id, 100)).toBe(false);
     expect(book.purchases).toHaveLength(1);

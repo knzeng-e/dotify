@@ -17,11 +17,13 @@ export function Sheet({
   title,
   children,
   close,
+  dismissLabel,
   fallbackFocus
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  dismissLabel?: string;
   fallbackFocus?: RefObject<HTMLElement>;
 }) {
   const t = useArtistMonthCopy();
@@ -40,7 +42,7 @@ export function Sheet({
       <h3 id={id}>{title}</h3>
       {children}
       <button className='secondary-action' onClick={close}>
-        {t('Cancel')}
+        {dismissLabel ?? t('Cancel')}
       </button>
     </Dialog>
   );
