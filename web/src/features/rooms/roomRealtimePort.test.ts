@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { io } from 'socket.io-client';
 import { adaptSocketRealtime } from './signalClient';
+import { RoomRequestNotSent } from './roomRealtimePort';
 import { coarseNearbyCell } from '../../../shared/nearby-v2.mjs';
 
 function setup(writable = true) {
@@ -18,6 +19,7 @@ describe('Socket.IO realtime port', () => {
     const reply = vi.fn();
     port.request(event, { schemaVersion: 2, radiusKm: 5, cell: coarseNearbyCell(0, 0)! }, { timeoutMs: 100, connectedOnly: true }, reply);
     expect(socket.sendBuffer).toHaveLength(0);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(RoomRequestNotSent), undefined);
     Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
     socket.io.engine._hasPingExpired = () => false;
     Reflect.get(socket, 'onconnect').call(socket, 'replacement');
@@ -34,6 +36,7 @@ describe('Socket.IO realtime port', () => {
     const reply = vi.fn();
     port.request('nearby:off', {}, { timeoutMs: 100, connectedOnly: true }, reply);
     expect(socket.sendBuffer.map(item => item.data)).toEqual([['unrelated', {}]]);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(RoomRequestNotSent), undefined);
     Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
     socket.io.engine._hasPingExpired = () => false;
     Reflect.get(socket, 'onconnect').call(socket, 'replacement');
@@ -117,5 +120,49 @@ describe('Socket.IO realtime port', () => {
     port.off('room:lineup', onLineup);
     socket.listeners('room:lineup').forEach(handler => handler([]));
     expect(onLineup).toHaveBeenCalledOnce();
+  });
+
+  it.each(['before', 'during'])('distinguishes an unsent room request when the connection expires %s dispatch', when => {
+    const { socket, packet, port } = setup();
+    socket.io.engine._hasPingExpired = when === 'before' ? () => true : vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const reply = vi.fn();
+    port.request('room:create', { displayName: 'Camille', track: null, playbackMode: 'full' }, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(RoomRequestNotSent), undefined);
+    expect(socket.sendBuffer).toHaveLength(0);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['before', 'during'])('never buffers a leave when the heartbeat expires %s dispatch', when => {
+    const { socket, packet, port } = setup();
+    socket.connected = false;
+    socket.emit('unrelated', 'queued');
+    socket.connected = true;
+    socket.io.engine._hasPingExpired = when === 'before' ? () => true : vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    port.emit('room:leave');
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet.mock.calls.map(([packet]) => packet.data)).toEqual([['unrelated', 'queued']]);
+  });
+
+  it('sends an ordered leave even while connected polling is busy', () => {
+    const { packet, port } = setup(false);
+    port.emit('room:leave');
+    expect(packet.mock.calls.map(([packet]) => packet.data)).toEqual([['room:leave']]);
+  });
+
+  it('distinguishes the missing reply of a submitted invitation', () => {
+    const { socket, packet, port } = setup(false);
+    const reply = vi.fn();
+    port.request('room:join', { roomId: 'NEW234', displayName: 'Camille' }, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(packet).toHaveBeenCalledOnce();
+    expect(reply).not.toHaveBeenCalled();
+    Reflect.get(socket, 'onclose').call(socket, 'transport close');
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
+    expect(reply.mock.calls[0][0]).not.toBeInstanceOf(RoomRequestNotSent);
   });
 });

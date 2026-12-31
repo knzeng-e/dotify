@@ -122,6 +122,15 @@ export type RoomRequests = {
   'room:request': { input: { text: string }; output: { ok?: boolean; message?: string } };
 };
 
+/** Only when the adapter knows that no packet left this connection.
+ * A missing reply to a dispatched packet never satisfies this condition.
+ */
+export class RoomRequestNotSent extends Error {
+  constructor() {
+    super('Room connection interrupted');
+  }
+}
+
 /** The event transport owns no media peers, access keys or room authority. */
 export interface RoomRealtimePort {
   readonly id: string | undefined;
