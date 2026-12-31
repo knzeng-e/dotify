@@ -341,6 +341,18 @@ describe('canonical release access', () => {
     );
   });
 
+  for (const mode of [0, 1, 3, 255]) {
+    it(`refuses guest delivery for mode ${mode} even if the guest sentinel has a personal grant`, async () => {
+      const candidate = release({ accessMode: 'free', priceWei: '0', priceDot: '0' });
+      const { access, client } = service([candidate]);
+      client.access.set(`${RUNTIME_A}:${HASH}:${ZERO_ADDRESS}`.toLowerCase(), true);
+      client.releases.get(`${RUNTIME_A}:${HASH}`.toLowerCase())!.accessMode = mode;
+      const verdict = await access.checkPublicAccess({ contentHash: HASH, release: identity(candidate) });
+      assert.equal(verdict.allowed, false);
+      if (!verdict.allowed) assert.equal(verdict.code, 'NOT_FREE');
+    });
+  }
+
   it('checks Free access with the zero address and never with a guest wallet', async () => {
     const releaseA = release({ accessMode: 'free', priceWei: '0', priceDot: '0' });
     const { access, client } = service([releaseA]);
@@ -380,8 +392,8 @@ describe('v3 publication access stays canonical', () => {
 });
 
 describe('W34 block-bound verdicts', () => {
-  function fixture() {
-    const candidate = release();
+  function fixture(overrides: Partial<CatalogRelease> = {}) {
+    const candidate = release(overrides);
     const client = new FakeClient([candidate]);
     let clock = 1000;
     const snap = snapshot([candidate]);
@@ -474,7 +486,7 @@ describe('W34 block-bound verdicts', () => {
     assert.equal((await f.access.checkTrackAccess(f.input)).allowed, true);
   });
   it('free verdict expires and observes a policy change rather than granting from the catalog', async () => {
-    const f = fixture();
+    const f = fixture({ accessMode: 'free', priceWei: '0', priceDot: '0' });
     f.client.access.set(`${RUNTIME_A}:${HASH}:${ZERO_ADDRESS}`.toLowerCase(), true);
     const input = { contentHash: HASH, release: f.input.release };
     assert.equal((await f.access.checkPublicAccess(input)).allowed, true);
@@ -713,7 +725,7 @@ describe('A09 finalized and current key authority', () => {
     assert.equal((await f.access.checkTrackAccess(f.input)).allowed, true);
   });
   it('applies the same finality rule to Room hosts and anonymous Free access', async () => {
-    const f = finalityFixture();
+    const f = finalityFixture(10, { accessMode: 'free', priceWei: '0', priceDot: '0' });
     f.state.finalizedAccess = false;
     for (const result of [
       await f.access.checkTrackAccess({ ...f.input, purpose: 'room_host' }),
@@ -945,5 +957,8 @@ it('A05: a private paid HumanFree grant does not turn into public or another acc
   assert.equal(publicVerdict.allowed, false);
   if (!publicVerdict.allowed) assert.equal(publicVerdict.code, 'NOT_FREE');
   assert.equal((await access.checkTrackAccess({ contentHash: HASH, requester: ARTIST_B, purpose: 'individual', release: identity(candidate) })).allowed, false);
-  assert.equal(client.calls.some(call => call.functionName === 'musicAccHasPaid'), false);
+  assert.equal(
+    client.calls.some(call => call.functionName === 'musicAccHasPaid'),
+    false
+  );
 });

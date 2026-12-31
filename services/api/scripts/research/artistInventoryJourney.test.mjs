@@ -1,0 +1,92 @@
+// The only simulated inputs are catalog observation and login. Exercise the
+// exact contract export, file reader, session verifier and Studio decoder.
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import Fastify from 'fastify';
+import { toFunctionSelector, zeroAddress } from 'viem';
+
+process.env.HARDHAT_CONFIG = fileURLToPath(new URL('../../../../contracts/evm/hardhat.config.ts', import.meta.url));
+process.env.HARDHAT_NETWORK = 'hardhat';
+process.env.DOTIFY_CHAIN_ID = '31337';
+process.env.NODE_ENV = 'test';
+process.env.STATE_STORE = 'local';
+process.env.API_ROLE = 'combined';
+delete process.env.SESSION_EPOCH;
+delete process.env.DATABASE_URL;
+const fromEvm = createRequire(process.env.HARDHAT_CONFIG);
+const hre = fromEvm('hardhat');
+assert.equal(hre.network.name, 'hardhat');
+const { deploySmartRuntimeSystem } = fromEvm('./scripts/deploySystem.ts');
+const { inspectArtistPage } = fromEvm('./scripts/artistInventory.ts');
+const { exportArtistPage } = fromEvm('./scripts/artistInventoryExport.ts');
+const { createSessionTokenService } = await import('../../src/services/sessionTokens.ts');
+const { artistInventory } = await import('../../src/routes/artistInventory.ts');
+const { readTools } = await import('../../../../web/src/features/artist-studio/studioTools.ts');
+
+test('An artist sees their own current tools across handover, a missing selector and an unreviewed replacement', async t => {
+  const client = await hre.viem.getPublicClient({ cacheTime: 0 });
+  const chainId = await client.getChainId();
+  assert.equal(chainId, 31337);
+  const [artist, admin] = await hre.viem.getWalletClients();
+  const account = artist.account.address;
+  const deployment = await deploySmartRuntimeSystem(hre, 10, {});
+  const factory = await hre.viem.getContractAt('ArtistRuntimeFactory', deployment.factory);
+  await factory.write.createRuntime();
+  for (let i = 0; i < 7; i++) await factory.write.installRuntimeStep();
+  const registry = await hre.viem.getContractAt('ArtistDirectory', deployment.directory);
+  const runtime = await registry.read.runtimeOf([account]);
+  const viewer = { account, runtime, chainId };
+  const path = await mkdtemp(join(tmpdir(), 'dotify-runtime-'));
+  const server = Fastify({ logger: false });
+  t.after(async () => {
+    await server.close();
+    await rm(path, { recursive: true, force: true });
+  });
+  const secret = randomBytes(32).toString('hex');
+  const sessions = createSessionTokenService({ masterSecret: () => secret });
+  const login = sessions.issue(account, chainId);
+  const technical = sessions.issue(admin.account.address, chainId);
+  assert.ok(login.ok && technical.ok);
+  const snapshot = { chainId, directoryAddress: deployment.directory, artists: [{ artistAddress: account, runtimeAddress: runtime }], releases: [] };
+  const catalog = { refresh: async () => {}, getSnapshot: () => snapshot, getMetadata: () => ({ state: 'empty' }) };
+  await server.register(artistInventory(catalog, path, deployment.factory, sessions.verify));
+  const read = (token = login.token) => server.inject({ method: 'GET', url: '/api/artist/modules', headers: { authorization: 'Bearer ' + token } });
+  async function observe(available = true) {
+    const report = await inspectArtistPage(hre, client, { deployment, chainId, deployer: account, offset: 0, limit: 5 });
+    await exportArtistPage(path, report);
+    Object.assign(snapshot, { lastIndexedBlock: Number(report.anchor.number), lastIndexedBlockHash: report.anchor.hash });
+    const result = await read();
+    assert.equal(result.statusCode, available ? 200 : 503);
+    assert.equal((await read(technical.token)).statusCode, 503);
+    const decoded = readTools(result.json(), viewer, Date.now());
+    assert.equal(Boolean(decoded), available);
+    return decoded;
+  }
+  assert.equal((await observe()).self, true);
+  const owner = await hre.viem.getContractAt('OwnershipPallet', runtime);
+  await owner.write.transferOwnership([admin.account.address]);
+  const pending = await observe();
+  assert.equal(pending.transferPending, true);
+  assert.equal(pending.self, true);
+  const delegated = await hre.viem.getContractAt('OwnershipPallet', runtime, { client: { wallet: admin } });
+  await delegated.write.acceptOwnership();
+  const after = await observe();
+  assert.equal(after.self, false);
+  assert.equal(after.transferPending, false);
+  assert.equal(after.admin, admin.account.address.toLowerCase());
+  const cut = await hre.viem.getContractAt('DiamondCutPallet', runtime, { client: { wallet: admin } });
+  const functionSelectors = [toFunctionSelector('musicRegUpdateMetadata(bytes32,string,string,string,string)')];
+  await cut.write.diamondCut([[{ facetAddress: zeroAddress, action: 2, functionSelectors }], zeroAddress, '0x']);
+  assert.equal((await observe()).editing, false);
+  const replacement = await hre.viem.deployContract('MusicMetadataPallet');
+  await cut.write.diamondCut([[{ facetAddress: replacement.address, action: 0, functionSelectors }], zeroAddress, '0x']);
+  await observe(false);
+  await sessions.revoke(login.token);
+  assert.equal((await read()).statusCode, 401);
+});
