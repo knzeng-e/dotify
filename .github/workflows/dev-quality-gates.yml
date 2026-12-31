@@ -575,6 +575,9 @@ jobs:
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api
 
+      - name: Verify responsive artwork transfer, cache reuse and gateway recovery
+        run: npm run test:artwork
+
       - name: Typecheck compact codec acceptance harness
         run: npx tsc --noEmit -p tsconfig.compact.json
 
@@ -593,6 +596,8 @@ jobs:
             web/.data/streaming-results/
             web/.data/compact-audio-results/
             web/.data/storage-comparison-results/
+            web/.data/artwork-results/
+            web/.data/artwork-report.json
             web/test-results/
           include-hidden-files: true
           if-no-files-found: ignore
