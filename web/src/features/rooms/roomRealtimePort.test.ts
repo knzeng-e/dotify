@@ -104,6 +104,25 @@ describe('Socket.IO realtime port', () => {
     expect(reply).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['before', 'during'])('never buffers a leave when the heartbeat expires %s dispatch', when => {
+    const { socket, packet, port } = setup();
+    socket.connected = false;
+    socket.emit('unrelated', 'queued');
+    socket.connected = true;
+    socket.io.engine._hasPingExpired = when === 'before' ? () => true : vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    port.emit('room:leave');
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet.mock.calls.map(([packet]) => packet.data)).toEqual([['unrelated', 'queued']]);
+  });
+
+  it('sends an ordered leave even while connected polling is busy', () => {
+    const { packet, port } = setup(false);
+    port.emit('room:leave');
+    expect(packet.mock.calls.map(([packet]) => packet.data)).toEqual([['room:leave']]);
+  });
+
   it('distinguishes the missing reply of a submitted invitation', () => {
     const { socket, packet, port } = setup(false);
     const reply = vi.fn();

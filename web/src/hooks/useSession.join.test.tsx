@@ -242,6 +242,50 @@ it.each(['create', 'join'] as const)('keeps the explicit %s retry after a refuse
   expect(session.roomId).toBe(create ? hosted.roomId : admitted.roomId);
 });
 
+it.each(['create', 'join'] as const)('leaving during the %s permission prompt keeps discovery and solo presence intact', async action => {
+  const reply = deferred<{ ok: true }>();
+  permission.mockReturnValueOnce(reply.promise);
+  act(() => {
+    session.connectSocket();
+  });
+  await act(async () => (action === 'create' ? session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }) : session.joinRoom('OLD234')));
+  act(() => session.leaveSession());
+  await act(async () => reply.resolve({ ok: true }));
+  expect(port.request).not.toHaveBeenCalled();
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+  expect(local.pause).not.toHaveBeenCalled();
+  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', error: null });
+});
+
+it.each(['create', 'join'] as const)('leaving once after sending %s releases only the original connection', async action => {
+  const create = action === 'create';
+  const open = () => (create ? session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }) : session.joinRoom('NEW234'));
+  await act(async () => open());
+  const abandoned = port.request.mock.lastCall![3];
+  act(() => session.leaveSession());
+  act(() => abandoned(null, create ? hosted : admitted));
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:leave')).toHaveLength(1);
+  await act(async () => open());
+  receive('disconnect', 'ping timeout');
+  receive('connect');
+  act(() => session.leaveSession());
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:leave')).toHaveLength(1);
+  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', error: null });
+  expect(local.pause).not.toHaveBeenCalled();
+});
+
+it('cancels a dispatched guest before a new permission prompt, and ignores the earlier reply', async () => {
+  await act(async () => session.joinRoom('OLD234'));
+  const early = port.request.mock.lastCall![3];
+  permission.mockResolvedValueOnce({ ok: false, denied: 'Remote', reason: 'unavailable' });
+  await act(async () => session.joinRoom('NEW234'));
+  act(() => early(null, admitted));
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:leave')).toHaveLength(1);
+  expect(session).toMatchObject({ roomId: '', sessionStatus: 'Join failed' });
+  expect(port.request).toHaveBeenCalledTimes(1);
+  expect(local.pause).not.toHaveBeenCalled();
+});
+
 it('does not send a cancellation to a replacement connection after discovery reconnects', async () => {
   await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }));
   const reply = port.request.mock.lastCall![3];

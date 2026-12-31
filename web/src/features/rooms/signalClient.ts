@@ -55,6 +55,16 @@ export function createSignalClient(signalUrl: string, runtime: SignalRuntime = d
   });
 }
 
+// A leave belongs to the connection that may have joined. Let a busy
+// polling transport drain in order but never let Socket.IO queue this
+// packet for a later connection.
+function leaveCurrentRoom(socket: Socket) {
+  if (!socket.connected || socket.io.engine?._hasPingExpired() !== false) return;
+  const index = socket.sendBuffer.length;
+  socket.emit('room:leave');
+  if (socket.sendBuffer[index]?.data?.[0] === 'room:leave') socket.sendBuffer.splice(index, 1);
+}
+
 /** Socket.IO is the sole authoritative adapter; Celerity observation cannot call this port. */
 export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
   return {
@@ -83,6 +93,7 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       socket.off(event as string, handler as (...args: unknown[]) => void);
     },
     emit: (event, ...args) => {
+      if (event === 'room:leave') return leaveCurrentRoom(socket);
       socket.emit(event, ...args);
     },
     emitVolatile: (event, ...args) => {

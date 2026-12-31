@@ -256,7 +256,7 @@ export function useSession(deps: UseSessionDeps) {
   const [joinCode, setJoinCode] = useState('');
   const [displayName, setDisplayName] = useState('Listener');
   const [localStreamReady, setLocalStreamReady] = useState(false);
-  const pendingJoinRef = useRef<AbortController | null>(null);
+  const pendingJoinRef = useRef<{ controller: AbortController; sentOn?: number } | null>(null);
   const unsentArtistJoin = useRef<AbortController | null>(null);
   const [isRefreshingRooms, setIsRefreshingRooms] = useState(false);
   // `preview` is retained only for backward-compatible signaling payloads.
@@ -594,6 +594,16 @@ export function useSession(deps: UseSessionDeps) {
     setLocalStreamReady(false);
   }
 
+  function cancelPendingJoin() {
+    const pending = pendingJoinRef.current;
+    pendingJoinRef.current = null;
+    unsentArtistJoin.current = null;
+    pending?.controller.abort();
+    if (pending?.sentOn !== entryConnection.current || !socketRef.current?.connected) return false;
+    socketRef.current.emit('room:leave');
+    return true;
+  }
+
   function cancelPendingCreation() {
     if (!roomCreationRef.current.cancel()) return false;
     // Keep create, leave and any replacement in order on this connection.
@@ -604,7 +614,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function clearRoomState(status: string, errorMessage: string | null, options: { closePeers?: boolean } = {}) {
-    pendingJoinRef.current?.abort();
+    pendingJoinRef.current?.controller.abort();
     pendingJoinRef.current = null;
     unsentArtistJoin.current = null;
     browserRequest.current = null;
@@ -1772,8 +1782,7 @@ export function useSession(deps: UseSessionDeps) {
 
   function beginRoomCreation() {
     dismissRoomFailure();
-    pendingJoinRef.current?.abort();
-    pendingJoinRef.current = null;
+    cancelPendingJoin();
     cancelRoomCreation();
     const signal = roomCreationRef.current.begin();
     setSessionAction('creating');
@@ -1909,9 +1918,9 @@ export function useSession(deps: UseSessionDeps) {
       navigateToView('player');
       return;
     }
-    pendingJoinRef.current?.abort();
+    cancelPendingJoin();
     const joinController = new AbortController();
-    pendingJoinRef.current = joinController;
+    pendingJoinRef.current = { controller: joinController };
     unsentArtistJoin.current = options.announceArtist ? joinController : null;
     const joinDisplayName = sanitizeDisplayName(options.displayName ?? displayName);
 
@@ -1938,6 +1947,7 @@ export function useSession(deps: UseSessionDeps) {
       'room:join',
       { roomId: normalizedRoomId, displayName: joinDisplayName, announceArtist: options.announceArtist, artistToken: options.artistToken },
       (response: JoinRoomResponse) => {
+        pendingJoinRef.current = null;
         if (!response.ok) {
           failRoomJoin(response.error);
           return;
@@ -1990,6 +2000,7 @@ export function useSession(deps: UseSessionDeps) {
       },
       joinController.signal,
       () => {
+        if (pendingJoinRef.current?.controller === joinController) pendingJoinRef.current.sentOn = entryConnection.current;
         unsentArtistJoin.current = null;
       }
     );
@@ -2179,8 +2190,16 @@ export function useSession(deps: UseSessionDeps) {
     requestListenerAudioOffer('Connecting audio');
   }
 
+  function releaseMembership() {
+    // Discovery alone is not membership. Leaving during an unsent permission
+    // request would also clear the still-playing solo track on the server.
+    const creating = cancelPendingCreation();
+    const joining = cancelPendingJoin();
+    if (!creating && !joining && roomIdRef.current && socketRef.current?.connected) socketRef.current.emit('room:leave');
+  }
+
   function leaveSession() {
-    if (!cancelPendingCreation() && socketRef.current?.connected) socketRef.current.emit('room:leave');
+    releaseMembership();
     clearRoomState('Ready', null);
     requestOpenRooms();
   }
@@ -2316,12 +2335,9 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function destroySession() {
-    pendingJoinRef.current?.abort();
-    pendingJoinRef.current = null;
+    releaseMembership();
     listenerVisitRef.current = null;
     pendingRenameRef.current = null;
-    roomCreationRef.current.cancel();
-    socketRef.current?.emit('room:leave');
     socketRef.current?.disconnect();
     closeAllPeers();
   }
@@ -2371,7 +2387,7 @@ export function useSession(deps: UseSessionDeps) {
       // unsent join must never carry that wallet's token into the next session.
       const pending = unsentArtistJoin.current;
       unsentArtistJoin.current = null;
-      if (pending && pending === pendingJoinRef.current && !pending.signal.aborted) {
+      if (pending && pending === pendingJoinRef.current?.controller && !pending.signal.aborted) {
         failRoomJoin('Your account changed. Review your name and join again.');
       }
       if (listenerVisitRef.current) listenerVisitRef.current.token = '';
