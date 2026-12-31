@@ -160,7 +160,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const onCopySessionLink = session.copySessionLink;
   const onSetAccessGate = catalog.setAccessGate;
   const onPayForTrackAccess = (track: CatalogTrack) => {
-    void catalog.payForTrackAccess(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers);
+    void catalog.payForTrackAccess(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, false, {
+      forRoomCapture: Boolean(roomId),
+      current: () => session.modeRef.current === 'host' && session.roomIdRef.current === roomId
+    });
   };
   const onShowSupportWalletModal = () => openWalletModal('support');
   const onNavigateToListen = () => {

@@ -599,6 +599,7 @@ export function ListenerShell() {
                             apiConfigured
                           },
                           productRoomSmoke: {
+                            liveGuest: session.liveGuest,
                             buildSha: (import.meta.env.VITE_DOTIFY_BUILD_SHA as string | undefined) ?? null,
                             productAppVersion: (import.meta.env.VITE_DOTIFY_PRODUCT_APP_VERSION as string | undefined) ?? null,
                             productId: productHostConfig.productId,

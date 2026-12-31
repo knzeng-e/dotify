@@ -3,6 +3,8 @@ import { usePlayerCopy } from '../i18n/player';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
 import { useEffect, useRef, useState } from 'react';
+import { isProductionReadinessPanelEnabled } from '../features/observability/productionReadiness';
+import { HostedGuestObserver, type HostedGuest } from '../features/productHost/hostedGuest';
 import type { RoomRealtimePort, RoomRequests, RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
 import type { RoomTyping, RoomActivity, RoomArtist } from '../shared/types';
 import {
@@ -221,6 +223,13 @@ export function useSession(deps: UseSessionDeps) {
   const [joinCode, setJoinCode] = useState(() => getInitialRoomCode());
   const [displayName, setDisplayName] = useState('Listener');
   const [localStreamReady, setLocalStreamReady] = useState(false);
+  const [liveGuest, setLiveGuest] = useState<HostedGuest | null>(null);
+  const [guestObservation] = useState(() =>
+    isProductionReadinessPanelEnabled({ VITE_DOTIFY_DEBUG_PANEL: import.meta.env.VITE_DOTIFY_DEBUG_PANEL }) ||
+    import.meta.env.VITE_E2E_READINESS_PANEL === 'true'
+      ? new HostedGuestObserver(setLiveGuest)
+      : null
+  );
   const pendingJoinRef = useRef<AbortController | null>(null);
   const unsentArtistJoin = useRef<AbortController | null>(null);
   const [isRefreshingRooms, setIsRefreshingRooms] = useState(false);
@@ -487,6 +496,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function closeHostPeers() {
+    guestObservation?.reset();
     clearHostConnectionTimers();
     for (const peer of hostPeersRef.current.values()) {
       peer.close();
@@ -662,6 +672,7 @@ export function useSession(deps: UseSessionDeps) {
     });
 
     socket.on('listener:joined', (payload: { listenerId: string; displayName: string; listenerCount: number }) => {
+      guestObservation?.pairing(payload.listenerId, payload.listenerCount);
       publishRoomQuality('listener-ready', 'host', {
         peerId: payload.listenerId,
         listenerCount: payload.listenerCount,
@@ -677,6 +688,7 @@ export function useSession(deps: UseSessionDeps) {
       void pairListenerOrPrepareStream(payload.listenerId);
     });
     socket.on('listener:ready', (payload: { listenerId: string; displayName: string; listenerCount: number }) => {
+      guestObservation?.pairing(payload.listenerId, payload.listenerCount);
       publishRoomQuality('listener-ready', 'host', {
         peerId: payload.listenerId,
         listenerCount: payload.listenerCount
@@ -695,6 +707,7 @@ export function useSession(deps: UseSessionDeps) {
       hostPeersRef.current.get(payload.listenerId)?.close();
       hostPeersRef.current.delete(payload.listenerId);
       pendingIceCandidatesRef.current.delete(payload.listenerId);
+      guestObservation?.reset();
       removeListener(payload.listenerId);
       setListenerCount(payload.listenerCount);
     });
@@ -706,13 +719,16 @@ export function useSession(deps: UseSessionDeps) {
       });
     });
     socket.on('room:listeners', (payload: { listenerCount: number; listeners: RoomPresenceListener[] }) => {
-      applyListenerRoster(Array.isArray(payload.listeners) ? payload.listeners : []);
+      const roster = Array.isArray(payload.listeners) ? payload.listeners : [];
+      if (modeRef.current === 'host') guestObservation?.roster(roster, payload.listenerCount, hostPeersRef.current);
+      applyListenerRoster(roster);
       setListenerCount(payload.listenerCount);
     });
     socket.on('host:renamed', (payload: { displayName: string }) => {
       setHostName(payload.displayName);
     });
     socket.on('room:listener-count', (payload: { listenerCount: number }) => {
+      if (payload.listenerCount !== 1) guestObservation?.reset();
       setListenerCount(payload.listenerCount);
     });
     socket.on('room:track', (track: TrackInfo | null) => setTrackInfo(track));
@@ -1101,6 +1117,13 @@ export function useSession(deps: UseSessionDeps) {
     return objectUrl;
   }
 
+  const socketEmit: RoomTrackEmitter = (event, ...args) => {
+    // Solo and host share local audio setup. Only an active hosted Room may
+    // publish credits and playback changes to the signaling service.
+    const socket = socketRef.current;
+    if (modeRef.current === 'host' && roomIdRef.current && socket?.connected) socket.emit(event, ...args);
+  };
+
   async function prepareLocalStream(currentAudioSource: string | null, currentTrackInfo: TrackInfo | null) {
     const audio = localAudioRef.current;
     if (!audio) return;
@@ -1176,7 +1199,7 @@ export function useSession(deps: UseSessionDeps) {
       setLocalStreamReady(true);
       setTrackInfo(track);
       setSessionStatus(roomIdRef.current ? 'Live' : 'Audio ready');
-      socketRef.current?.emit('room:track', track);
+      socketEmit('room:track', track);
       emitPlayerState(true);
 
       await publishLocalStreamToListeners(stream);
@@ -1269,7 +1292,7 @@ export function useSession(deps: UseSessionDeps) {
     };
 
     setPlayerState(state);
-    publishPlayerState(socketRef.current, state, force);
+    if (roomIdRef.current) publishPlayerState(socketRef.current, state, force);
   }
 
   function startHostConnectionTimeout(listenerId: string, peer: RTCPeerConnection) {
@@ -1400,6 +1423,7 @@ export function useSession(deps: UseSessionDeps) {
     };
 
     hostPeersRef.current.set(listenerId, peer);
+    guestObservation?.listen(listenerId, peer);
     return peer;
   }
 
@@ -2023,10 +2047,6 @@ export function useSession(deps: UseSessionDeps) {
     }
   }
 
-  const socketEmit: RoomTrackEmitter = (event, ...args) => {
-    socketRef.current?.emit(event, ...args);
-  };
-
   function setSoloListeningTrack(trackHash: string | null) {
     const normalized = typeof trackHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(trackHash) ? trackHash.toLowerCase() : null;
     soloTrackHashRef.current = normalized;
@@ -2116,6 +2136,10 @@ export function useSession(deps: UseSessionDeps) {
     hostName,
     listeners,
     listenerCount,
+    liveGuest:
+      mode === 'host' && roomId && socketStatus === 'online' && listenerCount === 1 && listeners.length === 1 && listeners[0].id === liveGuest?.peerId
+        ? liveGuest
+        : null,
     sessionStatus,
     setSessionStatus,
     sessionAction,

@@ -21,6 +21,10 @@ only their historical scope.
 Use the [entry and outcome checks](../../operations/pilot-release-plan.md#gono-go-record)
 for a candidate. The [local rehearsal](evidence/pilot-assessment-2026-12-30.md)
 exercises a hold, a pause and a synthetic decision. It does not record a live pilot.
+The current check also requires one complete Product journey on the same
+Host surface and version, a consistent playback profile on each supported
+device, recovery of the full candidate catalogue and participation in all
+three roles. Recheck older exports before using them.
 
 Copy this entire file into an agent working in the Dotify repository, or use the launcher in README.md.
 
