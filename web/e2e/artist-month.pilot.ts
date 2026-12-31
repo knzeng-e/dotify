@@ -177,7 +177,12 @@ for (const variant of ['FR mobile', 'FR mobile host', 'EN host with copy']) {
         .click();
     }
     const audio = page.locator('.persistent-audio span audio');
+    // Room capture prepares a local source after the initial URL loads.
+    // Sample the playing source only once that handoff has completed.
+    if (host) await expect(page.locator('.player-view-grid .cover[data-live="true"][data-playing="true"]')).toBeAttached({ timeout: 16000 });
     await expect(audio).toHaveAttribute('src', /^(blob:|.*continuity-tone)/, { timeout: 16000 });
+    const before = await audio.evaluate(el => (el as HTMLMediaElement).currentTime);
+    await expect.poll(() => audio.evaluate(el => (el as HTMLMediaElement).currentTime)).toBeGreaterThan(before);
     const src = await audio.getAttribute('src');
     const roomCode = host ? await page.getByTestId('room-code').textContent() : null;
     await expect(page.locator('.month-track-coverage')).toContainText(end);
