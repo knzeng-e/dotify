@@ -10,6 +10,12 @@ Use this procedure for [#407](../backlog/bulletin-publication-admission.md). It 
 
 ## Capture each run
 
+Use one timer per page. A Room timer reserves the page until **Done** or
+**Cancel sample**, including while you copy the result. Resetting the test
+or changing its candidate or profile cancels that timer. If another tab
+changes the bound setup before confirmation, discard the attempt and start
+again with the intended profile.
+
 * **Publish.** Start with a new draft and cover. After the same artist, runtime and hash are visible, open **Track published → Technical details → Publication timings → Copy**. This produces the `publication` object. In French use **Titre publié → Détails techniques → Durées de publication → Copier**. The app sends no timing report. Inspect clipboard contents locally. Keep a separate private record of errors, interruptions and attempts that never complete.
 * **Listen alone.** On the selected device, open the QA first-sound panel, bind the candidate and test profile, and start with no previous samples. Choose ordinary playback, the relevant free or authorized flow and cold cache. Start a sample, play this release, confirm the first sound you hear and export the single-sample JSON as `solo`. A successful capture also requires observed streaming. Preserve the full suite separately for [startup budgets](../../web/scripts/first-sound-readiness.mjs).
 * **Listen together.** On a separate fresh guest device, bind its candidate and profile in the same panel and choose **Time next room join**. Have the host play this release. Join the room within the current page and tap **I hear the room** when audible. Use **Copy room timing** for `room`. Include only this guest measurement. The 120-second window starts when armed. A stale stream, route change or retry needs a new attempt. A full reload cancels the observation. This records neither a room code nor a track name.

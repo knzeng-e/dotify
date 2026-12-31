@@ -109,6 +109,16 @@ const defaultDeps: KeyRouteDeps = {
   deriveContentKey: defaultDeriveContentKey
 };
 
+type ValidSession = Extract<SessionVerification, { valid: true }>;
+
+function sameSession(before: ValidSession, after: ValidSession) {
+  return before.jti === after.jti && before.chainId === after.chainId && before.address.toLowerCase() === after.address.toLowerCase();
+}
+
+function changedSession(reply: FastifyReply) {
+  return reply.status(401).send({ code: 'SESSION_INVALID', error: 'Your listening session changed. Please sign in again.' });
+}
+
 function validationError(reply: FastifyReply, error: string, issues: z.ZodIssue[]) {
   return reply.status(400).send({
     error,
@@ -208,6 +218,7 @@ export function createKeyRoutes(deps: KeyRouteDeps = defaultDeps) {
       // Logout/expiry during reads wins over a prepared grant.
       const current = await deps.verifySessionToken(body.data.sessionToken);
       if (!current.valid) return reply.status(401).send({ error: current.reason, code: current.code });
+      if (!sameSession(session, current)) return changedSession(reply);
       const grantExpiries: number[] = [];
       const tracks = results.map(({ track, access: observed }) => {
         const access = currentAccess(observed);
@@ -256,6 +267,7 @@ export function createKeyRoutes(deps: KeyRouteDeps = defaultDeps) {
         // Sign-out and expiry during the chain read win over key delivery.
         const current = await deps.verifySessionToken(sessionBody.data.sessionToken);
         if (!current.valid) return reply.status(401).send({ error: current.reason, code: current.code });
+        if (!sameSession(session, current)) return changedSession(reply);
         const access = currentAccess(observed);
         if (!access.allowed) {
           return reply.status(200).send(deniedResponse(access, sessionBody.data.purpose));
@@ -353,8 +365,8 @@ export function createKeyRoutes(deps: KeyRouteDeps = defaultDeps) {
 
     // Free-track key delivery (access model v2): no signature, no wallet, no
     // session. The service verifies on-chain that the track's CURRENT mode
-    // grants access to everyone (musicAccCanAccess with the zero address) and
-    // only then releases the key. Free must feel free - but the check is
+    // is Free and musicAccCanAccess allows the zero address. The service
+    // only then releases the key. The check is
     // still chain-authoritative and fail-closed, so a track flipped back to
     // paid stops being served after a new observed block or verdict expiry.
     // This route has its own per-client budget.

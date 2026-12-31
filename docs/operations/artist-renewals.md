@@ -31,6 +31,14 @@ For a new installation set `planningDirectory` and `statusDirectory` before usin
 
 The monitor reads choices before its network pass. A concurrent change aborts the commit. Re-run the observation. After an interruption inspect the lock and both journals before resuming. Never delete an unknown live lock. Back up the projection source and the planning journal separately. A device, push or email reminder while the app is closed is outside this flow.
 
+If Studio asks for a new check after a restart, preserve the current journal.
+Each observation binds the updated choices to the exact private budget shared
+by the artist pool. If publication stops between saving the journal and
+replacing the status file, a prior budget could count a newly committed
+reservation as free. A planning request against that older budget is refused.
+Let the monitor finish a fresh `--observe` pass and reload before deciding.
+An observation cannot change the artist's consent.
+
 ## Observe artist accounts without signing
 
 Build `services/api` with `npm run build`. Use a private policy (0600), absolute paths under owned private directories (0700), the publisher’s approved endpoint, and an up-to-date committed JSON catalog. The operator reads only publisher configuration and inventories. Isolate signing keys, content keys and the optional projection. Use unique registered Product accounts, runtimes and owners. Count at most 64 admitted titles across one monitor. Example limits are illustrative.
@@ -113,7 +121,58 @@ Keep `artist-watch.json` private alongside the terms. It remembers prior recurri
 
 The private `monitor.json` compares successive finalized observations. An expiry moving forward while recurring coverage remains present is useful evidence. An allowance decrease can include unrelated work. Archive signed receipts and matching network events independently before attributing a particular charge to a renewal. No audio or key is read by this check.
 
+## Check a published recording
+
+On the artist account path, open Studio → Tracks, choose a track and select
+**Check renewal**. Open **Track files** for audio, cover and metadata. The
+left count in each fraction is the number of confirmed parts. The right
+count includes every required block, down to the last child of each directory.
+A storage position, a recurring registration and the first prepaid cycle are
+separate readings. An active schedule requires all three files. Retrieval and
+playback need their own checks. A retired track can still rely on a cover
+shared with an active one.
+
+The budget spans all current terms on the same artist account. Every distinct
+block is counted once up to the latest dependent date. The monitor computes
+three numbers.
+
+- **To set up** covers the missing eligible recurring registrations. The first
+  cycle is charged when a registration is set up. A registration already paid
+  at the last observation is never charged again in this line.
+- **Later renewals** estimates the subsequent cycles. Start with the block's
+  current retention boundary. Skip one window if the next renewal is already
+  prepaid or counted in setup. Count subsequent boundaries strictly before
+  the last term using the observed retention length and six seconds per
+  block. This conservative forecast can move as new positions finalize.
+- **Keep in reserve** is the operator's policy floor for a full window.
+  Keep that headroom available. It is separate from the forecast.
+
+The figures are for storage planning. They exclude upload costs and give no
+signing authority. When the allowance ends sooner than the estimate, review it
+with the artist. The review date does not cancel recurring registration.
+Expand **Check details** for exact block numbers. Missing positions,
+unrecognized payers or ambiguous coverage withhold estimates. On a changed
+catalog binding run the monitor again and reconcile any changed release
+before trusting an earlier plan. The API withholds stale observations.
+
 ## Size the rolling budget
+
+The observation-only monitor and the optional planner use the same capacity
+check. In each pass take the lowest chain-wide renewal headroom seen across
+the enrolled accounts. Deduct each active artist’s rolling reserve and any
+pending first registrations **once**, then test each draft against what
+remains. An empty artist needs room for their first reserve too. Only the
+planner can save an offer or hold capacity between requests.
+
+For example, two active reserves of 130 bytes each need 260 bytes in total.
+With all other checks healthy, 200 bytes produces a blocking alert
+(`shared-renewal-reserve`, exit 3). The track moves to review even if every
+current registration is prepaid. Counts still describe the observed blocks.
+At 260 to 289 bytes the existing terms fit but a 30-byte draft needs attention
+(exit 2). At 290 bytes either draft fits on its own (exit 0). A single spare
+30-byte window cannot fund both. Recheck after a reservation or grant change.
+This comparison covers one monitor’s enrollment. Other writers can still
+consume network capacity before the next observation.
 
 The monitor checks the registered artist’s native account even when the catalog has no tracks. Confirm the directory entry, network and owner mapping before reading the grant. For an empty inventory, read the account allowance and the chain’s remaining renewal capacity at one finalized block. For an existing catalog, include every track’s current commitment. The draft estimate and the track status are independent.
 
