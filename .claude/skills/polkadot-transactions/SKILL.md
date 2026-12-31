@@ -1,5 +1,6 @@
 ---
 name: polkadot-transactions
+disable-model-invocation: true
 description: >
   Submit transactions, connect wallets, manage signers, and handle keys in polkadot-apps.
   Use when: submitting transactions, connecting browser wallet extensions (Talisman, Polkadot.js,

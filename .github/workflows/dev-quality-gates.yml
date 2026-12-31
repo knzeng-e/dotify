@@ -53,6 +53,9 @@ jobs:
       - name: Check backlog manifest
         run: node scripts/backlog-sync.mjs --check --offline
 
+      - name: Check Product agent guides against the Web SDK
+        run: node scripts/ci/check-product-skills.mjs
+
       - name: Check whitespace
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
