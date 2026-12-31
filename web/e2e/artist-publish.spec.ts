@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { encodeFunctionResult, toFunctionSelector, keccak256, toHex, type Hex } from 'viem';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { acceptAgreement, proposeAgreement } from '../src/features/agreements/supportAgreement';
@@ -18,7 +18,7 @@ type ArtistPublishE2eState = {
   registerTrackTransactions: number;
   transactionFailures: number;
   devAccountFallbackUsed: boolean;
-  tracks: Array<{ id: string; hash: `0x${string}` }>;
+  tracks: Array<{ id: string; hash: `0x${string}`; imageRef: string }>;
 };
 
 declare global {
@@ -92,15 +92,19 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean; generatedCover?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
   await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
-  await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
-  await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
+  if (options.generatedCover) {
+    await expect(page.getByText('Generated cover', { exact: true })).toBeVisible();
+  } else {
+    await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
+    await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
+  }
 
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('release-title-input').fill('E2E Published Signal');
@@ -782,7 +786,7 @@ test('Studio holds an artist budget for this recording, then releases it without
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 
-test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => {
+async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: boolean) {
   const origin = process.env.VITE_DOTIFY_API_URL;
   test.skip(!origin || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
   await page.setViewportSize({ width: 1280, height: 950 });
@@ -791,11 +795,13 @@ test('a published track explains the whole recording, shared storage and a faile
     localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
   }, origin!);
   let published = '';
+  let usesFallback = false;
   let invalid = false;
   await page.route('**/api/artist/availability', async route => {
     expect(route.request().method()).toBe('GET');
     expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
     const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const cover = usesFallback ? { total: 0, retained: 0, scheduled: 0, prepaid: 0 } : part;
     const until = Date.now() + 86400000 * 181;
     await route.fulfill({
       json: {
@@ -812,8 +818,8 @@ test('a published track explains the whole recording, shared storage and a faile
               grantEnd: 90700,
               bytes: 10260000,
               shared: 1,
-              all: { total: 42, retained: 42, scheduled: 40, prepaid: invalid ? 44 : 2 },
-              files: { audio: { total: 40, retained: 40, scheduled: 38, prepaid: 0 }, cover: part, metadata: part },
+              all: { total: 41 + cover.total, retained: 41 + cover.retained, scheduled: 39 + cover.scheduled, prepaid: invalid ? 44 : 1 + cover.prepaid },
+              files: { audio: { total: 40, retained: 40, scheduled: 38, prepaid: 0 }, cover, metadata: part },
               budget: {
                 titles: 2,
                 distinct: 74,
@@ -830,18 +836,32 @@ test('a published track explains the whole recording, shared storage and a faile
     });
   });
   await createArtistProfile(page);
-  await completeReleaseDraft(page, { hosted: true });
+  await completeReleaseDraft(page, { hosted: true, generatedCover });
   await page.getByTestId('publish-release-button').click();
   await expect(page.getByRole('dialog')).toContainText('Track published');
-  published = (await readArtistPublishState(page))!.tracks[0].hash;
+  const state = (await readArtistPublishState(page))!;
+  expect(state.uploadRequests).toEqual({ audio: 1, cover: generatedCover ? 0 : 1, metadata: 1 });
+  published = state.tracks[0].hash;
+  usesFallback = state.tracks[0].imageRef === `dotify:cover:${published.toLowerCase()}`;
+  expect(usesFallback).toBe(generatedCover);
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   const panel = page.locator('.track-conservation');
   await panel.getByRole('button', { name: 'Check renewal' }).click();
   const details = panel.locator('.recording-coverage');
-  await details.getByText(/^Track files/).click();
+  await details.getByText(/^Track files/).press('Enter');
   await expect(details).toContainText('38/40');
+  await expect(details.getByRole('row', { name: /Track details/ })).toContainText('1/1');
+  if (generatedCover) {
+    await expect(details.getByText('Generated cover · no file to renew')).toBeVisible();
+    await expect(details).not.toContainText('0/0');
+  } else {
+    await expect(details.getByRole('row', { name: /Cover/ })).toContainText('1/1');
+  }
   await expect(details).toContainText('Across 2 tracks');
+  await expect(details.getByText('Renewals may continue past this date.')).toBeVisible();
+  await expect(details.getByText(/Estimates assume six seconds/)).toBeHidden();
   await expect(details).toContainText('One part is also used');
+  expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await details.screenshot({ path: info.outputPath('files-en.png') });
   await page.setViewportSize({ width: 320, height: 870 });
   await page.evaluate(() => {
@@ -849,6 +869,10 @@ test('a published track explains the whole recording, shared storage and a faile
     window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
   });
   await expect(details).toContainText('Ton budget de stockage');
+  if (generatedCover) {
+    await expect(details.getByText('Pochette générée · aucun fichier à renouveler')).toBeVisible();
+    await expect(details).not.toContainText('0/0');
+  }
   await expect(details).toContainText('Pour 2 titres');
   await expect(details).toContainText('10,26');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -856,11 +880,16 @@ test('a published track explains the whole recording, shared storage and a faile
   await details.screenshot({ path: info.outputPath('files-fr.png') });
   await details.getByText('Détail du contrôle', { exact: true }).click();
   await expect(details.getByText(/Quota jusqu’au bloc/)).toBeVisible();
+  await expect(details.getByText(/Le calcul prévoit six secondes par bloc/)).toBeVisible();
   invalid = true;
   await panel.getByRole('button').first().click();
   await expect(details).toHaveCount(0);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
-});
+}
+
+test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => checkPublishedTrack(page, info, false));
+
+test('a published track explains why its generated cover needs no renewal', async ({ page }, info) => checkPublishedTrack(page, info, true));
 
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);

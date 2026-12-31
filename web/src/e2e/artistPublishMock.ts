@@ -61,7 +61,7 @@ type ArtistPublishTrackInput = {
   personhoodLevel: PersonhoodLevel;
   royaltyBps: number;
   audioCID: string;
-  coverCID: string;
+  imageRef: string;
   metadataCID: string;
 };
 
@@ -211,7 +211,9 @@ export function createArtistPublishE2eTrack(input: ArtistPublishTrackInput): Cat
     artist: input.artistName.trim() || 'Unknown artist',
     artistAddress: input.artistAddress,
     audioRef: input.audioCID ? `dotify:enc:v3:key-v2:ipfs://${input.audioCID}` : `dotify:local:${input.hash}`,
-    imageRef: E2E_ARTIST_COVER_DATA_URL,
+    // Keep uploaded artwork local during browser checks. Pass the real
+    // generated-cover registration through to the catalog unchanged.
+    imageRef: input.imageRef.startsWith('ipfs://') ? E2E_ARTIST_COVER_DATA_URL : input.imageRef,
     priceDot: input.accessMode === 'classic' ? input.priceDot : '0',
     duration: 42,
     hash: input.hash,

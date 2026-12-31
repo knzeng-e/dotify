@@ -6,6 +6,7 @@ const useCopy = createCopy({
   'Track files · {size}': 'Fichiers du titre · {size}',
   Recording: 'Audio',
   Cover: 'Pochette',
+  'Generated cover · no file to renew': 'Pochette générée · aucun fichier à renouveler',
   'Track details': 'Fiche',
   Stored: 'Conservées',
   'Auto-renewal': 'Renouv. auto',
@@ -23,8 +24,8 @@ const useCopy = createCopy({
   '{count} actions · {size}': '{count} opérations · {size}',
   '1 action · {size}': '1 opération · {size}',
   'Review your allowance before the end of this period.': 'Pense à renouveler ton quota avant cette échéance.',
-  'Estimates assume six seconds per block. Renewals may continue past this date.':
-    'Estimation à six secondes par bloc. Le renouvellement peut continuer après cette date.',
+  'Renewals may continue past this date.': 'Les renouvellements peuvent continuer après cette date.',
+  'Estimates assume six seconds per block.': 'Le calcul prévoit six secondes par bloc.',
   'Checked at block {head}': 'Vérification au bloc {head}',
   'Check details': 'Détail du contrôle',
   'Allowance through block {end}': 'Quota jusqu’au bloc {end}',
@@ -68,6 +69,7 @@ export function CoverageDetails({ value }: { value: TrackCoverage }) {
             ] as const
           ).map(([field, label]) => {
             const { total, retained, scheduled } = files[field];
+            if (field === 'cover' && total === 0) return null;
             return (
               <tr key={field}>
                 <th scope='row'>{t(label)}</th>
@@ -82,6 +84,7 @@ export function CoverageDetails({ value }: { value: TrackCoverage }) {
           })}
         </tbody>
       </table>
+      {files.cover.total === 0 && <p>{t('Generated cover · no file to renew')}</p>}
       {!!all.prepaid && (
         <p>
           {t(all.prepaid === 1 ? 'First renewal prepaid for one of {total} parts.' : 'First renewal prepaid for {count} of {total} parts.', {
@@ -121,12 +124,18 @@ export function CoverageDetails({ value }: { value: TrackCoverage }) {
             </div>
           </dl>
           {budget.reviewGrant && <p>{t('Review your allowance before the end of this period.')}</p>}
-          <small>{t('Estimates assume six seconds per block. Renewals may continue past this date.')}</small>
+          <small>{t('Renewals may continue past this date.')}</small>
         </div>
       )}
       <details className='coverage-observation'>
         <summary>{t('Check details')}</summary>
         <small>
+          {budget && (
+            <>
+              {t('Estimates assume six seconds per block.')}
+              <br />
+            </>
+          )}
           {t('Checked at block {head}', { head: number(value.head) })}
           {expires !== null && (
             <>
