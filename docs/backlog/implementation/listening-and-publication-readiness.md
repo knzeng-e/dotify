@@ -34,7 +34,9 @@ later windows and reserve. Use it during the independent account checks.
    after interruption and another track sharing a cover. Observe a real cycle
    with the artist offline and the actual quota charged. Use the
    [two-artist rehearsal](../../operations/artist-funded-recordings.md)
-   to check the full graph first and measure Host approval counts on device.
+   to [compare both review periods](../../operations/artist-funded-recordings.md#compare-terms-before-a-store)
+   on the final files first, including a title with no artwork upload.
+   Measure Host approval counts on device.
    Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
    A separate signer funded by Dotify needs its own opt-in experiment.
