@@ -222,3 +222,55 @@ execution, archive and byte server locally. Real Host approval UX, grant
 refill, a live offline renewal, independent recovery and two registered
 artists remain mandatory before changing the Studio writer. No HTTP route
 or command broadcasts from this rehearsal.
+
+## Reopen a protected draft before the first store
+
+Can an artist come back after a quota shortfall without sending the song
+again? Run the separate offline check with the same prerequisites as the
+[writer rehearsal](#local-check).
+
+```sh
+cd services/api
+DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-preparation
+```
+
+This exercise takes place in private custody. The test creates a temporary
+account ledger and nonce directory. It submits no transaction. Studio has
+no route to this rehearsal. Its seven-day draft lifetime is a local working
+assumption, separate from a six- or twelve-month listening commitment.
+
+1. **Prepare once.** `artistPreparation.stage` accepts the registered
+   artist's unsigned details, master and uploaded cover set. It uses the
+   standard file layout. It needs the provisioned streaming nonce ledger
+   and a disposable copy of the exact key. One native account can hold
+   one draft. An interrupted encode still consumes its generation. Retain
+   the source and key independently.
+2. **Resume privately.** After a lost reply, call `pending` for the same
+   artist, runtime, network and budget. Only an absent ticket **and**
+   absent files mean an empty slot. The ledger anchors the inventory,
+   creation time and deadline in the private directory. Reopening checks
+   every file and authenticates the recording again. Artwork and release
+   details remain readable to custody. The checkpoint has no raw master
+   or key. Never send its ticket, contents or paths to the browser or CI.
+3. **Compare again.** `review(ticket)` reads one finalized inventory for
+   both terms. The trusted reader sees the account and block inventory.
+   Check the operation, storage and renewal gaps separately, including
+   the grant end. A new review can reflect replenished capacity without
+   re-encoding. An inconsistent finality point, account change, elapsed
+   read window or expired draft blocks the quote. A quote cannot reserve
+   capacity, grant consent, renew or publish. A real submission still
+   needs a fresh review and separate authorization.
+4. **Retire explicitly.** Expiry stops pricing. It leaves the private
+   files in place. `discard(ticket)` requires the same verified artist and
+   intact files, even after expiry. Finish or resolve any outstanding
+   publication first. Retirement leaves existing tracks, receipts and
+   nonce history intact. It only removes the working files.
+
+If a commit stops partway through, preserve the account directory,
+`recording-draft.pending` or `recording-draft.retired`, the nonce ledger
+and the custody key. Stop the worker and inspect the journal and inventory
+together. A directory sync can fail after a rename. Do not retry the store,
+promote a temporary directory, clear the lock or create a new ledger to
+make the warning disappear. Missing evidence needs operator recovery.
+Restoring both the journal and its files to the same older snapshot
+requires an independent recovery record to detect rollback.

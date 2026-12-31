@@ -53,6 +53,14 @@ separate local signatures from actual Host approval and renewal.
 - Compare a granted and an unavailable/exhausted writer grant with a finalized read. Confirm that wallet-free listeners can still play a previously published fixture during the fixture's retention window when the grant expires.
 - Record deployed environment and signer, grant source, artist approval and catalogue readback. Distinguish a local rehearsal from verified self-service.
 
+### Return after a capacity shortfall
+
+The [private preparation rehearsal](../operations/artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store)
+lets a registered artist review the same encrypted recording after capacity
+changes. It covers the standard layout with an uploaded cover. Studio still
+needs an approved handoff from that review to the artist's wallet and the
+publication queue, plus a trial on a physical Host.
+
 ## Artist allowance candidate — 2026-12-19
 
 The [21 December rehearsal](implementation/evidence/studio-artist-capacity-2026-12-21.md)
