@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CID } from 'multiformats/cid';
+import { recordingInventory as artistInventory } from './recordingSourceId.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { checkBulletinRenewal } from './bulletinConservationRpc.js';
 
@@ -16,28 +16,7 @@ export function termEnd(start: number, months: Term) {
   return d.getTime();
 }
 
-export function artistInventory(plan: ConservationPlan) {
-  const tracks = new Map<string, { artist: string; parts: Set<string>; cids: Set<string> }>();
-  const digests = new Map<string, string>();
-  for (const { id, kind, blocks } of plan.sources) {
-    const match = /^(audio|cover|metadata):(0x[0-9a-f]{40}):(0x[0-9a-f]{64})$/.exec(id);
-    assert.ok(match && match[1] === kind, 'Only registered music inventories are supported');
-    const key = match[2] + ':' + match[3];
-    const track = tracks.get(key) ?? { artist: match[2], parts: new Set<string>(), cids: new Set<string>() };
-    assert.ok(!track.parts.has(kind));
-    track.parts.add(kind);
-    for (const { cid } of blocks) {
-      // DataRenewal uses the digest as its key, independently of codec.
-      const hash = Buffer.from(CID.parse(cid).multihash.digest).toString('hex');
-      assert.ok(!digests.has(hash) || digests.get(hash) === cid, 'Ambiguous digest');
-      digests.set(hash, cid);
-      track.cids.add(cid);
-    }
-    tracks.set(key, track);
-  }
-  for (const track of tracks.values()) assert.equal(track.parts.size, 3, 'Incomplete track');
-  return tracks;
-}
+export { artistInventory };
 
 // Scenario for a new publication. One initial store window plus the number
 // of boundary crossings required for the term. The first is prepaid once.

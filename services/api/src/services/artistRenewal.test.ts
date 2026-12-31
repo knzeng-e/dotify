@@ -7,19 +7,22 @@ import Fastify from 'fastify';
 import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { AccountId } from '@polkadot-api/substrate-bindings';
-import { codecs, fixture } from './bulletinTransport.fixture.js';
+import { codecs, fixture, rpcFixture } from './bulletinTransport.fixture.js';
+import { bulletinHex } from './bulletinReceipt.js';
+import { checkBulletinRenewal } from './bulletinConservationRpc.js';
 import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
 import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
 import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
 import { reviewWindow, studioProjection } from './artistRenewalStatus.js';
-import { collectArtistTracks } from './artistRenewalInventory.js';
+import { collectArtistTracks, enrolledPlan } from './artistRenewalInventory.js';
 import { save, type BulletinMediaInventory } from './bulletinMediaState.js';
-import type { ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import { publicationBinding, publisherProfileSchema } from './bulletinPublisherProfile.js';
+import { admissionArchive, admissionDigest, releaseJob, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
-import { catalogBinding, recordingCoverage } from './recordingCoverage.js';
+import { catalogBinding, recordingCoverage, recordingCoverageSchema } from './recordingCoverage.js';
 import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
 import { blankWatch, collectWatch, compareObservations, watchHealth, watchSchema } from './artistWatch.js';
@@ -537,34 +540,69 @@ function catalog(): CatalogSnapshot {
     ]
   } as unknown as CatalogSnapshot;
 }
-test('only registered, matching owner and complete publisher receipts enroll, never a draft', async () => {
-  const scope = { runtimeAddress: runtime, contentHash: hash, chainId: 42, keyVersion: 'dotify-content-key-v6' };
+const partBudget = { maxBytes: 100, maxTransactions: 4, minimumLifetimeBlocks: 100 };
+const pipeline = { concurrency: 1, maxInFlightBytes: 1024 };
+function publication(covered = true, artist = policy.artists[0], offset = 0) {
+  const scope = { runtimeAddress: artist.runtime, contentHash: hash, chainId: 42, keyVersion: 'dotify-content-key-v6' };
+  const imageRef = covered ? 'ipfs://' + cid(offset + 1) + '/cover/640.webp' : 'dotify:cover:' + hash;
+  const snap = catalog();
+  snap.artists = [
+    { runtimeAddress: artist.runtime, artistAddress: artist.owner, name: 'Artist', releaseCount: 1, activeReleaseCount: 1, latestReleaseBlock: 1 }
+  ];
+  Object.assign(snap.releases[0], {
+    runtimeAddress: artist.runtime,
+    artistAddress: artist.owner,
+    audioRef: 'dotify:enc:v3:key-v6:ipfs://' + cid(offset),
+    imageRef,
+    coverVariants: [imageRef],
+    metadataRef: 'ipfs://' + cid(offset + 2) + '/release.json'
+  });
   const ledger: ReleaseAdmissionLedger = {
     schema: 'dotify.bulletin.release-admission.v1',
     profileSha256: '',
-    releases: [{ scope, owner, audio: '0', cover: '1', metadata: '2' }]
+    releases: [{ scope, owner: artist.owner }]
   };
-  const snap = catalog();
-  let ready = true;
-  const get = async (name: string) => {
-    const root = cid(+name);
-    return {
-      job: name,
+  const claim = ledger.releases[0];
+  const jobs = new Map<string, BulletinMediaInventory>();
+  for (const [index, kind] of (['audio', 'cover', 'metadata'] as const).entries()) {
+    if (!covered && kind === 'cover') continue;
+    const root = cid(offset + index);
+    const job = releaseJob(scope, kind, kind === 'audio' ? '' : root);
+    claim[kind] = job;
+    jobs.set(job, {
+      schema: 'dotify.bulletin.media-job.v2',
+      job,
+      generation: kind === 'audio' ? 'synthetic' : 'public-' + kind + '-v1',
       account: fixture.identity.account,
       genesis: policy.genesis,
       scope,
-      ready,
+      budget: partBudget,
+      pipeline,
+      attemptedBytes: 10,
+      attemptedStores: 1,
+      nextNonce: 1,
+      ready: true,
       pending: {},
       root,
       blocks: [{ cid: root, bytes: 10 }],
-      receipts: { [root]: { cid: root, bytes: 10, finalized: true } }
-    } as unknown as BulletinMediaInventory;
-  };
-  const run = () => collectArtistTracks(policy, snap, start, fixture.identity.account, ledger, get);
+      receipts: { [root]: { cid: root, bytes: 10, finalized: true, block: 10, index: 0, expiresAt: 1010 } }
+    });
+  }
+  const run = () => collectArtistTracks(policy, snap, start, fixture.identity.account, ledger, async name => jobs.get(name)!);
+  return { snap, ledger, claim, jobs, run, audio: jobs.get(claim.audio!)! };
+}
+test('only registered, matching owner and complete publisher receipts enroll, never a draft', async () => {
+  const { snap, run, audio } = publication();
   assert.equal((await run()).sources.length, 3);
-  ready = false;
+  audio.ready = false;
   await assert.rejects(run());
-  ready = true;
+  audio.ready = true;
+  audio.account = payer;
+  await assert.rejects(run());
+  audio.account = fixture.identity.account;
+  snap.releases[0].coverVariants = ['ipfs://' + cid(9) + '/cover/160.webp'];
+  await assert.rejects(run(), /Unexpected artwork root/);
+  snap.releases[0].coverVariants = [];
   snap.releases[0].artistAddress = runtime;
   await assert.rejects(run());
   snap.releases[0].artistAddress = owner;
@@ -573,6 +611,276 @@ test('only registered, matching owner and complete publisher receipts enroll, ne
   snap.releases = [];
   assert.equal((await run()).sources.length, 0);
   snap.catchingUp = true;
+  await assert.rejects(run());
+});
+test('a sealed cover root proves the Studio renditions but cannot attest an original filename', async () => {
+  const { snap, run } = publication();
+  const release = snap.releases[0],
+    prefix = 'ipfs://' + cid(1) + '/cover/';
+  release.coverVariants = ['placeholder', 64, 160, 320, 640].map(name => prefix + name + '.webp');
+  assert.equal((await run()).sources.length, 3);
+  for (const suffix of ['original.png', 'original.jpg', 'original.webp', 'original.gif', '640.webp?other']) {
+    release.coverVariants = [release.imageRef, prefix + suffix];
+    await assert.rejects(run(), /Unexpected artwork/);
+  }
+  release.coverVariants = [];
+  for (const suffix of ['original.png', 'original.jpg', 'original.webp', 'placeholder.webp', '320.webp']) {
+    release.imageRef = prefix + suffix;
+    await assert.rejects(run(), /Unexpected artwork/);
+  }
+});
+function serviceProfile(directory: string) {
+  return publisherProfileSchema.parse({
+    schema: 'dotify.bulletin.publisher.v1',
+    ...fixture.identity,
+    directory,
+    seedFile: '/unused/key',
+    endpoint: 'wss://offline.invalid',
+    pipeline,
+    budget: partBudget,
+    priorRenewalReserve: { bytes: 0, transactions: 0 },
+    releasePolicy: {
+      schema: 'dotify.bulletin.release-policy.v1',
+      registeredArtists: { chainId: 42, keyVersion: 'dotify-content-key-v6' },
+      artists: [],
+      maxReleases: 2,
+      cover: partBudget,
+      metadata: partBudget,
+      total: { maxBytes: 600, maxTransactions: 24 }
+    }
+  });
+}
+test('a matching compact v3 job and coverless registration cannot override the registered artist profile', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dotify-inventory-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const profile = serviceProfile(directory);
+  const binding = publicationBinding(profile);
+  const scope = artistScope(artistPolicy(), runtime);
+  const { snap, claim, audio, jobs } = publication(false, scope.artists[0]);
+  const layout = 'rendition-pack-v1';
+  snap.releases[0].audioRef = 'dotify:enc:v3:key-v6:bulletin-pack-v1://' + audio.root;
+  jobs.set(audio.job, { ...audio, schema: 'dotify.bulletin.media-job.v3', layout });
+  const previous: ReleaseAdmissionLedger = { schema: 'dotify.bulletin.release-admission.v1', profileSha256: binding.profileSha256, releases: [] };
+  const previousAdmissionSha256 = admissionDigest(previous);
+  await save(directory, 'publisher.json', binding);
+  await save(directory, admissionArchive(previousAdmissionSha256), previous);
+  await save(directory, 'release-admission.json', {
+    schema: 'dotify.bulletin.release-admission.v3',
+    profileSha256: binding.profileSha256,
+    releases: [{ ...claim, audioLayout: layout }],
+    extensions: [{ scope: claim.scope, owner: claim.owner, audioLayout: layout, previousAdmissionSha256 }]
+  });
+  for (const job of jobs.values()) await save(directory, job.job + '.json', job);
+  await assert.rejects(enrolledPlan(scope, profile, snap, start), /Registered artist extension must use the existing publication profile/);
+});
+test('the service inventory admits Studio’s exact cover fallback and isolates two owners of the same hash over HTTP', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dotify-inventory-'));
+  const api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const config = artistPolicy();
+  const account = AccountId(42).dec(new Uint8Array(32).fill(9));
+  config.artists.push({
+    ...config.artists[0],
+    runtime: '0x' + '99'.repeat(20),
+    owner: deriveProductAccountH160(AccountId(42).enc(account)),
+    account,
+    months: 12,
+    maxBytes: 180
+  });
+  const profile = serviceProfile(directory);
+  const first = publication(false, config.artists[0]),
+    other = publication(true, config.artists[1], 3);
+  const { snap, ledger } = first;
+  snap.artists.push(...other.snap.artists);
+  snap.releases.push(...other.snap.releases);
+  ledger.releases.push(other.claim);
+  const binding = publicationBinding(profile);
+  await save(directory, 'publisher.json', binding);
+  await save(directory, 'release-admission.json', { ...ledger, profileSha256: binding.profileSha256 });
+  for (const job of [...first.jobs.values(), ...other.jobs.values()]) await save(directory, job.job + '.json', job);
+  const tracks: ReturnType<typeof inspectArtist>['status'] = [];
+  const coverage: Record<string, ReturnType<typeof recordingCoverage>> = {};
+  const grantEnds = [99000, 121000];
+  for (const [index, artist] of config.artists.entries()) {
+    const scope = artistScope(config, artist.runtime);
+    const { plan: graph, unmatched } = await enrolledPlan(scope, profile, snap, start);
+    assert.ok(graph && graph.identity.account === profile.account && graph.identity.account !== scope.payer);
+    assert.deepEqual(unmatched, []);
+    const expected = artist.runtime === runtime ? [cid(0), cid(2)] : [cid(3), cid(4), cid(5)];
+    assert.deepEqual(
+      graph.sources.map(s => s.root),
+      expected
+    );
+    const terms = enroll(scope, initialJournal(scope), graph, start);
+    assert.deepEqual([...terms.held.keys()], expected);
+    const read = { ...scan(graph), renewalAccount: scope.payer, inventoryAccount: profile.account };
+    read.authorization!.expiresAt = grantEnds[index];
+    for (const item of read.blocks) {
+      item.registration = { ...owned, paid: true };
+      item.renewal = 'registered';
+    }
+    const { status } = inspectArtist(scope, terms, graph, read);
+    assert.equal(status[0].status, 'scheduled');
+    tracks.push(...status);
+    const result = recordingCoverage(scope, terms, graph, read, snap);
+    coverage[artist.runtime] = result;
+    assert.equal(result.budget?.distinct, expected.length);
+    assert.equal(result.tracks[hash].bytes, expected.length * 10);
+    const total = artist.runtime === runtime ? 0 : 1;
+    assert.deepEqual(result.tracks[hash].files.cover, { total, retained: total, scheduled: total, prepaid: total });
+    if (!total) {
+      const { files, ...track } = result.tracks[hash];
+      for (const kind of ['audio', 'metadata']) assert.throws(() => recordingCoverageSchema.parse({ ...track, files: { ...files, [kind]: files.cover } }));
+      const stale = structuredClone(snap);
+      stale.releases[0].coverVariants = [other.snap.releases[0].imageRef];
+      assert.throws(() => recordingCoverage(scope, terms, graph, read, stale), /Registered artwork/);
+    }
+    read.blocks[0].state = 'expired';
+    assert.equal(inspectArtist(scope, terms, graph, read).status[0].status, 'recover');
+    assert.equal(recordingCoverage(scope, terms, graph, read, snap).budget, null);
+  }
+
+  t.mock.method(Date, 'now', () => start);
+  const projection = await mkdtemp(join(directory, 'projection-'));
+  await save(projection, 'availability.json', { chainId: snap.chainId, directoryAddress: snap.directoryAddress, observedAt: start, tracks, coverage });
+  const model = { refresh: async () => {}, getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => snap } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, projection, async token => ({
+      valid: true,
+      chainId: snap.chainId,
+      address: config.artists[Number(token)].owner as `0x${string}`,
+      jti: token
+    }))
+  );
+  for (const [index, artist] of config.artists.entries()) {
+    const response = await api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer ' + index } });
+    assert.equal(response.statusCode, 200);
+    const rows = response.json().tracks;
+    assert.equal(rows.length, 1);
+    const [row] = rows;
+    assert.equal(row.hash, hash);
+    assert.equal(row.runtime, artist.runtime);
+    assert.equal(row.status, 'scheduled');
+    assert.equal(row.coverage.files.cover.total, artist.runtime === runtime ? 0 : 1);
+    assert.equal(row.coverage.grantEnd, grantEnds[index]);
+    assert.equal(row.coverage.budget.reserve.bytes, artist.maxBytes);
+    assert.equal(row.until, termEnd(start, artist.months));
+    assert.equal(row.coverage.budget.until, row.until);
+    const peer = config.artists[1 - index];
+    for (const value of [peer.runtime, peer.owner, peer.account, artist.account]) assert.ok(!response.body.includes(value));
+  }
+});
+test('no file dependencies may disappear under a placeholder, variant or lost claim', async () => {
+  const { snap, run, claim, ledger } = publication(false);
+  const release = snap.releases[0],
+    fallback = release.imageRef;
+  release.coverVariants = [];
+  const { sources } = await run();
+  assert.deepEqual(
+    sources.map(s => s.id),
+    ['audio:' + key, 'metadata-no-cover:' + key]
+  );
+  const graph = { ...plan(), sources };
+  assert.doesNotThrow(() => artistInventory(graph));
+  assert.throws(() => enroll(policy, enrolled().state, graph, start + 1), /Track changed/);
+  assert.throws(() => artistInventory({ ...graph, sources: [...sources, plan().sources[1]] }));
+  assert.throws(() => artistInventory({ ...graph, sources: [sources[0], plan().sources[2]] }));
+  assert.throws(() => artistInventory({ ...graph, sources: [sources[1]] }));
+  for (const image of ['', fallback + '/', 'dotify:cover:' + second.split(':')[1], 'ipfs://' + cid(1) + '/cover/640.webp']) {
+    release.imageRef = image;
+    await assert.rejects(run());
+  }
+  release.imageRef = fallback;
+  for (const variants of [[fallback, fallback], ['ipfs://' + cid(1) + '/cover/64.webp'], [fallback + '.png']]) {
+    release.coverVariants = variants;
+    await assert.rejects(run());
+  }
+  release.coverVariants = [fallback];
+  const ambiguous = { ...claim, scope: { ...claim.scope, keyVersion: 'dotify-content-key-v7' } };
+  ledger.releases.push(ambiguous);
+  await assert.rejects(run(), /Ambiguous/);
+  ledger.releases.pop();
+  const withArtwork = publication();
+  Object.assign(withArtwork.snap.releases[0], { imageRef: fallback, coverVariants: [fallback] });
+  await assert.rejects(withArtwork.run(), /admitted artwork/);
+  delete claim.metadata;
+  await assert.rejects(run());
+  ledger.releases = [];
+  assert.deepEqual((await run()).unmatched, [key]);
+  assert.deepEqual((await run()).sources, []);
+});
+test('out-of-order finalized reads include only the real file digests and the selected artist account', async () => {
+  const { sources } = await publication(false).run();
+  const graph = { ...plan(), sources };
+  const rpc = rpcFixture();
+  const usage = codecs.builder.buildStorage('DataRenewal', 'PermanentStorageUsed');
+  rpc.state.values.set(usage.keys.enc(), bulletinHex(usage.value.enc(1n)));
+  const positions = codecs.builder.buildStorage('TransactionStorage', 'TransactionByContentHash');
+  const keys = [cid(0), cid(2)].map(root => positions.keys.enc(bulletinHex(CID.parse(root).multihash.digest)));
+  const grant = codecs.builder.buildRuntimeCall('BulletinTransactionStorageApi', 'account_authorization');
+  const resolved: string[] = [];
+  const read = await checkBulletinRenewal(
+    graph,
+    payer,
+    async (method, params, signal) => {
+      if (method === 'state_call' && params[0] === 'BulletinTransactionStorageApi_account_authorization') {
+        assert.equal(params[1], bulletinHex(grant.args.enc([payer])));
+        return bulletinHex(grant.value.enc(undefined));
+      }
+      if (method === 'state_getStorage' && keys.includes(String(params[0]))) {
+        if (params[0] === keys[0]) await new Promise<void>(resolve => setImmediate(resolve));
+        resolved.push(String(params[0]));
+      }
+      return rpc.request(method, params, signal);
+    },
+    new AbortController().signal
+  );
+  assert.equal(read.grantAbsent, true);
+  assert.deepEqual(resolved, [keys[1], keys[0]]);
+  assert.deepEqual(read.blocks.map(b => b.cid).sort(), [cid(0), cid(2)].sort());
+  assert.equal(read.counts['not-retained'], 2);
+  assert.equal(read.writes, 0);
+  assert.equal(rpc.calls.filter(c => c.method === 'state_getStorage').length, 4);
+  assert.doesNotMatch(JSON.stringify(rpc.calls), /dotify:cover|metadata-no-cover|bitswap|nonce|submit/i);
+  await assert.rejects(
+    checkBulletinRenewal(
+      graph,
+      payer,
+      async () => {
+        throw Error('disconnected');
+      },
+      new AbortController().signal
+    ),
+    /disconnected/
+  );
+});
+test('the same audio root does not authorize another key version, storage layout or stale receipt set', async () => {
+  const { run, snap, audio, jobs } = publication();
+  const release = snap.releases[0];
+  release.audioRef = 'dotify:enc:v3:key-v7:ipfs://' + audio.root;
+  await assert.rejects(run());
+  release.audioRef = 'dotify:enc:v3:key-v6:bulletin-pack-v1://' + audio.root;
+  await assert.rejects(run());
+  jobs.set(audio.job, { ...audio, schema: 'dotify.bulletin.media-job.v3', layout: 'rendition-pack-v1' });
+  await assert.rejects(run(), /admission/);
+  release.audioRef = 'dotify:enc:v3:key-v6:ipfs://' + audio.root;
+  await assert.rejects(run());
+  jobs.set(audio.job, audio);
+  const receipt = audio.receipts[audio.root];
+  audio.receipts[cid(8)] = { ...receipt, cid: cid(8) };
+  await assert.rejects(run());
+  delete audio.receipts[cid(8)];
+  audio.blocks.push({ cid: cid(9), bytes: 10 });
+  audio.receipts[cid(9)] = { ...receipt, cid: cid(9), block: receipt.expiresAt, expiresAt: receipt.expiresAt + 1000 };
+  await assert.rejects(run(), /retention/);
+  audio.blocks.pop();
+  delete audio.receipts[cid(9)];
+  receipt.expiresAt = receipt.block;
+  await assert.rejects(run());
+  delete audio.receipts[audio.root];
   await assert.rejects(run());
 });
 function coverageFixture(two = false) {
@@ -595,6 +903,21 @@ function coverageFixture(two = false) {
   return { graph, terms, read, snapshot, measure };
 }
 
+test('a recording can share blocks across files only in the same renewal state', () => {
+  const count = (total: number, retained: number, scheduled: number, prepaid: number) => ({ total, retained, scheduled, prepaid });
+  const two = count(2, 2, 2, 0),
+    one = count(1, 1, 1, 0),
+    cover = count(0, 0, 0, 0);
+  const valid = (audio: typeof two, metadata: typeof two, all: typeof two) =>
+    recordingCoverageSchema.safeParse({ files: { audio, metadata, cover }, all, bytes: 100, expires: 40000, shared: 0 }).success;
+  assert.equal(valid(two, count(1, 0, 0, 0), two), false, 'Missing metadata cannot be scheduled');
+  assert.equal(valid(count(2, 2, 1, 0), one, two), false, 'An unscheduled audio block cannot disappear');
+  assert.equal(valid(two, count(1, 1, 1, 1), count(2, 2, 2, 1)), false, 'An unpaid block cannot be prepaid in another file');
+  assert.equal(valid(two, one, count(3, 2, 2, 0)), false, 'No file has a missing block');
+  assert.equal(valid(two, one, count(3, 3, 2, 0)), false, 'No file awaits scheduling');
+  // Both files contain the same prepaid block and otherwise distinct blocks.
+  assert.equal(valid(count(3, 3, 3, 1), count(2, 2, 2, 1), count(4, 4, 4, 1)), true);
+});
 test('one artist budget follows the last dependent title, deducts only prepaid windows and keeps independent file counts', () => {
   const { read, terms, measure } = coverageFixture(true);
   read.retention = 1000;
@@ -684,6 +1007,36 @@ test('the private file breakdown stays bound to current catalog roots and a live
   assert.equal((await get('switch')).statusCode, 401);
   snapshot.releases[0].imageRef = 'ipfs://' + cid(8) + '/cover/640.webp';
   assert.equal((await get('artist')).statusCode, 503);
+  snapshot.releases = catalog().releases;
+  const withCover = measure();
+  const { snap, run } = publication(false);
+  const coverlessPlan = { ...graph, sources: (await run()).sources };
+  const current = { ...scan(coverlessPlan), inventoryAccount: coverlessPlan.identity.account };
+  const withoutCover = recordingCoverage(policy, enrolled(coverlessPlan), coverlessPlan, current, snap);
+  // Even a current stamp cannot reconcile contradictory counts and artwork.
+  const project = async (detail: typeof withCover) => {
+    const coverage = { [runtime]: { ...detail, stamp: catalogBinding(snapshot, runtime) } };
+    await save(dir, 'availability.json', { ...report, coverage });
+    return get('artist');
+  };
+  const refused = async (detail: typeof withCover) => {
+    const response = await project(detail);
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers['cache-control'], 'private, no-store');
+    assert.deepEqual(response.json(), {});
+  };
+  await refused(withoutCover);
+  snapshot.releases = snap.releases;
+  await refused(withCover);
+  const accepted = await project(withoutCover);
+  assert.equal(accepted.statusCode, 200);
+  assert.equal(accepted.json().tracks[0].coverage.files.cover.total, 0);
+  assert.doesNotMatch(accepted.body, /dotify:cover|metadata-no-cover/);
+  snapshot.releases[0].coverVariants = ['ipfs://' + cid(8) + '/cover/160.webp'];
+  await refused(withoutCover);
+  snapshot.releases[0].coverVariants = [];
+  snapshot.releases[0].imageRef = 'dotify:cover:' + second.split(':')[1];
+  await refused(withoutCover);
 });
 test('Studio returns only the verified owner’s status and fails closed on stale evidence', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-status-'));
