@@ -12,6 +12,8 @@ export const FIRST_SOUND_SURFACES = [
   'ios-safari',
   'android-chrome',
   'product-desktop',
+  'product-ios',
+  'product-android',
   'product-web-gateway'
 ] as const;
 
@@ -91,6 +93,7 @@ export type FirstSoundSample = {
     compatibilityReader: boolean;
     gatewayRecovered: boolean;
     firstObjectBytes: number | null;
+    firstBitrateKbps?: number;
     keyAuthorizationMs: number | null;
     authenticationFailed: boolean;
   };
@@ -185,6 +188,10 @@ function normalizeProfile(value: unknown): FirstSoundTestProfile | null {
   const productHostVersion =
     typeof value.productHostVersion === 'string' && PRODUCT_HOST_VERSION.test(value.productHostVersion) ? value.productHostVersion : null;
   if (surfaceNeedsProductCandidate(value.surface) && !productHostVersion) return null;
+  if (value.surface === 'product-ios' || value.surface === 'product-android') {
+    if (value.os !== value.surface.slice(8) || value.browser !== 'product-webview' || !['phone', 'tablet'].includes(value.device)) return null;
+  }
+  if (value.surface === 'product-desktop' && (['phone', 'tablet'].includes(value.device) || ['android', 'ios'].includes(value.os))) return null;
   return {
     surface: value.surface,
     device: value.device,
@@ -207,10 +214,32 @@ function normalizeCandidate(candidate: FirstSoundCandidate): FirstSoundCandidate
   return { gitSha, buildConfigDigest, productAppVersion, deployedCid };
 }
 
+function validId(id: unknown) {
+  return typeof id === 'string' && /^\d{1,16}-(?:[0-9a-z]{1,16}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.test(id);
+}
+
+function exactFields(value: Record<string, unknown>, fields: string[]) {
+  return Object.keys(value).length === fields.length && fields.every(field => Object.prototype.hasOwnProperty.call(value, field));
+}
+
 function parseSample(value: unknown): FirstSoundSample | null {
   if (
     !isRecord(value) ||
-    typeof value.id !== 'string' ||
+    !exactFields(value, [
+      'id',
+      'surface',
+      'flow',
+      'cacheState',
+      'scenario',
+      'expectedOutcome',
+      'outcome',
+      'measurement',
+      'firstSoundMs',
+      'capturedAt',
+      'streaming',
+      'hostTerminalReason'
+    ]) ||
+    !validId(value.id) ||
     !isSurface(value.surface) ||
     !isFlow(value.flow) ||
     !isCacheState(value.cacheState) ||
@@ -222,15 +251,40 @@ function parseSample(value: unknown): FirstSoundSample | null {
   if (value.outcome !== 'first-audio' && value.outcome !== 'error') return null;
   if (value.measurement !== (value.outcome === 'first-audio' ? 'human-confirmed' : 'automatic-error')) return null;
   if (value.firstSoundMs !== null && (typeof value.firstSoundMs !== 'number' || !Number.isFinite(value.firstSoundMs) || value.firstSoundMs < 0)) return null;
-  if (typeof value.capturedAt !== 'string' || !Number.isFinite(Date.parse(value.capturedAt))) return null;
-  if (!isRecord(value.streaming)) return null;
+  if ((value.outcome === 'error') !== (value.firstSoundMs === null) || (value.outcome === 'first-audio' && value.hostTerminalReason !== null)) return null;
+  if (typeof value.capturedAt !== 'string' || !Number.isFinite(Date.parse(value.capturedAt)) || new Date(value.capturedAt).toISOString() !== value.capturedAt)
+    return null;
+  if (
+    !isRecord(value.streaming) ||
+    !exactFields(value.streaming, [
+      'observed',
+      'compatibilityReader',
+      'gatewayRecovered',
+      'firstObjectBytes',
+      'keyAuthorizationMs',
+      'authenticationFailed',
+      ...('firstBitrateKbps' in value.streaming ? ['firstBitrateKbps'] : [])
+    ])
+  )
+    return null;
   const firstObjectBytes = value.streaming.firstObjectBytes;
+  if ('firstBitrateKbps' in value.streaming && (!value.streaming.observed || ![96, 160, 320].includes(value.streaming.firstBitrateKbps as number))) return null;
   if (firstObjectBytes !== null && (!Number.isSafeInteger(firstObjectBytes) || (firstObjectBytes as number) <= 0)) return null;
   const keyAuthorizationMs = value.streaming.keyAuthorizationMs;
   if (keyAuthorizationMs !== null && (typeof keyAuthorizationMs !== 'number' || !Number.isFinite(keyAuthorizationMs) || keyAuthorizationMs < 0)) return null;
   for (const field of ['observed', 'compatibilityReader', 'gatewayRecovered', 'authenticationFailed'] as const) {
     if (typeof value.streaming[field] !== 'boolean') return null;
   }
+  if (
+    !value.streaming.observed &&
+    (value.streaming.authenticationFailed ||
+      value.streaming.gatewayRecovered ||
+      value.streaming.compatibilityReader ||
+      firstObjectBytes !== null ||
+      keyAuthorizationMs !== null)
+  )
+    return null;
+  if (value.outcome === 'first-audio' && value.streaming.authenticationFailed) return null;
   if (
     value.hostTerminalReason !== null &&
     !['access-denied', 'selection-failed', 'selection-interrupted', 'autoplay-blocked', 'media-error', 'muted-output'].includes(
@@ -244,7 +298,7 @@ function parseSample(value: unknown): FirstSoundSample | null {
 function parseAttempt(value: unknown): FirstSoundAttempt | null {
   if (
     !isRecord(value) ||
-    typeof value.id !== 'string' ||
+    !validId(value.id) ||
     !isSurface(value.surface) ||
     !isFlow(value.flow) ||
     !isCacheState(value.cacheState) ||
@@ -288,11 +342,16 @@ function sameCandidate(left: FirstSoundCandidate, right: FirstSoundCandidate): b
   );
 }
 
-function writeDraft(draft: FirstSoundEvidenceDraft | null): void {
-  const target = storage();
-  if (!target) return;
-  if (!draft) target.removeItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY);
-  else target.setItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY, JSON.stringify(draft));
+function writeDraft(draft: FirstSoundEvidenceDraft | null): boolean {
+  try {
+    const target = storage();
+    if (!target) return false;
+    if (!draft) target.removeItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY);
+    else target.setItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY, JSON.stringify(draft));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function createAttemptId(now: number): string {
@@ -301,9 +360,9 @@ function createAttemptId(now: number): string {
 }
 
 export function readFirstSoundEvidenceDraft(): FirstSoundEvidenceDraft | null {
-  const raw = storage()?.getItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY);
-  if (!raw) return null;
   try {
+    const raw = storage()?.getItem(FIRST_SOUND_EVIDENCE_STORAGE_KEY);
+    if (!raw || raw.length > 200_000) return null;
     return parseDraft(JSON.parse(raw));
   } catch {
     return null;
@@ -322,8 +381,7 @@ export function bindFirstSoundCandidate(context: FirstSoundEvidenceContext, depl
   const current = readFirstSoundEvidenceDraft();
   if (current && sameCandidate(current.candidate, candidate)) return current;
   const next: FirstSoundEvidenceDraft = { schemaVersion: 6, candidate, profile: null, activeAttempt: null, samples: [] };
-  writeDraft(next);
-  return next;
+  return writeDraft(next) ? next : null;
 }
 
 export function bindFirstSoundTestProfile(value: FirstSoundTestProfile): FirstSoundEvidenceDraft | null {
@@ -337,8 +395,7 @@ export function bindFirstSoundTestProfile(value: FirstSoundTestProfile): FirstSo
     activeAttempt: null,
     samples: unchanged ? current.samples : []
   };
-  writeDraft(next);
-  return next;
+  return writeDraft(next) ? next : null;
 }
 
 export function productCandidateComplete(candidate: FirstSoundCandidate): boolean {
@@ -346,7 +403,16 @@ export function productCandidateComplete(candidate: FirstSoundCandidate): boolea
 }
 
 export function surfaceNeedsProductCandidate(surface: FirstSoundSurface): boolean {
-  return surface === 'product-desktop' || surface === 'product-web-gateway';
+  return surface.startsWith('product-');
+}
+
+// Playback observations are local to the current document. A persisted attempt
+// from a different tab or an earlier launch must be cancelled and re-armed.
+let armedId: string | null = null;
+export function currentFirstSoundAttempt() {
+  if (!armedId) return null;
+  const active = readFirstSoundEvidenceDraft()?.activeAttempt;
+  return active?.id === armedId ? active : null;
 }
 
 export function beginFirstSoundAttempt(
@@ -361,6 +427,7 @@ export function beginFirstSoundAttempt(
     !Number.isFinite(now) ||
     now <= 0 ||
     !current ||
+    current.activeAttempt ||
     !current.profile ||
     current.profile.surface !== surface ||
     !isScenario(scenario) ||
@@ -380,16 +447,17 @@ export function beginFirstSoundAttempt(
       startedAt: now
     }
   };
-  writeDraft(next);
+  if (!writeDraft(next)) return null;
+  armedId = next.activeAttempt.id;
   return next;
 }
 
 export function finishFirstSoundAttempt(snapshot: AudioStartupTelemetrySnapshot, now = Date.now(), audibleConfirmed = false): FirstSoundEvidenceDraft | null {
   const current = readFirstSoundEvidenceDraft();
   const attempt = current?.activeAttempt;
-  if (!Number.isFinite(now) || now <= 0 || !current || !attempt) return null;
+  if (!Number.isSafeInteger(now) || now <= 0 || !current || !attempt || attempt.id !== armedId || now < attempt.startedAt) return null;
 
-  const hostEvents = snapshot.host.filter(metric => metric.timestamp >= attempt.startedAt);
+  const hostEvents = snapshot.host.filter(metric => metric.timestamp >= attempt.startedAt && metric.timestamp <= now);
   const playbackIntentIndex = hostEvents.findIndex(metric => metric.phase === 'playback-intent');
   const playbackIntent = hostEvents[playbackIntentIndex];
   if (!playbackIntent) return null;
@@ -398,18 +466,25 @@ export function finishFirstSoundAttempt(snapshot: AudioStartupTelemetrySnapshot,
   const nextIntentOffset = hostEvents.slice(playbackIntentIndex + 1).findIndex(metric => metric.phase === 'playback-intent');
   const nextIntentIndex = nextIntentOffset < 0 ? hostEvents.length : playbackIntentIndex + 1 + nextIntentOffset;
   const nextIntent = hostEvents[nextIntentIndex];
-  const correlatedHostEvents = hostEvents.filter(metric => metric.attemptId === attemptId);
+  const correlatedHostEvents = hostEvents
+    .slice(playbackIntentIndex, nextIntentIndex)
+    .filter(metric => metric.attemptId === attemptId && metric.timestamp >= playbackIntent.timestamp);
   const streamingEvents = snapshot.streaming.filter(
-    metric => metric.timestamp >= playbackIntent.timestamp && (!nextIntent || metric.timestamp < nextIntent.timestamp)
+    metric =>
+      (!metric.attemptId || metric.attemptId === attemptId) &&
+      metric.timestamp >= playbackIntent.timestamp &&
+      metric.timestamp <= now &&
+      (!nextIntent || metric.timestamp < nextIntent.timestamp)
   );
   const hostError = correlatedHostEvents.find(metric => metric.phase === 'error');
   const mediaPlaying = correlatedHostEvents.find(metric => metric.phase === 'media-playing');
   const streamingError = streamingEvents.find(metric => metric.phase === 'error');
   const terminalError = [hostError, streamingError].filter(metric => metric !== undefined).sort((left, right) => left.timestamp - right.timestamp)[0];
-  const outcome = terminalError ? 'error' : audibleConfirmed && mediaPlaying ? 'first-audio' : null;
+  const outcome = terminalError ? 'error' : audibleConfirmed && mediaPlaying && !nextIntent ? 'first-audio' : null;
   if (!outcome) return null;
 
   const firstObject = streamingEvents.find(metric => metric.phase === 'first-object-ready' && metric.objectBytes !== undefined);
+  const firstBitrateKbps = streamingEvents.find(metric => metric.phase === 'rendition-selected' && metric.segmentIndex === 0)?.bitrateKbps;
   const keyAuthorization = streamingEvents.find(metric => metric.phase === 'key-authorized');
   const sample: FirstSoundSample = {
     id: attempt.id,
@@ -427,17 +502,20 @@ export function finishFirstSoundAttempt(snapshot: AudioStartupTelemetrySnapshot,
       compatibilityReader: streamingEvents.some(metric => metric.phase === 'compatibility-reader'),
       gatewayRecovered: streamingEvents.some(metric => metric.gatewayRecovered === true),
       firstObjectBytes: firstObject?.objectBytes ?? null,
+      ...(firstBitrateKbps !== undefined && [96, 160, 320].includes(firstBitrateKbps) ? { firstBitrateKbps } : {}),
       keyAuthorizationMs: keyAuthorization?.elapsedMs ?? null,
       authenticationFailed: streamingEvents.some(metric => metric.phase === 'error' && metric.errorKind === 'authentication')
     },
     hostTerminalReason: hostError?.terminalReason ?? null
   };
+  if (!parseSample(sample)) return null;
   const next: FirstSoundEvidenceDraft = {
     ...current,
     activeAttempt: null,
     samples: [...current.samples, sample].slice(-MAX_FIRST_SOUND_SAMPLES)
   };
-  writeDraft(next);
+  if (!writeDraft(next)) return null;
+  armedId = null;
   return next;
 }
 
@@ -445,23 +523,26 @@ export function cancelFirstSoundAttempt(): FirstSoundEvidenceDraft | null {
   const current = readFirstSoundEvidenceDraft();
   if (!current) return null;
   const next = { ...current, activeAttempt: null };
-  writeDraft(next);
+  if (!writeDraft(next)) return null;
+  armedId = null;
   return next;
 }
 
 export function clearFirstSoundEvidence(): void {
+  armedId = null;
   writeDraft(null);
 }
 
 export function buildFirstSoundEvidence(draft: FirstSoundEvidenceDraft, now = Date.now()): FirstSoundEvidence | null {
-  if (!draft.profile) return null;
+  const clean = parseDraft(draft);
+  if (!clean?.profile) return null;
   return {
     schemaVersion: 6,
-    candidate: draft.candidate,
-    profile: draft.profile,
+    candidate: clean.candidate,
+    profile: clean.profile,
     capturedAt: new Date(now).toISOString(),
     continuity: playbackContinuity.snapshot(),
-    samples: [...draft.samples],
+    samples: [...clean.samples],
     privacy: {
       walletAddressesCollected: false,
       mediaReferencesCollected: false,

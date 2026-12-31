@@ -53,8 +53,8 @@ export const useArtistMonthCopy = createCopy({
   'Keep {title}': 'Garder {title}',
   'Starts on activation or after your paid month. Renew manually.':
     'Le mois commence à l’activation ou à la fin du mois déjà payé. Le renouvellement est manuel.',
-  '{titles} and new additions. Guests hear your live stream only. Withdrawn tracks stop playing. If activation fails, check the same request.':
-    '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Un titre retiré n’est plus accessible. Si l’activation échoue, vérifie la demande en cours.',
+  '{titles} and new additions. Guests hear your live stream only. If the artist removes a track from the catalog, playback stops. If activation fails, check the same request.':
+    '{titles} et les prochains ajouts. Les invités n’entendent que le direct. Si l’artiste retire un titre de son catalogue, sa lecture s’arrête. Si l’activation échoue, vérifie la demande en cours.',
   'Polkadot Full · verified person.': 'Polkadot Full · personne vérifiée.',
   'Polkadot Lite or Full · attested account or verified person.': 'Polkadot Lite ou Full · compte attesté ou personne vérifiée.',
   'This rehearsal uses a simulated check. No identity data or payment is requested.':
@@ -71,7 +71,7 @@ export const useArtistMonthCopy = createCopy({
   'Open You → Listening credit to top up your main purse.': 'Dans Moi → Crédit d’écoute, alimente ton portefeuille principal.',
   'Simulate verification': 'Simuler la vérification',
   'Confirm simulated payment · {amount}': 'Confirmer le paiement simulé · {amount}',
-  'Confirm purchase · {amount}': 'Confirmer l’achat · {amount}',
+  'Simulate purchase · {amount}': 'Simuler l’achat · {amount}',
   Cancel: 'Annuler',
 
   // My artists
@@ -125,6 +125,7 @@ export const useArtistMonthCopy = createCopy({
 
   // Rehearsal checks
   'Unable to save. Check again.': 'Enregistrement impossible. Vérifie à nouveau.',
+  'This session changed. Reload to see the latest balance.': 'La session a changé. Recharge la page pour voir ton solde à jour.',
   'Rehearsal unavailable.': 'Démo indisponible.',
   'Offer unavailable.': 'Offre indisponible.',
   'Check the existing payment first.': 'Vérifie d’abord le paiement en cours.',

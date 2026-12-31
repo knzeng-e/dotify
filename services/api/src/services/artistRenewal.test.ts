@@ -19,6 +19,7 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
+import { catalogBinding, recordingCoverage } from './recordingCoverage.js';
 import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
 import { blankWatch, collectWatch, compareObservations, watchHealth, watchSchema } from './artistWatch.js';
@@ -573,6 +574,116 @@ test('only registered, matching owner and complete publisher receipts enroll, ne
   assert.equal((await run()).sources.length, 0);
   snap.catchingUp = true;
   await assert.rejects(run());
+});
+function coverageFixture(two = false) {
+  const graph = plan(two);
+  const read = scan(graph);
+  read.inventoryAccount = graph.identity.account;
+  const snapshot = catalog();
+  snapshot.artists = [
+    { runtimeAddress: runtime, artistAddress: owner, name: 'Artist', releaseCount: two ? 2 : 1, activeReleaseCount: two ? 2 : 1, latestReleaseBlock: 1 }
+  ];
+  if (two)
+    snapshot.releases.push({
+      ...snapshot.releases[0],
+      hash: second.split(':')[1],
+      audioRef: 'dotify:enc:v3:key-v6:ipfs://' + cid(3),
+      metadataRef: 'ipfs://' + cid(5) + '/release.json'
+    });
+  const terms = enrolled(graph);
+  const measure = () => recordingCoverage(policy, terms, graph, read, snapshot);
+  return { graph, terms, read, snapshot, measure };
+}
+
+test('one artist budget follows the last dependent title, deducts only prepaid windows and keeps independent file counts', () => {
+  const { read, terms, measure } = coverageFixture(true);
+  read.retention = 1000;
+  for (const item of read.blocks) item.expiresAt = read.head + 900;
+  read.blocks[0].registration = { ...owned };
+  read.blocks[0].renewal = 'registered';
+  read.blocks[1].registration = { ...owned, paid: true };
+  read.blocks[1].renewal = 'registered';
+  const end = start + 2901 * 6000;
+  terms.state.terms[key].until = start + 1900 * 6000;
+  terms.state.terms[second].until = end;
+  for (const block of read.blocks) terms.held.set(block.cid, block.cid === cid(0) || block.cid === cid(2) ? terms.state.terms[key].until : end);
+  const row = measure();
+  assert.deepEqual(row.tracks[hash].files.cover, { total: 1, retained: 1, scheduled: 1, prepaid: 1 });
+  assert.equal(row.tracks[hash].shared, 1);
+  assert.equal(row.tracks[second.split(':')[1]].shared, 1);
+  assert.deepEqual(row.budget, {
+    titles: 2,
+    distinct: 5,
+    first: { operations: 3, bytes: 30 },
+    later: { operations: 7, bytes: 70 },
+    reserve: { operations: 10, bytes: 100 },
+    until: end,
+    reviewGrant: false
+  });
+  read.authorization!.expiresAt = read.head + 2500;
+  assert.equal(measure().budget?.reviewGrant, true);
+  terms.held.delete(cid(1));
+  assert.throws(measure);
+});
+test('an absent child, other payer or ambiguous grant blocks a forecast even with all three roots present', () => {
+  const { graph, read, snapshot } = coverageFixture();
+  graph.sources[0].blocks.push({ cid: cid(7), bytes: 10 });
+  const terms = enrolled(graph);
+  const measure = () => recordingCoverage(policy, terms, graph, read, snapshot);
+  assert.throws(measure);
+  const child: RenewalRead['blocks'][number] = { ...read.blocks[0], state: 'retained', cid: cid(7), expiresAt: read.head + 40 };
+  read.blocks.push(child);
+  assert.equal(measure().tracks[hash].expires, child.expiresAt);
+  child.state = 'expired';
+  child.expiresAt = read.head;
+  const detail = measure();
+  assert.equal(detail.budget, null);
+  assert.equal(detail.tracks[hash].files.audio.retained, 1);
+  assert.equal(detail.tracks[hash].all.total, 4);
+  child.state = 'retained';
+  child.expiresAt = read.head + 40;
+  child.registration = { ...owned, own: false };
+  child.renewal = 'registered';
+  assert.equal(measure().budget, null);
+  child.registration = { ...owned };
+  assert.equal(measure().budget?.first.operations, 3);
+  read.authorization = null;
+  assert.equal(measure().budget, null);
+  read.blocks.push({ ...child });
+  assert.throws(measure);
+});
+test('the private file breakdown stays bound to current catalog roots and a live session', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-coverage-'));
+  const api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const { snapshot, measure, terms, graph, read } = coverageFixture();
+  const stamp = catalogBinding(snapshot, runtime);
+  const report = studioProjection(policy, terms, graph, read);
+  report.observedAt = Date.now();
+  report.coverage = { [runtime]: measure() };
+  await save(dir, 'availability.json', report);
+  let count = 0;
+  const model = { refresh: async () => {}, getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => snapshot } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({
+      valid: true,
+      chainId: 42,
+      address: (token === 'other' ? runtime : owner) as `0x${string}`,
+      jti: token === 'switch' ? String(count++) : 'a'
+    }))
+  );
+  const get = (token: string) => api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer ' + token } });
+  const ok = await get('artist');
+  assert.equal(ok.statusCode, 200);
+  assert.equal(ok.json().tracks[0].coverage.all.total, 3);
+  for (const secret of [stamp, owner, payer, cid(0), cid(1), cid(2)]) assert.ok(!ok.body.includes(secret));
+  assert.deepEqual((await get('other')).json().tracks, []);
+  assert.equal((await get('switch')).statusCode, 401);
+  snapshot.releases[0].imageRef = 'ipfs://' + cid(8) + '/cover/640.webp';
+  assert.equal((await get('artist')).statusCode, 503);
 });
 test('Studio returns only the verified owner’s status and fails closed on stale evidence', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-status-'));
