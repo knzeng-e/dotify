@@ -6,7 +6,8 @@ import {
   catalogAccessLabel,
   catalogAccessShortLabel,
   describeArtistRegistrationError,
-  normalizeDisplayText
+  normalizeDisplayText,
+  normalizeRoomCode
 } from './format';
 
 const classicTrack = {
@@ -14,6 +15,14 @@ const classicTrack = {
   priceDot: '0.5',
   active: true
 } as CatalogTrack;
+
+describe('room join boundary', () => {
+  it('accepts only resolved codes without extracting or repairing a destination', () => {
+    expect(normalizeRoomCode('abc234')).toBe('ABC234');
+    expect(normalizeRoomCode('xy99')).toBe('XY99');
+    for (const raw of ['ABC234!', 'ABC-234', 'ABC234extra', '#/rooms/ABC234', '?room=ABC234&room=XYZ789']) expect(normalizeRoomCode(raw)).toBe('');
+  });
+});
 
 describe('describeArtistRegistrationError', () => {
   it('explains a reverted installation as resumable setup, without instructing the artist to redeploy', () => {

@@ -87,6 +87,21 @@ This opt-in experiment makes **public DevNet writes**. It is separate from prepa
 
 The admission deadline stops new uploads and registrations. **It does not stop existing renewals.** An expired or depleted grant can require replenishment before cancellation. The first prepaid cycle must run before cancellation. An interruption after signing may leave a pending attempt. Check the same device first. An already verified receipt can be reconciled on the next read. An unresolved intent blocks further signatures. Preserve the journal and reconcile the original account, nonce and finalized block with the operator. Do not clear the journal, switch payers or recreate the trial to retry. Local storage and locks do not coordinate devices. Treat tampered or lost records as an incident requiring independent inspection.
 
+### When approval takes time
+
+The Studio trial checks the five disposable blocks, the artist grant, the
+network's remaining capacity and the native account again after the wallet
+returns. This matters even if the account nonce stayed the same. A renewal can
+consume allowance while the artist is reading the prompt. The selected step
+must still be the same, within the original minute and at most ten finalized
+blocks later. If the finalized head changes during the last checks or the
+account changes, inspect again. No automatic signing retry follows.
+
+A declined or withheld submission clears the private figures from the panel.
+An uncertain send keeps its pending record until reconciled. The last read
+and submission are separate operations. Record approval latency and any
+fresh reviews in the physical test, without retaining identity or wallet data.
+
 ## Check the last observation
 
 On a new monitor, `--init` creates the private comparison state. When upgrading an existing monitor, stop it, back up the state and run `npm run bulletin:artist-monitor -- "$MONITOR" --init-watch` once. It refuses to overwrite an existing comparison. Record a successful observation before relying on its health.

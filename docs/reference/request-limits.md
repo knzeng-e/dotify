@@ -4,6 +4,32 @@ These are the limits in the #434 security candidate. They describe source
 behavior, not the deployed service version. For component rollout checks, use
 [Verify a deployment configuration](../operations/deployment-configuration.md).
 
+## Public covers
+
+The [hosted encoder](../../services/api/src/services/coverVariants.ts) accepts
+one still image. Its file signature must match the chosen format. Animated PNG,
+WebP and multi-frame GIF are rejected. Both the input and the prepared full
+image must each fit in 5 MiB. Each generated variant must fit in 1 MiB.
+
+| Input | Maximum decoded area |
+| --- | ---: |
+| Standard JPEG or 8-bit PNG | 40,000,000 pixels |
+| Progressive JPEG or 16-bit PNG | 16,000,000 pixels |
+| Still WebP or GIF | 6,000,000 pixels |
+
+Full-size encoding and generation of the square variants run serially per API
+process. The full canvas at `cover/original.*` includes the applied orientation
+and is re-encoded without copying source metadata. JPEG and WebP use quality 90.
+Colors and bytes may change. The artist should keep the source. These bounds
+limit individual requests and working memory. An active reservation and capacity
+for the measured graph are still required for Bulletin.
+
+All hosted cover sizes, including the full image, and public credits can become
+public **during preparation**, before final publication approval. Visible details
+in the picture remain visible. Images already published under older identifiers
+are unchanged. Replacing a picture cannot delete a previously distributed copy.
+The browser-only development path is outside this hosted guarantee.
+
 ## Parsed JSON
 
 [The app hook](../../services/api/src/app.ts) runs

@@ -26,30 +26,15 @@ import { getArtistPublishE2eCid, getArtistPublishE2eScenario, isArtistPublishE2e
 import { contentKeyVersionForAudioRef, encryptedRefToCID, normalizeEncryptedAudioRef } from '../shared/utils/protectedAudio';
 import { fetchThroughGateways } from './gatewayRace';
 import { loadPublicArtwork } from './publicArtworkCache';
+import { API_URL, GATEWAY, isRetiredGateway, PINATA_PUBLIC_GATEWAY, PUBLIC_GATEWAYS, READ_GATEWAYS } from './publicAssetGateways';
 import { clearStoredSession, ensureDotifySession, ensureDotifySessionForSigner, type KeyRequestSigner } from './keyService';
 import { getAddress, isAddress, type WalletClient } from 'viem';
 import { parseReleaseEditorialMetadata } from '../features/catalog/releaseMetadata';
 import type { ReleaseEditorialMetadata } from '../shared/types';
 
-// Backend API base URL. When set, uploads are routed server-side.
-const API_URL = (import.meta.env.VITE_DOTIFY_API_URL as string | undefined)?.replace(/\/$/, '');
-
 // Demo/local mode credentials — browser-side Pinata only.
 // These env vars have no effect when API_URL is configured.
 const JWT = import.meta.env.VITE_PINATA_JWT as string;
-const PINATA_PUBLIC_GATEWAY = 'https://gateway.pinata.cloud';
-function optionalEnvString(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed || undefined;
-}
-
-const GATEWAY = optionalEnvString(import.meta.env.VITE_PINATA_GATEWAY as string | undefined) ?? PINATA_PUBLIC_GATEWAY;
-const READ_GATEWAYS = (import.meta.env.VITE_IPFS_READ_GATEWAYS as string | undefined)
-  ?.split(',')
-  .map(gateway => gateway.trim())
-  .filter(Boolean);
-const FALLBACK_GATEWAYS = ['https://ipfs.io', 'https://dweb.link', 'https://devnet-ipfs.api.polkadotcommunity.foundation'];
-const RETIRED_GATEWAY_HOSTS = new Set(['bulletin-kubo.tservices.es', 'paseo-ipfs.polkadot.io']);
 
 const PIN_FILE_URL = 'https://api.pinata.cloud/pinning/pinFileToIPFS';
 const PIN_JSON_URL = 'https://api.pinata.cloud/pinning/pinJSONToIPFS';
@@ -125,16 +110,7 @@ export function getGatewayUrl(cid: string): string {
 export function getGatewayUrls(cid: string): string[] {
   const bulletin = bulletinAssetUrl(cid, API_URL);
   if (bulletin) return bulletin;
-  const gateways = [GATEWAY, PINATA_PUBLIC_GATEWAY, ...(READ_GATEWAYS ?? []), ...FALLBACK_GATEWAYS].filter(gateway => !isRetiredGateway(gateway));
-  return Array.from(new Set(gateways.map(gateway => `${gateway.replace(/\/$/, '')}/ipfs/${cid}`)));
-}
-
-function isRetiredGateway(url: string): boolean {
-  try {
-    return RETIRED_GATEWAY_HOSTS.has(new URL(url).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
+  return Array.from(new Set(PUBLIC_GATEWAYS.map(gateway => `${gateway.replace(/\/$/, '')}/ipfs/${cid}`)));
 }
 
 function isPinataGateway(gateway: string): boolean {
@@ -212,17 +188,25 @@ export type BackendUploadErrorBody = {
 export type BackendUploadIdentity = {
   contentHash?: string;
   chainId: number;
+  // Signed sessions and grants can outlive the Studio visit that requested them.
+  isCurrent?: () => boolean;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
   onAudioTransfer?: (stage: 'send' | 'accepted') => void;
   walletClient?: WalletClient;
   signer?: KeyRequestSigner;
 };
 
+function assertUploadCurrent(identity: BackendUploadIdentity | undefined) {
+  if (identity?.isCurrent && !identity.isCurrent()) throw new DOMException('Preparation paused. Review your draft before publishing.', 'AbortError');
+}
+
 /** A stalled upload must not leave the publication modal pending forever.
  * Expiry ends the local wait, not the owned durable job or its ciphertext. */
-async function fetchBackendUpload(url: string, init: RequestInit): Promise<Response> {
+async function fetchBackendUpload(identity: BackendUploadIdentity | undefined, url: string, init: RequestInit): Promise<Response> {
   const signal = AbortSignal.timeout(5 * 60_000);
   try {
+    // Last synchronous check before sending any bytes, including after a retry.
+    assertUploadCurrent(identity);
     return await fetch(url, { ...init, signal });
   } catch (error) {
     if (signal.aborted)
@@ -267,6 +251,7 @@ async function parseBackendError(res: Response, fallback: string): Promise<Error
 
 async function requestUploadAuthorization(identity: BackendUploadIdentity | undefined, purpose: BackendUploadPurpose, bytes: number): Promise<string> {
   if (!identity) throw new Error('Connect the artist wallet before uploading release assets.');
+  assertUploadCurrent(identity);
   const sessionAddress = identity.signer?.address ?? identity.walletClient?.account?.address;
   const ensureSession = () =>
     identity.signer
@@ -277,8 +262,9 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
   let sessionToken = await ensureSession();
   if (!sessionToken) throw new Error('The backend requires signed artist sessions for uploads. Sign in and try again.');
 
-  const requestAuthorization = (token: string) =>
-    fetch(`${API_URL}/api/uploads/authorize`, {
+  const requestAuthorization = (token: string) => {
+    assertUploadCurrent(identity);
+    return fetch(`${API_URL}/api/uploads/authorize`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -286,9 +272,11 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
       },
       body: JSON.stringify({ purpose, bytes })
     });
+  };
 
   let res = await requestAuthorization(sessionToken);
   if (res.status === 401 && sessionAddress) {
+    assertUploadCurrent(identity);
     clearStoredSession(sessionAddress, sessionToken);
     sessionToken = await ensureSession();
     if (sessionToken) res = await requestAuthorization(sessionToken);
@@ -386,8 +374,9 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   form.append('audio', rawFile, rawFile.name);
   form.append('contentHash', contentHash);
 
+  assertUploadCurrent(identity);
   identity?.onAudioTransfer?.('send');
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/audio`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/audio`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -433,7 +422,7 @@ export async function uploadCoverToBackend(file: File, identity?: BackendUploadI
   form.append('cover', file, file.name);
   if (identity?.contentHash) form.append('contentHash', identity.contentHash);
 
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/cover`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/cover`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -458,7 +447,7 @@ export async function uploadMetadataToBackend(manifest: DotifyTrackManifest, ide
   const body = JSON.stringify(manifest);
   const authorization = await requestUploadAuthorization(identity, 'metadata', new TextEncoder().encode(body).byteLength);
 
-  const res = await fetchBackendUpload(`${API_URL}/api/uploads/metadata`, {
+  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/metadata`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${authorization}`,
@@ -567,9 +556,7 @@ function demoPinataHeaders(): Record<string, string> {
 
 export async function uploadFileToPinata(file: File, name: string, keyvalues: Record<string, string> = {}, identity?: BackendUploadIdentity): Promise<string> {
   if (isArtistPublishE2e && keyvalues.type === 'cover') {
-    void file;
-    void name;
-    return getArtistPublishE2eCid('cover');
+    return getArtistPublishE2eCid('cover', file);
   }
 
   // Cover images: route through backend when API is configured.

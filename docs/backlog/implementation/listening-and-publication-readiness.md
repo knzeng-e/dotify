@@ -32,7 +32,10 @@ later windows and reserve. Use it during the independent account checks.
    the full graph from the first publication. Start with the [isolated Studio test](../../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks).
    Check receipts, denial, recovery
    after interruption and another track sharing a cover. Observe a real cycle
-   with the artist offline and the actual quota charged. Test a grant refresh,
+   with the artist offline and the actual quota charged. Use the
+   [two-artist rehearsal](../../operations/artist-funded-recordings.md)
+   to check the full graph first and measure Host approval counts on device.
+   Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
    A separate signer funded by Dotify needs its own opt-in experiment.
    The [earlier result](evidence/bulletin-roles-2026-12-29.md) established

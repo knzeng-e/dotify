@@ -3,7 +3,13 @@ import { setLanguage } from '../../i18n/language';
 import { trackCountLabel } from '../../i18n/trackCount';
 import { useStudioCopy } from '../../i18n/studioViews';
 import { publicationTiming } from './PublicationClock';
-import { buildReleasePublicationRoadmap, buildReleaseRegistrationFailureMessage, buildReleaseValueFlowRows, listeningPriceDraft } from './releaseForm';
+import {
+  buildReleasePublicationRoadmap,
+  buildReleaseRegistrationFailureMessage,
+  buildReleaseValueFlowRows,
+  coverUploadIssue,
+  listeningPriceDraft
+} from './releaseForm';
 import { publicationCapacityFeedback, PublicationCapacityError } from '../uploads/publicationCapacity';
 import { AUDIO_PREPARATION_LABELS } from '../uploads/streamingPreparation';
 import { uploadStatusMessage } from '../uploads/uploadModel';
@@ -65,6 +71,67 @@ describe('Studio language', () => {
       ...(['assets', 'complete'] as const).flatMap(stage => (buildReleasePublicationRoadmap(stage) ?? []).flatMap(step => [step.label, step.detail]))
     ];
     for (const label of labels) expect(fr.known(label), label).not.toBe(label);
+  });
+
+  it('distinguishes the public cover from encrypted audio', () => {
+    const detail = buildReleasePublicationRoadmap('manifest')?.[0].detail ?? '';
+    expect(en.known(detail)).toBe('Your audio is encrypted. Cover art is public.');
+    expect(fr.known(detail)).toBe('Ton son est chiffré. La pochette est publique.');
+  });
+
+  it('explains which details become public before an approval or a correction', () => {
+    expect(fr('Dotify makes the track details and full cover public before you approve the track.')).toBe(
+      'Dotify rend publics les détails du titre et la pochette entière avant ta validation.'
+    );
+    expect(fr('Dotify makes the track details public before you approve the track.')).toBe('Dotify rend publics les détails du titre avant ta validation.');
+    expect(fr('Saving makes your corrections public before you approve the catalog update.')).toBe(
+      'Tes corrections deviennent publiques dès l’envoi, avant que tu valides la mise à jour du catalogue.'
+    );
+    setLanguage('fr');
+    const storage = 'Storage could not confirm this asset. Your draft is safe. Please contact the Dotify operator before retrying.';
+    expect(buildReleaseRegistrationFailureMessage({ error: storage })).toContain('sans envoyer le fichier original');
+    expect(coverUploadIssue(storage)).toBeNull();
+  });
+
+  it('keeps a reserved cover separate from replaceable input errors', () => {
+    const error = 'This cover doesn’t match the one already reserved for this track. Keep your draft and contact Dotify before trying again.';
+    expect(coverUploadIssue(error)).toBeNull();
+    expect(buildReleaseRegistrationFailureMessage({ error })).toContain('contact Dotify');
+    setLanguage('fr');
+    expect(buildReleaseRegistrationFailureMessage({ error })).toContain('Garde ton brouillon et contacte Dotify');
+    expect(coverUploadIssue(error)).toBeNull();
+  });
+
+  it('guides an artist back to the cover alone when the server rejects an animation', () => {
+    const error = 'Animated covers are not supported. Save the frame you want to share as a still image.';
+    expect(buildReleaseRegistrationFailureMessage({ error })).toContain('Save one frame as a JPEG or PNG and replace just the cover in Music.');
+    setLanguage('fr');
+    const message = buildReleaseRegistrationFailureMessage({ error });
+    expect(message).toContain('Ta musique et ton brouillon sont conservés.');
+    expect(message).toContain('Cette pochette est animée.');
+    expect(message).toContain('JPEG ou PNG');
+    expect(message).toContain('remplace seulement la pochette dans Musique');
+    expect(message).toContain(coverUploadIssue(error));
+    expect(fr('Replace cover')).toBe('Remplacer la pochette');
+  });
+
+  it.each([
+    ['Choose a still WebP or GIF up to 6 megapixels, or export the cover as a JPEG or PNG.', '6 mégapixels'],
+    ['Choose a cover up to 16 megapixels, or export it as a standard JPEG or 8-bit PNG.', '16 mégapixels'],
+    ['Choose a valid still JPEG or PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.', '40 mégapixels'],
+    ['The prepared cover exceeds 5 MiB. Choose a smaller image and try again.', 'Après préparation, la pochette dépasse 5 Mio'],
+    ['A cover preview exceeds 1 MiB. Choose a smaller image and try again.', 'image plus petite'],
+    ['Received bytes are not a supported cover image.', 'image fixe JPEG ou PNG']
+  ])('explains a cover rejection in the selected language for %s', (error, reason) => {
+    expect(coverUploadIssue(error)).toContain('Music');
+    setLanguage('fr');
+    expect(coverUploadIssue(error)).toContain(reason);
+    expect(coverUploadIssue(error)).toContain('Musique');
+  });
+
+  it('does not ask for a different cover on unrelated service failures', () => {
+    expect(coverUploadIssue('The cover could not be saved because storage is unavailable. Your draft is safe; try again later.')).toBeNull();
+    expect(coverUploadIssue('User rejected the request.')).toBeNull();
   });
 
   it('explains a paused publication in French and preserves technical values for the operator', () => {

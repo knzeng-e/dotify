@@ -460,6 +460,17 @@ older binaries cannot interpret the new ledger/reference. The
 [loopback AAC gate](dev-quality-gates.md#compact-aac-acceptance) uses test-only
 ports 5293–5295 and injected synthetic data, not hosted settings. Physical-device,
 coherent off-volume restore/rollback and memory gates remain before activation.
+Before changing the hosted cover encoder, [inspect every existing cover
+reservation](bulletin-public-assets.md#check-cover-reservations-before-changing-the-encoder).
+Hold writes during the change. Reconcile unfinished work before resuming.
+Re-encoding can change the root for the same file. A conflict must stop the
+retry before any second spend. Keep a recoverable copy of the complete queue.
+Verify the [image bounds](../reference/request-limits.md#public-covers) under
+the target memory limit, including concurrent listening and an interrupted
+request. Check the new public files for source metadata with a disposable,
+approved test image. On rollback, disable cover writes until the older encoder
+can meet the same privacy boundary. Old public files remain addressable.
+
 The [prepared-job recovery extension](bulletin-prepared-job-recovery.md) adds no
 CLI flag or setting, but requires a reviewed compatible custody binary and a
 fresh inspect/execute plan during separately arranged maintenance. Existing
@@ -482,6 +493,11 @@ from deployment. Preserve the verified outer Product index and icon alongside
 the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
+
+The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
+uses generated audio, isolated wallets and a private temporary directory.
+It adds no production setting. Keep the existing music writer until the
+real Host, approval count, recovery and independent payer checks pass.
 
 ### Artist renewal worker
 
@@ -619,9 +635,14 @@ For a client change involving covers, verify the
 stalled Cache Storage must retain public-image delivery and must not restore
 metadata after disconnect. Reopening a prepared cover must supply its PNG on the
 first metadata registration without recomposition; another track using the same
-cover must retain its own title/artist. This source candidate adds no hosted
-setting or cache schema change. Native repeated lock/unlock acceptance is still
-a device check.
+cover must retain its own title/artist. Check the configured gateway origins
+and exact API origin before rollout. Only those trusted origins can share
+versioned artwork keys. Run `npm run test:artwork` from `web` with API and Web
+dependencies installed and Chromium and WebKit available. Repeat with a new,
+authorized public cover on the target device. Verify actual variant widths,
+bytes, attribution after changing tracks, storage denial and repeated lock/unlock.
+Keep the [controlled samples](../backlog/implementation/evidence/artwork-delivery-2026-12-30.md)
+separate from that device record. No new hosted setting is required.
 
 ### Product DevNet frontend
 
@@ -715,6 +736,10 @@ approval. If both attempts time out, check **Retry audio**.
 
 ## Validation checklist
 
+For a pilot decision, use [the two W13 checks](pilot-release-plan.md#gono-go-record)
+on one exact client revision. Keep service commits, rollback, physical measurements
+and consented aggregates separate. The read-only review needs no hosted setting.
+
 1. Verify the candidate's required checks. Use the
    [quality-gate guide](dev-quality-gates.md) and the workflow at the reviewed
    commit; distinguish failed, skipped, pending and passing checks.
@@ -741,6 +766,10 @@ are in scope. Browser automation does not establish physical-device audibility
 or acoustic synchronization. For slow starts, collect successful and failed
 [correlated support reports](../how-to/measure-room-startup.md) from the same
 reviewed client build before changing timeouts or transport behavior.
+For mobile lifecycle changes, check [system actions](../how-to/measure-room-startup.md#check-lock-screen-and-headset-actions)
+on the target Host. Capture one report per journey before reloading and
+record listener observations separately. Keep the build on hold if a retired
+command changes playback, Pause is lost or a silent graph consumes the track.
 
 ## Rollback and uncertain state
 
