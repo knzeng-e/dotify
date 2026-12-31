@@ -13,7 +13,8 @@ const integer = value => Number.isSafeInteger(value) && value >= 0;
 const identifier = (value, pattern = hex32) => typeof value === 'string' && pattern.test(value) && !/^0x0+$/.test(value);
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const terminalHostStatuses = new Set(['completed', 'partial', 'failed']);
-const hostNeedsReview = order => ['partial', 'failed', 'conflicting'].includes(order.hostStatus);
+const paymentFailures = new Set(['partial', 'failed', 'reverted']);
+const needsReview = order => order.paymentReview != null || ['partial', 'failed', 'conflicting'].includes(order.hostStatus);
 
 function units(value) {
   assert.ok(typeof value === 'string' && /^[1-9][0-9]{0,38}$/.test(value) && BigInt(value) <= uint128, 'Invalid atomic amount');
@@ -101,28 +102,58 @@ function firstMonthEnd(start) {
   return date.getTime();
 }
 
-function matchesPayment(order, payment) {
+function observePayment(orders, order, payment, now) {
   const q = order.quote;
-  return (
-    payment &&
+  const { receipt } = order;
+  if (
+    !payment ||
+    payment.productId !== q.productId ||
+    payment.paymentId !== q.paymentId ||
+    payment.quoteDigest !== order.quoteDigest ||
+    payment.payer !== q.payer ||
+    payment.recipient !== q.recipient ||
+    payment.paymentGenesis !== q.paymentGenesis ||
+    payment.assetId !== q.assetId ||
+    (receipt && payment.receiptId != null && payment.receiptId !== receipt.receiptId) ||
+    (receipt && payment.settlementId != null && payment.settlementId !== receipt.settlementId) ||
+    orders.some(
+      other => other !== order && other.receipt && (other.receipt.receiptId === payment.receiptId || other.receipt.settlementId === payment.settlementId)
+    )
+  )
+    return null;
+  // A previously bound receipt explicitly losing canonicality is a
+  // contradiction even when the reader still calls the payment finalized.
+  if (
+    receipt &&
     payment.status === 'finalized' &&
-    payment.canonical === true &&
-    identifier(payment.receiptId) &&
-    identifier(payment.settlementId) &&
-    payment.productId === q.productId &&
-    payment.paymentId === q.paymentId &&
-    payment.quoteDigest === order.quoteDigest &&
-    payment.payer === q.payer &&
-    payment.recipient === q.recipient &&
-    payment.paymentGenesis === q.paymentGenesis &&
-    payment.assetId === q.assetId &&
-    payment.amount === q.amount &&
-    integer(payment.authorizedAt) &&
-    payment.authorizedAt >= q.reviewedAt &&
-    payment.authorizedAt < q.expiresAt &&
-    integer(payment.finalizedAt) &&
-    payment.finalizedAt >= payment.authorizedAt
-  );
+    payment.canonical === false &&
+    payment.receiptId === receipt.receiptId &&
+    payment.settlementId === receipt.settlementId
+  ) {
+    order.paymentReview ??= 'noncanonical';
+    return null;
+  }
+  // A partial or failed payment may lack a full amount or final receipt.
+  // Keep the first attributable failure even if a later read looks successful.
+  if (paymentFailures.has(payment.status)) {
+    order.paymentReview ??= payment.status;
+    return null;
+  }
+  if (
+    payment.status !== 'finalized' ||
+    payment.canonical !== true ||
+    !identifier(payment.receiptId) ||
+    !identifier(payment.settlementId) ||
+    payment.amount !== q.amount ||
+    !integer(payment.authorizedAt) ||
+    payment.authorizedAt < q.reviewedAt ||
+    payment.authorizedAt >= q.expiresAt ||
+    !integer(payment.finalizedAt) ||
+    payment.finalizedAt < payment.authorizedAt ||
+    payment.finalizedAt > now
+  )
+    return null;
+  return { receiptId: payment.receiptId, settlementId: payment.settlementId, finalizedAt: payment.finalizedAt };
 }
 
 function matchesGrant(order, grant, requestedRelease) {
@@ -229,35 +260,25 @@ export function cashAccessRehearsal({ network, store, readPayment, readGrant }) 
         const order = find(orders, paymentId);
         if (!order.quote.releases.includes(requestedRelease)) return result('outside-offer');
         const payment = await readPayment(paymentId);
-        if (!matchesPayment(order, payment) || payment.finalizedAt > now) {
-          const needsReview = order.receipt || hostNeedsReview(order) || ['finalized', 'reverted', 'partial', 'failed'].includes(payment?.status);
-          return result(needsReview ? 'review-required' : 'awaiting-payment');
+        const receipt = observePayment(orders, order, payment, now);
+        if (!receipt) {
+          const review = order.receipt || needsReview(order) || payment?.status === 'finalized' || paymentFailures.has(payment?.status);
+          return result(review ? 'review-required' : 'awaiting-payment');
         }
-        const receipt = { receiptId: payment.receiptId, settlementId: payment.settlementId, finalizedAt: payment.finalizedAt };
         if (order.receipt && !same(order.receipt, receipt)) return result('review-required');
-        if (
-          orders.some(
-            other => other !== order && other.receipt && (other.receipt.receiptId === receipt.receiptId || other.receipt.settlementId === receipt.settlementId)
-          )
-        )
-          return result('review-required');
         // Persist the receipt before asking the independent runtime reader.
         order.receipt = receipt;
-        return result(hostNeedsReview(order) ? 'review-required' : 'paid-awaiting-access');
+        return result(needsReview(order) ? 'review-required' : 'paid-awaiting-access');
       })
         .then(paymentResult => {
           if (paymentResult.status !== 'paid-awaiting-access') return paymentResult;
           return transaction(async orders => {
             const order = find(orders, paymentId);
-            if (hostNeedsReview(order)) return result('review-required');
+            if (needsReview(order)) return result('review-required');
             const grant = await readGrant(order.receipt.receiptId, requestedRelease);
             // Recheck the payment after the first commit and before claiming access.
-            const payment = await readPayment(paymentId);
-            if (
-              !matchesPayment(order, payment) ||
-              !same(order.receipt, { receiptId: payment.receiptId, settlementId: payment.settlementId, finalizedAt: payment.finalizedAt })
-            )
-              return result('review-required');
+            const receipt = observePayment(orders, order, await readPayment(paymentId), now);
+            if (!same(order.receipt, receipt)) return result('review-required');
             if (!grant) return result(order.grant ? 'review-required' : 'paid-awaiting-access');
             if (!matchesGrant(order, grant, requestedRelease) || grant.issuedAt > now || typeof grant.canAccess !== 'boolean') return result('review-required');
             const binding = { grantId: grant.grantId, startsAt: grant.startsAt, endsAt: grant.endsAt };
