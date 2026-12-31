@@ -1,7 +1,7 @@
 import { Fetch as EngineFetch, WebSocket as EngineWebSocket } from 'engine.io-client';
 import { io, type Socket } from 'socket.io-client';
 import type { PlayerState } from '../../shared/types';
-import type { RoomRealtimePort, RoomRequests } from './roomRealtimePort';
+import type { RoomOutgoingEvents, RoomRealtimePort, RoomRequests } from './roomRealtimePort';
 
 export type SignalRuntime = {
   protocol: string;
@@ -55,6 +55,32 @@ export function createSignalClient(signalUrl: string, runtime: SignalRuntime = d
   });
 }
 
+// Socket.IO flushes queued packets before the connect handler can declare the
+// current solo track or resume the room. These updates belong to one connection.
+const connectionScopedEvents = new Set<keyof RoomOutgoingEvents>([
+  'presence:solo',
+  'room:track',
+  'room:lineup',
+  'room:playback-mode',
+  'player:state',
+  'webrtc:diagnostic'
+]);
+
+function emitRoomEvent<K extends keyof RoomOutgoingEvents>(socket: Socket, event: K, args: RoomOutgoingEvents[K], volatile = false) {
+  const scoped = connectionScopedEvents.has(event);
+  if (scoped && (!socket.connected || socket.io.engine?._hasPingExpired() !== false)) return;
+
+  // Set the one-shot volatile flag only when actually emitting. A busy polling
+  // write can still accept forced transitions on the current connection.
+  const index = scoped ? socket.sendBuffer.length : null;
+  (volatile ? socket.volatile : socket).emit(event, ...args);
+  if (index === null) return;
+
+  // The heartbeat can expire inside emit. Remove only this call's new packet.
+  const packet = socket.sendBuffer[index];
+  if (packet?.data?.[0] === event && packet.data[1] === args[0]) socket.sendBuffer.splice(index, 1);
+}
+
 /** Socket.IO is the sole authoritative adapter; Celerity observation cannot call this port. */
 export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
   return {
@@ -82,22 +108,8 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
     off: (event, handler) => {
       socket.off(event as string, handler as (...args: unknown[]) => void);
     },
-    emit: (event, ...args) => {
-      if (event === 'webrtc:diagnostic') {
-        // A sleeping transport can expire within emit even while connected.
-        // Leave already queued packets alone. Let busy polling drain normally.
-        if (!socket.connected || socket.io.engine?._hasPingExpired() !== false) return;
-        const index = socket.sendBuffer.length;
-        socket.emit(event, ...args);
-        const packet = socket.sendBuffer[index];
-        if (packet?.data?.[0] === event && packet.data[1] === args[0]) socket.sendBuffer.splice(index, 1);
-        return;
-      }
-      socket.emit(event, ...args);
-    },
-    emitVolatile: (event, ...args) => {
-      socket.volatile.emit(event, ...args);
-    },
+    emit: (event, ...args) => emitRoomEvent(socket, event, args),
+    emitVolatile: (event, ...args) => emitRoomEvent(socket, event, args, true),
     request: (event, input, options, reply) => {
       if (options.connectedOnly && !socket.connected) {
         reply(new Error('Room connection interrupted'), undefined);

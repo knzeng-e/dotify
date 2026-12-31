@@ -447,7 +447,12 @@ one socket can never count as both solo and in-room presence.
 Declares the bytes32 hash currently playing outside a room. `null` clears the
 declaration. Invalid hashes fail closed to a clear. New declarations are
 limited per socket (default 6 per 10 seconds) and excess ones are dropped
-silently; clearing is always accepted.
+silently. Clearing is always accepted.
+
+This aggregate is visible even at a count of one. The client sends changes
+only on the current live connection. If a heartbeat expires and the listener
+pauses offline, there is no queued declaration to flush on reconnect. If
+playback continues, the reconnect handler declares only the current track.
 
 ```typescript
 socket.emit('presence:solo', { trackHash: `0x${string}` | null });
@@ -600,7 +605,11 @@ socket.on('player:state', (state: PlayerState | null) => { ... });
 
 The host is the only accepted publisher. Clients send transient samples only
 while connected. Forced transitions use reliable emission even when a connected
-transport is busy; periodic samples remain volatile. Forced transitions include
+transport is busy. Periodic samples remain volatile. The client drops both
+kinds of update on an expired heartbeat. Track credits, playback mode,
+lineup and diagnostics follow the same connection boundary. A resumed
+Room uses fresh playback state and the server's lineup. Offline edits have
+no guarantee of replay. Forced transitions include
 fresh snapshots after room creation/resume and track publication. A changed track clears the previous clock with a `null` payload
 on the existing `player:state` event.
 

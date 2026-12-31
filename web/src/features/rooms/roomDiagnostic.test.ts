@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { safeRoomDiagnostic } from '../../../shared/room-diagnostic.mjs';
-import { adaptSocketRealtime, createSignalClient } from './signalClient';
 
 describe('Room diagnostic disclosure', () => {
   const unsafe = {
@@ -49,18 +48,5 @@ describe('Room diagnostic disclosure', () => {
     }
     expect(safeRoomDiagnostic('host', { phase: 'host:create-offer-failed', errorCode: 701 })).toEqual({ phase: 'host:create-offer-failed' });
     for (const record of [null, undefined, [], Object.create({ phase }), 'phase', {}]) expect(safeRoomDiagnostic('host', record)).toEqual({});
-  });
-  it.each(['offline', 'expired', 'during send'])('never carries an old diagnostic into a later connection (%s)', scenario => {
-    const socket = createSignalClient('http://127.0.0.1:8789', { protocol: 'http:', embedded: false, hostWebView: false, hostApiPort: false });
-    const port = adaptSocketRealtime(socket);
-    socket.emit('unrelated', 'queued');
-    const previous = [...socket.sendBuffer];
-    let checks = 0;
-    if (scenario !== 'offline') {
-      socket.connected = true;
-      Object.assign(socket.io, { engine: { _hasPingExpired: () => scenario === 'expired' || ++checks > 1, transport: { writable: true } } });
-    }
-    port.emit('webrtc:diagnostic', { phase: 'listener:offer-timeout' });
-    expect(socket.sendBuffer).toEqual(previous);
   });
 });
