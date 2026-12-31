@@ -5,7 +5,7 @@ import type { ConservationPlan } from '../bulletinConservation.js';
 import { integer } from '../bulletinMediaState.js';
 import { inventory, type Configuration, type Outbox, type State } from './ledger.js';
 import { anchor, type Action } from './protocol.js';
-import { fingerprint, type Prepared } from './recording.js';
+import { assertPrepared, fingerprint, type Prepared } from './recording.js';
 import type { Position, Reading } from './read.js';
 import { projectTerm, reviewedBudget, remainingTerm, type Projection } from './termBudget.js';
 
@@ -13,6 +13,7 @@ export type Choice = { kind: 'publish'; months: Term } | { kind: 'stop' };
 export const parts = (draft: Prepared) => Array.from(new Map(draft.sources().flatMap(s => s.blocks.map(b => [b.cid, b] as const))).values());
 export const active = (p: Position) => p.state === 'retained' && p.renewal === 'registered' && !!p.registration?.own && p.registration.recurring;
 export function membership(state: State, draft: Prepared, choice: Choice, config: Configuration, retiring = choice.kind === 'stop') {
+  assertPrepared(draft);
   assert.ok(draft.scope.runtimeAddress === config.who.runtime && draft.scope.chainId === config.who.chainId, 'Recording belongs to another space');
   const existing = state.tracks.find(t => t.content === draft.scope.contentHash);
   assert.ok(!existing || existing.id === draft.id, 'A different edition of this track is enrolled');
@@ -43,17 +44,18 @@ export function validateReading(read: Reading, state: State, config: Configurati
   assert.equal(read.renewalAccount, config.who.account);
   const point = anchor.parse({ head: read.head, blockHash: read.blockHash, nonce: read.nonce });
   assert.ok(point.head >= state.lastHead && (state.lastNonce === null || point.nonce > state.lastNonce), 'Stale finalized head or nonce');
-  integer.min(1).parse(read.retention);
+  integer.min(1).max(0xffffffff).parse(read.retention);
   const expected = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b.bytes] as const)));
   assert.equal(expected.size, read.blocks.length);
   for (const item of read.blocks) {
     assert.ok(expected.get(item.cid) === item.bytes && expected.delete(item.cid), 'Coverage does not match the recording');
-    if (item.state === 'retained')
+    if (item.state === 'retained') {
+      if (item.absenceConfirmed !== undefined) assert.equal(item.absenceConfirmed, item.registration === null, 'Conflicting registration check');
       assert.ok(
         item.expiresAt && item.expiresAt > point.head && (item.renewal === 'registered') === !!item.registration && item.renewal !== 'unknown',
         'Unconfirmed retention'
       );
-    else {
+    } else {
       // An interrupted draft can have an expired, unregistered store by
       // the time its *other* prepaid registrations can be withdrawn.
       const absent = item.state === 'missing' && item.expiresAt === null;
