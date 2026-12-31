@@ -18,6 +18,7 @@ contract ArtistCopies is ERC1155 {
     Route route;
     bool included;
     uint8 proofTier;
+    bytes32 masterCommitment;
   }
   struct Edition {
     bool listed;
@@ -30,6 +31,8 @@ contract ArtistCopies is ERC1155 {
   mapping(bytes32 => Edition) public editions;
   mapping(bytes32 => mapping(bytes32 => bool)) public included;
   mapping(bytes32 => mapping(bytes32 => uint8)) public requiredTier;
+  // A new master needs a new recording ID, even in a later edition.
+  mapping(bytes32 => bytes32) public masterOf;
   mapping(uint256 => bytes32) public editionOf;
   // Changes on each real transfer, even if a copy later returns to its first holder.
   mapping(uint256 => uint256) public ownershipVersion;
@@ -42,7 +45,11 @@ contract ArtistCopies is ERC1155 {
     bool cancelled;
   }
   mapping(bytes32 => Outcome) public outcome;
-  mapping(bytes32 => uint256) public purchasedTrackCount;
+  struct Selection {
+    bytes32 recording;
+    Route route;
+  }
+  mapping(bytes32 => Selection[]) public purchasedTracks;
   event Published(bytes32 indexed edition, bytes32 indexed manifest);
   event Issued(bytes32 indexed edition, uint256 indexed copyId);
   error Denied();
@@ -73,16 +80,23 @@ contract ArtistCopies is ERC1155 {
       if (t.route == Route.Personhood ? (t.proofTier != 1 && t.proofTier != 2) : t.proofTier != 0) revert InvalidEdition();
       for (uint256 j; j < i; ++j) if (tracks[j].recording == t.recording) revert InvalidEdition();
       if (t.included) {
-        if (t.route == Route.Free) revert InvalidEdition();
-        ++purchasedTrackCount[id];
+        if (t.route == Route.Free || t.masterCommitment == bytes32(0)) revert InvalidEdition();
+        bytes32 original = masterOf[t.recording];
+        if (original == bytes32(0)) masterOf[t.recording] = t.masterCommitment;
+        else if (original != t.masterCommitment) revert InvalidEdition();
+        purchasedTracks[id].push(Selection(t.recording, t.route));
         requiredTier[id][t.recording] = t.proofTier;
         included[id][t.recording] = true;
         sale = true;
-      }
+      } else if (t.masterCommitment != bytes32(0)) revert InvalidEdition();
     }
     if (!sale) revert InvalidEdition();
     editions[id] = Edition(true, true);
     emit Published(id, manifest);
+  }
+
+  function purchasedTrackCount(bytes32 id) external view returns (uint256) {
+    return purchasedTracks[id].length;
   }
 
   function closeSales(bytes32 id) external {

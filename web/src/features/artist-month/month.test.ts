@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { initialPilot } from './pilot';
+import { initialPilot, switchListener } from './pilot';
+import { buyAlbum, compose, publishAlbum, remaining, reviewAlbum } from './editions';
 import {
   access,
   activate,
@@ -14,8 +15,10 @@ import {
   publish,
   quote,
   reconcile,
+  reviewSingle,
   reserve,
   shares,
+  subscriptionCoverage,
   supportDevelopment,
   type Book,
   type Offer,
@@ -43,6 +46,16 @@ function pay(book: Book, o: Offer, now = jan, id = 'first') {
 }
 
 describe('private artist-month rehearsal', () => {
+  it.each([-1, 0, 1])('preserves the UTC month anchor up to the exact expiry boundary, offset %i ms', offset => {
+    const { book, a, track } = setup();
+    pay(book, a);
+    expect(access(book, a, track.id, feb)).toBe(false);
+    pay(book, a, feb + offset, 'renewal');
+    expect(book.orders[1]).toMatchObject(
+      offset > 0 ? { start: feb + 1, end: Date.UTC(2027, 2, 28, 22, 10) + 1, anchor: 28 } : { start: feb, end: mar, anchor: 31 }
+    );
+    expect(access(book, a, track.id, feb)).toBe(offset <= 0);
+  });
   it('uses a stable UTC anchor, preserves leap days and restarts after gaps', () => {
     const { book, a } = setup();
     pay(book, a);
@@ -52,6 +65,95 @@ describe('private artist-month rehearsal', () => {
     expect(() => quote(book, a, jan + 600)).toThrow();
     expect(nextMonth(Date.UTC(2028, 0, 31)).end).toBe(Date.UTC(2028, 1, 29));
     expect(quote(book, a, mar + 86400000).start).toBe(mar + 86400000);
+  });
+  it('shows only activated, contiguous coverage, including additions across successive renewals', () => {
+    const { book, b } = setup();
+    const [shore, sea] = b.releases;
+    const dates = (now: number) => subscriptionCoverage(book, b, now).map(c => [c.release.title, c.end]);
+    pay(book, b);
+    publish(book, b, { ...shore, mode: 'classic', price: 50 }, jan + 1);
+    const terms = quote(book, b, jan + 2);
+    begin(book, b, terms, 'renew', jan + 2);
+    expect(dates(jan - 1)).toEqual([]);
+    expect(dates(jan + 2)).toEqual([
+      [shore.title, feb],
+      [sea.title, feb]
+    ]);
+    reconcile(book, { ...terms, id: 'renew', finality: 'final' });
+    expect(dates(jan + 3)).toEqual([
+      [shore.title, feb],
+      [sea.title, feb]
+    ]);
+    activate(book, b, 'renew', jan + 4);
+    expect(dates(feb - 1)).toEqual([
+      [shore.title, feb],
+      [sea.title, mar]
+    ]);
+    expect(dates(feb)).toEqual([[sea.title, mar]]);
+    expect(access(book, b, shore.id, feb)).toBe(false);
+    expect(access(book, b, sea.id, feb)).toBe(true);
+
+    publish(book, b, shore, feb + 1);
+    publish(book, b, { ...sea, mode: 'classic', price: 50 }, feb + 2);
+    pay(book, b, feb + 3, 'again');
+    const april = Date.UTC(2027, 3, 30, 22, 10);
+    expect(dates(feb + 3)).toEqual([
+      [shore.title, april],
+      [sea.title, mar]
+    ]);
+    expect(dates(mar)).toEqual([[shore.title, april]]);
+    expect(dates(april)).toEqual([]);
+    expect(subscriptionCoverage({ ...book, payer: 'guest' }, b, feb + 3)).toEqual([]);
+    expect(subscriptionCoverage(book, { ...b, runtime: 'other' }, feb + 3)).toEqual([]);
+  });
+  it('keeps an included album recording playable after its month without using a download', () => {
+    const state = initialPilot();
+    switchListener(state, 'Ari');
+    const {
+      book,
+      offers: [, sola]
+    } = state;
+    reserve(book, 500);
+    const [shore, sea] = sola.releases;
+    const album = compose(sola, 'La côte', [shore.id, sea.id], 100, [shore.id]);
+    publishAlbum(sola, album);
+    const copy = buyAlbum(book, sola, reviewAlbum(book, sola, album.id));
+    pay(book, sola);
+    publish(book, sola, { ...shore, mode: 'classic', price: 50 }, jan + 1);
+    pay(book, sola, jan + 2, 'renew');
+    expect(subscriptionCoverage(book, sola, feb - 1)).toMatchObject([
+      { release: { id: shore.id }, end: feb, continues: true, withCopy: true },
+      { release: { id: sea.id }, end: mar, continues: false, withCopy: false }
+    ]);
+    expect(access(book, sola, shore.id, feb)).toBe(true);
+    expect(access(book, sola, shore.id, mar + 1)).toBe(true);
+    expect(access(book, sola, sea.id, mar + 1)).toBe(false);
+    expect(remaining(copy.songs[0])).toBe(4);
+  });
+  it('does not bridge a gap between the current month and a later subscription', () => {
+    const { book, a } = setup();
+    pay(book, a);
+    pay(book, a, feb + 1, 'restart');
+    expect(subscriptionCoverage(book, a, feb - 1)).toMatchObject([{ end: feb, continues: false }]);
+    expect(subscriptionCoverage(book, a, feb)).toEqual([]);
+    expect(subscriptionCoverage(book, a, feb + 1)).toMatchObject([{ end: book.orders[1].end }]);
+  });
+  it('does not promise continuing playback with an unverified copy or a withdrawn title', () => {
+    const { book, a, track } = setup();
+    const proof = a.releases[3];
+    const album = compose(a, 'Rives', [proof.id, track.id], 100, [proof.id]);
+    publishAlbum(a, album);
+    buyAlbum(book, a, reviewAlbum(book, a, album.id), true);
+    publish(book, a, { ...proof, mode: 'subscription' }, jan);
+    pay(book, a);
+    publish(book, a, { ...proof, mode: 'classic', price: 50 }, jan + 1);
+    const coverage = () => subscriptionCoverage(book, a, feb - 1).find(c => c.release.id === proof.id);
+    expect(coverage()).toMatchObject({ end: feb, continues: false, withCopy: false });
+    expect(access(book, a, proof.id, feb)).toBe(false);
+    book.level = 1;
+    expect(coverage()).toMatchObject({ end: feb, continues: true, withCopy: true });
+    publish(book, a, { ...proof, active: false }, jan + 2);
+    expect(coverage()).toBeUndefined();
   });
   it('keeps artists separate, including namesakes and changes of price', () => {
     const { book, a, b, track } = setup();
@@ -124,8 +226,9 @@ describe('private artist-month rehearsal', () => {
     const { book, a, track } = setup();
     if (subscribed) pay(book, a);
     const before = book.credit;
-    buySingle(book, a, track.id, track.price, a.revision);
-    expect(() => buySingle(book, a, track.id, track.price, a.revision)).toThrow();
+    const single = reviewSingle(book, a, track.id);
+    buySingle(book, a, single);
+    expect(() => buySingle(book, a, single)).toThrow();
     expect(book.credit).toBe(before - 50);
     expect(book.purchases).toEqual([expect.objectContaining({ price: 50, recipient: a.recipient, revision: a.revision })]);
     expect(access({ ...book, payer: 'guest' }, a, track.id, jan)).toBe(false);
@@ -140,10 +243,11 @@ describe('private artist-month rehearsal', () => {
   it('rejects stale reviews and a sale without a separate purchase price', () => {
     const { book, a, b, track } = setup();
     const terms = quote(book, a, jan);
+    const single = reviewSingle(book, a, track.id);
     publish(book, a, { ...track, price: 0 }, jan);
     expect(() => begin(book, a, terms, 'a', jan)).toThrow();
-    expect(() => buySingle(book, a, track.id, 50, 1)).toThrow();
-    expect(() => buySingle(book, b, b.releases[0].id, 0, b.revision)).toThrow();
+    expect(() => buySingle(book, a, single)).toThrow();
+    expect(() => reviewSingle(book, b, b.releases[0].id)).toThrow();
     a.split.accepted = false;
     expect(() => quote(book, a, jan)).toThrow();
     expect(book.credit).toBe(500);
@@ -162,6 +266,35 @@ describe('private artist-month rehearsal', () => {
     expect(reconcile(book, receipt)).toBe(false);
     expect(book.credit).toBe(500);
     expect(book.orders[0].status).toBe('refunded');
+  });
+  it.each(['human-free', 'free'] as const)('returns a month once if the only track becomes %s before activation', mode => {
+    const { book, a, track } = setup();
+    const terms = quote(book, a, jan);
+    begin(book, a, terms, 'abc', jan);
+    publish(book, a, { ...track, mode, price: 0, level: 2 }, jan + 1);
+    const receipt: Receipt = { ...terms, id: 'abc', finality: 'final' };
+    expect(book.credit).toBe(300);
+    expect(reconcile(book, receipt)).toBe(true);
+    activate(book, a, 'abc', jan + 2);
+    activate(book, a, 'abc', jan + 3);
+    expect(book.credit).toBe(500);
+    expect(reconcile(book, receipt)).toBe(false);
+    expect(book.orders[0].status).toBe('refunded');
+    expect(shares(book.orders[0])).toEqual({ recording: 0, work: 0 });
+    expect(() => payOutstanding(book.orders[0], 'recording')).toThrow();
+    expect(access(book, a, track.id, jan + 4)).toBe(mode === 'free');
+  });
+  it('still activates a mixed month for a remaining paid title without bypassing a new Full requirement', () => {
+    const { book, b } = setup();
+    const terms = quote(book, b, jan);
+    begin(book, b, terms, 'abc', jan);
+    expect(reconcile(book, { ...terms, id: 'abc', finality: 'final' })).toBe(true);
+    publish(book, b, { ...b.releases[0], mode: 'human-free', level: 2 }, jan + 1);
+    activate(book, b, 'abc', jan + 2);
+    expect(book.credit).toBe(400);
+    expect(book.orders[0].status).toBe('active');
+    expect(access(book, b, b.releases[0].id, jan + 2)).toBe(false);
+    expect(access(book, b, b.releases[1].id, jan + 2)).toBe(true);
   });
   it('keeps voluntary development support outside listening credit and artist receipts', () => {
     const { book, a, track } = setup();

@@ -17,7 +17,7 @@ import {
   type Purchase,
   type SignedOrder
 } from './orderTerms';
-import { privateDelivery, type Reader } from './privateDelivery';
+import { privateDelivery, type Check, type Reader, type Selection } from './privateDelivery';
 
 export type Funding = { id: Hex; payer: Address; amount: bigint };
 export type Receipt = Funding & {
@@ -46,7 +46,9 @@ export type Sources = {
   payment: (id: Hex) => Promise<Receipt | null>;
   // Rebuild current, approved terms from the artist registry, recording
   // policies and accepted split instructions. Return null if any are stale.
-  approved: (contract: Address, revision: Hex) => Promise<Offer | null>;
+  approved: (reviewed: Offer) => Promise<Offer | null>;
+  // The split, owner version, edition and delivery policy must all refer to one block.
+  extension: (target: Selection, revision: Hex) => Promise<{ offer: Offer; check: Check } | null>;
   readCopy: Reader;
   outcome: (contract: Address, order: Hex) => Promise<Outcome>;
 };
@@ -208,13 +210,23 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     const key = await verifyOrder(signed);
     const p = signed.purchase,
       o = p.offer;
+    // The same artist and catalog can operate against independent balances.
+    // Scope both approvals to the displayed ledger, including retries.
+    assert.equal(o.treasury, treasury, 'Wrong treasury');
     const known = existing(p.id, key);
     if (known) return known;
-    const active = await source.approved(o.contract, o.revision);
-    assert.ok(active && offerMessage(active) === offerMessage(o), 'Offer changed');
     if (o.kind === 'extend') {
       const selection = p.selection!;
-      const guard = privateDelivery(db, o.contract, source.readCopy, now);
+      const guard = privateDelivery(
+        db,
+        o.contract,
+        async target => {
+          const current = await source.extension(target, o.revision);
+          assert.ok(current && offerMessage(current.offer) === offerMessage(o), 'Offer changed');
+          return current.check;
+        },
+        now
+      );
       const target = { holder: p.listener, copy: selection.copy, track: o.lines[0].track };
       try {
         await guard.withExhaustedCopy(target, key, (ledger, check, cycle, t) => {
@@ -224,6 +236,8 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
               check.edition === o.edition &&
               check.version === selection.version &&
               check.minimum === o.lines[0].proof &&
+              check.master === o.lines[0].original?.digest &&
+              check.bytes === o.lines[0].original?.size &&
               cycle === selection.cycle,
             'Check the current owner and balance'
           );
@@ -238,6 +252,8 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
       }
       return existing(p.id, key)!;
     }
+    const active = await source.approved(structuredClone(o));
+    assert.ok(active && offerMessage(active) === offerMessage(o), 'Offer changed');
     return atomic(t => {
       const prior = existing(p.id, key);
       if (prior) return prior;

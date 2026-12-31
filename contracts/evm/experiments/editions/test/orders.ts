@@ -3,10 +3,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import hre from 'hardhat';
 import { reference } from '../orderTerms';
 import { store } from '../privateOrders';
 import { privateDelivery } from '../privateDelivery';
-import { artistFixture } from './artist.fixture';
+import * as fixtures from './artist.fixture';
+const { artistFixture, memoryFixture } = fixtures as typeof fixtures & { memoryFixture?: () => DatabaseSync };
+import { Route } from '../localReader';
 
 describe('Private checkout · isolated local credit', () => {
   let path: string, db: DatabaseSync;
@@ -19,6 +22,176 @@ describe('Private checkout · isolated local credit', () => {
     rmSync(path, { recursive: true, force: true });
   });
 
+  it('refuses to take credit on a changed master, unsigned replacement, missing file or newly restricted title', async () => {
+    const f = await artistFixture(db);
+    await f.shop.fund(f.deposit('init'));
+    const o = f.terms('purchase');
+    const signed = await f.approve(o, 'first');
+    const file = f.originals.get(f.single)!;
+    f.originals.delete(f.single);
+    await assert.rejects(f.shop.accept(signed), /missing/);
+    f.originals.set(f.single, { ...file, digest: reference('substitution') });
+    await assert.rejects(f.shop.accept(signed), /original changed/);
+    const replacement = await f.approve(f.terms('purchase', 'edited'), 'second');
+    await assert.rejects(f.shop.accept(replacement), /original changed/);
+    f.originals.set(f.single, { ...file, size: file.size + 1 });
+    await assert.rejects(f.shop.accept(signed), /original changed/);
+    f.originals.set(f.single, file);
+    const edited = structuredClone(signed);
+    edited.purchase.offer.lines[0].original!.size++;
+    await assert.rejects(f.shop.accept(edited), /Approval mismatch/);
+    const none = structuredClone(o);
+    none.lines[0].original = null;
+    await assert.rejects(f.approve(none, 'missing'), /needs an original/);
+    f.policies.set(f.monthly, 2);
+    await assert.rejects(f.shop.accept(signed), /Offer changed/);
+    assert.equal(f.shop.balance(f.listener), 1000n);
+    assert.equal(f.shop.earnings(f.publisher).length, 0);
+    await assert.rejects(f.shop.accept(await f.approve(f.terms('purchase', 'disclosed'), 'new')), /Offer changed/);
+    f.policies.set(f.monthly, 0);
+    f.routes.set(f.monthly, Route.Single);
+    await assert.rejects(f.shop.accept(signed), /Offer changed/);
+    await assert.rejects(f.shop.accept(await f.approve(f.terms('month'), 'month')), /Offer changed/);
+    f.routes.set(f.monthly, Route.Month);
+    const reordered = f.terms('purchase', 'reordered');
+    reordered.lines.reverse();
+    f.offers.set(reordered.revision, reordered);
+    await assert.rejects(f.shop.accept(await f.approve(reordered, 'reordered')), /Offer changed/);
+    assert.equal(f.shop.balance(f.listener), 1000n);
+    assert.equal((await f.shop.accept(signed)).state, 'pending');
+  });
+  it('rejects concurrent changes to an earlier policy, original or month row before reserving any money', async () => {
+    const f = await artistFixture(db);
+    await f.shop.fund(f.deposit('init'));
+    const original = f.originals.get(f.single)!;
+    for (const change of ['proof', 'file', 'month'] as const) {
+      const signed = await f.approve(f.terms(change === 'month' ? 'month' : 'purchase', change), change);
+      let index = 0;
+      f.hooks.onRecording = async () => {
+        if (++index !== 2) return;
+        if (change === 'proof') f.policies.set(f.single, 2);
+        else if (change === 'file') f.originals.delete(f.single);
+        else f.routes.set(f.monthly, Route.Single);
+      };
+      await assert.rejects(f.shop.accept(signed), /Offer changed/);
+      assert.ok(index >= 2);
+      delete f.hooks.onRecording;
+      f.policies.set(f.single, 0);
+      f.originals.set(f.single, original);
+      f.routes.set(f.monthly, Route.Month);
+      assert.equal(f.shop.balance(f.listener), 1000n);
+      assert.equal(f.shop.earnings(f.publisher).length, 0);
+      assert.equal(db.prepare('SELECT count(*) AS n FROM purchases').get()!.n, 0);
+    }
+  });
+  it('checks the final artist allocation after reading the recordings for either kind of purchase', async () => {
+    const f = await artistFixture(db);
+    await f.shop.fund(f.deposit('init'));
+    for (const kind of ['month', 'purchase'] as const) {
+      const offer = f.terms(kind);
+      const signed = await f.approve(offer, kind);
+      f.hooks.onRecording = async () => {
+        f.offers.get(offer.revision)!.lines[0].shares[1].recipient = f.recipient;
+      };
+      await assert.rejects(f.shop.accept(signed), /Offer changed/);
+      delete f.hooks.onRecording;
+      f.offers.delete(offer.revision);
+      f.terms(kind, 'successor ' + kind);
+      await assert.rejects(f.shop.accept(signed), /Offer changed/);
+    }
+    assert.equal(f.shop.balance(f.listener), 1000n);
+    assert.equal(f.shop.earnings(f.publisher).length, 0);
+    assert.equal(f.shop.earnings(f.recipient).length, 0);
+    assert.equal(f.shop.priorMonth(f.listener, f.issuer, f.runtime), null);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM purchases').get()!.n, 0);
+  });
+  it('revalidates both shares and holder from one head before replenishing an exhausted copy', async () => {
+    const f = await artistFixture(db);
+    await f.shop.fund(f.deposit('init'));
+    const album = await f.approve(f.terms('purchase'), 'album');
+    const copy = await f.issue((await f.shop.accept(album)).issue);
+    await f.shop.reconcile(album.purchase.id);
+    const target = { holder: f.listener, copy, track: f.single };
+    const claim = privateDelivery(db, f.contract, f.sources.readCopy, f.now);
+    for (let i = 0; i < 4; i++) await claim(target, reference('start ' + i));
+    const selection = { copy, version: 0n, cycle: 1 };
+    const offer = f.terms('extend');
+    const request = await f.approve(offer, 'recharge', { selection });
+    const file = f.originals.get(f.single)!;
+    f.originals.set(f.single, { ...file, digest: reference('new original') });
+    await assert.rejects(f.shop.accept(request), /original changed/);
+    f.originals.set(f.single, file);
+    f.hooks.onRecording = async () => {
+      f.offers.get(offer.revision)!.lines[0].shares[1].recipient = f.recipient;
+    };
+    await assert.rejects(f.shop.accept(request), /Offer changed/);
+    delete f.hooks.onRecording;
+    f.offers.delete(offer.revision);
+    f.terms('extend', 'superseding offer');
+    await assert.rejects(f.shop.accept(request), /Offer changed/);
+    f.offers.set(offer.revision, structuredClone(offer));
+    f.hooks.onRecording = async () => {
+      await hre.network.provider.send('evm_mine');
+    };
+    await assert.rejects(f.shop.accept(request), /New local head/);
+    delete f.hooks.onRecording;
+    f.policies.set(f.single, 2);
+    await assert.rejects(f.shop.accept(request), /Offer changed/);
+    const fresh = await f.approve(f.terms('extend', 'full'), 'another', { selection });
+    await assert.rejects(f.shop.accept(fresh), /Proof required/);
+    assert.equal(f.shop.balance(f.listener), 700n);
+    assert.equal(f.shop.earnings(f.publisher).length, 3);
+    assert.equal(f.shop.earnings(f.recipient).length, 0);
+    f.proofs.set(f.listener, 2);
+    await assert.rejects(claim(target, reference('still empty')), /Download limit/);
+    f.reads.length = 0;
+    assert.equal((await f.shop.accept(fresh)).state, 'paid');
+    assert.deepEqual(f.reads.map(r => r.part).sort(), ['proof', 'recording', 'terms']);
+    assert.equal(new Set(f.reads.map(r => r.at)).size, 1);
+    assert.equal(f.shop.balance(f.listener), 600n);
+    assert.equal((await claim(target, reference('fifth'))).remaining, 3);
+  });
+  it('reserves an approval only at the displayed treasury even if both ledgers know the same offer', async () => {
+    const f = await artistFixture(db);
+    const other = memoryFixture ? memoryFixture() : new DatabaseSync(':memory:');
+    try {
+      const otherVault = f.recipient;
+      assert.notEqual(f.vault, otherVault);
+      const alternate = store(other, otherVault, f.sources, f.now);
+      const second = f.deposit('second ledger');
+      f.receipts.set(second.id, { ...f.receipts.get(second.id)!, treasury: otherVault });
+      await alternate.fund(second);
+      await f.shop.fund(f.deposit('first ledger'));
+      const signed = await f.approve(f.terms('purchase'), 'one album');
+      const month = await f.approve(f.terms('month'), 'one month');
+      for (const approval of [signed, month]) {
+        await assert.rejects(alternate.accept(approval), /Wrong treasury/);
+        const changed = structuredClone(approval);
+        changed.purchase.offer.treasury = otherVault;
+        await assert.rejects(alternate.accept(changed), /Approval mismatch/);
+        const redirected = await f.approve(changed.purchase.offer, 'unused', { id: approval.purchase.id });
+        // Neither one of the two signatures can be carried to the other ledger.
+        const { artistSignature, listenerSignature } = approval;
+        await assert.rejects(alternate.accept({ ...redirected, artistSignature }), /Approval mismatch/);
+        await assert.rejects(alternate.accept({ ...redirected, listenerSignature }), /Approval mismatch/);
+        const unbound = structuredClone(approval);
+        Reflect.deleteProperty(unbound.purchase.offer, 'treasury');
+        await assert.rejects(f.shop.accept(unbound), /Unexpected order field/);
+      }
+      const accepted = await f.shop.accept(signed);
+      assert.ok(accepted.issue);
+      assert.equal((await f.shop.accept(signed)).issue, undefined);
+      assert.equal((await f.shop.accept(month)).state, 'paid');
+      assert.equal(f.shop.balance(f.listener), 500n);
+      assert.equal(alternate.balance(f.listener), 1000n);
+      assert.equal(alternate.priorMonth(f.listener, f.issuer, f.runtime), null);
+      assert.equal(alternate.earnings(f.issuer).length, 0);
+      assert.equal(other.prepare('SELECT count(*) AS n FROM purchases').get()!.n, 0);
+      assert.equal(other.prepare('SELECT count(*) AS n FROM allocations').get()!.n, 0);
+    } finally {
+      other.close();
+    }
+  });
   it('only credits a verified full receipt once, with exact purpose, payer, network, recipient, asset and integer units', async () => {
     const f = await artistFixture(db);
     const fund = f.deposit('one', 2n ** 80n);
