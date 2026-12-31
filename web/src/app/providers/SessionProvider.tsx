@@ -80,10 +80,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     chainId: expectedChainId,
     getWallet: getActiveWalletClient
   });
-  const { dismissJoinFailure } = session;
+  const { dismissRoomFailure } = session;
   useEffect(() => {
-    if (activeView !== 'player') dismissJoinFailure();
-  }, [activeView, dismissJoinFailure]);
+    if (activeView !== 'player') dismissRoomFailure();
+  }, [activeView, dismissRoomFailure]);
 
   const previousAccountRef = useRef(hostAccount);
   useEffect(() => {

@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { withoutRoomInvitation } from '../app/routing';
 import { ensureProductHostRoomPermissions, openProductHostExternalUrl } from '../features/productHost/productHost';
-import type { RoomIncomingEvents } from '../features/rooms/roomRealtimePort';
+import { RoomRequestNotSent, type RoomIncomingEvents } from '../features/rooms/roomRealtimePort';
 import { diagnoseSignalFailure } from '../features/rooms/signalDiagnostics';
 import { usePlayerCopy } from '../i18n/player';
 import { getTurnIceServers } from '../services/turn';
@@ -215,6 +215,91 @@ it.each([
   expect(port.request).toHaveBeenCalledExactlyOnceWith('room:join', expect.objectContaining({ roomId: 'NEW234' }), expect.anything(), expect.any(Function));
 });
 
+it.each(['create', 'join'] as const)('keeps the explicit %s retry after a refused dispatch, without a buffered leave or an automatic replay', async action => {
+  const create = action === 'create';
+  const open = () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' });
+  port.request.mockImplementationOnce((_event, _input, _options, reply) => reply(new RoomRequestNotSent(), undefined));
+  await act(async () => (create ? open() : session.joinRoom('OLD234')));
+  const stopped = {
+    roomId: '',
+    sessionAction: 'idle',
+    sessionStatus: create ? 'Error' : 'Join failed',
+    error: 'The connection dropped before your request was sent.'
+  };
+  expect(session).toMatchObject(stopped);
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+  expect(local.pause).not.toHaveBeenCalled();
+  receive('disconnect', 'ping timeout');
+  port.id = 'fresh';
+  receive('connect');
+  expect(session).toMatchObject(stopped);
+  expect(port.request).toHaveBeenCalledTimes(1);
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+  await act(async () => (create ? open() : session.joinRoom('NEW234')));
+  expect(permission).toHaveBeenCalledTimes(2);
+  expect(session.error).toBeNull();
+  act(() => port.request.mock.lastCall![3](null, create ? hosted : admitted));
+  expect(session.roomId).toBe(create ? hosted.roomId : admitted.roomId);
+});
+
+it('does not send a cancellation to a replacement connection after discovery reconnects', async () => {
+  await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  const reply = port.request.mock.lastCall![3];
+  receive('disconnect', 'ping timeout');
+  receive('connect');
+  act(() => session.cancelRoomCreation());
+  act(() => reply(null, hosted));
+  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', error: null });
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+});
+
+it('retains an uncertain creation after reconnect without accepting late success', async () => {
+  await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  const reply = port.request.mock.lastCall![3];
+  act(() => reply(new Error('timeout')));
+  expect(port.emit).toHaveBeenCalledExactlyOnceWith('room:leave');
+  receive('connect');
+  act(() => reply(null, hosted));
+  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', sessionStatus: 'Error', error: 'We couldn’t confirm that your room opened.' });
+  expect(port.request).toHaveBeenCalledTimes(1);
+  expect(local.pause).not.toHaveBeenCalled();
+  act(() => session.dismissRoomFailure());
+  expect(session.error).toBeNull();
+});
+
+it.each([
+  ['Remote', 'remote access'],
+  ['WebRtc', 'WebRTC']
+] as const)('shows a private host recovery on a declined %s prompt', async (denied, permissionName) => {
+  permission.mockResolvedValueOnce({ ok: false, denied, reason: 'private-service.invalid' });
+  await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  expect(session).toMatchObject({
+    roomId: '',
+    sessionAction: 'idle',
+    sessionStatus: 'Error',
+    error: 'To open this room, allow ' + permissionName + ' in Polkadot.'
+  });
+  expect(port.request).not.toHaveBeenCalled();
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+});
+it.each(['create', 'join'] as const)('ignores a late %s result from a former connection even with the same socket ID', async action => {
+  const create = action === 'create';
+  await act(async () => (create ? session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }) : session.joinRoom('NEW234')));
+  const reply = port.request.mock.lastCall![3];
+  receive('disconnect', 'ping timeout');
+  receive('connect');
+  act(() => reply(null, create ? hosted : admitted));
+  expect(session).toMatchObject({
+    roomId: '',
+    sessionAction: 'idle',
+    error: create ? 'We couldn’t confirm that your room opened.' : 'We couldn’t confirm you joined.'
+  });
+  expect(port.emit).not.toHaveBeenCalledWith('room:leave');
+  expect(port.request).toHaveBeenCalledTimes(1);
+  expect(local.pause).not.toHaveBeenCalled();
+  expect(deps.onListenerAdmission).not.toHaveBeenCalled();
+});
+
 it('keeps a failed invitation and its recovery action across public socket errors, diagnosis and reconnect', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   vi.mocked(diagnoseSignalFailure).mockResolvedValue('Service details');
@@ -258,7 +343,7 @@ it('drops public connection details when returning to Music before diagnosis com
   const connectError = port.on.mock.calls.find(([event]) => event === 'connect_error')![1];
   port.connected = false;
   act(() => connectError(new Error('offline')));
-  act(() => session.dismissJoinFailure());
+  act(() => session.dismissRoomFailure());
   expect(session).toMatchObject({ sessionStatus: 'Ready', socketStatus: 'error', error: null });
   await act(async () => finishDiagnosis());
   expect(session.error).toBeNull();
@@ -294,7 +379,7 @@ it('leaves a possible membership on timeout and ignores late success', async () 
   const reply = port.request.mock.calls[0][3];
   act(() => reply(new Error('timeout')));
   expect(port.emit).toHaveBeenCalledExactlyOnceWith('room:leave');
-  expect(session).toMatchObject({ sessionStatus: 'Join failed', mode: 'host', roomId: '', joinCode: '', error: 'Room service unavailable.' });
+  expect(session).toMatchObject({ sessionStatus: 'Join failed', mode: 'host', roomId: '', joinCode: '', error: 'We couldn’t confirm you joined.' });
   act(() => reply(null, { ...admitted, roomId: 'OLD234' }));
   expect(session).toMatchObject({ mode: 'host', roomId: '' });
   expect(local.pause).not.toHaveBeenCalled();
@@ -504,10 +589,10 @@ it('withdraws an unsent artist visit on account change and ignores the subsequen
 });
 
 it('keeps a failed host action distinct from a refused invitation', async () => {
-  permission.mockRejectedValueOnce(new Error('Host unavailable'));
+  permission.mockRejectedValueOnce(new Error('Host unavailable at private-service.invalid'));
   await act(async () => session.createSession(null));
   expect(session).toMatchObject({ sessionStatus: 'Error', sessionAction: 'idle', mode: 'host', roomId: '' });
-  expect(session.error).toContain('Host unavailable');
+  expect(session.error).toBe('Room service unavailable.');
   expect(deps.clearRoomLink).not.toHaveBeenCalled();
   expect(port.request).not.toHaveBeenCalled();
 });
@@ -711,7 +796,7 @@ it('cannot start hosting from an old socket’s creation reply', async () => {
   receive('connect');
   act(() => create(null, hosted));
   await pair();
-  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', error: 'Room service unavailable.' });
+  expect(session).toMatchObject({ roomId: '', sessionAction: 'idle', error: 'We couldn’t confirm that your room opened.' });
   expect(getTurnIceServers).not.toHaveBeenCalled();
 });
 

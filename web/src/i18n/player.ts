@@ -5,7 +5,17 @@ export const guestPermissionMessage = {
   Remote: 'To join this room, allow remote access in Polkadot. You can still listen on your own.'
 } as const;
 
+export const hostPermissionMessage = {
+  WebRtc: 'To open this room, allow WebRTC in Polkadot.',
+  Remote: 'To open this room, allow remote access in Polkadot.'
+} as const;
+
 export const usePlayerCopy = createCopy({
+  [hostPermissionMessage.WebRtc]: 'Pour ouvrir cette salle, autorise WebRTC dans Polkadot.',
+  [hostPermissionMessage.Remote]: 'Pour ouvrir cette salle, autorise l’accès à distance dans Polkadot.',
+  'The connection dropped before your request was sent.': 'La connexion a été coupée avant l’envoi de ta demande.',
+  'We couldn’t confirm that your room opened.': 'Impossible de confirmer l’ouverture de ta salle.',
+  'We couldn’t confirm you joined.': 'Impossible de confirmer ton entrée dans la salle.',
   [guestPermissionMessage.WebRtc]: 'Pour écouter cette salle, autorise WebRTC dans Polkadot. Tu peux toujours écouter en solo.',
   [guestPermissionMessage.Remote]: 'Pour rejoindre cette salle, autorise l’accès à distance dans Polkadot. Tu peux toujours écouter en solo.',
   'Room closed': 'La salle a fermé.',

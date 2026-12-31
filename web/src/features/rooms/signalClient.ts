@@ -1,7 +1,7 @@
 import { Fetch as EngineFetch, WebSocket as EngineWebSocket } from 'engine.io-client';
 import { io, type Socket } from 'socket.io-client';
 import type { PlayerState } from '../../shared/types';
-import type { RoomRealtimePort, RoomRequests } from './roomRealtimePort';
+import { RoomRequestNotSent, type RoomRealtimePort, type RoomRequests } from './roomRealtimePort';
 
 export type SignalRuntime = {
   protocol: string;
@@ -89,20 +89,33 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       socket.volatile.emit(event, ...args);
     },
     request: (event, input, options, reply) => {
-      if (options.connectedOnly && !socket.connected) {
-        reply(new Error('Room connection interrupted'), undefined);
+      if (options.connectedOnly && (!socket.connected || socket.io.engine?._hasPingExpired() !== false)) {
+        reply(new RoomRequestNotSent(), undefined);
         return;
       }
+      let removed = false;
+      const bufferIndex = socket.sendBuffer.length;
       const sender = socket.timeout(options.timeoutMs);
       (options.volatile ? sender.volatile : sender).emit(
         event,
         input,
         (error: Error | null, response: RoomRequests[typeof event]['output'] | null | undefined) => {
+          if (removed) return;
           // Apply ack snapshots in packet order, before a subsequent live event.
           if (error || response == null) reply(error ?? new Error('Room acknowledgement missing'), undefined);
           else reply(null, response);
         }
       );
+      // Socket.IO rechecks expiry inside emit. If that check crossed the
+      // heartbeat deadline, remove just this packet before its deferred close.
+      // Report refusal now. The deferred disconnect will also reject the
+      // ack. Connected polling has a separate write buffer that must drain.
+      const queued = socket.sendBuffer[bufferIndex];
+      if (options.connectedOnly && queued?.data?.[0] === event && queued.data[1] === input) {
+        socket.sendBuffer.splice(bufferIndex, 1);
+        removed = true;
+        reply(new RoomRequestNotSent(), undefined);
+      }
     }
   };
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { io } from 'socket.io-client';
 import { adaptSocketRealtime } from './signalClient';
+import { RoomRequestNotSent } from './roomRealtimePort';
 
 function setup(writable = true) {
   const socket = io('http://localhost', { autoConnect: false, forceNew: true });
@@ -87,5 +88,30 @@ describe('Socket.IO realtime port', () => {
     port.off('room:lineup', onLineup);
     socket.listeners('room:lineup').forEach(handler => handler([]));
     expect(onLineup).toHaveBeenCalledOnce();
+  });
+
+  it.each(['before', 'during'])('distinguishes an unsent room request when the connection expires %s dispatch', when => {
+    const { socket, packet, port } = setup();
+    socket.io.engine._hasPingExpired = when === 'before' ? () => true : vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const reply = vi.fn();
+    port.request('room:create', { displayName: 'Camille', track: null, playbackMode: 'full' }, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(RoomRequestNotSent), undefined);
+    expect(socket.sendBuffer).toHaveLength(0);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(packet).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledTimes(1);
+  });
+
+  it('distinguishes the missing reply of a submitted invitation', () => {
+    const { socket, packet, port } = setup(false);
+    const reply = vi.fn();
+    port.request('room:join', { roomId: 'NEW234', displayName: 'Camille' }, { timeoutMs: 100, connectedOnly: true }, reply);
+    expect(packet).toHaveBeenCalledOnce();
+    expect(reply).not.toHaveBeenCalled();
+    Reflect.get(socket, 'onclose').call(socket, 'transport close');
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
+    expect(reply.mock.calls[0][0]).not.toBeInstanceOf(RoomRequestNotSent);
   });
 });

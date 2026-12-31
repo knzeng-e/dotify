@@ -216,6 +216,14 @@ connection before the guest can hear the music. If the reply is lost, the
 client leaves any possible membership on that connection. A later reply
 cannot take over the player.
 
+Hosts and guests keep the outcome of an explicit attempt when background
+discovery reconnects. A connection check can rule out dispatch. If the
+request could have reached the server, the player says the outcome is
+unknown. It never repeats that attempt on a new connection. A cancellation
+can only release a possible room on the connection that sent the request.
+The retry button opens the form for confirmation. Returning to Music
+dismisses the message without turning the failed visit into a membership.
+
 Each peer negotiation belongs to the current visit. A departure, new offer
 or socket replacement invalidates pending work. An older response cannot
 consume the new peer's ICE queue or restart its timer. Reconnection uses

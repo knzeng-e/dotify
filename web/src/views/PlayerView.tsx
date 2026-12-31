@@ -399,6 +399,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     />
   );
   if (joinFeedback && !hasSoloPlayback) return joinFeedback;
+  const roomError = !roomId && sessionAction === 'idle' && !joinFeedback && !passiveSignalFailure ? error : null;
 
   const qrProjectorDialog =
     mode === 'host' && roomId && sessionLink && isQrProjectorOpen ? (
@@ -476,6 +477,23 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           >
             {t('Cancel')}
           </button>
+        </div>
+      )}
+      {roomError && (
+        <div className='solo-session-feedback'>
+          <p className='error-box' data-testid='session-error' role='alert'>
+            {t.known(roomError)}
+          </p>
+          {productHostWebRtcUnavailable ? (
+            <button className='primary-action' type='button' onClick={() => void session.openRoomInBrowser()}>
+              <ExternalLink size={16} />
+              {t('Open Dotify in browser')}
+            </button>
+          ) : (
+            <button className='secondary-action' type='button' onClick={soloRoomRecoveryIsJoin ? onShowJoinModal : onShowCreateModal}>
+              {soloRoomRecoveryIsJoin ? t('Try another room') : t('Try opening a room again')}
+            </button>
+          )}
         </div>
       )}
       {roomId && (
@@ -884,7 +902,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
       {!lagonEnabled && story}
 
-      {!roomId && canHostSelectedTrack && sessionAction === 'idle' && (
+      {!roomId && canHostSelectedTrack && sessionAction === 'idle' && !joinFeedback && !roomError && (
         <div className='solo-room-invite'>
           <div>
             <strong>{t('Make this track a shared room.')}</strong>
@@ -911,24 +929,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             {t.known(playbackFailure.action)}
           </button>
           <AudioFailureDiagnostics />
-        </div>
-      )}
-
-      {!roomId && sessionAction === 'idle' && error && !joinFeedback && !passiveSignalFailure && (
-        <div className='solo-session-feedback'>
-          <p className='error-box' data-testid='session-error' role='alert'>
-            {error && t.known(error)}
-          </p>
-          {productHostWebRtcUnavailable ? (
-            <button className='primary-action' type='button' onClick={() => void session.openRoomInBrowser()}>
-              <ExternalLink size={16} />
-              {t('Open Dotify in browser')}
-            </button>
-          ) : (
-            <button className='secondary-action' type='button' onClick={soloRoomRecoveryIsJoin ? onShowJoinModal : onShowCreateModal}>
-              {soloRoomRecoveryIsJoin ? t('Try another room') : t('Try opening a room again')}
-            </button>
-          )}
         </div>
       )}
 

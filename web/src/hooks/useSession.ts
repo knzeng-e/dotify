@@ -1,9 +1,9 @@
 import { currentLanguage } from '../i18n/language';
-import { guestPermissionMessage, usePlayerCopy } from '../i18n/player';
+import { guestPermissionMessage, hostPermissionMessage, usePlayerCopy } from '../i18n/player';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { RoomRealtimePort, RoomRequests, RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
+import { RoomRequestNotSent, type RoomRealtimePort, type RoomRequests, type RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
 import type { RoomTyping, RoomActivity, RoomArtist } from '../shared/types';
 import {
   createRoomJoinE2eCaptureStream,
@@ -237,15 +237,16 @@ export function useSession(deps: UseSessionDeps) {
   const [remoteStreamVersion, setRemoteStreamVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   // Discovery may disconnect, diagnose a problem and reconnect at any time.
-  // A failed invitation owns its explanation until the person moves on.
-  const [joinFailure, setJoinFailure] = useState<string | null>(null);
+  // Keep the outcome of an explicit entry separate from discovery status.
+  const [entryFailure, setEntryFailure] = useState<{ status: 'Join failed' | 'Error'; message: string } | null>(null);
   const browserRequest = useRef<symbol | null>(null);
-  const dismissJoinFailure = useCallback(() => {
+  const entryConnection = useRef(0);
+  const dismissRoomFailure = useCallback(() => {
     browserRequest.current = null;
-    if (!joinFailure) return;
-    setJoinFailure(null);
+    if (!entryFailure) return;
+    setEntryFailure(null);
     setError(null);
-  }, [joinFailure]);
+  }, [entryFailure]);
   const [signalRooms, setSignalRooms] = useState<OpenRoom[]>([]);
   // Global Statement Store announcements cannot enforce a Nearby radius or
   // immediate opt-out. Discovery now belongs to the consented Nearby session.
@@ -470,7 +471,7 @@ export function useSession(deps: UseSessionDeps) {
     }
     if (attempt !== browserRequest.current) return;
     const message = 'Couldn’t open the browser. Try again or return to Music.';
-    if (joinFailure) setJoinFailure(message);
+    if (entryFailure) setEntryFailure({ ...entryFailure, message });
     else setError(message);
   }
 
@@ -593,12 +594,21 @@ export function useSession(deps: UseSessionDeps) {
     setLocalStreamReady(false);
   }
 
+  function cancelPendingCreation() {
+    if (!roomCreationRef.current.cancel()) return false;
+    // Keep create, leave and any replacement in order on this connection.
+    // Disconnect already retired the old creation request.
+    if (hostRequestRef.current && socketRef.current?.connected) socketRef.current.emit('room:leave');
+    hostRequestRef.current = null;
+    return true;
+  }
+
   function clearRoomState(status: string, errorMessage: string | null, options: { closePeers?: boolean } = {}) {
     pendingJoinRef.current?.abort();
     pendingJoinRef.current = null;
     unsentArtistJoin.current = null;
     browserRequest.current = null;
-    if (roomCreationRef.current.cancel()) socketRef.current?.emit('room:leave');
+    cancelPendingCreation();
     if (options.closePeers !== false) {
       closeAllPeers();
     }
@@ -630,7 +640,7 @@ export function useSession(deps: UseSessionDeps) {
     setSessionAction('idle');
     setSessionStatus(status);
     setError(errorMessage);
-    setJoinFailure(null);
+    setEntryFailure(null);
   }
 
   function cueRemotePlayback(status = 'Live') {
@@ -704,6 +714,7 @@ export function useSession(deps: UseSessionDeps) {
       });
     });
     socket.on('disconnect', () => {
+      entryConnection.current++;
       hostRequestRef.current = null;
       pendingRenameRef.current = null;
       if (listenerVisitRef.current) {
@@ -905,7 +916,7 @@ export function useSession(deps: UseSessionDeps) {
     event: K,
     payload: RoomRequests[K]['input'],
     onAck: (response: RoomRequests[K]['output']) => void,
-    onFailure: (message: string) => void,
+    onFailure: (message: string, leavePossibleMembership?: boolean) => void,
     signal: AbortSignal,
     onSend?: () => void
   ) {
@@ -915,14 +926,11 @@ export function useSession(deps: UseSessionDeps) {
     const result = await ensureProductHostRoomPermissions(signalUrl, undefined, {
       signal,
       remoteUrls: [dotifyApiUrl, import.meta.env.VITE_DOTIFY_MEDIA_EDGE_URL].filter((url): url is string => Boolean(url))
-    }).catch((error: unknown): ProductHostRoomPermissionResult => {
-      const detail = error instanceof Error ? error.message : String(error);
-      return { ok: false, reason: `Room service unavailable. The Polkadot host could not prepare room permissions: ${detail}` };
-    });
+    }).catch((): ProductHostRoomPermissionResult => ({ ok: false, reason: 'Room service unavailable.' }));
     if (signal.aborted) return;
     if (!result.ok) {
-      if (event === 'room:join') onFailure(result.denied ? guestPermissionMessage[result.denied] : 'Room service unavailable.');
-      else onFailure(result.reason);
+      const messages = event === 'room:join' ? guestPermissionMessage : hostPermissionMessage;
+      onFailure(result.denied ? messages[result.denied] : 'Room service unavailable.');
       return;
     }
     const activeSocket = connectSocket();
@@ -952,12 +960,31 @@ export function useSession(deps: UseSessionDeps) {
       if (settled || signal.aborted) return;
       settled = true;
       cleanup();
-      onSend?.();
+      // Only a synchronous adapter refusal proves there is no membership
+      // to release. Once handed off, a lost reply must never trigger replay.
+      const connection = entryConnection.current;
+      const socketId = activeSocket.id;
+      let answered = false;
+      let sent = false;
+      function dispatched() {
+        if (sent || signal.aborted) return;
+        sent = true;
+        onSend?.();
+      }
       activeSocket.request(event, payload, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS, connectedOnly: true }, (error, response) => {
-        if (signal.aborted) return;
-        if (error || response === undefined) onFailure('Room service unavailable.');
+        if (answered || signal.aborted) return;
+        answered = true;
+        if (!sent && error instanceof RoomRequestNotSent) {
+          onFailure('The connection dropped before your request was sent.');
+          return;
+        }
+        dispatched();
+        const current = activeSocket === socketRef.current && activeSocket.connected && activeSocket.id === socketId && entryConnection.current === connection;
+        if (error || response === undefined || !current)
+          onFailure(event === 'room:create' ? 'We couldn’t confirm that your room opened.' : 'We couldn’t confirm you joined.', current);
         else onAck(response);
       });
+      if (!answered) dispatched();
     }
 
     signal.addEventListener('abort', cancel, { once: true });
@@ -1736,10 +1763,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function cancelRoomCreation() {
-    if (roomCreationRef.current.cancel()) {
-      // Sent create → leave → replacement create use the same ordered socket.
-      // Never send a leave from a stale ACK: it could close the newer room.
-      socketRef.current?.emit('room:leave');
+    if (cancelPendingCreation()) {
       clearRoomState('Ready', null);
     } else {
       setSessionAction(previous => (previous === 'creating' ? 'idle' : previous));
@@ -1747,7 +1771,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function beginRoomCreation() {
-    dismissJoinFailure();
+    dismissRoomFailure();
     pendingJoinRef.current?.abort();
     pendingJoinRef.current = null;
     cancelRoomCreation();
@@ -1809,14 +1833,15 @@ export function useSession(deps: UseSessionDeps) {
         if (!roomCreationRef.current.finish(creationSignal)) return;
         const socket = socketRef.current;
         if (hostRequestRef.current !== request || !socket?.connected || socket.id !== socketId) {
-          clearRoomState('Error', 'Room service unavailable.');
+          clearRoomState('Ready', null);
+          setEntryFailure({ status: 'Error', message: 'We couldn’t confirm that your room opened.' });
           return;
         }
         hostRequestRef.current = null;
         setSessionAction('idle');
         if (!response.ok) {
-          setError(response.error);
-          setSessionStatus('Error');
+          setEntryFailure({ status: 'Error', message: response.error });
+          setSessionStatus('Ready');
           return;
         }
 
@@ -1848,9 +1873,11 @@ export function useSession(deps: UseSessionDeps) {
         setSessionStatus(retainedCaptureReady ? 'Live' : 'Room open');
         requestOpenRooms();
       },
-      message => {
+      (message, leavePossibleMembership) => {
         if (!roomCreationRef.current.isCurrent(creationSignal)) return;
-        clearRoomState('Error', message, { closePeers: false });
+        if (!leavePossibleMembership) roomCreationRef.current.finish(creationSignal);
+        clearRoomState('Ready', null, { closePeers: false });
+        setEntryFailure({ status: 'Error', message });
       },
       creationSignal,
       () => {
@@ -1865,11 +1892,11 @@ export function useSession(deps: UseSessionDeps) {
     setJoinCode('');
     if (getInitialRoomCode()) clearRoomLink();
     clearRoomState('Ready', null);
-    setJoinFailure(message);
+    setEntryFailure({ status: 'Join failed', message });
   }
 
   function joinRoom(roomCode: string, options: { displayName?: string; announceArtist?: boolean; artistToken?: string } = {}) {
-    dismissJoinFailure();
+    dismissRoomFailure();
     const normalizedRoomId = normalizeRoomCode(roomCode);
     if (!normalizedRoomId) {
       setError('Room code required');
@@ -1907,7 +1934,6 @@ export function useSession(deps: UseSessionDeps) {
       roomId: normalizedRoomId
     });
 
-    let sent = false;
     emitAckWhenConnected(
       'room:join',
       { roomId: normalizedRoomId, displayName: joinDisplayName, announceArtist: options.announceArtist, artistToken: options.artistToken },
@@ -1957,14 +1983,13 @@ export function useSession(deps: UseSessionDeps) {
         startListenerConnectionTimeout();
         requestOpenRooms();
       },
-      message => {
-        // A missing acknowledgement can still leave a server membership.
-        if (sent && socketRef.current?.connected) socketRef.current.emit('room:leave');
+      (message, leavePossibleMembership) => {
+        // Never send a leave to a replacement connection.
+        if (leavePossibleMembership) socketRef.current?.emit('room:leave');
         failRoomJoin(message);
       },
       joinController.signal,
       () => {
-        sent = true;
         unsentArtistJoin.current = null;
       }
     );
@@ -2155,8 +2180,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function leaveSession() {
-    roomCreationRef.current.cancel();
-    socketRef.current?.emit('room:leave');
+    if (!cancelPendingCreation() && socketRef.current?.connected) socketRef.current.emit('room:leave');
     clearRoomState('Ready', null);
     requestOpenRooms();
   }
@@ -2308,14 +2332,14 @@ export function useSession(deps: UseSessionDeps) {
     hostName,
     listeners,
     listenerCount,
-    sessionStatus: joinFailure ? 'Join failed' : sessionStatus,
+    sessionStatus: entryFailure?.status ?? sessionStatus,
     setSessionStatus,
     sessionAction,
     mode,
     remoteReady,
     remoteStreamVersion,
-    error: joinFailure ?? error,
-    dismissJoinFailure,
+    error: entryFailure?.message ?? error,
+    dismissRoomFailure,
     setError,
     openRooms,
     soloListeningByTrackHash,

@@ -126,3 +126,12 @@ it('explains invitation progress and failure in French', () => {
   expect(t('Try another room')).toBe('Essayer une autre salle');
   expect(t('Back to Music')).toBe('Retour à la musique');
 });
+
+it.each(['Error', 'Join failed'] as const)('offers a single room decision above a playing track after %s', status => {
+  const html = render({ status, solo: 'playing' });
+  expect(html).not.toContain('solo-room-invite');
+  expect(html).toContain(status === 'Error' ? 'Try opening a room again' : 'Try another room');
+  expect(html.match(/data-testid="session-error"/g)).toHaveLength(1);
+  expect(html.indexOf('session-error')).toBeLessThan(html.indexOf('player-stage'));
+  expect(html).toContain('aria-label="Pause"');
+});
