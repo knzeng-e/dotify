@@ -19,7 +19,7 @@ import { useRoomViewport } from '../features/rooms/useRoomViewport';
 // shell (see ArtistPortalView); App switches between the two.
 
 import { Link as LinkIcon, Plus, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { emptyCatalogJourney } from '../components/CatalogBrowser';
 import { AuraBackground } from '../components/AuraBackground';
@@ -60,6 +60,8 @@ import type { CatalogTrack, View } from '../shared/types';
 const productHostConfig = resolveProductHostConfig(import.meta.env);
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
 const apiConfigured = Boolean((import.meta.env.VITE_DOTIFY_API_URL as string | undefined)?.trim());
+
+const FirstSoundMarker = lazy(() => import('../components/FirstSoundMarker'));
 
 export function ListenerShell() {
   const t = useAppCopy();
@@ -644,6 +646,11 @@ export function ListenerShell() {
       </div>
 
       <PlayerDockSurface onStartRoom={() => showCreateRoom()} />
+      {showProductionReadinessPanel && activeView !== 'you' && (
+        <Suspense fallback={null}>
+          <FirstSoundMarker />
+        </Suspense>
+      )}
 
       {createRoomOpen && (
         <CreateRoomModal

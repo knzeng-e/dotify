@@ -1,12 +1,15 @@
-import { act, useLayoutEffect } from 'react';
+import { act, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeReadPort } from '../features/runtime/runtimePorts';
+import { localizedPaymentFeedback } from '../i18n/transactions';
 import type { CatalogApiRelease } from '../services/catalog';
+import type { TransactionFeedback } from '../shared/types';
 import { useCatalog, type UseCatalogDeps } from './useCatalog';
 
 const ports = vi.hoisted(() => ({
   canAccess: vi.fn(),
+  hasPaid: vi.fn(),
   readTrack: vi.fn(),
   requestKey: vi.fn(),
   createSource: vi.fn(),
@@ -20,8 +23,10 @@ vi.mock('../services/catalog', () => ({
   fetchCatalog: async () => ({ ...ports.cache(), meta: { state: 'fresh', cacheAvailable: true } }),
   isAuthoritativeCatalogResponse: () => true
 }));
-vi.mock('../features/runtime/runtimeReaderProvider', () => ({ createRuntimeReader: () => ({ canAccess: ports.canAccess, readTrack: ports.readTrack }) }));
-vi.mock('../features/runtime/runtimeWriterProvider', () => ({ createRuntimeWriter: () => ({ payForAccess: ports.pay }) }));
+vi.mock('../features/runtime/runtimeReaderProvider', () => ({
+  createRuntimeReader: () => ({ canAccess: ports.canAccess, hasPaid: ports.hasPaid, readTrack: ports.readTrack })
+}));
+vi.mock('../features/runtime/runtimeWriterProvider', () => ({ createRuntimeWriter: () => ({ payForAccess: ports.pay, waitForTransaction: async () => {} }) }));
 vi.mock('../shared/config/contracts', () => ({ resolveEvmChain: async () => ({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } }) }));
 vi.mock('../features/catalog/streamingPlayback', () => ({ createStreamingPlayback: ports.createSource }));
 vi.mock('../services/keyService', async importOriginal => ({
@@ -63,6 +68,8 @@ const release: CatalogApiRelease = {
 
 let root: Root;
 let catalog: ReturnType<typeof useCatalog>;
+let receipt: TransactionFeedback | null;
+let showReceipt: UseCatalogDeps['setTransactionFeedback'];
 const deps = {
   ethRpcUrl: 'https://rpc.invalid',
   directoryAddress: undefined,
@@ -74,8 +81,13 @@ const deps = {
 } satisfies Omit<UseCatalogDeps, 'listenerEvmAddress' | 'connectedWallet'>;
 
 function Probe({ account }: { account: UseCatalogDeps['listenerEvmAddress'] }) {
+  const [feedback, show] = useState<TransactionFeedback | null>(null);
   const current = useCatalog({
     ...deps,
+    setTransactionFeedback(value) {
+      deps.setTransactionFeedback(value);
+      show(value);
+    },
     listenerEvmAddress: account,
     connectedWallet: account && {
       method: 'product-host',
@@ -86,7 +98,9 @@ function Probe({ account }: { account: UseCatalogDeps['listenerEvmAddress'] }) {
   });
   useLayoutEffect(() => {
     catalog = current;
-  });
+    receipt = feedback;
+    showReceipt = show;
+  }, [current, feedback]);
   return null;
 }
 
@@ -290,4 +304,146 @@ it('never treats a legacy Studio upload as a playable catalog selection', async 
   });
   expect(catalog.selectedTrackId).toBe(release.id);
   expect(ports.requestKey).not.toHaveBeenCalled();
+});
+
+describe('Classic listening receipts during protected playback', () => {
+  const proof = `0x${'ef'.repeat(32)}` as const;
+
+  beforeEach(async () => {
+    vi.stubEnv('VITE_DOTIFY_RUNTIME_ADAPTER', 'product-cdm');
+    const storage = { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() };
+    Object.assign(window, { localStorage: storage, sessionStorage: storage });
+    ports.pay.mockResolvedValue(proof);
+    ports.hasPaid.mockResolvedValue(true);
+    await connect(listener);
+    act(() => catalog.setSelectedTrackId(release.id));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  async function startPurchase() {
+    ports.canAccess.mockResolvedValueOnce(false);
+    ports.hasPaid.mockResolvedValueOnce(false);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = catalog.payForTrackAccess(catalog.catalogTracks[0]);
+    });
+    expect(ports.pay).toHaveBeenCalledTimes(1);
+    expect(receipt).toMatchObject({ title: 'Access verified', txHash: proof, proofKind: 'substrate-extrinsic' });
+    return { pending };
+  }
+
+  it('updates the same verified receipt only after the last refusal, preserving the proof and localized amount', async () => {
+    vi.useFakeTimers();
+    window.setTimeout = setTimeout;
+    ports.requestKey.mockResolvedValue({ access: 'denied', message: 'Unavailable' });
+    const { pending } = await startPurchase();
+    const verified = receipt!;
+    await act(async () => vi.advanceTimersByTimeAsync(900));
+    expect(ports.requestKey).toHaveBeenCalledTimes(2);
+    expect(receipt).toBe(verified);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2200);
+      await pending;
+    });
+    expect(ports.requestKey).toHaveBeenCalledTimes(3);
+    expect(catalog.playbackFailure?.kind).toBe('access-not-confirmed');
+    expect(catalog.audioSource).toBeNull();
+    expect(ports.createSource).not.toHaveBeenCalled();
+    expect(receipt).toEqual({
+      ...verified,
+      tone: 'error',
+      title: 'Playback unavailable',
+      message: 'Payment confirmed. Playback couldn’t start. You won’t need to pay again.'
+    });
+    const translated = localizedPaymentFeedback(receipt!, 'fr');
+    expect(translated).toMatchObject({
+      title: 'Lecture indisponible',
+      message: 'Paiement confirmé. La lecture n’a pas démarré. Inutile de payer à nouveau.',
+      txHash: proof,
+      proofKind: 'substrate-extrinsic'
+    });
+    expect(translated.facts).toContainEqual({ label: 'Montant', value: '0,5 PAS' });
+    expect(ports.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not claim a payment for existing access when the key fails', async () => {
+    ports.requestKey.mockRejectedValueOnce(new Error('User rejected the request'));
+    await act(async () => catalog.payForTrackAccess(catalog.catalogTracks[0]));
+    expect(receipt?.message).toBe('Playback couldn’t start. No payment was sent.');
+    expect(localizedPaymentFeedback(receipt!, 'fr').message).toBe('La lecture n’a pas démarré. Aucun paiement n’a été envoyé.');
+    expect(receipt?.txHash).toBeUndefined();
+    expect(catalog.playbackFailure?.kind).toBe('signature-declined');
+    expect(ports.pay).not.toHaveBeenCalled();
+    expect(ports.createSource).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('distinguishes a startup timeout from successful playback (ready %s)', async ready => {
+    vi.useFakeTimers();
+    const { pending } = await startPurchase();
+    await pending;
+    expect(catalog.audioSource).toBe('blob:test');
+    const verified = receipt;
+    if (ready) act(() => catalog.settleTrackSelectionMedia(catalog.audioSource, true, catalog.audioStartupAttemptId));
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    if (ready) {
+      expect(receipt).toBe(verified);
+      expect(catalog.audioSource).toBe('blob:test');
+      expect(catalog.playbackFailure).toBeNull();
+    } else {
+      expect(receipt).toMatchObject({ title: 'Playback unavailable', txHash: proof });
+      expect(catalog.audioSource).toBeNull();
+      expect(catalog.playbackFailure?.kind).toBe('audio-unavailable');
+    }
+    expect(ports.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original proof and exposes retry when preparation throws', async () => {
+    ports.canAccess.mockResolvedValueOnce(false);
+    ports.hasPaid.mockResolvedValueOnce(false);
+    catalog.localAudioRef.current = {
+      pause(): void {
+        throw new Error('Audio unavailable');
+      }
+    } as HTMLAudioElement;
+    await act(async () => catalog.payForTrackAccess(catalog.catalogTracks[0]));
+    catalog.localAudioRef.current = null;
+    expect(receipt).toMatchObject({ title: 'Playback unavailable', txHash: proof, proofKind: 'substrate-extrinsic' });
+    expect(catalog.playbackFailure?.trackId).toBe(release.id);
+    expect(catalog.audioSource).toBeNull();
+    expect(ports.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['close', 'replace', 'earlier error', 'disconnect', 'change track', 'select again', 'stop'])('ignores a late refusal after %s', async change => {
+    let refuse!: () => void;
+    ports.requestKey.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        refuse = () => reject(new Error('User rejected the request'));
+      })
+    );
+    const { pending } = await startPurchase();
+    expect(ports.requestKey).toHaveBeenCalledTimes(1);
+    if (change === 'close') act(() => showReceipt(null));
+    if (change === 'replace') act(() => showReceipt({ ...receipt!, operationId: 'other' }));
+    if (change === 'earlier error') act(() => showReceipt({ ...receipt!, tone: 'error', title: 'Another error' }));
+    if (change === 'disconnect') await connect(null);
+    if (change === 'change track') act(() => catalog.setSelectedTrackId('another-release'));
+    if (change === 'select again') {
+      await act(async () => {
+        await catalog.selectTrack(catalog.catalogTracks[0]);
+      });
+    }
+    if (change === 'stop') act(() => catalog.clearPlayback());
+    const before = receipt;
+    await act(async () => {
+      refuse();
+      await pending;
+    });
+    expect(receipt).toBe(before);
+    expect(catalog.audioSource).toBe(change === 'select again' ? 'blob:test' : null);
+    expect(ports.pay).toHaveBeenCalledTimes(1);
+  });
 });

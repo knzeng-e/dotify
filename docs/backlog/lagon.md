@@ -30,6 +30,10 @@ records the previous candidate. See the [bilingual review](implementation/eviden
 for the current checks. Use the
 [mobile gallery](../index.html#mobile-preview) to compare the four entry points.
 
+- After a [confirmed payment](../how-to/recover-a-payment.md#classic-listening-access),
+  interrupt audio preparation through its final retry. Keep the amount and
+  proof visible, retry in the player and count one payment. Switching accounts
+  or closing that receipt must prevent a late failure from bringing it back.
 - Open Studio with a new account. Check the approving account, artist name and
   shared listening consent together. An existing artist can choose a track
   and **Manage rights**. **Listening**, **Agreements** and **Gifts & tips** keep

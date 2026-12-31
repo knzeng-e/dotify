@@ -1,5 +1,83 @@
 # Prepare Bulletin covers and metadata
 
+## Check cover reservations before changing the encoder
+
+Run this check on custody **before an upgrade or rollback** that changes
+cover bytes. The candidate re-encodes the full-size `cover/original.*` file
+without copying embedded metadata. That can change the directory CID for the
+same input, even when the preview looks identical. A previous original may
+already be public. Changing the encoder cannot remove it.
+
+Stop new uploads, drain the writer and follow the
+[checkpoint precautions](bulletin-custody-checkpoint.md#arrange-the-maintenance-and-separate-secret-recovery).
+Keep the writer stopped throughout inspection. For a multi-release profile,
+run this in the reviewed built API image as the owning UID, substituting the
+active queue and profile paths. It takes the temporary publisher lease for
+checkpoint inspection, opens no signer and submits nothing. It checks every
+`releases[].cover` in `release-admission.json`. Looking only at
+`coverReservation` misses ordinary covers within the base allowance.
+
+```sh
+node --input-type=module - /PRIVATE/queue /PRIVATE/profile.json <<'NODE'
+import { join } from 'node:path'
+import { inspectBulletinCheckpoint } from './dist/services/bulletinCheckpoint.js'
+import { checkpointHash, checkpointMetadata } from './dist/services/bulletinCheckpointFiles.js'
+import { releaseAdmissionLedgerSchema } from './dist/services/bulletinReleaseAdmission.js'
+try {
+  const [queue, profileFile] = process.argv.slice(2)
+  const signal = AbortSignal.timeout(360000)
+  const { plan, report } = await inspectBulletinCheckpoint({ queue, profileFile, signal })
+  const files = new Map(plan.files.map(file => [file.path, file.sha256]))
+  const bytes = await checkpointMetadata(join(plan.sources.publisher, 'release-admission.json'), 2 * 1024 * 1024, signal)
+  if (checkpointHash(bytes) !== files.get('publisher/release-admission.json')) throw new Error()
+  const { releases } = releaseAdmissionLedgerSchema.parse(JSON.parse(bytes.toString('utf8')))
+  const ready = job => files.has(`publisher/${job}.json`)
+  const covers = releases.filter(entry => entry.cover)
+  const missing = covers.filter(entry => !ready(entry.cover)).length
+  const awaitingDetails = covers.filter(entry => ready(entry.cover) && !ready(entry.metadata)).length
+  console.log(JSON.stringify({ planSha256: report.planSha256, covers: covers.length, missing, awaitingDetails }))
+  if (missing || awaitingDetails) process.exitCode = 1
+} catch {
+  console.error('Stop and review the private custody state.')
+  process.exitCode = 1
+}
+NODE
+```
+
+- **Inspection failed or `missing` is positive.** Stop the change. A claim
+  can exist before its first inventory file. A missing file never frees a slot.
+  Inspect the claimed job in `owner.json` and its `<job>.json` inventory if
+  present. Preserve the active job, pending nonces, attempted stores, receipts,
+  allowances and original ledger. Reconcile uncertain submissions against the
+  finalized sender, nonce, block and CID before any more work on this account.
+- **`awaitingDetails` is positive.** Review each ready cover without a settled
+  metadata job with the artist. A lost upload response can leave the draft
+  without its saved reference. Keep an abandoned claim charged. For a ready
+  manifest, check the exact cover reference and independent registration status
+  too. A successful local check proves neither registration nor live retention.
+- **Legacy single-release pilot.** It has no release ledger. Inspect
+  `owner.json` and the `public-cover-v1` inventory under the private publisher
+  directory directly. Apply the same stop conditions for an active job,
+  incomplete receipts, pending writes or an unfinished draft.
+
+The matched API returns HTTP 409 `UPLOAD_COVER_RESERVATION_CONFLICT` for an
+authorized cover whose directory differs from the original claim. An older
+image may return a generic storage error. Keep the draft and preserve the exact
+encoder build. For an interrupted sanitized cover, use the matching encoder
+and ordinary authorized retry. The [admission check](../../services/api/src/services/bulletinReleaseAdmission.ts)
+requires `releaseJob(scope, 'cover', root)` to equal the saved cover job even
+when no inventory exists yet. A larger reservation also binds the exact root,
+bytes and block count. Never ask an artist to send a source file to support.
+For a ready release, the artist can review an existing saved reference where
+[prepared release recovery](#restoring-a-lost-prepared-form) is available.
+Explain any public legacy original before the artist chooses to reuse it.
+
+Never re-enable raw uploads to complete a legacy job. If the original claim
+cannot be completed safely, keep it on hold for a separately reviewed recovery.
+There is no automatic replacement or migration. Do not clear the claim,
+extend the same release, switch storage providers or replay a raw cover.
+Keep cover writes closed on a rollback to code that copies source bytes.
+
 ## Current fresh trial, 2026-11-04
 
 [Fresh admission evidence](../backlog/implementation/evidence/bulletin-fresh-pilot-activation-2026-11-04.md)
@@ -11,7 +89,6 @@ cap are in the deployment runbook. Every old encryption reservation is copied an
 verified, and the new account cursor starts at finalized nonce 1120. The exact
 name-only repair instructions below remain historical procedures, not the current
 artist action. Choose **Publish a track** and the supplied eight-second file.
-
 
 Read [ADR 0044](../adr/0044-bulletin-public-release-assets.md). The existing synthetic pilot is now activated in [Product 0.1.69](../backlog/implementation/evidence/product-0.1.69-rollout-2026-11-02.md). The procedure below is a runbook for explicitly approved operations, not permission to add or replace a policy. Keep the existing publisher/queue, nonce history, receipts and installed signer; never reinitialize them to add assets.
 
@@ -57,7 +134,7 @@ is not authority to add another exception or enlarge either graph's allowance.
 
 ## Failures and rollback
 
-A repeat of the same bytes addresses the same job, reconciles its pending transactions and reuses verified receipts within the original cap. A different cover/metadata graph is refused in this one-release pilot. The first admitted graph owns its kind even when an upload response is lost or a store fails. The first strict metadata input is durably preserved in `public-metadata-input.json`. When the app rebuilds a retry timestamp, the writer reuses the first bytes only if every other field is unchanged. Actual metadata changes remain a different graph and require operator review. Recurring editing/multi-release admission is a later scope.
+A repeat of the same prepared directory addresses the same job, reconciles its pending transactions and reuses verified receipts within the original cap. A different cover/metadata graph is refused in this one-release pilot. The first admitted graph owns its kind even when an upload response is lost or a store fails. The first strict metadata input is durably preserved in `public-metadata-input.json`. When the app rebuilds a retry timestamp, the writer reuses the first bytes only if every other field is unchanged. Actual metadata changes remain a different graph and require operator review. Recurring editing/multi-release admission is a later scope.
 
 Never clear an unresolved intent, delete locks without establishing exclusive ownership, reset counters or create a second job to retry a failed asset. A failed asset can block the shared account writer until canonical reconciliation. Error responses contain no provider body or credential. Pinata authentication/usage is irrelevant when both audio and public assets select Bulletin; readiness says this is a configuration observation, not a live quota/retention proof.
 
@@ -105,6 +182,7 @@ must precede preparation of the deployment/maintenance package.
    artist/runtime/unregistered state, and returns a plan plus `planSha256`.
    Review both roots, full name-only manifest, exact additional cap and snapshot.
    If anything changed, inspect again; never substitute a stale plan hash.
+
 4. After review and approval, admit precisely that plan:
 
    ```sh
@@ -115,6 +193,7 @@ must precede preparation of the deployment/maintenance package.
    or wallet transactions. A duplicate or partial existing permit is refused.
    Keep `public-metadata-input.json`, the original asset policy and every receipt
    intact. No preparation attempt is reset.
+
 5. Restart reviewed custody and verify readiness/version and the permit binding.
    The artist completes the name in release Details using #381, retaining the
    original title, note, cover, audio, access and royalty choices. A client retry

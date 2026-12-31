@@ -1,5 +1,7 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
+import { TrackCoverage } from '../features/artist-month/SubscriptionCoverage';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useTrackSwipe } from '../features/player/useTrackSwipe';
@@ -88,6 +90,7 @@ function SoundBars() {
 
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const t = usePlayerCopy();
+  const catalogCopy = useCatalogCopy();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { requestRoomExit, playback, openTrack } = usePlaybackContext();
@@ -261,8 +264,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         : effectiveAccessMode === 'classic'
           ? t('Full track opened')
           : t('Ready to listen');
+  const pilotPriceLabel = pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined;
   const accessPriceLabel =
-    (pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined) ??
+    (pilotPriceLabel ? catalogCopy(pilotPriceLabel) : undefined) ??
     (isRoomGuest
       ? t('Live room stream · Solo replay needs your own access')
       : selectedTrackInactive
@@ -834,6 +838,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               </div>
             )}
 
+            {pilotEnabled && mode !== 'listener' && selectedTrack && selectedTrackHasAccess && <TrackCoverage track={selectedTrack} />}
             {roomId && mode === 'listener' && !remoteReady && (
               <p className='room-sync-note'>
                 <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />

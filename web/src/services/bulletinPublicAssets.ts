@@ -20,12 +20,17 @@ export async function fetchBulletinPublicAsset(url: string, signal?: AbortSignal
   if (!asset) throw new Error('Unsupported Bulletin artwork or release details.');
   const owner = signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
   owner.throwIfAborted();
-  try {
-    const { readHostBulletinAsset } = await import('../features/catalog/bulletinHostMedia');
-    const bytes = await readHostBulletinAsset(asset.root, asset.path, asset.maxBytes, owner);
-    if (bytes) return new Response(Uint8Array.from(bytes), { headers: { 'content-type': asset.mime } });
-  } catch (error) {
-    if (owner.aborted) throw error; /* Existing HTTPS API is a bounded recovery path. */
+  // An explicitly Web-only build need not load the Host SDK before it can
+  // display its first thumbnail. Unspecified and Host builds still probe.
+  if (import.meta.env.VITE_DOTIFY_HOST_MODE?.trim().toLowerCase() !== 'off') {
+    try {
+      const { readHostBulletinAsset } = await import('../features/catalog/bulletinHostMedia');
+      owner.throwIfAborted();
+      const bytes = await readHostBulletinAsset(asset.root, asset.path, asset.maxBytes, owner);
+      if (bytes) return new Response(Uint8Array.from(bytes), { headers: { 'content-type': asset.mime } });
+    } catch (error) {
+      if (owner.aborted) throw error; /* Existing HTTPS API is a bounded recovery path. */
+    }
   }
   owner.throwIfAborted();
   return fetch(url, { signal: owner, credentials: 'omit', redirect: 'error' });

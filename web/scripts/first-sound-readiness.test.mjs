@@ -67,6 +67,55 @@ function evidence(
 }
 
 describe('first-sound readiness evidence', () => {
+  it('accepts current browser continuity and legacy v6 while keeping overlapping exports separate', () => {
+    const continuity = { playingMs: 1800, waitingMs: 200, rebufferRatio: 0.1, nextLatencyMs: [20, 45.3, 25, 100] };
+    const current = { ...evidence([sample('first')]), continuity };
+    assert.deepEqual(validateFirstSoundEvidence(current), []);
+    const report = buildFirstSoundReadinessReport([
+      { path: 'one', data: current },
+      { path: 'two', data: { ...current, samples: [sample('second')] } },
+      { path: 'earlier', data: evidence([sample('legacy')]) }
+    ]);
+    assert.equal(report.counts.fail, 0);
+    assert.equal(report.continuity.length, 2);
+    assert.equal(report.continuity[0].nextP75Ms, 45.3);
+    assert.equal(report.continuity[1].playingMs, 1800);
+    assert.match(renderFirstSoundReadinessMarkdown(report), /10\.00%/);
+    for (const invalid of [
+      null,
+      { wallet: 'private' },
+      { playingMs: -1 },
+      { waitingMs: null },
+      { rebufferRatio: 0.12 },
+      { nextLatencyMs: Array(41).fill(2) },
+      { nextLatencyMs: ['12'] }
+    ]) {
+      assert.match(validateFirstSoundEvidence({ ...current, continuity: invalid && { ...continuity, ...invalid } }).join(' '), /continuity/);
+    }
+  });
+
+  it('does not pool Product on phones with Desktop, the gateway or another phone OS', () => {
+    const rows = ['ios', 'android'].map(os => {
+      const surface = 'product-' + os;
+      const data = evidence(
+        [0, 1].map(n => sample(os + '-' + n, { surface })),
+        undefined,
+        { device: 'phone', os, browser: 'product-webview' }
+      );
+      assert.deepEqual(validateFirstSoundEvidence(data), []);
+      for (const change of [{ device: 'desktop' }, { os: 'macos' }, { browser: 'safari' }, { productHostVersion: null }]) {
+        assert.ok(validateFirstSoundEvidence({ ...data, profile: { ...data.profile, ...change } }).length);
+      }
+      return { path: os, data };
+    });
+    const report = buildFirstSoundReadinessReport(rows);
+    assert.equal(report.counts.fail, 0);
+    assert.equal(report.matrix.find(row => row.surface === 'product-desktop').status, 'not-run');
+    assert.equal(report.matrix.find(row => row.surface === 'product-web-gateway').status, 'not-run');
+    assert.equal(report.profileBudgets.filter(row => row.samples === 2 && row.status === 'not-run').length, 2);
+    assert.match(validateFirstSoundEvidence(evidence([sample('phone', { surface: 'product-desktop' })], undefined, { device: 'phone' })).join(' '), /Desktop/);
+  });
+
   it('reports measured budgets while keeping missing physical surfaces explicit', () => {
     const samples = [400, 700, 900, 1_200].map((firstSoundMs, index) => sample(`free-${index}`, { firstSoundMs }));
     const report = buildFirstSoundReadinessReport([{ path: 'chrome.json', data: evidence(samples) }], { expectedCommit: SHA });
@@ -334,6 +383,18 @@ describe('first-sound readiness evidence', () => {
     assert.match(renderFirstSoundReadinessMarkdown(report), /phone/);
     assert.match(renderFirstSoundReadinessMarkdown(report), /ios/);
     assert.match(renderFirstSoundReadinessMarkdown(report), /mobile/);
+  });
+
+  it('counts only observed first-segment rates and does not invent a rate for a legacy export', () => {
+    const data = evidence([sample('first'), sample('next', { streaming: { ...sample('base').streaming, firstBitrateKbps: 96 } })]);
+    const report = buildFirstSoundReadinessReport([{ path: 'renditions', data }]);
+    assert.deepEqual(
+      report.startingRenditions.map(r => r.samples),
+      [1, 0, 0, 1]
+    );
+    assert.match(renderFirstSoundReadinessMarkdown(report), /96 kb\/s × 1/);
+    data.samples[1].streaming.firstBitrateKbps = 321;
+    assert.match(validateFirstSoundEvidence(data).join(' '), /rendition/);
   });
 
   it('reports the current AAC compatibility reader without treating it as a legacy fallback failure', () => {
