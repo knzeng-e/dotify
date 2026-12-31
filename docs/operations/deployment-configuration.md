@@ -460,6 +460,17 @@ older binaries cannot interpret the new ledger/reference. The
 [loopback AAC gate](dev-quality-gates.md#compact-aac-acceptance) uses test-only
 ports 5293–5295 and injected synthetic data, not hosted settings. Physical-device,
 coherent off-volume restore/rollback and memory gates remain before activation.
+Before changing the hosted cover encoder, [inspect every existing cover
+reservation](bulletin-public-assets.md#check-cover-reservations-before-changing-the-encoder).
+Hold writes during the change. Reconcile unfinished work before resuming.
+Re-encoding can change the root for the same file. A conflict must stop the
+retry before any second spend. Keep a recoverable copy of the complete queue.
+Verify the [image bounds](../reference/request-limits.md#public-covers) under
+the target memory limit, including concurrent listening and an interrupted
+request. Check the new public files for source metadata with a disposable,
+approved test image. On rollback, disable cover writes until the older encoder
+can meet the same privacy boundary. Old public files remain addressable.
+
 The [prepared-job recovery extension](bulletin-prepared-job-recovery.md) adds no
 CLI flag or setting, but requires a reviewed compatible custody binary and a
 fresh inspect/execute plan during separately arranged maintenance. Existing

@@ -7,11 +7,19 @@ import {
   buildPublicAssetGraph,
   measurePublicAssetGraph,
   preservePublicMetadata,
+  publicAssetGeneration,
   type PublicAssetOwner,
   type PublicAssetKind,
   type PublicAssetPolicy
 } from './bulletinPublicAssets.js';
-import { createReleaseAdmission, releaseIdentity, releaseJob, releasePipeline, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import {
+  CoverReservationConflictError,
+  createReleaseAdmission,
+  releaseIdentity,
+  releaseJob,
+  releasePipeline,
+  type ReleaseAdmissionLedger
+} from './bulletinReleaseAdmission.js';
 import { publicationBinding, type BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import { dotifyManifestSchema } from './releaseManifest.js';
 import { integer, receiptSchema, type BulletinMediaInventory } from './bulletinMediaState.js';
@@ -122,7 +130,14 @@ export function createReleasePublication(
         graph = await buildGraph(files);
       }
       signal.throwIfAborted();
-      assert.ok(!activeJob || activeJob === releaseJob(scope, kind, graph.root), 'Previous publication requires reconciliation');
+      if (activeJob && activeJob !== releaseJob(scope, kind, graph.root)) {
+        // A lost store response can leave the old cover holding the account
+        // cursor. Only identify a conflict for this artist's own release.
+        const active = jobs.find(job => job.job === activeJob);
+        if (kind === 'cover' && active?.generation === publicAssetGeneration('cover') && releaseIdentity(active.scope) === releaseIdentity(scope))
+          throw new CoverReservationConflictError();
+        throw new Error('Previous publication requires reconciliation');
+      }
       if (policy.registeredArtists) {
         const prepared = await admission.reservePreparedAsset(scope, kind, owner.address, {
           root: graph.root,

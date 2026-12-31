@@ -12,6 +12,7 @@ import {
   buildReleasePublicationFacts,
   buildReleaseTechnicalFacts,
   buildReleaseValueFlowRows,
+  coverUploadIssue,
   formatRoyaltyPercent,
   listeningPriceDraft,
   RELEASE_STEPS,
@@ -195,6 +196,8 @@ export function NewReleaseTab({
   const offerIssue = listeningOfferIssue(accessMode, personhoodRehearsal);
   const releaseCanPublish = assetAction === 'idle' && canReviewRelease && !hasDetailsErrors && !royaltySplitError && !priceError && !offerIssue;
   const filesDisabled = assetAction !== 'idle' || draftLocked;
+  const hasCover = Boolean(coverFileName || coverCID || coverSource.startsWith('blob:'));
+  const coverIssue = hosted ? coverUploadIssue(rightsStatus) : null;
   const releaseValueFlowRows = buildReleaseValueFlowRows({
     accessMode,
     artistRecipient: activeEvmAddress ?? '',
@@ -244,6 +247,11 @@ export function NewReleaseTab({
 
         {releaseStep === 'assets' && (
           <div className='wizard-panel'>
+            {!hosted && (
+              <p id='artist-cover-formats' className='rights-status'>
+                {t('This demo uploads the original file publicly as soon as you select it. Remove location data first.')}
+              </p>
+            )}
             <div className='asset-actions'>
               <label className='file-button' data-disabled={filesDisabled}>
                 {assetAction === 'audio' ? <Disc3 size={16} className='spin' /> : <Upload size={16} />}
@@ -259,11 +267,11 @@ export function NewReleaseTab({
               </label>
               <label className='file-button secondary-file' data-disabled={filesDisabled}>
                 {assetAction === 'cover' ? <Disc3 size={16} className='spin' /> : <Upload size={16} />}
-                {assetAction === 'cover' ? t('Preparing cover…') : t('Add cover image')}
+                {assetAction === 'cover' ? t('Preparing cover…') : hasCover ? t('Replace cover') : t('Add cover image')}
                 <input
                   type='file'
                   accept={hosted ? 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif' : 'image/*'}
-                  aria-describedby={hosted ? 'artist-cover-formats' : undefined}
+                  aria-describedby='artist-cover-formats'
                   data-testid='artist-cover-input'
                   onChange={onHandleCoverFile}
                   disabled={filesDisabled}
@@ -281,13 +289,9 @@ export function NewReleaseTab({
                 )}
               </div>
               <div>
-                <strong>{coverCID || coverSource.startsWith('blob:') ? (hosted ? t('Cover selected') : t('Cover ready')) : t('Generated cover')}</strong>
-                {coverFileName && <bdi style={{ overflowWrap: 'anywhere' }}>{coverFileName}</bdi>}
-                {hosted ? (
-                  <span id='artist-cover-formats'>{t('JPEG, PNG, WebP or GIF · up to 5 MiB')}</span>
-                ) : (
-                  !coverCID && !coverFileName && <span>{t('You can add your own cover before publishing.')}</span>
-                )}
+                <strong>{hasCover ? (!hosted && coverCID ? t('Cover ready') : t('Cover selected')) : t('Generated cover')}</strong>
+                {coverFileName && <bdi style={{ display: 'block', overflowWrap: 'anywhere' }}>{coverFileName}</bdi>}
+                {hosted && <span id='artist-cover-formats'>{t('Still JPEG, PNG, WebP or GIF up to 5 MiB. The full image becomes public on upload.')}</span>}
               </div>
             </div>
             {audioSource?.startsWith('blob:') && <DraftPreview key={audioSource} source={audioSource} onPlay={onPreviewPlay} />}
@@ -736,6 +740,12 @@ export function NewReleaseTab({
                 </p>
               </div>
               <dl>
+                {hasCover && (
+                  <div>
+                    <dt>{t('Public cover')}</dt>
+                    <dd>{coverFileName ? <bdi>{coverFileName}</bdi> : t('Saved cover')}</dd>
+                  </div>
+                )}
                 {releasePublicationFacts.map(fact => (
                   <div key={`${fact.label}-${fact.value}`}>
                     <dt>{t.known(fact.label)}</dt>
@@ -790,15 +800,24 @@ export function NewReleaseTab({
             {publicationVisibility?.schedule ? (
               <PublicationClock schedule={publicationVisibility.schedule} />
             ) : (
-              <p className='rights-status'>{t('Nothing is published until you approve it and Dotify confirms the track is visible in the catalog.')}</p>
+              <p id='artist-public-details' className='rights-status'>
+                {hosted && hasCover && !coverCID
+                  ? t('Dotify makes the track details and full cover public before you approve the track.')
+                  : t('Dotify makes the track details public before you approve the track.')}
+              </p>
             )}
             {royaltySplitError && <p className='error-box'>{t.known(royaltySplitError)}</p>}
           </div>
         )}
 
         <p className='rights-status' role='status' aria-live='polite'>
-          {t.known(rightsStatus)}
+          {coverIssue ?? t.known(rightsStatus)}
         </p>
+        {coverIssue && releaseStep !== 'assets' && !draftLocked && (
+          <button type='button' className='secondary-action compact-action' onClick={() => onSetReleaseStep('assets')}>
+            {t('Replace cover')}
+          </button>
+        )}
 
         <div className='wizard-actions'>
           <button className='secondary-action compact-action' type='button' onClick={onGoToPreviousStep} disabled={releaseStepIndex === 0}>
@@ -809,6 +828,7 @@ export function NewReleaseTab({
               className='primary-action compact-action'
               type='button'
               data-testid='publish-release-button'
+              aria-describedby={publicationVisibility ? undefined : 'artist-public-details'}
               onClick={publicationVisibility ? publicationVisibility.check : onRegisterRights}
               disabled={publicationVisibility ? publicationVisibility.checking : isRegistering || artistStudioLocked || !releaseCanPublish}
             >
@@ -870,7 +890,11 @@ export function NewReleaseTab({
             </div>
           </div>
         </div>
-        <div className='rights-status'>{t('This is how the track will appear to listeners. Storage and proof details remain available under Advanced.')}</div>
+        <div className='rights-status'>
+          {hosted && coverFileName
+            ? t('The square crop may change when Dotify prepares your cover.')
+            : t('This is how the track will appear to listeners. Storage and proof details remain available under Advanced.')}
+        </div>
       </div>
     </section>
   );
