@@ -113,7 +113,9 @@ export function TransactionModal() {
           <p className='modal-eyebrow'>{feedback.tone === 'pending' ? t('In progress') : feedback.tone === 'success' ? t('Confirmed') : t('Attention')}</p>
         )}
         <h2 id='transaction-modal-title'>{t.known(feedback.title)}</h2>
-        <p role={(isReleaseUpdate || isPublication) && feedback.tone === 'pending' ? 'status' : undefined}>{t.known(feedback.message)}</p>
+        <p role={feedback.operationKind === 'payment' || ((isReleaseUpdate || isPublication) && feedback.tone === 'pending') ? 'status' : undefined}>
+          {t.known(feedback.message)}
+        </p>
         {schedule && <PublicationClock schedule={schedule} />}
         {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && (
           <p>
