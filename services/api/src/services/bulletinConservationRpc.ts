@@ -8,6 +8,7 @@ import { bulletinBytes, bulletinHex, createBulletinCodecs } from './bulletinRece
 import { conservationPlanSchema, conservationSnapshotSchema, type ConservationSnapshot } from './bulletinConservation.js';
 import { assessRenewalAccount, remainingRenewalBytes } from './bulletinRenewalCheck.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
+import { createDeadline } from './deadline.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -17,6 +18,19 @@ const methods = new Set(['chain_getBlockHash', 'chain_getFinalizedHead', 'chain_
 
 export async function readBulletinConservation(input: unknown, request: BulletinRpc, signal: AbortSignal): Promise<ConservationSnapshot> {
   return (await inspectInventory(conservationPlanSchema.parse(input), request, signal)).snapshot;
+}
+
+// Require the on-chain time for the optional freshness check. A provider can
+// advance monotonically while still replaying hours-old finalized blocks.
+export async function readTimedConservation(input: unknown, request: BulletinRpc, signal: AbortSignal) {
+  const { snapshot, codecs, rpc } = await inspectInventory(conservationPlanSchema.parse(input), request, signal);
+  const clock = codecs.builder.buildStorage('Timestamp', 'Now');
+  const bytes = bulletinBytes(await rpc('state_getStorage', [clock.keys.enc(), snapshot.blockHash]), 8);
+  assert.equal(bytes.length, 8, 'Expected a Bulletin millisecond timestamp');
+  const value = clock.value.dec(bytes);
+  assert.ok(typeof value === 'bigint' && value > 0n && value <= BigInt(Number.MAX_SAFE_INTEGER), 'Invalid Bulletin block time');
+  assert.deepEqual(clock.value.enc(value), bytes, 'Malformed Bulletin block time');
+  return { snapshot, blockTime: Number(value) };
 }
 
 export function assertRenewalAccount(account: string) {
@@ -64,7 +78,7 @@ async function inspectInventory(
   const rpc = async (method: string, params: unknown[]) => {
     assert.ok(methods.has(method), 'Conservation RPC method is not read-only');
     signal.throwIfAborted();
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+    const { signal: deadline, dispose } = createDeadline(signal, 10_000);
     let abort: () => void = () => undefined;
     try {
       return await Promise.race([
@@ -80,6 +94,7 @@ async function inspectInventory(
       ]);
     } finally {
       deadline.removeEventListener('abort', abort);
+      dispose();
     }
   };
   assert.equal(hash.parse(await rpc('chain_getBlockHash', [0])), plan.identity.genesis, 'Wrong conservation genesis');

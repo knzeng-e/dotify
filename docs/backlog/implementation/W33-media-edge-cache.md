@@ -15,6 +15,15 @@ includes *Adang Fobe*. Keep #288 open through actual renewal, grant rotation,
 restore, alerts, expiry and device checks in the
 [delivery order](listening-and-publication-readiness.md#storage-roles-and-verification).
 
+## Detect a stopped conservation check
+
+The [optional local status](../../operations/bulletin-conservation.md#check-the-age-of-a-conservation-report)
+tracks the last complete check and head advance for one exact plan. It also
+checks the timestamp at that finalized block. A frozen provider or interrupted
+run cannot renew a pass simply by returning the same inventory. Keep #288
+open until each real inventory, service interruption, alert recipient and
+recovery are verified.
+
 ## Catalog and Product dependency checks, 28 December 2026
 
 The [operator commands](../../operations/bulletin-conservation.md) expand
