@@ -233,6 +233,15 @@ for (const pause of ['transport', 'native'] as const)
 for (const pause of ['system', 'native'] as const)
   test(`a ${pause} pause rejects an unsolicited foreground play until explicit Play`, async ({ page }) => {
     await installMediaSessionProbe(page);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          writeText: async (text: string) => {
+            Reflect.set(window, '__supportCopy', text);
+          }
+        }
+      });
+    });
     await page.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eAutoplay=on');
     await page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ }).click();
     const audio = page.locator('audio.native-player-source').first();
@@ -256,6 +265,16 @@ for (const pause of ['system', 'native'] as const)
     expect(await audio.evaluate(element => element.currentTime)).toBeCloseTo(position, 1);
     await page.evaluate(() => Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.play({ action: 'play' }));
     await expect(audio).toHaveJSProperty('paused', false);
+
+    // Copy before reloading. A native element pause is not a Media Session command.
+    await page.getByRole('button', { name: 'You', exact: true }).click();
+    await page.getByRole('button', { name: 'About Dotify', exact: true }).click();
+    expect(await page.evaluate(() => Reflect.get(window, '__supportCopy'))).toBeUndefined();
+    await page.getByRole('button', { name: 'Copy support report', exact: true }).click();
+    const text = await page.evaluate(() => Reflect.get(window, '__supportCopy'));
+    const commands = JSON.parse(text).commands;
+    expect(commands).toEqual((pause === 'system' ? ['pause', 'play'] : ['play']).map(action => ({ action, timestamp: expect.any(Number) })));
+    expect(text).not.toContain('E2E Public Room Track');
   });
 
 test('room colors stay consistent between desktop and mobile in either system theme', async ({ page }, testInfo) => {

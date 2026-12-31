@@ -755,6 +755,10 @@ are in scope. Browser automation does not establish physical-device audibility
 or acoustic synchronization. For slow starts, collect successful and failed
 [correlated support reports](../how-to/measure-room-startup.md) from the same
 reviewed client build before changing timeouts or transport behavior.
+For mobile lifecycle changes, check [system actions](../how-to/measure-room-startup.md#check-lock-screen-and-headset-actions)
+on the target Host. Capture one report per journey before reloading and
+record listener observations separately. Keep the build on hold if a retired
+command changes playback, Pause is lost or a silent graph consumes the track.
 
 ## Rollback and uncertain state
 
