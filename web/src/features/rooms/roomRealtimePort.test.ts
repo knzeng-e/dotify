@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { io } from 'socket.io-client';
+import { coarseNearbyCell } from '../../../shared/nearby-v2.mjs';
 import { adaptSocketRealtime } from './signalClient';
 import { RoomRequestNotSent } from './roomRealtimePort';
-import { coarseNearbyCell } from '../../../shared/nearby-v2.mjs';
 
 function setup(writable = true) {
   const socket = io('http://localhost', { autoConnect: false, forceNew: true });
