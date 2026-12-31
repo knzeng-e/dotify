@@ -197,6 +197,33 @@ it('keeps the host access gate for a recipient who has neither released nor paid
   expect(ports.pay).not.toHaveBeenCalled();
 });
 
+it('retires unresolved solo access on admission before a key or solo metadata can reach the room', async () => {
+  await connect(artist);
+  let complete!: (allowed: boolean) => void;
+  ports.canAccess.mockReturnValueOnce(
+    new Promise<boolean>(resolve => {
+      complete = resolve;
+    })
+  );
+  const track = catalog.catalogTracks[0];
+  const emit = vi.fn();
+  let pending!: ReturnType<typeof catalog.selectTrack>;
+  act(() => {
+    pending = catalog.selectTrack(track, emit);
+  });
+  expect(ports.canAccess).toHaveBeenCalledOnce();
+  act(() => catalog.clearPlayback());
+  expect(catalog.audioSourcePending).toBe(false);
+  expect(catalog.trackSelectionPending).toBe(false);
+  await act(async () => {
+    complete(true);
+    await pending;
+  });
+  expect(catalog.audioSource).toBeNull();
+  expect(catalog.accessGate).toBeNull();
+  expect(ports.requestKey).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalled();
+});
 it('ignores a delayed positive access response after switching to the payout recipient', async () => {
   await connect(artist);
   let complete!: (allowed: boolean) => void;
