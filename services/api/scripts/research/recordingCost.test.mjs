@@ -240,7 +240,7 @@ test('one current observation compares two artist terms and exactly matches inde
       assert.fail('No transaction in a quote');
     }
   });
-  assert.deepEqual([observations, authorities, heads], [1, 2, 1]);
+  assert.deepEqual([observations, authorities, heads], [1, 3, 1]);
   assert.equal(report.head, a.state.head);
   assert.equal(report.checkedAt, a.state.clock);
   assert.equal(report.uploadedCover, true);
@@ -442,6 +442,13 @@ test('identity change, stale or partial archive responses and expired sessions c
     ),
     unavailable
   );
+  // A slow lock release can finish after the read window even when
+  // observing the archive and computing the projection were quick.
+  let samples = 0;
+  await assert.rejects(
+    estimate(a, d, {}, () => a.state.clock + (++samples > 2 ? 60_000 : 0)),
+    unavailable
+  );
   let observe = 0;
   await assert.rejects(
     estimate(a, d, {
@@ -457,6 +464,19 @@ test('identity change, stale or partial archive responses and expired sessions c
   let calls = 0;
   await assert.rejects(estimate(a, d, { registered: async () => (++calls === 1 ? a.who : { ...a.who, runtime: '0x' + 'ef'.repeat(20) }) }), unavailable);
   assert.equal(calls, 2);
+  let attached = true;
+  await assert.rejects(
+    estimate(a, d, {
+      registered: async () => (attached ? a.who : null),
+      finalizedHead: async signal => {
+        const head = await a.port.finalizedHead(signal);
+        attached = false;
+        return head;
+      }
+    }),
+    unavailable
+  );
+  assert.equal(attached, false);
   const cancel = new AbortController();
   await assert.rejects(
     estimate(a, d, {

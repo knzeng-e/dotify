@@ -61,6 +61,7 @@ export function observeRecordingPlan(
       const tip = await Promise.race([reader.finalizedHead(signal), interrupted]);
       signal.throwIfAborted();
       assert.equal(tip, point.blockHash);
+      await current();
       return read;
     } finally {
       signal.removeEventListener('abort', abort);
