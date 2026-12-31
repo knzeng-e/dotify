@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CID } from 'multiformats/cid';
 
-import { evaluatePilotEvidence, evaluatePublishedReleaseBinding, parseArgs, PILOT_RELEASE_SCHEMA_VERSION } from './pilot-release-readiness.mjs';
+import { resolve } from 'node:path';
+import { readEntryBinding, eligibility, entryGates, reportExit } from './lib/pilot-entry.mjs';
+import { buildFirstSoundReadinessReport } from './first-sound-readiness.mjs';
+import {
+  evaluateContractInventory,
+  referencesPull,
+  evaluatePilotEvidence,
+  evaluatePublishedReleaseBinding,
+  parseArgs,
+  PILOT_RELEASE_SCHEMA_VERSION
+} from './pilot-release-readiness.mjs';
 
 const CANDIDATE_SHA = '1234567890abcdef1234567890abcdef12345678';
 const DEPLOYED_CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3ooqb5x4nqyd7bkhzbr6f5o4e';
@@ -28,7 +39,8 @@ function validPilotEvidence(overrides = {}) {
       deployedCid: DEPLOYED_CID,
       capturedAt: CAPTURED_AT
     },
-    participants: { artists: 3, hosts: 5, listeners: 20 },
+    participants: { unique: 20, artists: 2, hosts: 3, listeners: 20, regions: { africa: 12, europe: 8 } },
+    concurrentFailures: { affected: 1 },
     tasks: {
       publish: true,
       startRoom: true,
@@ -43,7 +55,7 @@ function validPilotEvidence(overrides = {}) {
       supportCompletion: { completed: 8, failed: 1, failureCategories: { userCanceled: 1 } },
       understanding: { artistControlYes: 18, artistControlNo: 2, valueFlowYes: 17, valueFlowNo: 3 }
     },
-    joinAttempts: { observed: 20, successful: 19 },
+    joinAttempts: { observed: 20, successful: 19, relayed: 6, failureCategories: { timeout: 1 } },
     privacy: {
       consentCaptured: true,
       aggregateOnly: true,
@@ -51,10 +63,9 @@ function validPilotEvidence(overrides = {}) {
       walletLinkedListeningHistoryCollected: false,
       rawInterviewResponsesStored: false
     },
-    rollback: { rehearsed: true, catalogKeyCompatibility: 'passed' },
     goNoGo: {
       decision: 'hold',
-      prioritizedFixes: ['Improve first-sound time', 'Document Product host limits', 'Rehearse support retry']
+      prioritizedFixes: ['first-sound', '#85', 'support']
     },
     ...overrides
   };
@@ -115,7 +126,7 @@ test('missing pilot evidence keeps live gates visible without failing local read
 });
 
 test('aggregate pilot evidence passes only with sample, task, privacy, rollback, and go/no-go facts', () => {
-  const gates = evaluatePilotEvidence(validPilotEvidence(), REPORT_CONTEXT);
+  const gates = evaluatePilotEvidence(validPilotEvidence(), { ...REPORT_CONTEXT, rollbackEvidence: validRollbackEvidence() });
 
   assert.equal(gates.filter(gate => gate.status === 'fail').length, 0);
   assert.equal(gates.find(gate => gate.id === 'pilot-candidate-identity')?.status, 'pass');
@@ -250,4 +261,268 @@ test('pilot release CID has its own CLI argument', () => {
   const args = parseArgs(['--pilot-release-cid', `ipfs://${DEPLOYED_CID}`, '--rollback-json', '/tmp/rollback.json']);
   assert.equal(args.pilotReleaseCid, `ipfs://${DEPLOYED_CID}`);
   assert.equal(args.rollbackJson, '/tmp/rollback.json');
+});
+
+const A = { ...REPORT_CONTEXT, rollbackEvidence: validRollbackEvidence() };
+const review = patch => evaluatePilotEvidence(validPilotEvidence(patch), A);
+const find = (items, id) => items.find(item => item.id === id);
+const status = (items, id) => find(items, id)?.status;
+
+test('exact PR numbers, seven modules, nonzero unique roles and native precision', () => {
+  assert.equal(referencesPull('Merge pull request #158', 15), false);
+  assert.equal(referencesPull('Fixes (#158)', 158), true);
+  const keys = ['cutPallet', 'loupePallet', 'ownershipPallet', 'registryPallet', 'royaltiesPallet', 'accessPallet', 'metadataPallet'];
+  const address = i => '0x' + i.toString(16).repeat(40);
+  const contracts = {
+    factory: address(15),
+    directory: address(14),
+    initializer: address(13),
+    nativeTokenDecimals: 10,
+    pallets: Object.fromEntries(keys.map((k, i) => [k, address(i + 1)]))
+  };
+  assert.ok(evaluateContractInventory(contracts).every(g => g.status === 'pass'));
+  for (const delta of [
+    { pallets: {} },
+    { pallets: { ...contracts.pallets, other: address(12) } },
+    { initializer: address(0) },
+    { directory: address(1) },
+    { nativeTokenDecimals: 18 },
+    { factory: null }
+  ]) {
+    assert.ok(evaluateContractInventory({ ...contracts, ...delta }).some(g => g.status === 'fail'));
+  }
+});
+test('roles may overlap across continents and the ceiling applies to distinct participants', () => {
+  const roster = validPilotEvidence().participants;
+  assert.equal(status(review({ participants: { ...roster, unique: 42, listeners: 42, regions: { asia: 34, africa: 8 } } }), 'pilot-sample'), 'pass');
+  assert.equal(status(review({ participants: { ...roster, regions: { africa: 20 } } }), 'pilot-sample'), 'not-run');
+  for (const delta of [
+    { unique: 43, listeners: 43, regions: { asia: 34, africa: 9 } },
+    { unique: 0 },
+    { hosts: 21 },
+    { unique: 1.9 },
+    { regions: { africa: 4 } },
+    { listeners: 0 },
+    { hosts: Number.MAX_SAFE_INTEGER + 1 }
+  ]) {
+    assert.equal(status(review({ participants: { ...roster, ...delta } }), 'pilot-sample'), 'fail');
+  }
+});
+test('join outcomes retain actual uncertainty, small samples, known failure and relay totals', () => {
+  const gate = props => find(review({ joinAttempts: { ...validPilotEvidence().joinAttempts, ...props } }), 'pilot-join-target');
+  assert.equal(gate({}).status, 'pass');
+  assert.match(gate({}).detail, /19\/20.*95.0%.*76.4%–99.1%/);
+  assert.equal(gate({ observed: 19, successful: 19, failureCategories: {} }).status, 'not-run');
+  for (const delta of [
+    { successful: 18, failureCategories: { connection: 2 } },
+    { relayed: 21 },
+    { failureCategories: { connection: 2 } },
+    { successful: 20.5 },
+    { observed: 2 ** 53 }
+  ]) {
+    assert.equal(gate(delta).status, 'fail');
+  }
+});
+test('support and understanding cannot outrun the recorded attempts or consented sample', () => {
+  const m = validPilotEvidence().outcomeMetrics;
+  for (const delta of [
+    { supportCompletion: { completed: 8, failed: 1, failureCategories: {} } },
+    { understanding: { ...m.understanding, valueFlowYes: 20 } },
+    { supportCompletion: { completed: 0, failed: 1, failureCategories: { timeout: 1 } } }
+  ]) {
+    assert.equal(status(review({ outcomeMetrics: { ...m, ...delta } }), 'pilot-outcome-metrics'), 'fail');
+  }
+});
+test('private text, arbitrary categories, empty fixes and embedded rollback cannot be smuggled into summary', () => {
+  const p = validPilotEvidence();
+  const leak = 'hidden-person-name';
+  for (const delta of [
+    { [leak]: true },
+    { tasks: { ...p.tasks, publish: { completed: true } } },
+    { joinAttempts: { ...p.joinAttempts, failureCategories: { [leak]: 1 } } },
+    { goNoGo: { decision: 'go', prioritizedFixes: [leak, 'access', '#2'] } },
+    { goNoGo: { decision: 'go', prioritizedFixes: ['', '', ''] } },
+    { goNoGo: { decision: 'go', prioritizedFixes: ['access', 'access', '#2'] } },
+    { rollback: { rehearsed: true, catalogKeyCompatibility: 'passed' } }
+  ]) {
+    const gates = evaluatePilotEvidence(validPilotEvidence(delta), REPORT_CONTEXT);
+    assert.equal(status(gates, 'pilot-secret-hygiene'), 'fail');
+    assert.equal(status(gates, 'rollback-rehearsal'), 'blocked');
+    assert.equal(JSON.stringify(gates).includes(leak), false);
+  }
+  const rejected = review({ candidate: { ...p.candidate, productChain: leak }, schemaVersion: leak });
+  assert.equal(status(rejected, 'pilot-candidate-identity'), 'fail');
+  assert.equal(JSON.stringify(rejected).includes(leak), false);
+});
+test('rollback rejects duplicate case variants, zero placeholders and malformed dates', () => {
+  const base = validRollbackEvidence();
+  const asV1 = CID.parse(OTHER_DEPLOYED_CID).toV1().toString();
+  assert.equal(
+    status(evaluatePilotEvidence(null, { ...A, pilotReleaseCid: asV1, rollbackEvidence: { ...base, releaseCid: asV1 } }), 'rollback-rehearsal'),
+    'fail'
+  );
+  for (const delta of [
+    { rollbackSha: CANDIDATE_SHA.toUpperCase() },
+    { rollbackSha: '0'.repeat(40) },
+    { dotns: { ...base.dotns, appRestoreTx: '0x' + 'A'.repeat(64) } },
+    { dotns: { ...base.dotns, rootRestoreTx: '0x' + '0'.repeat(64) } }
+  ])
+    assert.equal(status(evaluatePilotEvidence(null, { ...A, rollbackEvidence: { ...base, ...delta } }), 'rollback-rehearsal'), 'fail');
+  for (const capturedAt of ['2026-02-31T12:00:00Z', '2026', '2026-09-25T10:00:00Z'])
+    assert.equal(status(review({ candidate: { ...validPilotEvidence().candidate, capturedAt } }), 'pilot-candidate-identity'), 'fail');
+});
+
+const pilotEntry = () => {
+  const binding = readEntryBinding(resolve(import.meta.dirname, '../..'));
+  const { deploymentsDigest, profileDigest, catalogDigest } = binding;
+  const names = ['turnAndOrigins', 'artistPublication', 'artistControl', 'recoveryAndKeyDenial', 'nativeSplitAndTip', 'coldSoloAndRoom', 'conservation'];
+  return {
+    binding,
+    entryEvidence: {
+      schemaVersion: 1,
+      candidateSha: CANDIDATE_SHA,
+      releaseCid: DEPLOYED_CID,
+      capturedAt: CAPTURED_AT,
+      deploymentsDigest,
+      profileDigest,
+      catalogDigest,
+      webBuildDigest: 'a'.repeat(64),
+      productBuildDigest: 'b'.repeat(64),
+      services: { apiSha: '4'.repeat(40), signalSha: '2'.repeat(40), custodySha: '3'.repeat(40), signalProtocol: 5 },
+      coverage: {
+        activeTracks: binding.startupTracks,
+        scheduledTracks: binding.startupTracks,
+        retainedTracks: binding.startupTracks,
+        recoveredTracks: 1,
+        nativeArtists: 2,
+        unresolvedIncidents: 0
+      },
+      reviews: Object.fromEntries(names.map((k, i) => [k, String(i + 1).repeat(64)]))
+    }
+  };
+};
+test('deployment binding checks independent service versions, conservation and missing reviews', () => {
+  const { binding, entryEvidence: e } = pilotEntry();
+  const evaluate = delta => status(entryGates({ entryEvidence: { ...e, ...delta } }, { ...A, binding }), 'pilot-operations');
+  assert.equal(evaluate({}), 'pass');
+  for (const delta of [
+    { candidateSha: '6'.repeat(40) },
+    { releaseCid: OTHER_DEPLOYED_CID },
+    { deploymentsDigest: '4'.repeat(64) },
+    { catalogDigest: '5'.repeat(64) },
+    { productBuildDigest: e.webBuildDigest },
+    { reviews: { ...e.reviews, artistPublication: e.reviews.nativeSplitAndTip } },
+    { services: { ...e.services, signalProtocol: 6 } },
+    ...[{ unresolvedIncidents: 1 }, { scheduledTracks: 0 }, { nativeArtists: 1 }, { retainedTracks: 1 }, { recoveredTracks: 0 }].map(d => ({
+      coverage: { ...e.coverage, ...d }
+    }))
+  ])
+    assert.equal(evaluate(delta), 'fail');
+});
+function samplesFor(e) {
+  return buildFirstSoundReadinessReport([]).matrix.map(({ surface }) => {
+    const product = surface.startsWith('product-');
+    const android = surface.includes('android'),
+      ios = surface.includes('ios');
+    const samples = [];
+    function add(flow, cacheState, scenario = 'ordinary-playback', outcome = 'first-audio', hostTerminalReason = null) {
+      samples.push({
+        id: surface + '-' + samples.length,
+        surface,
+        flow,
+        cacheState,
+        scenario,
+        expectedOutcome: outcome,
+        outcome,
+        measurement: outcome === 'error' ? 'automatic-error' : 'human-confirmed',
+        firstSoundMs: outcome === 'error' ? null : scenario === 'slow-key-service' ? 3000 : 450,
+        capturedAt: CAPTURED_AT,
+        hostTerminalReason,
+        streaming: {
+          observed: true,
+          compatibilityReader: false,
+          gatewayRecovered: scenario === 'broken-gateway',
+          firstObjectBytes: 1000,
+          keyAuthorizationMs: scenario === 'slow-key-service' ? 2000 : 100,
+          authenticationFailed: scenario === 'corrupted-streaming'
+        }
+      });
+    }
+    for (const flow of ['free', 'authorized-protected', 'warm-next-track'])
+      for (const cache of flow === 'warm-next-track' ? ['warm'] : ['cold', 'warm']) for (let i = 0; i < 4; i++) add(flow, cache);
+    if (surface === 'standalone-chrome') {
+      add('authorized-protected', 'cold', 'denied-protected', 'error', 'access-denied');
+      add('authorized-protected', 'cold', 'interrupted-navigation', 'error', 'selection-interrupted');
+      add('authorized-protected', 'cold', 'corrupted-streaming', 'error', 'media-error');
+      add('authorized-protected', 'cold', 'slow-key-service');
+      add('free', 'cold', 'broken-gateway');
+    }
+    return {
+      schemaVersion: 6,
+      capturedAt: CAPTURED_AT,
+      samples,
+      candidate: {
+        gitSha: CANDIDATE_SHA,
+        productAppVersion: product ? A.productAppVersion : null,
+        deployedCid: product ? DEPLOYED_CID : null,
+        buildConfigDigest: product ? e.productBuildDigest : e.webBuildDigest
+      },
+      profile: {
+        surface,
+        device: android || ios ? 'phone' : 'laptop',
+        os: ios ? 'ios' : android ? 'android' : 'macos',
+        browser: product ? 'product-webview' : surface.includes('safari') ? 'safari' : surface.endsWith('firefox') ? 'firefox' : 'chrome',
+        productHostVersion: product ? '1.2.3' : null,
+        connection: 'wifi'
+      },
+      privacy: { walletAddressesCollected: false, mediaReferencesCollected: false, gatewayUrlsCollected: false, perListenerHistoryCollected: false }
+    };
+  });
+}
+test('real first-sound evaluator distinguishes absent devices, changed builds, failed budgets and repeated samples', () => {
+  const { binding, entryEvidence } = pilotEntry();
+  const evaluate = firstSoundEvidence => entryGates({ entryEvidence, firstSoundEvidence }, { ...A, binding })[1];
+  const data = samplesFor(entryEvidence);
+  assert.equal(evaluate(data).status, 'pass', evaluate(data).detail);
+  assert.equal(evaluate(data.slice(1)).status, 'not-run');
+  assert.equal(evaluate([...data, data[1]]).status, 'fail');
+  const product = data.find(item => item.profile.surface === 'product-desktop');
+  product.candidate.deployedCid = OTHER_DEPLOYED_CID;
+  assert.equal(evaluate(data).status, 'fail');
+  product.candidate.deployedCid = DEPLOYED_CID;
+  data[0].candidate.buildConfigDigest = '5'.repeat(64);
+  assert.equal(evaluate(data).status, 'fail');
+  data[0].candidate.buildConfigDigest = entryEvidence.webBuildDigest;
+  data[0].samples[0].capturedAt = '2099-12-01T10:00:00Z';
+  assert.equal(evaluate(data).status, 'fail');
+  data[0].samples[0].capturedAt = CAPTURED_AT;
+  for (const s of data[0].samples) s.firstSoundMs = s.outcome === 'error' ? null : 4000;
+  assert.equal(evaluate(data).status, 'fail');
+});
+test('entry, pause, hold, no-go and go remain distinct with appropriate exit codes', () => {
+  const { binding, entryEvidence } = pilotEntry();
+  const required = entryGates({ entryEvidence, firstSoundEvidence: samplesFor(entryEvidence) }, { ...A, binding });
+  const empty = evaluatePilotEvidence(null, A);
+  const early = eligibility(required, empty, null);
+  assert.equal(early.entryReady, true);
+  assert.equal(early.go, false);
+  const report = { summary: { failCount: 0 }, eligibility: early };
+  assert.equal(reportExit(report, parseArgs(['--require-entry'])), 0);
+  assert.equal(reportExit(report, parseArgs(['--require-go'])), 2);
+  const good = validPilotEvidence();
+  const result = (decision, patch = {}, gates = required) => {
+    const evidence = { ...good, goNoGo: { ...good.goNoGo, decision }, ...patch };
+    return eligibility(gates, evaluatePilotEvidence(evidence, A), evidence);
+  };
+  assert.equal(result('hold').go, false);
+  assert.equal(result('no-go').action, 'no-go');
+  assert.equal(result('go').go, true);
+  assert.equal(result('go', { concurrentFailures: { affected: 2 } }).action, 'pause');
+  assert.equal(result('go', { privacy: { ...good.privacy, consentCaptured: false } }).go, false);
+  assert.equal(result('go', { joinAttempts: { ...good.joinAttempts, successful: 18, failureCategories: { timeout: 2 } } }).go, false);
+  assert.equal(result('go', {}, [...required, { id: 'rollback', status: 'blocked' }]).go, false);
+  assert.equal(reportExit({ ...report, summary: { failCount: 1 } }, {}), 1);
+  const args = parseArgs(['--first-sound-json', 'a', '--entry-json', 'b', '--first-sound-json', 'c']);
+  assert.equal(args.firstSoundJson.length, 2);
+  assert.throws(() => parseArgs(['--entry-json', '--require-go']));
 });

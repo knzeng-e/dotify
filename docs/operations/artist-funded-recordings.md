@@ -1,0 +1,224 @@
+# Verify storage paid by the recording artist
+
+Run this local rehearsal before evaluating an artist as both writer and payer
+on Product. The regular Studio still uses the music service writer. The
+[isolated Host experiment](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks)
+covers only disposable public blocks.
+
+## Local check
+
+Use Node 22, the locked API dependencies and an inspected FFmpeg binary.
+
+```sh
+cd services/api
+npm ci
+npm run typecheck
+npm run build
+DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
+```
+
+This runs entirely offline after dependency installation. Two disposable
+wallets sign against local state. The encoder converts generated noise into
+three encrypted renditions and an archive. The test removes its private
+temporary state on completion. No deployment variable enables this writer.
+
+### Reproduce the Studio example
+
+Find the `# Studio sample` line in the test output. It gives the operation
+counts, byte totals, reserve and example review dates derived from this
+recording. Recheck them when the encoder, graph or term rules change.
+`scripts/research/recordingApproval.test.mjs` makes a fictional Host accept
+only the exact next call for one recording. The decision can be revoked,
+expires after 24 hours and cannot be reused after interruption. A missing
+reply requires checking the original transaction before a new decision.
+This exercise measures signed calls. The number of real wallet prompts
+still needs measuring on each supported Host.
+
+## Follow one recording
+
+1. A trusted adapter must independently verify a signed-in session and a
+   finalized directory entry. Check the original owner, runtime, native
+   account, chain and directory on every read. Supply the complete list of
+   service accounts to exclude. A wallet mapping alone cannot establish
+   that the artist still controls the space. Bind `Port.session` to this
+   single wallet session. Abort it synchronously on disconnect or account
+   change, including a change back to the original account. Reopening
+   the draft requires a new writer bound to the new session.
+2. Enrol a verified account once with `initializeRecordings`. Keep one
+   owned private root on a single durable volume. Preserve the whole
+   directory, including receipts and locks, across restarts. A missing
+   directory, changed binding or stale lock requires investigation.
+3. In the custody process, call `prepareRecording` on the same encrypted
+   files used for publication. It authenticates every object, verifies the
+   original audio digest and matches the release references to the audio
+   and cover roots. The writer receives a prepared graph. Access keys,
+   plaintext and private wallet material stay out of the outbox.
+4. Call `review` to show the artist a six or twelve month review horizon,
+   unique stores, first payments, retention interval in blocks and shared
+   cover count. Show the opening requirement and the full
+   [period forecast](#read-the-budget). The grant belongs to the account. A local reservation cannot prevent another application
+   from spending it. Repeat with the returned fingerprint only after an
+   affirmative choice. This fingerprint binds the review, it cannot sign.
+5. For each requested `next` step, the Host supplies a signed V4 envelope.
+   One approval covers one exact call. The service validates signer, nonce,
+   mortality, zero tip and bytes against pinned DevNet metadata. It checks
+   the account and remaining capacity again, saves the transaction digest
+   and repeats the registration check. `Port.finalizedHead` must then read
+   the current finalized hash from the trusted archive without a cache.
+   A new tip can mean a renewal spent quota without changing the nonce.
+   A different hash, disconnection, timeout or expired review before send
+   leaves the draft recoverable and clears the unsent intent. If the hash
+   still matches, the writer can broadcast once. The chain can still change
+   after that read. Reconcile the outcome before advancing. The artist
+   prepays the first cycle. Further cycles depend on grant and capacity.
+6. Reconcile from a trusted finalized archive. Match the exact transaction,
+   successful dispatch, operation event and observed position. Retrieve
+   every encrypted and public block independently before marking storage
+   covered. The review period starts at that check. Publishing terms on the
+   artist runtime, catalog inclusion, access checks and actual listening
+   still need their own evidence.
+7. `portfolio` returns the complete private conservation plan, review dates,
+   receipt fingerprints and coverage counts for enrolled recordings. Pass
+   the plan to the [conservation check](bulletin-conservation.md). Keep
+   monitoring while the artist is away. An elapsed review date cannot
+   turn off an existing on-chain registration.
+
+## Read the budget
+
+A studio should show how much publication spends today, what stays in
+reserve, and what the artist expects to spend over the period.
+
+- Opening `operations`, `storeBytes` and `renewBytes` include the policy
+  margin. The signed calls are the unique stores plus first prepayments.
+  Keeping an existing registration on a shared cover costs no new setup.
+- `term.operations` and `term.renewBytes` include opening requirements
+  plus `laterOperations` and `laterRenewBytes`. Count these totals once.
+  A prepaid block skips its first future charge. Count a shared block
+  once across all titles. Keep active registrations through the latest
+  review in the portfolio. `afterEarlierReviews` counts the extra cycles
+  after individual titles would have reached their own review date.
+- Check transactions, renewal bytes and a grant lasting **past**
+  `throughBlock`. A limit shortfall blocks approval even if setup fits.
+  Check network headroom separately against concurrent space. A series
+  of payments for the same space does not multiply the network footprint.
+
+This is a forecast. Model six seconds per block, a new finalized block for
+each remaining call and UTC calendar months clamped to the last valid
+day. Include the longest term encountered during setup. An older title’s
+fixed date stays fixed as new calls settle. Use the retention
+period as a conservative interval, even though the pinned runtime sweeps
+one block later. Recheck all positions, the quota and the review before
+each new send and after signing. The earliest store ages during later
+steps. Recheck the final hash and actual completion date before reporting coverage.
+More time, operations or bytes than approved requires a fresh decision.
+Neither the clock nor unused capacity is guaranteed.
+
+## Check the portfolio between visits
+
+A trusted operator can call `watchRecordings` with the enrolled account,
+its exact limits and a read-only archive. It takes the account lock for
+one observation. Keep the report private. No wallet session, signature,
+permanent write, scheduled worker or grant replenishment is involved.
+
+1. Check `coverage`. An empty portfolio has no completed recordings.
+   A partial one excludes the open draft's extra liabilities even if
+   some charges already landed. Resolve `pending` before relying on
+   totals. Complete means every finished recording was considered.
+2. Check missing, expired, uncovered and retiring blocks separately.
+   Repeated blocks count once in the portfolio. `nextReviewAt` and
+   `reviewsDue` track the artist's dates. `nextDueBlock` identifies the
+   earliest sweep for a confirmed active registration.
+3. `funding` covers the next debit of every observed active block and
+   intervening cycles on earlier blocks. Prepaid blocks renew once
+   before another charge. A null forecast means there is no confirmed
+   schedule to price. Check funding reasons, grant lifetime, safety
+   blocks and the separate chain margin. An uncertain registration
+   prevents a positive funding verdict. Repeat after any intervention.
+
+For a new planning decision, open a fresh authenticated writer with no
+unfinished draft. Call `extend(content, months)` in the last 30 days or
+after the date. Display the proposed dates and the whole portfolio's
+remaining cost. Within ten minutes, repeat with the artist's accepted
+`{ consent, observedAt }`. Recheck the archive and grant. A decision
+crossing the previous end date requires a new quote. Early extension
+runs from the previous date. A late review runs from the new observation
+and makes no claim about the gap. This stores a separate local decision
+linked to the recording's original receipts. A missing or altered
+latest decision blocks further use of that ledger. Earlier reviews are
+linked by digest and should be retained for a full audit. No file is republished,
+registration changed or payment made by this decision. The fingerprint
+does not authenticate a user. The calling service must do that.
+
+## Interruptions and retirement
+
+- An unavailable Host and an explicit refusal both preserve the draft.
+  If operations, store bytes or renewal bytes run short, restore the actual
+  artist's grant. A scarce chain-wide capacity requires waiting or a new
+  storage decision. Read the counters again before continuing.
+- Keep the same prepared ciphertext, roots and receipt history. Reconfirm
+  the remaining plan with `resume` after 24 hours or a change to the chain's
+  retention interval. A shorter interval can mean more renewals for the same
+  listening period. An older draft without an approved interval also needs
+  a review. Recheck the changed interval with the artist before continuing.
+- If the final local account check fails before the broadcast function
+  is invoked, no send was attempted. The writer clears the pending marker
+  and the artist may return to the same draft. An unresolved send returns
+  progress only from `resume`. Do not show a new quota demand until
+  its receipt is known. Supply the exact finalized location and repeat
+  `next`. When a first prepayment has already been consumed, match the
+  original paid registration at its inclusion block with the current
+  owner, nonce and whole elapsed cycles at the same retention interval.
+  A timeout, later nonce or successful gateway response cannot release
+  the lock on that transaction. An unprovable outcome requires
+  manual reconciliation.
+- Before a first submission `release` frees the reservation. After a
+  partial publication, review `withdraw`. Wait for confirmed first cycles
+  before approving removal of just those registrations. A stored block
+  may still be retrievable until it expires. A completed recording uses
+  a separate `stop` review. Keep a shared block until the last dependent
+  recording retires. A different song with a lost registration stays visible
+  in the portfolio for repair. Its condition cannot require a new grant
+  just to end this track's renewals.
+- A confirmed absence in the renewal registry needs no cancellation.
+  For missing or expired media, inspect that registry independently at the
+  same finalized block. A missing file by itself leaves the registration
+  unresolved. Stop on uncertainty or a foreign registration. If a scheduled
+  renewal dropped while a stop was in progress, review the remaining calls
+  with `resume`. Recheck every affected registration at the end.
+  The pinned [validation for cancellation](https://github.com/paritytech/polkadot-bulletin-chain/blob/e0190de902b41b820844ec530ec21f5af04d1f11/pallets/data-renewal/src/extension.rs#L187-L201)
+  checks the owner's signature and unspent prepayment status. This isolated
+  writer can request removal after the prepaid cycle without requiring
+  another window of upload allowance. Confirm actual Host behavior separately.
+- Keep service sponsorship, app deployment and ordinary listening separate.
+  No fallback writer is available through this interface.
+
+## Select an archive reader
+
+The scalar adapter and `batchArchive(request, signal)` accept a trusted
+private archive transport with historical state and pinned metadata.
+The latter uses [state_queryStorageAt](https://github.com/paritytech/polkadot-sdk/blob/master/substrate/client/rpc/src/state/state_full.rs#L434-L442)
+for groups of positions, registration records and shared transaction
+rows at the same hash. Each requested key must occur exactly once.
+Missing pages, extra keys, a response for a different block, oversized
+results and a deadline miss fail the observation. No automatic fallback sends the
+inventory to a second service. Bound responses at the transport before
+decoding JSON. The adapter limits decoded values only. A provider can
+associate an account with all the blocks queried together.
+
+## Host and rollout boundary
+
+The [Host signing rules](https://developers.polkadot.com/reference/apps/protocol/truapi/signing/)
+distinguish per-request confirmation from the broader `AutoSigning` grant.
+A [Bulletin allowance](https://developers.polkadot.com/apps/concepts/allowances/)
+alone cannot enable that grant. Count the prompts on each supported Host.
+Many direct calls for a single recording are a usability blocker. Never
+silently request general signing authority to reduce the count. Qualify any
+future delegation separately, including the actual payer, visible limits,
+expiry, revocation and receipts for every stored block.
+
+The adapter trusts the selected archive for finality. It is not a light
+client. The test supplies the registered owners, wallet handoff, network
+execution, archive and byte server locally. Real Host approval UX, grant
+refill, a live offline renewal, independent recovery and two registered
+artists remain mandatory before changing the Studio writer. No HTTP route
+or command broadcasts from this rehearsal.

@@ -6,6 +6,10 @@ Priority: P1. Track: Production spine. Phase: Next. Type: Work.
 Scheduling: after W19's first reviewed Nearby implementation slice. Builds on
 W07's synthetic recovery record without reopening its completed scope.
 
+The [isolated rehearsal](../operations/artist-key-portability.md) covers
+generated v3 releases and a second service process. Real migration remains
+a separate decision.
+
 ## Outcome and read first
 
 An artist can recover encrypted releases and necessary keys, then use a second
