@@ -35,7 +35,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
     assert.deepEqual(identity.parse(current), who);
   }
 
-  async function locked<T>(operation: Operation<T>) {
+  async function locked<T>(operation: Operation<T>, beforeReturn?: (result: T) => void) {
     try {
       session.throwIfAborted();
       await canonicalCheckpointDirectory(root);
@@ -46,6 +46,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         return operation(state, persist);
       });
       session.throwIfAborted();
+      beforeReturn?.(result);
       return result;
     } catch {
       throw unavailable();
@@ -146,32 +147,42 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         await tick(state, persist);
         return { ticket, expiresAt, expired: (await confirmedTime(state, persist, expiresAt)) >= expiresAt };
       }),
-    review: (ticket: string) =>
-      locked(async (state, persist) => {
-        const { draft, expiresAt } = await resume(state, ticket);
-        const scope = membership(state, draft, initial, config);
-        assert.ok(!scope.existing && state.preparation);
-        const requested = await tick(state, persist);
-        assert.ok(requested < expiresAt);
-        const reading = await observeRecordingPlan(deps, config, state, scope.plan, session, signal => deps.registered(signal));
-        const prior = state.preparation.point;
-        const { head, blockHash, nonce } = reading;
-        if (prior) {
-          assert.ok(head >= prior.head && nonce >= prior.nonce);
-          if (head === prior.head) assert.ok(blockHash === prior.blockHash && nonce === prior.nonce);
+    review: (ticket: string) => {
+      let requested = 0;
+      return locked(
+        async (state, persist) => {
+          const { draft, expiresAt } = await resume(state, ticket);
+          const scope = membership(state, draft, initial, config);
+          assert.ok(!scope.existing && state.preparation);
+          requested = await tick(state, persist);
+          assert.ok(requested < expiresAt);
+          const reading = await observeRecordingPlan(deps, config, state, scope.plan, session, signal => deps.registered(signal));
+          const prior = state.preparation.point;
+          const { head, blockHash, nonce } = reading;
+          if (prior) {
+            assert.ok(head >= prior.head && nonce >= prior.nonce);
+            if (head === prior.head) assert.ok(blockHash === prior.blockHash && nonce === prior.nonce);
+          }
+          const checkedAt = await tick(state, persist);
+          assert.ok(checkedAt < expiresAt && checkedAt - requested < BULLETIN_RPC_READ_MS);
+          const { six, year } = compareTerms(reading, config, scope, draft, state);
+          // A refused estimate cannot advance the writer's view of finality.
+          // Remember progress separately, only after both projections validate.
+          state.preparation.point = { head, blockHash, nonce };
+          await persist();
+          const readyAt = await confirmedTime(state, persist, expiresAt);
+          assert.ok(readyAt < expiresAt && readyAt - requested < BULLETIN_RPC_READ_MS);
+          const offer = ({ months, reasons, opening, forecast, shortfall }: typeof six) => ({ months, reasons, ...opening, term: forecast, shortfall });
+          return { head: reading.head, checkedAt, expiresAt, six: offer(six), year: offer(year) };
+        },
+        result => {
+          // Unlocking also syncs the directory. The comparison can go stale
+          // while the lock is being released, after the last journal check.
+          const returnedAt = integer.min(result.checkedAt).parse(clock());
+          assert.ok(returnedAt < result.expiresAt && returnedAt - requested < BULLETIN_RPC_READ_MS);
         }
-        const checkedAt = await tick(state, persist);
-        assert.ok(checkedAt < expiresAt && checkedAt - requested < BULLETIN_RPC_READ_MS);
-        const { six, year } = compareTerms(reading, config, scope, draft, state);
-        // A refused estimate cannot advance the writer's view of finality.
-        // Remember progress separately, only after both projections validate.
-        state.preparation.point = { head, blockHash, nonce };
-        await persist();
-        const readyAt = await confirmedTime(state, persist, expiresAt);
-        assert.ok(readyAt < expiresAt && readyAt - requested < BULLETIN_RPC_READ_MS);
-        const offer = ({ months, reasons, opening, forecast, shortfall }: typeof six) => ({ months, reasons, ...opening, term: forecast, shortfall });
-        return { head: reading.head, checkedAt, expiresAt, six: offer(six), year: offer(year) };
-      }),
+      );
+    },
     discard: (ticket: string) =>
       locked(async (state, persist) => {
         await resume(state, ticket);

@@ -708,3 +708,28 @@ test('a change of artist during the last retirement sync keeps the recording int
   state.registered = who;
   assert.deepEqual(await open().pending(), saved);
 });
+
+test('a slow lock release cannot return an expired comparison', async t => {
+  const { directory, input, open, state } = await setup(t);
+  const { ticket, expiresAt } = await open().stage(input);
+  let interrupted = false;
+  const openFile = fsPromises.open;
+  const mock = t.mock.method(fsPromises, 'open', async (...args) => {
+    const handle = await openFile(...args);
+    if (args[0] === directory && !(await readdir(directory)).includes('publisher.lock')) {
+      interrupted = true;
+      state.clock = expiresAt;
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(open().review(ticket), unavailable);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(interrupted, true);
+  assert.equal((await open().pending()).expired, true);
+  await noIntent(directory);
+});
