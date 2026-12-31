@@ -156,8 +156,13 @@ for (const variant of ['FR mobile', 'FR mobile host', 'EN host with copy']) {
       await button('Simulate purchase · 0.50 CASH').click();
       await expect(page.locator('.artist-offer .month-ending')).toContainText('You can still listen with your copy.');
     }
-    // Keep multi-day clock jumps outside live socket heartbeats.
-    if (host) await advance('2027-02-28T19:59:30Z');
+    if (host) {
+      // Discovery starts a heartbeat on the home page. Start a fresh browsing
+      // session after the simulated month jump, before asking to host. The
+      // actual expiry still crosses the live room on this same connection.
+      await advance('2027-02-28T19:59:30Z');
+      await page.reload({ waitUntil: 'commit' });
+    }
     await button('Music', 'Musique').click();
     if (host) {
       await button('Open a room', 'Ouvrir une salle').first().click();
@@ -372,8 +377,25 @@ for (const french of [true, false]) {
       await expect(dialog).toBeFocused();
       const scrolls = await dialog.evaluate(el => el.scrollHeight > el.clientHeight + 1);
       if (scrolls) {
-        await page.keyboard.press('End');
-        await expect.poll(() => dialog.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+        // The last pixel can arrive before Chromium finishes the keyboard
+        // scroll. Home during that last frame can be swallowed by End.
+        const bottom = await dialog.evaluateHandle(el => {
+          const state = { remaining: Infinity };
+          el.addEventListener(
+            'scrollend',
+            () => {
+              state.remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+            },
+            { once: true }
+          );
+          return state;
+        });
+        try {
+          await page.keyboard.press('End');
+          await expect.poll(() => bottom.evaluate(state => state.remaining)).toBeLessThanOrEqual(1);
+        } finally {
+          await bottom.dispose();
+        }
         await page.keyboard.press('Home');
         await expect.poll(() => dialog.evaluate(el => el.scrollTop)).toBe(0);
       }
