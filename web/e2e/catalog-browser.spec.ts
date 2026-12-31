@@ -112,22 +112,31 @@ test('new covers expose responsive browser hints while legacy cards remain compa
 test('cached artwork stays visible and resumes native loading if its blob cannot be displayed', async ({ page }) => {
   const cid = `bafy${'a'.repeat(50)}`;
   const webp = Buffer.from('UklGRjgAAABXRUJQVlA4ICwAAACwAQCdASoCAAIAAUAmJaACdLoABdQAAP6k15FIsZW//DlP/DlP/DlP+F/AAA==', 'base64');
-  await page.route(`**/ipfs/${cid}/cover/**`, route =>
-    route.fulfill({
+  const fetched = new Set<string>();
+  await page.route(`**/ipfs/${cid}/cover/**`, route => {
+    fetched.add(new URL(route.request().url()).pathname);
+    return route.fulfill({
       status: 200,
       contentType: 'image/webp',
       body: webp,
       headers: { 'access-control-allow-origin': '*' }
-    })
-  );
+    });
+  });
   await page.goto('/?e2eRoom=public&e2eCachedCover=on');
   const image = page.getByTestId('track-card').filter({ hasText: 'E2E Public Room Track' }).locator('img');
   await image.scrollIntoViewIfNeeded();
   await expect(image).toHaveAttribute('src', /^blob:/);
   await expect(image).toHaveAttribute('data-cover-loaded', 'true');
   await expect(image).toHaveCSS('opacity', '1');
+  // A bad blob must recover at the same measured size. Falling back to
+  // the largest upload would silently undo the catalogue's transfer budget.
+  const pixels = await image.evaluate(node => node.getBoundingClientRect().width * Math.min(devicePixelRatio, 2));
+  expect(pixels).toBeGreaterThan(0);
+  const width = [64, 160, 320, 640].find(size => size >= pixels) ?? 640;
+  const path = `/ipfs/${cid}/cover/${width}.webp`;
+  expect(fetched.has(path)).toBe(true);
   await image.dispatchEvent('error');
-  await expect(image).toHaveAttribute('src', /\/ipfs\/.*\/cover\/640\.webp$/);
+  await expect.poll(() => image.evaluate(node => new URL((node as HTMLImageElement).src).pathname)).toBe(path);
   await expect(image).toHaveAttribute('data-cover-loaded', 'true');
   await expect(image).toHaveCSS('opacity', '1');
 });

@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
 type AudioStartupSnapshot = {
@@ -388,7 +390,7 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
           audioRef: 'dotify:enc:v3:key-v2:ipfs://QmD6sw5ZNci1GorvBeQV3W8B6fD8GbCLyVVzEe27hV4dvc',
           cid: 'private-cid',
           elapsedMs: 300,
-          timestamp: timestamp + 300,
+          timestamp,
           gatewayUrl: 'https://private-gateway.example/ipfs/private-cid',
           objectBytes: 300
         }
@@ -396,7 +398,7 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
     );
     window.dispatchEvent(
       new CustomEvent('dotify:host-audio-startup', {
-        detail: { phase: 'source-selected', attemptId: 'evidence-a', source: 'blob:private-source', elapsedMs: 0, timestamp: timestamp + 500 }
+        detail: { phase: 'source-selected', attemptId: 'evidence-a', source: 'blob:private-source', elapsedMs: 0, timestamp }
       })
     );
     window.dispatchEvent(
@@ -406,7 +408,7 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
           attemptId: 'evidence-a',
           source: 'blob:private-source',
           elapsedMs: 312,
-          timestamp: timestamp + 812,
+          timestamp,
           durationSeconds: 10
         }
       })
@@ -429,6 +431,60 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
   expect(stored).not.toContain('private-audio-ref');
   expect(stored).not.toContain('private-gateway');
   expect(stored).not.toContain('private-source');
+});
+
+test('a QA listener can mark a real media start from Music and the exported v6 file passes the CLI parser', async ({ page }, info) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/?e2eRoom=public&e2eReadiness=true&e2eSync=on&e2eAutoplay=on');
+  const marker = page.getByRole('complementary', { name: 'First sound test' });
+  const panel = page.locator('[aria-labelledby="first-sound-evidence-title"]');
+  await expect(marker).toHaveCount(0);
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await panel.getByRole('button', { name: 'Use this candidate' }).click();
+  await panel.getByLabel('Tested surface').selectOption('product-ios');
+  await expect(panel.getByLabel('Operating system')).toHaveValue('ios');
+  await expect(panel.getByLabel('Device class')).toHaveValue('phone');
+  await expect(panel.getByLabel('Browser family')).toHaveValue('product-webview');
+  await panel.getByLabel('Tested surface').selectOption('standalone-chrome');
+  await panel.getByLabel('Device class').selectOption('desktop');
+  await panel.getByLabel('Operating system').selectOption('linux');
+  await panel.getByRole('button', { name: 'Use this test profile' }).click();
+  await panel.getByRole('button', { name: 'Start sample' }).click();
+  await page.getByRole('button', { name: 'Music', exact: true }).click();
+  await expect(marker).toBeVisible();
+  await marker.getByRole('button', { name: 'I hear it' }).click();
+  await expect(marker.getByRole('status')).toBeVisible();
+  await page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ }).click();
+  await expect.poll(async () => (await readStartupSnapshot(page))?.host.map(m => m.phase)).toContain('media-playing');
+  await marker.getByRole('button', { name: 'I hear it' }).click();
+  await expect(marker).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back to Music' }).click();
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await expect(panel.getByText('1 sanitized sample')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Download', exact: true }).click();
+  const input = info.outputPath('generated-sample.json'),
+    output = info.outputPath('generated-report.json');
+  await (await download).saveAs(input);
+  const raw = readFileSync(input, 'utf8');
+  expect(raw).not.toMatch(/E2E Public|blob:|fixture|"gatewayUrl"|"walletAddress"|data:audio/i);
+  const data = JSON.parse(raw);
+  expect(data.continuity).toBeDefined();
+  expect(data.samples[0]).toMatchObject({ outcome: 'first-audio', measurement: 'human-confirmed' });
+  execFileSync(process.execPath, [
+    'scripts/first-sound-readiness.mjs',
+    '--evidence-json',
+    input,
+    '--expected-commit',
+    data.candidate.gitSha,
+    '--json-out',
+    output
+  ]);
+  const report = JSON.parse(readFileSync(output, 'utf8'));
+  expect(report.counts.fail).toBe(0);
+  expect(report.counts.notRun).toBeGreaterThan(0);
+  expect(report.continuity).toHaveLength(1);
+  expect(report.matrix.find((r: { surface: string }) => r.surface === 'product-ios').status).toBe('not-run');
 });
 
 test('track intent warms encrypted streaming bytes without requesting a content key', async ({ page }) => {

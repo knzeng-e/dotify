@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
+import { test as localIce } from './fixtures/loopback-ice';
 import { dragTrack } from './fixtures/dragTrack';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
@@ -166,7 +167,7 @@ async function openHostRoom(
 test('operator times real guest playback only after explicit audible confirmation', async ({ browser }) => {
   test.setTimeout(60_000);
   const host = await browser.newContext();
-  const guest = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const guest = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   try {
     const code = await openHostRoom(await host.newPage(), 'public', PUBLIC_TITLE, { captureMode: 'web-audio', autoplay: true, sync: true });
     const page = await guest.newPage();
@@ -174,13 +175,35 @@ test('operator times real guest playback only after explicit audible confirmatio
     await page.goto('/?e2eRoom=listener&e2eReadiness=true');
     await page.getByRole('button', { name: 'You', exact: true }).click();
     const panel = page.locator('[aria-labelledby="first-sound-evidence-title"]');
+    const solo = panel.getByRole('button', { name: 'Start sample' });
+    const room = panel.getByRole('button', { name: 'Time next room join' });
+    const probe = page.locator('.qa-room-clock');
     await panel.getByRole('button', { name: 'Use this candidate' }).click();
     await panel.getByRole('button', { name: 'Use this test profile' }).click();
-    await panel.getByRole('button', { name: 'Time next room join' }).click();
-    const probe = page.locator('.qa-room-clock');
+    await room.press('Enter');
+    await expect(solo).toBeDisabled();
+    await expect(room).toBeDisabled();
+    await panel.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
+    await expect(probe).toHaveCount(0);
+    await expect(room).toBeDisabled();
+
+    await panel.getByRole('button', { name: 'Use this candidate' }).click();
+    await panel.getByRole('button', { name: 'Use this test profile' }).click();
+    await solo.click();
+    await expect(room).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await room.click();
+    await panel.getByLabel('Connection profile').selectOption('mobile');
+    await panel.getByRole('button', { name: 'Use this test profile' }).click();
+    await expect(probe).toHaveCount(0);
+    await expect(solo).toBeEnabled();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await room.click();
     await expect(probe).toContainText('Join a room');
     await expect(probe.getByRole('button', { name: 'I hear the room' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Rooms', exact: true }).click();
+    await expect(page.locator('.first-sound-marker')).toHaveCount(0);
     await page.getByRole('button', { name: 'Join by link', exact: true }).click();
     await page.getByLabel('Room code or link').fill(code);
     await page.getByRole('button', { name: 'Join', exact: true }).first().click();
@@ -197,7 +220,7 @@ test('operator times real guest playback only after explicit audible confirmatio
     expect(raw).not.toContain(PUBLIC_TITLE);
     expect(raw).not.toContain('peerId');
     const sample = JSON.parse(raw);
-    expect(sample).toMatchObject({ source: 'fixture', schema: 'dotify-room-sound-v1', measurement: 'human-confirmed' });
+    expect(sample).toMatchObject({ source: 'fixture', schema: 'dotify-room-sound-v1', measurement: 'human-confirmed', profile: { connection: 'mobile' } });
     expect(sample.ms.playing).toBeGreaterThanOrEqual(sample.ms.joined);
     expect(sample.ms.heard).toBeGreaterThanOrEqual(sample.ms.playing);
     await probe.getByRole('button', { name: 'Done' }).click();
@@ -413,29 +436,60 @@ async function blockFirstRemoteStreamAutoplay(context: BrowserContext) {
   });
 }
 
-test('a guest with a track but no network route stays connecting and recovers once', async ({ browser }) => {
+// The first listener peer can see the track but cannot receive packets.
+// Give later peers and the host a real local route on headless runners.
+// Keep only state transitions and counts for failures, never ICE addresses.
+async function installRecoveryPeer(context: BrowserContext, servers: RTCIceServer[], listener: boolean) {
+  await context.addInitScript(
+    ({ servers, listener }) => {
+      const attempts: { candidates: number; transport: string[]; ice: string[]; signaling: string[] }[] = [];
+      Reflect.set(window, '__recoveryAttempts', attempts);
+      const Peer = window.RTCPeerConnection;
+      window.RTCPeerConnection = class extends Peer {
+        constructor(config?: RTCConfiguration) {
+          const blocked = listener && attempts.length === 0;
+          super(blocked ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : { ...config, iceServers: servers });
+          const attempt = { candidates: 0, transport: [this.connectionState], ice: [this.iceConnectionState], signaling: [this.signalingState] };
+          attempts.push(attempt);
+          this.addEventListener('icecandidate', event => {
+            if (event.candidate) attempt.candidates++;
+          });
+          this.addEventListener('connectionstatechange', () => attempt.transport.push(this.connectionState));
+          this.addEventListener('iceconnectionstatechange', () => attempt.ice.push(this.iceConnectionState));
+          this.addEventListener('signalingstatechange', () => attempt.signaling.push(this.signalingState));
+          if (listener)
+            Reflect.set(window, '__receivedRoomAudio', async () => {
+              const stats = await this.getStats();
+              return Array.from(stats.values()).some(row => row.type === 'inbound-rtp' && row.kind === 'audio' && row.packetsReceived > 0);
+            });
+        }
+      };
+    },
+    { servers, listener }
+  );
+}
+
+async function recoveryEvidence(context: BrowserContext) {
+  const page = context.pages()[0];
+  return page
+    ?.evaluate(() => ({
+      attempts: Reflect.get(window, '__recoveryAttempts'),
+      phases: window.__DOTIFY_ROOM_QUALITY__?.snapshot().events.map(({ phase }) => phase)
+    }))
+    .catch(() => undefined);
+}
+
+const recoveryTest = localIce.extend({ requireLocalRoute: true });
+
+recoveryTest('a guest with a track but no network route stays connecting and recovers once', async ({ browser, iceServers }, testInfo) => {
   // The first attempt deliberately consumes the real ten-second deadline.
   test.setTimeout(45_000);
   const hostContext = await browser.newContext();
   const listenerContext = await browser.newContext();
   try {
     await installMediaSessionProbe(listenerContext);
-    // Receive the real offer and ontrack, but give only the first peer no
-    // possible route. The ordinary retry must use the existing membership.
-    await listenerContext.addInitScript(() => {
-      let first = true;
-      const Peer = window.RTCPeerConnection;
-      window.RTCPeerConnection = class extends Peer {
-        constructor(config?: RTCConfiguration) {
-          super(first ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : config);
-          first = false;
-          Reflect.set(window, '__receivedRoomAudio', async () => {
-            const stats = await this.getStats();
-            return Array.from(stats.values()).some(row => row.type === 'inbound-rtp' && row.kind === 'audio' && row.packetsReceived > 0);
-          });
-        }
-      };
-    });
+    await installRecoveryPeer(hostContext, iceServers, false);
+    await installRecoveryPeer(listenerContext, iceServers, true);
     const host = await hostContext.newPage();
     const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { autoplay: true, sync: true });
     const guest = await joinAsListener(listenerContext, roomId, { displayName: 'River' });
@@ -451,8 +505,17 @@ test('a guest with a track but no network route stays connecting and recovers on
     const quality = await readRoomQuality(guest);
     expect(quality?.events.filter(event => event.phase === 'retry-requested')).toHaveLength(1);
     expect(quality?.events.filter(event => event.phase === 'room-joined')).toHaveLength(1);
+    const phases = quality?.events.map(event => event.phase) ?? [];
+    expect(phases.filter(phase => phase === 'room-join-started')).toHaveLength(1);
+    expect(phases).not.toContain('room-rejoined');
+    const negotiation = ['offer-received', 'remote-track', 'answer-sent'];
+    expect(phases.filter(phase => phase === 'retry-requested' || negotiation.includes(phase))).toEqual([...negotiation, 'retry-requested', ...negotiation]);
     expect((await readRoomJoinState(host))?.offers).toBe(2);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+  } catch (error) {
+    const [host, guest] = await Promise.all([recoveryEvidence(hostContext), recoveryEvidence(listenerContext)]);
+    await testInfo.attach('connection-attempts', { contentType: 'application/json', body: JSON.stringify({ host, guest }) });
+    throw error;
   } finally {
     await Promise.all([hostContext.close(), listenerContext.close()]);
   }
@@ -718,7 +781,7 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
   const listenerContext = await browser.newContext();
   try {
     const host = await hostContext.newPage();
-    const roomId = await openHostRoom(host, 'protected-unauthorized', PROTECTED_TITLE);
+    const roomId = await openHostRoom(host, 'protected-unauthorized', PROTECTED_TITLE, { sync: true });
 
     // Access model v2: there is no preview fallback. An unauthorized host
     // streams nothing at all - the unlock gate is the whole answer - and no
@@ -736,6 +799,16 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
     // playback starts on the explicit Play (e2e disables autoplay).
     await host.keyboard.press('Escape');
     await host.getByRole('button', { name: 'Next track' }).click();
+    // The sample must outlast the initial negotiation and the one allowed
+    // audio retry, otherwise the queue advances back into the access gate.
+    await expect
+      .poll(() =>
+        host
+          .locator('audio.native-player-source')
+          .first()
+          .evaluate((audio: HTMLAudioElement) => audio.duration)
+      )
+      .toBe(60);
     await host.getByRole('button', { name: 'Play', exact: true }).click();
 
     // The room now streams the public track in full.
@@ -743,9 +816,11 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
     await expect(listener.getByTestId('room-playback-mode')).toHaveAttribute('data-mode', 'full');
     await expect(listener.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE, { timeout: 20_000 });
 
+    await expectRemoteAudioPlaying(listener, { requireOutput: true });
+
     // The locked track never produced a key request, for host or listener.
-    const listenerState = await readRoomJoinState(listener);
-    expect(listenerState?.keyRequests ?? 0).toBe(0);
+    expect((await readRoomJoinState(host))?.keyRequests).toBe(0);
+    expect((await readRoomJoinState(listener))?.keyRequests).toBe(0);
   } finally {
     await hostContext.close();
     await listenerContext.close();

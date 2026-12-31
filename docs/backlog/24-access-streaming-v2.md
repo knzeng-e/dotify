@@ -146,6 +146,10 @@ P3 first vertical slice delivered (`agent/audio-v2-p3`):
   gateway selection, header readiness, first range, first decrypt, first
   append, fallback, and error phases.
 
+The [current measurement guide](../how-to/measure-first-sound.md) covers
+streaming v3 playback with schema 6 and separate installed mobile Product
+profiles. Older formats and resets below are historical.
+
 W08 first-sound slice:
 
 - The app installs a retained QA snapshot at `window.__DOTIFY_AUDIO_STARTUP__`.
@@ -232,9 +236,10 @@ Continuity and session follow-up (2026-10-08, #88 / #90):
 - `CoverImage` derives same-CID `srcset` and placeholder URLs from that stable
   directory shape, defaults non-hero artwork to lazy/async loading, and marks
   the player hero as eager/high priority.
-- Remaining #87 work: perform a real authorized upload against Pinata, collect
-  cold mobile transfer/paint samples, decide the read-through edge policy, and
-  backfill selected legacy originals only after the new path is proven.
+- [Controlled delivery measurements](implementation/evidence/artwork-delivery-2026-12-30.md)
+  cover the current public graph and browser recovery. Remaining #87 acceptance
+  requires a new authorized publication and physical mobile transfer and paint
+  samples. #288 owns edge activation. The retired catalog needs no backfill.
 
 Product SDK adaptation note (updated 2026-09-12):
 

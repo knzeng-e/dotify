@@ -1,5 +1,6 @@
 ---
 name: polkadot-contracts
+disable-model-invocation: true
 description: >
   Interact with smart contracts (Solidity and ink!) on Polkadot Asset Hub.
   Use when: reading contract state, submitting contract transactions, integrating

@@ -23,6 +23,7 @@ export type Snapshot = {
   publicKey: Digest;
   nonce: number;
   grantEnd: number;
+  retention: number;
   ops: number;
   store: bigint;
   renew: bigint;
@@ -147,6 +148,8 @@ function validSnapshot(s: Scope, b: Book, read: Snapshot, now: number) {
       now - s.observed < 600000 &&
       read.head >= s.floor &&
       number(read.grantEnd) &&
+      number(read.retention) &&
+      read.retention > 0 &&
       number(read.ops) &&
       [read.store, read.renew, read.shared].every(x => typeof x === 'bigint' && x >= 0n)
   );
@@ -231,14 +234,33 @@ export function nextStep(s: Scope, b: Book, read: Snapshot, now: number): Action
   return stores.length ? ask('store', stores[0]) : ask('enable', enables[0]);
 }
 
+type Approval = { intent: Intent; at: Digest; expires: number; retention: number };
+// Keep the journal as it was before recording the pending operation. The
+// pending entry intentionally blocks *new* approvals, including on restart.
+type Review = { choice: Approval; book: Book; read: Snapshot };
 export type TrialPort = {
   inspect: (signal: AbortSignal) => Promise<Snapshot>;
-  send: (intent: Intent, item: Item, signal: AbortSignal) => Promise<Receipt | 'declined' | 'not-sent'>;
+  send: (review: Review, signal: AbortSignal) => Promise<Receipt | 'declined' | 'not-sent'>;
   destroy: () => void;
 };
-type Approval = { intent: Intent; at: Digest; expires: number };
 export function approval(step: Action, read: Snapshot, now: number): Approval | null {
-  return step.kind === 'ask' ? { intent: step.intent, at: read.at, expires: now + 60000 } : null;
+  return step.kind === 'ask' ? { intent: step.intent, at: read.at, expires: now + 60000, retention: read.retention } : null;
+}
+export function approvedStep(choice: Approval, action: Action, read: Snapshot, now: number) {
+  requireTrial(
+    action.kind === 'ask' &&
+      Number.isSafeInteger(choice.expires) &&
+      choice.expires > now &&
+      choice.expires <= now + 60000 &&
+      choice.intent.op === action.intent.op &&
+      choice.intent.hash === action.intent.hash &&
+      choice.intent.nonce === action.intent.nonce &&
+      choice.intent.after <= read.head &&
+      read.head - choice.intent.after <= 10 &&
+      (read.head !== choice.intent.after || choice.at === read.at) &&
+      (action.intent.op === 'disable' || choice.retention === read.retention)
+  );
+  return action;
 }
 export async function runTrial(s: Scope, port: TrialPort, storage: Storage, choice: Approval | Stage | 'read', signal: AbortSignal, clock = Date.now) {
   const fresh = async () => {
@@ -259,26 +281,17 @@ export async function runTrial(s: Scope, port: TrialPort, storage: Storage, choi
       book = { ...book, stage: choice };
       saveTrial(s, book, storage);
     } else {
-      requireTrial(
-        action.kind === 'ask' &&
-          choice.expires > clock() &&
-          choice.expires <= clock() + 60000 &&
-          choice.intent.op === action.intent.op &&
-          choice.intent.hash === action.intent.hash &&
-          choice.intent.nonce === action.intent.nonce &&
-          choice.intent.after <= read.head &&
-          read.head - choice.intent.after <= 10 &&
-          (read.head !== choice.intent.after || choice.at === read.at)
-      );
-      const { intent, item } = action;
+      const { intent } = approvedStep(choice, action, read, clock());
       book = { ...book, pending: intent };
       saveTrial(s, book, storage);
       signal.throwIfAborted();
-      const result = await port.send(intent, item, signal);
+      const result = await port.send({ choice, book: before, read }, signal);
       if (result === 'declined' || result === 'not-sent') {
         book = { ...book, pending: null };
         saveTrial(s, book, storage);
-        return { action: { kind: result }, book, read, approval: null };
+        // The account could have changed during the prompt. Return only a
+        // neutral status until an explicit inspection binds a fresh account.
+        return { action: { kind: result }, book: null, read: null, approval: null };
       }
       requireTrial(validReceipt(result, trialGraph(s.id)) && matches(intent, result));
       book = { ...book, confirmed: result };
