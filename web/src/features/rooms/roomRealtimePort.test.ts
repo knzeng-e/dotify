@@ -11,27 +11,6 @@ function setup(writable = true) {
 }
 
 describe('Socket.IO realtime port', () => {
-  it.each([0, 1])('never flushes a tip notification on reconnect if the heartbeat expired at check %i', index => {
-    const { socket, port, packet } = setup();
-    let n = 0;
-    socket.io.engine._hasPingExpired = () => n++ >= index;
-    const reply = vi.fn();
-    port.request('room:tip-notify', { runtime: 'mock', hash: 'transaction', announcementKey: 'private' }, { connectedOnly: true, timeoutMs: 100 }, reply);
-    expect(socket.sendBuffer).toHaveLength(0);
-    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
-    socket.io.engine._hasPingExpired = () => false;
-    Reflect.get(socket, 'onconnect').call(socket, 'new');
-    expect(packet).not.toHaveBeenCalled();
-    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
-  });
-
-  it('lets a tip quote reach the current polling connection under backpressure', () => {
-    const { port, packet } = setup(false);
-    const input = { runtime: 'mock', contentHash: 'hash', trackOnly: true } as const;
-    port.request('room:tip-quote', input, { timeoutMs: 100, connectedOnly: true }, vi.fn());
-    expect(packet).toHaveBeenCalledWith(expect.objectContaining({ data: ['room:tip-quote', input] }));
-  });
-
   it('delivers connected chat during polling backpressure instead of dropping it', () => {
     const { socket, packet, port } = setup(false);
     const reply = vi.fn();
@@ -81,6 +60,27 @@ describe('Socket.IO realtime port', () => {
     port.request('room:chat', { text: 'Hello' }, { timeoutMs: 100 }, reply);
     Reflect.get(socket, 'acks')[0](null, null);
     expect(reply).toHaveBeenCalledWith(expect.objectContaining({ message: 'Room acknowledgement missing' }), undefined);
+  });
+
+  it.each([0, 1])('never flushes a tip notification on reconnect if the heartbeat expired at check %i', index => {
+    const { socket, port, packet } = setup();
+    let n = 0;
+    socket.io.engine._hasPingExpired = () => n++ >= index;
+    const reply = vi.fn();
+    port.request('room:tip-notify', { runtime: 'mock', hash: 'transaction', announcementKey: 'private' }, { connectedOnly: true, timeoutMs: 100 }, reply);
+    expect(socket.sendBuffer).toHaveLength(0);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    socket.io.engine._hasPingExpired = () => false;
+    Reflect.get(socket, 'onconnect').call(socket, 'new');
+    expect(packet).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledExactlyOnceWith(expect.any(Error), undefined);
+  });
+
+  it('lets a tip quote reach the current polling connection under backpressure', () => {
+    const { port, packet } = setup(false);
+    const input = { runtime: 'mock', contentHash: 'hash', trackOnly: true } as const;
+    port.request('room:tip-quote', input, { timeoutMs: 100, connectedOnly: true }, vi.fn());
+    expect(packet).toHaveBeenCalledWith(expect.objectContaining({ data: ['room:tip-quote', input] }));
   });
 
   it('applies the join snapshot before the next live lineup event in the same turn', () => {
