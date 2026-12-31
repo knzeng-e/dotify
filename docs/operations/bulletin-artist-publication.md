@@ -73,6 +73,15 @@ existing preparation when available. Keep the browser draft and the source files
 until the catalogue confirms the release. Only the operator can change the
 server-managed grant or admission ledger.
 
+### Check listening during a capacity stop
+
+Run the [offline listening rehearsal](../../research/bulletin-prototype/README.md#listen-while-the-writer-is-blocked)
+with generated audio. It checks whether an exhausted or expired writer can
+block a new upload while an existing open track still plays through both
+readers. A successful upload check alone says nothing about old recordings.
+Check [every required dependency](bulletin-conservation.md) and obtain a
+separate cold playback result before reporting a track available.
+
 ## Collect publisher timings offline
 
 The operator-only `services/api/scripts/summarize-bulletin-timings.mjs` reads
