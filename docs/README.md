@@ -11,6 +11,9 @@ tracks what remains before a pilot. See the [two-browser listening demonstration
 and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
 for the latest local checks and outstanding device work.
 
+Use the [publication comparison](operations/publication-comparison.md) to follow
+one track from Studio to cold solo playback and a guest’s first sound.
+
 [Artist months](reference/artist-month.md) covers the local Product rehearsal, Room access and the boundary with real payments.
 
 The [native account qualification 0.1.90 delivery](operations/host-account-0.1.90-delivery-2026-11-22.md) is
@@ -61,6 +64,8 @@ puts payment/contract corrections before further CASH work. The merged
 followed by merged [finalized key authority](reference/finalized-key-authority.md).
 Merged [artist authority](reference/runtime-artist-authority.md)
 keeps artist identity separate from delegated technical administration.
+The optional [Studio inventory](operations/artist-runtime-inventory.md)
+shows installed tools and the current technical administrator to the artist.
 Merged [NFT-free prices](reference/native-price-without-nft.md) provide exact
 EVM/native prices, without token minting or holder-based access.
 Merged [supported personhood handling](reference/personhood-status-policy.md)
@@ -139,6 +144,7 @@ but the first phone Room opening still times out.
 | ------------------------------------------------- | ------------------------------------------------------------------------- |
 | Host, join or discover a listening room           | [Listen together](how-to/listen-together.md)                              |
 | Check delayed lock-screen artwork | [Check system artwork](how-to/check-system-artwork.md) |
+| Check audible startup on Web and installed Product | [Measure first sound](how-to/measure-first-sound.md) |
 | Understand who needs a wallet or listening access | [Access policy](explanation/access-control-model.md)                      |
 | Understand source protection and recording limits | [Content protection](explanation/content-protection.md)                   |
 | Explore the interface                             | [Current captures and their provenance](images/release-preview/README.md) |
@@ -221,6 +227,7 @@ media and native payment acceptance.
 - [Published Bulletin audio authentication](operations/bulletin-published-audio-check.md): check a published backup against separate trusted release/key inputs, without exporting plaintext or activating custody.
 - [Recovered Bulletin key check](operations/bulletin-recovered-key-check.md): authenticate retained encrypted audio using explicitly recovered versions, without service activation; real transfer remains separate.
 - [Generated Bulletin restore rehearsal](operations/bulletin-generated-restore-rehearsal.md): independent-runner fixture transfer, source loss, compiled historical compatibility and refusal checks; operational recovery remains separate.
+- [Artist key portability](operations/artist-key-portability.md) rehearses an artist-approved handoff to a second key service with generated recordings.
 - [Pilot release plan](operations/pilot-release-plan.md): device journeys, evidence and the release decision.
 - [Dated implementation and rollout evidence](backlog/implementation/evidence/).
 

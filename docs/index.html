@@ -1467,6 +1467,13 @@
           </p>
 
           <p>
+            <strong>From the artist’s approval to the first shared note.</strong>
+            The next Studio build shows how long a track took to appear.
+            A <a href="operations/publication-comparison.md">listening test</a> follows the same track into a room
+            and asks a guest when the music actually reaches them.
+          </p>
+
+          <p>
             The <a href="backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md">December 22 Web, Product and server delivery of 0.1.107</a> preserves all 151 confirmed encrypted audio blocks and extends measured reservations
             to cover and release details. Finalized storage and renewal capacity for the measured cover and a second base allowance are verified.
             The artist confirmed publication and the release appears in the catalog.
@@ -1513,8 +1520,14 @@
                   while retaining independent access checks for healthy releases; matching API delivery and native acceptance remain ahead.
                   A separate <a href="reference/finalized-key-authority.md">key-authority candidate</a> requires access in both finalized and current chain state,
                   offering a retry without another payment while confirmation is pending.
+                  The <a href="reference/finalized-key-authority.md#reproduce-the-private-listening-check">local listening check</a> also tests
+                  that changing accounts or losing verification stops new grants. Live verification still needs a supported device and network.
                   The <a href="reference/runtime-artist-authority.md">artist-authority candidate</a> keeps publishing rights and profile beneficiaries with the artist
                   when technical administration is delegated through an accepted transfer. It requires a matched fresh contract/API generation.
+                  In a local <a href="operations/artist-runtime-inventory.md">Studio check</a>, artists can see who manages technical updates
+                  and which tools are ready for editing a track or sharing support.
+                  A <a href="operations/artist-runtime-inventory.md#rehearse-a-metadata-repair">local rehearsal</a> restores a missing editor
+                  while preserving paid listening and the royalties still owed.
                 </p>
                 </details>
               </dd>
@@ -1676,9 +1689,15 @@
                   Artists should know how long each song will stay within reach.
                   The local Studio lets artists <a href="operations/artist-renewals.md#plan-a-track-in-studio">plan six months or a year</a>,
                   set aside a budget for one track and revisit the date as it approaches.
+                  A <a href="operations/artist-renewals.md#check-a-published-recording">file breakdown</a> shows what is stored and which parts renew automatically.
+                  When two songs share a cover, it counts once in the artist’s budget.
                   Each renewal still depends on the artist’s approval and available storage.
                   A separate <a href="operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks">DevNet rehearsal</a>
                   lets an artist check who pays without uploading a song.
+                  A <a href="operations/artist-funded-recordings.md">local test with two artists</a>
+                  checks the cost of keeping a song available beyond its first day.
+                  Artists can review a longer period without publishing the song again.
+                  An interrupted draft waits for its receipt before asking for more storage.
                 </p>
               </li>
               <li>
@@ -1687,7 +1706,10 @@
                 <p>
                   Two listeners need to check sound through interruptions and reconnects. The
                   <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
-                  storage renewal, payment receipts and recovery. Live CASH subscriptions remain unavailable.
+                  storage renewal, payment receipts and recovery. A
+                  <a href="operations/pilot-release-plan.md#gono-go-record">pilot review</a>
+                  checks these journeys before anyone is invited. A second review asks what up to 42 people
+                  actually heard and understood. Live CASH subscriptions remain unavailable.
                 </p>
               </li>
             </ol>
@@ -1721,7 +1743,7 @@
               </p>
               <p>
                 The implementation sequence through the responsive interface, Product adapter, artist support, room resilience, and optional galaxy is merged.
-                W13 is now the single pilot gate. The <code>[0, 1, 29]</code> Product CDM validation build was republished through the verified
+                In an earlier rehearsal, the <code>[0, 1, 29]</code> Product CDM validation build was republished through the verified
                 <code>pad</code> 0.16.7 DotNS profile. Candidate-bound payment, full key release, a hosted room heard by a walletless guest, and one physical
                 iPhone listening check are recorded. The distinct default <code>viem</code> release is also published. Physical first-sound coverage,
                 forced-TURN behavior across independent networks and the consented pilot remain. A temporary rollback/restore preserved paid access and
@@ -1873,8 +1895,9 @@
                 A verified artist can see aggregate activity across rooms carrying their music and visit publicly discoverable rooms from anywhere. Private rooms contribute only to totals and expose no invitation, identity or location. These are current sessions, not historical or verified unique listeners.
                 W19 builds on W18's amended privacy contract, with room-link alternatives,
                 expiry and no wallet-location binding. It does not depend on 3D or a new payment rail. Publication still requires privacy, supported-device
-                and room-reliability evidence. Artist-controlled feature updates and recoverable keys are scoped follow-ups; stablecoin feasibility is deferred,
-                and JAM remains an infrastructure watch item. These are planned capabilities, not features enabled in the current release.
+                and room-reliability evidence. In a separate rehearsal an artist chooses which recordings a second service can recover.
+                Tests use generated audio. Real transfers still need the artist’s approval and an independent recovery check.
+                Artist-controlled feature updates, stablecoin feasibility and JAM remain under study.
               Radar, Cards and List share the same consented discovery results. Each room card puts the name and invitation first,
               followed by host, music and presence. In the candidate, sound starts after joining.
               The optional 3D renderer is retired. An immersive galaxy remains a future exploration.
@@ -1917,7 +1940,9 @@
                 <a href="explanation/fast-access-preparation.md">W34 access preparation implementation</a> is merged and deployed on the API, Web and Product 0.1.62, with verified public artifact identity. Physical first-sound evidence remains separate.
                 <a href="adr/0035-shared-api-trust-state.md">W36 shared API state</a> adds PostgreSQL-backed replay protection, sign-out, upload budgets and an elected catalog writer, with independent renewable sessions. Public API replicas keep one private publication-custody service for encrypted jobs and verified receipts. The <a href="backlog/implementation/evidence/product-0.1.63-rollout-2026-10-28.md">October 28 test deployment</a> now runs two warm API replicas and one private custody after a verified storage migration, with shared-session, rolling-restart and custody-outage checks. Physical acceptance remains separate; artist access policy and room signaling are unchanged. The <a href="backlog/implementation/evidence/mobile-first-sound-audit-2026-10-28.md">first-sound audit</a> distinguishes availability from startup speed: whole-rendition compatibility can delay mobile startup. The <a href="backlog/implementation/evidence/managed-mobile-audio-2026-10-28.md">managed mobile reader</a> now starts from early authenticated segments on supporting engines, without another hosting service. It is <a href="backlog/implementation/evidence/product-0.1.65-rollout-2026-10-28.md">published in Product 0.1.65</a>; physical Product cold-start measurements remain open.
                 <a href="adr/0036-bounded-catalog-indexing.md">W37 catalog resilience</a> bounds chain reads, saves completed catch-up ranges and reuses release indexes. The local 1,000-artist/10,000-release fixture checks concurrency and recovery; the deployed small catalog is fresh, while large-scale provider capacity remains a separate validation step.
-                Room guests still join from a link and never receive a key. Sub-second first sound is a measurement target, not a claim about the current release.
+                Room guests still join from a link and never receive a key. We measure the first sound a listener hears
+                separately on each <a href="how-to/measure-first-sound.md">browser and installed mobile app</a>.
+                A start in under a second remains a goal.
                 <a href="adr/0037-room-scaling-and-sfu.md">Room scaling research</a> evaluates shared room recovery and a host-stream relay for larger gatherings.
                 It is isolated from the deployed app: no extra hosting service, region or audience limit is enabled. Physical room continuity remains a pilot gate.
                 Bulletin is the target for a fresh internal catalogue deployment across Web and Polkadot app.
@@ -1931,6 +1956,7 @@
                 The <a href="backlog/implementation/evidence/product-0.1.68-rollout-2026-11-01.md">deployed single-release pilot</a> admits one generated protected track and one persistent publication allowance.
                 Artist-approved registration, protected physical-device acceptance, measured costs, backup recovery and recurring retention remain gates.
                 Broader artist publication is not enabled by this pilot.
+                A <a href="operations/artist-trial-receipts.md">two-track rehearsal</a> checks who pays for renewal and whether a shared cover stays available to the second track. Live confirmation is still pending.
                 The <a href="backlog/implementation/evidence/product-0.1.69-rollout-2026-11-02.md">Product 0.1.69 rollout</a> activates a bounded cover and metadata policy on the same Bulletin publisher, with native Host and existing API reads and no Pinata fallback. The subsequent <a href="https://github.com/knzeng-e/dotify/pull/380">controlled recovery</a> completed audio preparation. One exact name-only metadata repair is admitted; its normal artist upload, wallet registration and protected physical-device acceptance remain open.
                 The immediate priority is reliable Bulletin publication, renewal monitoring for every app and media dependency, and recoverable encrypted copies. A <a href="operations/bulletin-conservation.md">read-only conservation candidate</a> checks declared dependencies, account deadlines and renewal quota at one finalized block; complete inventory, live payload/recovery evidence and recurring renewal/alerts remain gates. It activates no writer or monitoring job. The fresh eight-second release is registered. A <a href="backlog/implementation/evidence/bulletin-playback-source-2026-11-04.md">client playback correction</a> is <a href="backlog/implementation/evidence/product-0.1.72-rollout-2026-11-04.md">published in Web and Product 0.1.72</a> with verified artifact and record readback; the owner confirms all eight seconds audible on Web, Desktop and mobile. Protected denial/interruption and conservation remain to verify. The <a href="backlog/implementation/evidence/product-0.1.73-rollout-2026-11-05.md">0.1.73 client rollout</a> delivers the <a href="backlog/implementation/evidence/bulletin-protected-account-lifetime-2026-11-05.md">account-lifetime correction</a>: disconnect or identity changes retire the protected local source, and reconnect requires an explicit access recheck. Artifact delivery is verified. The owner confirms sound stops on disconnect and explicit recovery works on Web, Desktop and mobile; account switching, room-guest silence and signed denial remain to verify. The <a href="backlog/listening-controls-and-discovery.md">next listening UX iteration</a> tracks direct mobile-player account access, current-track discovery in rooms, and lock-screen artwork with previous/next controls; the iteration is <a href="backlog/implementation/evidence/product-0.1.74-rollout-2026-11-05.md">published in matching Web and Product 0.1.74</a> with independent readback; physical native behavior remains to validate. <a href="research/capacity-storage-evaluation-2026-11-01.md">Capacity remains deferred research</a>; no additional storage backend is activated.
                 Our <a href="research/compact-and-capacity-2026-12-30.md">storage comparison</a> keeps Bulletin as the pilot choice.

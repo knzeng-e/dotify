@@ -146,6 +146,10 @@ P3 first vertical slice delivered (`agent/audio-v2-p3`):
   gateway selection, header readiness, first range, first decrypt, first
   append, fallback, and error phases.
 
+The [current measurement guide](../how-to/measure-first-sound.md) covers
+streaming v3 playback with schema 6 and separate installed mobile Product
+profiles. Older formats and resets below are historical.
+
 W08 first-sound slice:
 
 - The app installs a retained QA snapshot at `window.__DOTIFY_AUDIO_STARTUP__`.

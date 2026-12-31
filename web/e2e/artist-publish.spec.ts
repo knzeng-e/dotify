@@ -619,7 +619,74 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(page.getByRole('button', { name: 'Suivre la publication · Titre publié' })).toBeVisible();
     await expect(page.locator('[data-task="releases"]')).toContainText('Music');
     await capture('fr-released');
+    await page.getByRole('button', { name: 'Suivre la publication · Titre publié' }).click();
+    const success = page.getByRole('dialog', { name: 'Titre publié' });
+    await expect(success.getByText('Temps de publication')).toBeVisible();
+    await success.getByText('Détails techniques').click();
+    await expect(success.getByText('Apparition au catalogue')).toBeVisible();
+    await expect(success.getByRole('button', { name: 'Copier les durées sans données personnelles' })).toBeVisible();
+    await capture('fr-publication-timings');
     expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+  });
+}
+
+for (const french of [true, false]) {
+  test(`Studio privately reads installed tools ${french ? 'FR' : 'EN'}`, async ({ page }, info) => {
+    const api = process.env.VITE_DOTIFY_API_URL;
+    test.skip(!api || process.env.VITE_DOTIFY_ARTIST_INVENTORY !== 'true', 'Opt-in technical inventory');
+    await page.setViewportSize({ width: french ? 320 : 1280, height: 824 });
+    const artist = '0x000000000000000000000000000000000000a711';
+    await page.addInitScript(
+      ({ api, artist, french }) => {
+        localStorage.setItem('dotify.language', french ? 'fr' : 'en');
+        localStorage.setItem(
+          'dotify:session:v2:' + encodeURIComponent(api) + ':' + artist + ':420420417:eip191',
+          JSON.stringify({ token: 'studio-artist-local-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+        );
+      },
+      { api: api!, artist, french }
+    );
+    let reads = 0;
+    await page.route('**/api/artist/modules', async route => {
+      expect(route.request().headers().authorization).toBe('Bearer studio-artist-local-fixture');
+      const observedAt = Date.now() - 4000;
+      reads++;
+      await route.fulfill({
+        json: {
+          artist: reads === 2 ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          runtime: E2E_ARTIST_RUNTIME,
+          admin: french ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          chainId: 420420417,
+          metadata: french ? 'missing' : 'installed',
+          contributions: 'installed',
+          transferPending: french,
+          block: 25,
+          observedAt,
+          expiresAt: observedAt + 3600000
+        }
+      });
+    });
+    if (french) {
+      await openArtistScenario(page, 'happy');
+      await page.getByTestId('artist-name-input').fill('E2E Artist');
+      await page.getByRole('checkbox', { name: /écoute partagée.*qui rejoignent leur salle/ }).check();
+      await page.getByTestId('create-artist-profile').click();
+      await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+    } else await createArtistProfile(page);
+    await page.getByRole('tab', { name: french ? 'Aperçu' : 'Overview', exact: true }).click();
+    const panel = page.locator('.studio-tools');
+    await panel.locator('summary').click();
+    expect(reads).toBe(0);
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Un transfert est en attente' : 'You approve technical updates');
+    await expect(panel).toContainText(french ? 'Définir le partage' : 'Set how support is shared');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await panel.screenshot({ path: info.outputPath('studio-tools.png'), animations: 'disabled' });
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Aucune vérification récente' : 'No recent check available');
+    await expect(panel.locator('code')).toHaveCount(0);
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect(reads).toBe(2);
   });
 }
 
@@ -713,6 +780,86 @@ test('Studio holds an artist budget for this recording, then releases it without
   await expect(panel).toContainText('Hold released');
   expect(actions).toEqual(['reserve', 'release']);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
+
+test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => {
+  const origin = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!origin || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 1280, height: 950 });
+  await page.addInitScript(api => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, origin!);
+  let published = '';
+  let invalid = false;
+  await page.route('**/api/artist/availability', async route => {
+    expect(route.request().method()).toBe('GET');
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const until = Date.now() + 86400000 * 181;
+    await route.fulfill({
+      json: {
+        observedAt: Date.now() - 4000,
+        tracks: [
+          {
+            runtime: E2E_ARTIST_RUNTIME,
+            hash: published,
+            until,
+            status: 'approval',
+            coverage: {
+              head: 7400,
+              expires: 195300,
+              grantEnd: 90700,
+              bytes: 10260000,
+              shared: 1,
+              all: { total: 42, retained: 42, scheduled: 40, prepaid: invalid ? 44 : 2 },
+              files: { audio: { total: 40, retained: 40, scheduled: 38, prepaid: 0 }, cover: part, metadata: part },
+              budget: {
+                titles: 2,
+                distinct: 74,
+                until,
+                first: { operations: 2, bytes: 420000 },
+                later: { operations: 884, bytes: 244620000 },
+                reserve: { operations: 82, bytes: 24000000 },
+                reviewGrant: true
+              }
+            }
+          }
+        ]
+      }
+    });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  await page.getByTestId('publish-release-button').click();
+  await expect(page.getByRole('dialog')).toContainText('Track published');
+  published = (await readArtistPublishState(page))!.tracks[0].hash;
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check renewal' }).click();
+  const details = panel.locator('.recording-coverage');
+  await details.getByText(/^Track files/).click();
+  await expect(details).toContainText('38/40');
+  await expect(details).toContainText('Across 2 tracks');
+  await expect(details).toContainText('One part is also used');
+  await details.screenshot({ path: info.outputPath('files-en.png') });
+  await page.setViewportSize({ width: 320, height: 870 });
+  await page.evaluate(() => {
+    localStorage.setItem('dotify.language', 'fr');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+  });
+  await expect(details).toContainText('Ton budget de stockage');
+  await expect(details).toContainText('Pour 2 titres');
+  await expect(details).toContainText('10,26');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await details.screenshot({ path: info.outputPath('files-fr.png') });
+  await details.getByText('Détail du contrôle', { exact: true }).click();
+  await expect(details.getByText(/Quota jusqu’au bloc/)).toBeVisible();
+  invalid = true;
+  await panel.getByRole('button').first().click();
+  await expect(details).toHaveCount(0);
+  expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
 
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
@@ -994,6 +1141,13 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
 });
 
 test('artist publish remains recoverable while catalog read-back is delayed', async ({ page }) => {
+  const copied: string[] = [];
+  await page.exposeFunction('saveTestCopy', (value: string) => copied.push(value));
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: (window as unknown as { saveTestCopy: (value: string) => Promise<number> }).saveTestCopy }
+    })
+  );
   await createArtistProfile(page, 'catalog-delay');
   await completeReleaseDraft(page);
   await page.getByTestId('publish-release-button').click();
@@ -1010,6 +1164,17 @@ test('artist publish remains recoverable while catalog read-back is delayed', as
   expect(state?.registerTrackTransactions).toBe(1);
 
   await expect(dialog).toContainText('Track published', { timeout: 15000 });
+  await expect(dialog.getByText('Time to publish')).toBeVisible();
+  await expect(dialog.getByText('Catalog wait')).not.toBeVisible();
+  await dialog.getByText('Technical details').click();
+  expect(copied).toHaveLength(0);
+  await dialog.getByRole('button', { name: 'Copy timings without personal details' }).click();
+  await expect.poll(() => copied.length).toBe(1);
+  const timing = JSON.parse(copied[0]);
+  expect(timing).toMatchObject({ schema: 'dotify-publication-v1', layout: 'unixfs-files-v1', source: 'fixture' });
+  expect(timing.ms.catalog).toBeGreaterThanOrEqual(1000);
+  expect(timing.checks).toBeGreaterThan(0);
+  expect(copied[0]).not.toMatch(/0x|ipfs|E2E Published Signal|Qm/);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.locator('[data-task="releases"]')).toBeVisible();

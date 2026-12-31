@@ -309,6 +309,11 @@ now accepts account sharing/choice, with a separate matching finalized native
 mapping read. Signer control and fresh-factory prerequisites remain before
 onboarding; no new mapping registration or funded action is requested here.
 
+For [first-sound qualification](../how-to/measure-first-sound.md), the existing
+`VITE_DOTIFY_DEBUG_PANEL=true` setting belongs on a controlled QA build.
+The tester arms each sample explicitly. Keep the panel off for normal users.
+The marker adds no hosted setting, remote endpoint or automatic report upload.
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
@@ -465,6 +470,9 @@ public fixtures and disposable CI runners, with seven-day artifact retention.
 A third runner builds the candidate and two fixed historical revisions with their
 own lockfiles for [compiled-module compatibility](bulletin-generated-restore-rehearsal.md#compare-compiled-historical-versions); it does not start a deployed service/image.
 It changes no Fly mount, secret, backup job or production recovery configuration.
+The [artist trial receipt check](artist-trial-receipts.md) runs separately
+with private policy and inspection files. Historical reads require an explicit
+trusted archive. No application deployment or signing configuration changes.
 The [resource-envelope exercise](bulletin-resource-envelope.md) uses the unchanged
 API/encoder images on an internal Docker network, with 1-GiB/512-MiB cgroups,
 no swap and generated 97/900-second profiles. Its temporary settings are never
@@ -474,6 +482,11 @@ from deployment. Preserve the verified outer Product index and icon alongside
 the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
+
+The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
+uses generated audio, isolated wallets and a private temporary directory.
+It adds no production setting. Keep the existing music writer until the
+real Host, approval count, recovery and independent payer checks pass.
 
 ### Artist renewal worker
 
@@ -502,6 +515,18 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
+For [published recording details](artist-renewals.md#check-a-published-recording),
+roll out the API reader before the artist monitor. The optional `coverage`
+field in the private projection is unknown to older strict readers. On rollback
+stop the new monitor first and rebuild a fresh compatible projection with
+the previous monitor. Never overwrite the terms or planning journals during
+rollback. No additional client flag is required.
+
+Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
+in each mode during qualification. A monitor without a planning directory
+must still report a shared reserve shortfall. No private planning offers
+should appear in its status file.
+
 For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
 missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
@@ -514,7 +539,34 @@ On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STOR
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
+Upgrade the planning API and monitor together while requests are paused.
+Keep the original private journal. A version 1 journal without a projection
+digest needs one successful `--observe` pass from the updated monitor before
+reopening decisions. Verify an existing choice and a fresh estimate. After
+an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
+An older reader cannot validate the new digest. Keep planning offline during
+rollback and use the matching writer to continue observing existing terms.
+
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
+
+### Artist runtime inventory
+
+Follow the [read-only inventory](artist-runtime-inventory.md) for a matched
+deployment. The operator uses the public `DOTIFY_DEPLOYER_ADDRESS` and an
+optional absolute `ARTIST_INVENTORY_DIRECTORY`. Use a separate owned directory
+(0700, files 0600) on persistent local storage, with one serialized writer.
+Keep this path separate from keys, listening data, monitoring and artist plans.
+The exported reports are disposable and can be rebuilt.
+
+Mount that directory read-only under the same UID on the combined or edge
+API. Enable `ARTIST_INVENTORY_DIRECTORY` there only with the matching
+`DOTIFY_FACTORY_ADDRESS` and a fresh catalog. Route authenticated
+`GET /api/artist/modules` with no caching and no header or response logging.
+Set `VITE_DOTIFY_ARTIST_INVENTORY=true` and the approved
+`VITE_DOTIFY_API_URL` in the matching Web or Product build. Check a current
+owner response and rejected missing, wrongly paired and expired views.
+Disable the interface flag and remove the API setting to withdraw the feature.
+No on-chain rollback or secret in a frontend variable is involved.
 
 ### Custody recovery and local checks
 
@@ -535,6 +587,11 @@ The planned second-Mac rehearsal still needs reviewed data/key destinations,
 transfer method and stopped-writer scope.
 The [published-graph archive CLI](bulletin-published-archive.md) captures one explicit root with an explicit read-only HTTPS source, then verifies offline. It adds private local artifacts, not hosted settings, credentials, a public archive route or a scheduled backup. Custody checkpoints, recovered keys and canonical-history validation remain distinct.
 Source availability is not a deployment or permission to apply an extension.
+
+The [artist handoff rehearsal](artist-key-portability.md) runs only with
+isolated test inputs and disposable operator keys. There is no hosted route,
+new production secret, startup option or migration. Keep real keys, operator
+packages and private mirrors out of the test environment.
 
 The browser harness alone sets `DOTIFY_E2E_LOCAL_FONTS=true` on its local Vite
 dev server to remove external font links. This is not a `VITE_*` runtime flag;
@@ -657,6 +714,10 @@ approval. If both attempts time out, check **Retry audio**.
 
 ## Validation checklist
 
+For a pilot decision, use [the two W13 checks](pilot-release-plan.md#gono-go-record)
+on one exact client revision. Keep service commits, rollback, physical measurements
+and consented aggregates separate. The read-only review needs no hosted setting.
+
 1. Verify the candidate's required checks. Use the
    [quality-gate guide](dev-quality-gates.md) and the workflow at the reviewed
    commit; distinguish failed, skipped, pending and passing checks.
@@ -772,6 +833,11 @@ trusted digests. It adds no hosted route, environment setting, volume, secret
 installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
+
+Use the [paired publication check](publication-comparison.md) to compare
+approved profiles on the same clean Web or Product build. The guest timing
+control is confined to the existing QA panel. Keep that panel off for normal
+users. This comparison adds no server, configuration or storage migration.
 
 For a fresh Studio profile, the
 [registered-artist admission mode](bulletin-fresh-development.md#select-artist-admission)

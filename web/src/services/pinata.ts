@@ -189,6 +189,7 @@ export type BackendUploadIdentity = {
   contentHash?: string;
   chainId: number;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
+  onAudioTransfer?: (stage: 'send' | 'accepted') => void;
   walletClient?: WalletClient;
   signer?: KeyRequestSigner;
 };
@@ -361,6 +362,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   form.append('audio', rawFile, rawFile.name);
   form.append('contentHash', contentHash);
 
+  identity?.onAudioTransfer?.('send');
   const res = await fetchBackendUpload(`${API_URL}/api/uploads/audio`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
@@ -373,6 +375,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
 
   const responseBody: unknown = await res.json();
   if (res.status !== 202) throw new Error('The backend returned an unsupported audio preparation response.');
+  identity?.onAudioTransfer?.('accepted');
   const prepared = await waitForAudioPreparation({ job: responseBody, storageKey, request: requestJob, onProgress: identity?.onAudioPreparation, discard });
   const data = prepared as { ref?: unknown; runtimeAddress?: unknown; contentHash?: unknown; keyVersion?: unknown };
   if (typeof data.ref !== 'string' || !data.ref.trim()) {

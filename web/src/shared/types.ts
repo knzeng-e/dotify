@@ -16,6 +16,7 @@ export type UiNoticeTone = 'info' | 'success' | 'error';
 export type TransactionFeedbackFact = {
   label: string;
   value: string;
+  presentation?: 'measurement';
   href?: string;
   code?: boolean;
   copyValue?: string;
