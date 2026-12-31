@@ -43,17 +43,18 @@ export function validateReading(read: Reading, state: State, config: Configurati
   assert.equal(read.renewalAccount, config.who.account);
   const point = anchor.parse({ head: read.head, blockHash: read.blockHash, nonce: read.nonce });
   assert.ok(point.head >= state.lastHead && (state.lastNonce === null || point.nonce > state.lastNonce), 'Stale finalized head or nonce');
-  integer.min(1).parse(read.retention);
+  integer.min(1).max(0xffffffff).parse(read.retention);
   const expected = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b.bytes] as const)));
   assert.equal(expected.size, read.blocks.length);
   for (const item of read.blocks) {
     assert.ok(expected.get(item.cid) === item.bytes && expected.delete(item.cid), 'Coverage does not match the recording');
-    if (item.state === 'retained')
+    if (item.state === 'retained') {
+      if (item.absenceConfirmed !== undefined) assert.equal(item.absenceConfirmed, item.registration === null, 'Conflicting registration check');
       assert.ok(
         item.expiresAt && item.expiresAt > point.head && (item.renewal === 'registered') === !!item.registration && item.renewal !== 'unknown',
         'Unconfirmed retention'
       );
-    else {
+    } else {
       // An interrupted draft can have an expired, unregistered store by
       // the time its *other* prepaid registrations can be withdrawn.
       const absent = item.state === 'missing' && item.expiresAt === null;
