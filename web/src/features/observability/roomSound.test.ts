@@ -1,6 +1,71 @@
-import { describe, it, expect, vi } from 'vitest';
-import { observeNextRoom } from './roomSound';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+import { observeNextRoom, roomSoundRequests } from './roomSound';
+import {
+  beginFirstSoundAttempt,
+  bindFirstSoundCandidate,
+  bindFirstSoundTestProfile,
+  clearFirstSoundEvidence,
+  readFirstSoundEvidenceDraft
+} from '../catalog/firstSoundEvidence';
 import type { RoomQualityPhase } from '../rooms/roomQualityTelemetry';
+
+describe('page-local ownership of the room sound marker', () => {
+  const context = { buildSha: 'a'.repeat(40), buildConfigDigest: 'b'.repeat(64), buildClean: true, productAppVersion: null };
+  const profile = { surface: 'standalone-chrome', device: 'laptop', os: 'macos', browser: 'chrome', connection: 'wifi', productHostVersion: null } as const;
+
+  beforeEach(() => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key)
+      }
+    });
+    bindFirstSoundCandidate(context, '');
+    bindFirstSoundTestProfile(profile);
+  });
+  afterEach(() => {
+    roomSoundRequests.cancel();
+    clearFirstSoundEvidence();
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects a second arm, releases on cancel and never reuses a cancelled request', () => {
+    const draft = readFirstSoundEvidenceDraft();
+    const listener = vi.fn();
+    const unsubscribe = roomSoundRequests.subscribe(listener);
+    expect(roomSoundRequests.arm(draft)).toBe(true);
+    const first = roomSoundRequests.snapshot()!;
+    expect(first).toEqual({ candidate: draft?.candidate, profile });
+    expect(roomSoundRequests.isCurrent(first)).toBe(true);
+    expect(roomSoundRequests.arm(draft)).toBe(false);
+    expect(roomSoundRequests.snapshot()).toBe(first);
+    expect(readFirstSoundEvidenceDraft()).toEqual(draft);
+    roomSoundRequests.cancel();
+    expect(roomSoundRequests.snapshot()).toBeNull();
+    unsubscribe();
+    expect(roomSoundRequests.arm(draft)).toBe(true);
+    expect(roomSoundRequests.isCurrent(first)).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['reset', 'profile', 'candidate', 'solo'] as const)('rejects stale setup and confirmation after an external %s change', change => {
+    const draft = readFirstSoundEvidenceDraft();
+    expect(roomSoundRequests.arm(draft)).toBe(true);
+    const first = roomSoundRequests.snapshot()!;
+    if (change === 'reset') clearFirstSoundEvidence();
+    if (change === 'profile') bindFirstSoundTestProfile({ ...profile, connection: 'mobile' });
+    if (change === 'candidate') {
+      bindFirstSoundCandidate({ ...context, buildSha: 'c'.repeat(40) }, '');
+      bindFirstSoundTestProfile(profile);
+    }
+    if (change === 'solo') beginFirstSoundAttempt(profile.surface, 'free', 'cold', 'ordinary-playback');
+    expect(roomSoundRequests.isCurrent(first)).toBe(false);
+    roomSoundRequests.cancel();
+    expect(roomSoundRequests.arm(draft)).toBe(false);
+  });
+});
 
 function begin() {
   const events = new EventTarget();

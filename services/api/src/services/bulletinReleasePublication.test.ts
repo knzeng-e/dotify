@@ -9,7 +9,8 @@ import { createResponsiveCover } from './coverVariants.js';
 import { createStreamingPublicationStore, retainedPublicationReserve } from './streamingPublicationStore.js';
 import { StreamingJobs } from './streamingJobs.js';
 import { PublicationAdmissionError } from './publicationAdmission.js';
-import { releaseJob, createReleaseAdmission, admissionDigest } from './bulletinReleaseAdmission.js';
+import { CoverReservationConflictError, releaseJob, createReleaseAdmission, admissionDigest } from './bulletinReleaseAdmission.js';
+import { measurePublicAssetGraph } from './bulletinPublicAssets.js';
 import { publicationBinding } from './bulletinPublisherProfile.js';
 import { extendBulletinAdmission } from './bulletinAdmissionExtension.js';
 import { load } from './bulletinMediaState.js';
@@ -47,6 +48,101 @@ function metadataFor(c: Awaited<ReturnType<typeof assetFixture>>, contentHash: s
   return { ...c.metadata, track: { ...c.metadata.track, contentHash }, assets: { ...c.metadata.assets, audioCID, coverCID } };
 }
 const filesFor = (value: unknown) => [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(value)) }];
+
+// Keep the previews identical so that only the former raw archive changes
+// the CID. The legacy graph is measured locally and never sent to transport.
+async function coverAcrossUpgrade() {
+  const source = await sharp({ create: { width: 640, height: 640, channels: 3, background: '#975312' } })
+    .withExif({ IFD0: { Make: 'synthetic-camera' } })
+    .png()
+    .toBuffer();
+  const { files } = await createResponsiveCover(source, 'png');
+  const legacy = files.map(file => (file.path === 'cover/original.png' ? { ...file, bytes: source } : file));
+  return { source, files, legacy };
+}
+
+for (const multi of [true, 'registered'] as const) {
+  it(`refuses a changed ${multi === 'registered' ? 'registered' : 'listed'} cover CID after a legacy claim interrupted before storage`, async t => {
+    const c = await assetFixture(t, multi);
+    const { scope } = c.policy;
+    const owner = { ...c.owner, contentHash: scope.contentHash, keyVersion: scope.keyVersion };
+    const { legacy, files } = await coverAcrossUpgrade();
+    const graph = await measurePublicAssetGraph(legacy, 'cover', scope, signal());
+    assert.notEqual((await measurePublicAssetGraph(files, 'cover', scope, signal())).root, graph.root);
+    const admission = createReleaseAdmission({
+      directory: c.profile.directory,
+      profileSha256: publicationBinding(c.profile).profileSha256,
+      policy: c.profile.releasePolicy!,
+      audio: c.profile.budget
+    });
+    if (multi === 'registered') {
+      await admission.reservePreparedAsset(scope, 'cover', owner.address, { root: graph.root, bytes: graph.bytes, transactions: graph.blocks.length });
+    } else {
+      await admission.claim(scope, 'cover', graph.root, owner.address);
+    }
+
+    const before = await admission.validate();
+    assert.equal(before.releases[0].cover, releaseJob(scope, 'cover', graph.root));
+    const store = await createStreamingPublicationStore(c.options, c.deps);
+    try {
+      const sessions = c.reserves.length;
+      await assert.rejects(store.pinAsset!(files, 'cover', { ...owner, address: `0x${'44'.repeat(20)}` }, signal()), { name: 'PublicationAdmissionError' });
+      await assert.rejects(store.pinAsset!(files, 'cover', owner, AbortSignal.abort()), { name: 'AbortError' });
+      await assert.rejects(store.pinAsset!(files, 'cover', owner, signal()), CoverReservationConflictError);
+      assert.equal(c.reserves.length, sessions);
+      assert.deepEqual(await admission.validate(), before);
+      assert.equal(c.writes, 0);
+    } finally {
+      await store.close();
+    }
+  });
+}
+
+it('preserves an interrupted clean cover on rollback and reconciles the original job after a fresh preparation', async t => {
+  const c = await assetFixture(t, 'registered');
+  const { scope } = c.policy;
+  const owner = { ...c.owner, contentHash: scope.contentHash, keyVersion: scope.keyVersion };
+  const { source, files, legacy } = await coverAcrossUpgrade();
+  const graph = await measurePublicAssetGraph(files, 'cover', scope, signal());
+  const job = releaseJob(scope, 'cover', graph.root);
+  const history = () => Promise.all(['release-admission.json', 'owner.json', `${job}.json`].map(file => readFile(join(c.profile.directory, file))));
+  const original = c.transport.store;
+  c.transport.store = async (...args) => {
+    await original(...args);
+    throw new Error('Synthetic lost cover response');
+  };
+  let store = await createStreamingPublicationStore(c.options, c.deps);
+  try {
+    await assert.rejects(store.pinAsset!(files, 'cover', owner, signal()), /lost cover response/);
+    await store.close();
+    c.transport.store = original;
+    const before = await history();
+    assert.equal(JSON.parse(before[1].toString()).activeJob, job);
+    const writes = c.writes;
+    assert.ok(writes > 0);
+    store = await createStreamingPublicationStore(c.options, c.deps);
+    const other = { ...owner, address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}` };
+    await assert.rejects(store.pinAsset!(files, 'cover', other, signal()), /requires reconciliation/);
+    await assert.rejects(store.pinAsset!(legacy, 'cover', owner, signal()), CoverReservationConflictError);
+    assert.deepEqual(await history(), before);
+    assert.equal(c.writes, writes);
+
+    const retry = await createResponsiveCover(source, 'png');
+    assert.equal(await store.pinAsset!(retry.files, 'cover', owner, signal()), graph.root);
+    assert.equal(c.writes, graph.blocks.length, 'the included block must not be sent twice');
+    const [ledger, cursor] = await history();
+    assert.deepEqual(ledger, before[0]);
+    assert.equal(JSON.parse(cursor.toString()).activeJob, null);
+    // A delayed request prepared by the older encoder cannot supersede the
+    // completed retry either.
+    await assert.rejects(store.pinAsset!(legacy, 'cover', owner, signal()), CoverReservationConflictError);
+    assert.equal(c.writes, graph.blocks.length);
+    for (const block of c.stored.values()) assert.ok(!Buffer.from(block.bytes).includes('synthetic-camera'));
+  } finally {
+    await store.close();
+  }
+});
+
 it('publishes from two unlisted registered artists with isolated allowances and binds retries to the approved owner', async t => {
   const c = await assetFixture(t, 'registered', undefined, 1);
   const secondArtist = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
@@ -868,7 +964,8 @@ it('reserves an oversized public cover after v4 audio is ready, refuses quota sh
     const afterCover = c.writes;
     assert.equal(await store.pinAsset!(cover.files, 'cover', artist, signal()), coverRoot);
     assert.equal(c.writes, afterCover, 'same cover must reuse confirmed writes');
-    await assert.rejects(store.pinAsset!(c.cover.files, 'cover', artist, signal()), PublicationAdmissionError);
+    await assert.rejects(store.pinAsset!(c.cover.files, 'cover', artist, signal()), CoverReservationConflictError);
+    assert.deepEqual(JSON.parse(await readFile(ledgerFile, 'utf8')), after);
     assert.equal(c.writes, afterCover);
     const metadata = filesFor(metadataFor(c, scope.contentHash, ready.result!.ref, `${coverRoot}/cover/640.webp`));
     await store.pinAsset!(metadata, 'metadata', c.owner, signal());

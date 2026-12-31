@@ -34,6 +34,13 @@ For each distinct observed hash the API independently checks:
 3. `musicAccCanAccess(hash, requester)` permits the requested listening policy.
 4. The [A03 runtime artist](runtime-artist-authority.md) matches the release artist.
 
+Anonymous delivery also requires the registry to report explicit Free mode
+at both hashes. Even a positive individual reading for the zero address is
+insufficient on a restricted track. The extra predicate uses the existing
+registry read. An artist or earlier buyer still has their own account-bound
+grant. [Personhood evidence](personhood-status-policy.md) is only relevant
+where the runtime needs it.
+
 All reads use EIP-1898 `{ blockHash, requireCanonical: true }`. Distinct states
 run concurrently: eight contract reads plus two block observations on a cold
 request. If both block identities coincide, one four-read proof is reused.
@@ -69,7 +76,26 @@ either identity, including a same-height head reorg, forces a new proof. The
 existing 512-entry cache and original 30-second verdict expiry remain; a warm
 request needs at least ten seconds of remaining validity. Coalesced callers
 share the original expiry and an overlong proof denies. Key routes retain their
-expiry and sign-out checks immediately before derivation.
+expiry and sign-out checks immediately before derivation. Both the single
+request and the queue must still see the same account, chain and session ID
+at that point. A changed identity returns `401 SESSION_INVALID` before any
+key in the response is derived. A wallet change must also be handled by
+the client because the server only sees the signed identity or session.
+
+## Reproduce the private listening check
+
+Use an isolated checkout with Node 22. From the repository root run
+
+```sh
+(cd contracts/evm && npm ci && npm run compile)
+(cd services/api && npm ci && npm run test:personhood-journey)
+```
+
+The [local journey](../backlog/implementation/evidence/personhood-key-journey-2026-12-30.md)
+uses in-process Hardhat, simulated identity readings, ephemeral accounts
+and Fastify injection. It needs no production configuration. The test
+observes the decision for each signed request and counts key derivations.
+Do not treat this as proof of enrollment or a live Host acceptance run.
 
 This observes blocks at request time, not continuously. A change after that
 observation can race an in-flight bounded grant. Keys already disclosed,

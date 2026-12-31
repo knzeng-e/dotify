@@ -3,14 +3,36 @@
 The browser cache helps covers arrive sooner across catalog, player and system
 metadata. Its source is [publicArtworkCache.ts](../../web/src/services/publicArtworkCache.ts).
 It accepts public immutable IPFS image paths, including the Bulletin public-asset
-relay. Gateway aliases share the same CID/path key. Audio/container/metadata
-paths and non-IPFS references are excluded; image MIME and byte bounds still
+relay. Only the configured IPFS gateways and the exact configured API relay
+share a CID/path key. Other HTTP gateways keep their own origin in the key.
+An arbitrary URL that looks like the API relay cannot populate either set.
+This division also applies to composed system images. It limits attribution
+errors across origins, without validating the returned image against a DAG.
+The configured origins remain trusted for public pixels. Audio/container/metadata
+paths and non-IPFS references are excluded. Image MIME and byte bounds still
 apply to both cached and downloaded responses.
 
 No wallet identity, session token or content key enters the cache key. This
 module is not part of protected-audio access or key delivery.
 
 ## Delivery and storage
+
+For responsive directories, [CoverImage](../../web/src/components/CoverImage.tsx)
+waits for lazy artwork to enter view, or starts immediately for eager artwork.
+It measures the slot once per selection, caps the density at 2× and selects the
+smallest available width that fits, up to 640 px. A zero width uses 320 CSS
+pixels. A later resize by itself does not trigger a new transfer. The local
+artwork preserves the layout and artist label while two matching slots share
+one read. A blocked fetch, undecodable blob or slow source can fall back to
+native image delivery. Only the same origin scope, CID and file may race for
+a cache entry. A historical flat directory stays a separate native fallback.
+Changing tracks retires the previous image assignment even when its read finishes.
+
+The cache name stays stable. Keys now use the `v2/configured` or
+`v2/origin/<encoded-origin>` prefix. Old entries are never consulted by this
+client and are eligible for normal eviction. An older client can still consult
+its own keys. Clear the artwork cache before a downgrade if attribution is in
+question.
 
 An in-memory hit returns its existing object URL and refreshes its LRU order.
 Otherwise, one shared pending task checks optional Cache Storage, then uses the
@@ -55,7 +77,7 @@ pixels and their visual identity, never an audio source, key or listening grant.
 A reopened solo/Room metadata owner can use a ready PNG on its first registration
 instead of decoding and composing the same cover again.
 
-Immutable gateway aliases share a CID/path identity. Small inline raster/SVG
+Configured gateway aliases share a CID/path identity. Small inline raster/SVG
 images use their exact source; generated covers include their title and seed.
 Mutable HTTP URLs, blob URLs and unknown/private schemes are not memoized. A
 composition-version key includes the output size and badge layout; change it

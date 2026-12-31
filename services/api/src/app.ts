@@ -2,6 +2,7 @@ import { PreparedReleaseConflictError } from './services/bulletinMetadataRepair.
 import { checkUnregisteredRelease } from './services/unregisteredRelease.js';
 import { PublicationCapacityError } from './services/publicationAdmission.js';
 import { PublicAssetStorageError } from './services/bulletinPublicAssets.js';
+import { CoverReservationConflictError } from './services/bulletinReleaseAdmission.js';
 import { createPublicAssetRoutes } from './routes/publicAssets.js';
 import { sharedState, assertSharedState } from './services/sharedState/index.js';
 import { SharedStateUnavailableError } from './services/sharedState/postgres.js';
@@ -30,6 +31,7 @@ import { turnRoutes } from './routes/turn.js';
 import { createUploadRoutes } from './routes/uploads.js';
 import { createCatalogRoutes } from './routes/catalog.js';
 import { artistAvailability } from './routes/artistAvailability.js';
+import { artistInventory } from './routes/artistInventory.js';
 import { createMediaRoutes } from './routes/media.js';
 import { NativeContributionLedger } from './services/nativeContributionLedger.js';
 import { createContributionHistoryRoutes } from './routes/contributionHistory.js';
@@ -266,7 +268,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           try {
             return await publication.pinAsset!(files, kind, owner, signal);
           } catch (error) {
-            if (error instanceof PreparedReleaseConflictError || error instanceof PublicationCapacityError) throw error;
+            if (error instanceof PreparedReleaseConflictError || error instanceof PublicationCapacityError || error instanceof CoverReservationConflictError)
+              throw error;
             throw new PublicAssetStorageError();
           }
         };
@@ -311,6 +314,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       if (catalog === defaultCatalogReadModel) mediaPrewarmer?.close();
     });
     await app.register(createCatalogRoutes({ catalog }));
+    if (config.ARTIST_INVENTORY_DIRECTORY)
+      await app.register(artistInventory(catalog, config.ARTIST_INVENTORY_DIRECTORY, config.DOTIFY_FACTORY_ADDRESS));
     if (config.ARTIST_RENEWAL_STATUS_DIRECTORY)
       await app.register(artistAvailability(catalog, config.ARTIST_RENEWAL_STATUS_DIRECTORY, undefined, config.ARTIST_PLANNING_DIRECTORY));
     await app.register(createMediaRoutes({ catalog }));

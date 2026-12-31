@@ -6,7 +6,7 @@ import { connectProductHostIdentity, resolveProductHostConfig } from '../../prod
 import { hashBytes } from '../../../shared/utils/hash';
 import { expectedCall, network, number, product, requireTrial, trialGraph, digest, type Item } from './fixture';
 import { assertMetadata, binary, checkReceipt, sameBytes, signedOperation } from './verify';
-import type { Entry, Scope, Snapshot, TrialPort } from './session';
+import { approvedStep, nextStep, type Entry, type Scope, type Snapshot, type TrialPort } from './session';
 
 function positive(v: unknown) {
   requireTrial(number(v) && v > 0);
@@ -112,9 +112,7 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
       return { metadata, hash: at.hash, number: at.number };
     };
     const graph = trialGraph(s.id);
-    const inspect = async (owner: AbortSignal): Promise<Snapshot> => {
-      await checkAccount();
-      const tipInfo = await tip(owner);
+    const readAt = async (owner: AbortSignal, tipInfo: Awaited<ReturnType<typeof tip>>): Promise<Snapshot> => {
       const at = tipInfo.hash,
         head = tipInfo.number,
         opts = { at, signal: owner };
@@ -132,51 +130,56 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
         shared = unsigned(available) - unsigned(spent);
       requireTrial(number(nonce) && shared >= 0n);
       const inventory: Snapshot['inventory'] = {};
-      for (const item of graph) {
-        owner.throwIfAborted();
-        const [position, record] = await Promise.all([
-          storage.TransactionByContentHash.getValue(item.digest, opts),
-          renewal.Renewals.getValue(item.digest, opts)
-        ]);
-        let rows: unknown, eligible: unknown;
-        if (position !== undefined) {
-          requireTrial(Array.isArray(position) && number(position[0]) && position[0] <= head);
-          rows = await storage.Transactions.getValue(position[0], opts);
-          if (record === undefined) eligible = await calls.can_renew(account, { type: 'ContentHash', value: item.digest }, opts);
-        }
-        inventory[item.digest] = lookupItem(item, head, position, rows, retention, record, account, eligible);
-      }
-      return { head, at, genesis: spec.genesisHash, publicKey: s.publicKey, nonce, inventory, shared, ...counters(auth) };
+      // Only the five fixed trial blocks. Read them together so the wallet
+      // check does not need fifteen serial round trips to the Host.
+      await Promise.all(
+        graph.map(async item => {
+          owner.throwIfAborted();
+          const [position, record] = await Promise.all([
+            storage.TransactionByContentHash.getValue(item.digest, opts),
+            renewal.Renewals.getValue(item.digest, opts)
+          ]);
+          let rows: unknown, eligible: unknown;
+          if (position !== undefined) {
+            requireTrial(Array.isArray(position) && number(position[0]) && position[0] <= head);
+            rows = await storage.Transactions.getValue(position[0], opts);
+            if (record === undefined) eligible = await calls.can_renew(account, { type: 'ContentHash', value: item.digest }, opts);
+          }
+          inventory[item.digest] = lookupItem(item, head, position, rows, retention, record, account, eligible);
+        })
+      );
+      return { head, at, genesis: spec.genesisHash, publicKey: s.publicKey, nonce, retention, inventory, shared, ...counters(auth) };
     };
     return {
-      inspect,
+      async inspect(owner) {
+        await checkAccount();
+        const read = await readAt(owner, await tip(owner));
+        await checkAccount();
+        owner.throwIfAborted();
+        return read;
+      },
       destroy: () => client.destroy(),
-      async send(intent, item, owner) {
+      async send({ choice, book, read }, owner) {
         let submitted = false;
         try {
           owner.throwIfAborted();
-          const validWindow = () => {
+          const authorize = (snapshot: Snapshot) => {
             const now = Date.now();
-            requireTrial(now >= s.observed && now - s.observed < 600000 && (intent.op === 'disable' || (s.available && now < s.admitUntil)));
+            return approvedStep(choice, nextStep(s, book, snapshot, now), snapshot, now);
           };
-          validWindow();
-          requireTrial(graph.some(b => b.digest === intent.hash && b.digest === item.digest && b.codec === item.codec && sameBytes(b.data, item.data)));
+          const { intent, item } = authorize(read);
           const manager = await createProductSignerManager({ publicKey: s.publicKey, evmAddress: expected, productId: product });
           try {
             const signer = manager.getSigner();
             requireTrial(signer && bytesToHex(signer.publicKey) === s.publicKey);
-            const confirmTip = async () => {
-              await checkAccount();
-              const block = await tip(owner);
-              requireTrial(
-                block.number >= intent.after &&
-                  block.number - intent.after <= 10 &&
-                  (await api.apis.AccountNonceApi.account_nonce(account, { at: block.hash, signal: owner })) === intent.nonce
-              );
-              return block;
-            };
-            const before = await confirmTip();
-            validWindow();
+            await checkAccount();
+            const before = await tip(owner);
+            requireTrial(
+              before.number >= read.head &&
+                before.number - choice.intent.after <= 10 &&
+                (before.number !== read.head || before.hash === read.at) &&
+                (await api.apis.AccountNonceApi.account_nonce(account, { at: before.hash, signal: owner })) === intent.nonce
+            );
             const tx =
               intent.op === 'store'
                 ? api.tx.TransactionStorage.store_with_cid_config({
@@ -187,23 +190,51 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
                   ? api.tx.DataRenewal.enable_auto_renew({ content_hash: item.digest })
                   : api.tx.DataRenewal.disable_auto_renew({ content_hash: item.digest });
             requireTrial(sameBytes(await tx.getEncodedData(), expectedCall(intent.op, item)));
+            await checkAccount();
+            authorize(read);
             owner.throwIfAborted();
             let encoded: Uint8Array;
             try {
-              encoded = await tx.create(signer, { nonce: intent.nonce });
+              const signed = await tx.create(signer, { nonce: intent.nonce });
+              requireTrial(signed instanceof Uint8Array && signed.length <= 4096);
+              encoded = Uint8Array.from(signed);
             } catch (e) {
-              if (txLib.isSigningRejection(e)) return 'declined';
+              if (txLib.isSigningRejection(e)) {
+                owner.throwIfAborted();
+                await checkAccount();
+                owner.throwIfAborted();
+                return 'declined';
+              }
               throw e;
             }
             signedOperation(before.metadata, encoded, account, intent, item);
-            const latest = await confirmTip();
-            requireTrial(sameBytes(before.metadata, latest.metadata));
-            validWindow();
+            // Renewal can spend allowance without changing the artist nonce.
+            // Recompute the same ask from a single fresh finalized view, then
+            // check identity and the original review deadline after all reads.
+            authorize(read);
+            await checkAccount();
+            const latest = await tip(owner);
+            requireTrial(
+              sameBytes(before.metadata, latest.metadata) &&
+                latest.number >= before.number &&
+                latest.number - choice.intent.after <= 10 &&
+                (latest.number !== before.number || latest.hash === before.hash)
+            );
+            const fresh = await readAt(owner, latest);
+            const current = await raw.getFinalizedBlock();
+            requireTrial(current.number === fresh.head && current.hash === fresh.at);
+            await checkAccount();
+            // An account lookup may wait for the user while renewals consume
+            // quota. Do not send against a view from before that interaction.
+            const settled = await raw.getFinalizedBlock();
+            requireTrial(settled.number === fresh.head && settled.hash === fresh.at);
+            authorize(fresh);
             owner.throwIfAborted();
             submitted = true;
             const result = await raw.submit(encoded);
             requireTrial(result.txHash === hashBytes(encoded));
             const receipt = checkReceipt(intent, account, result);
+            requireTrial(receipt.height > fresh.head);
             const body = await raw.getBlockBody(receipt.at, owner);
             requireTrial(sameBytes(body[receipt.index], encoded));
             return receipt;
