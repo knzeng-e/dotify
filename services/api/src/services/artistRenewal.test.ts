@@ -785,6 +785,16 @@ test('no file dependencies may disappear under a placeholder, variant or lost cl
   );
   const graph = { ...plan(), sources };
   assert.doesNotThrow(() => artistInventory(graph));
+  // The explicitly sponsored policy may propose only actual stored blocks.
+  const sponsored = enrolled(graph);
+  const retained = scan(graph);
+  assert.deepEqual(decideRenewals(policy, sponsored, retained).actions, [
+    { cid: cid(0), method: 'enable_auto_renew' },
+    { cid: cid(2), method: 'enable_auto_renew' }
+  ]);
+  retained.authorization = null;
+  retained.checks.grantConfirmedActive = false;
+  assert.deepEqual(decideRenewals(policy, sponsored, retained).actions, []);
   assert.throws(() => enroll(policy, enrolled().state, graph, start + 1), /Track changed/);
   assert.throws(() => artistInventory({ ...graph, sources: [...sources, plan().sources[1]] }));
   assert.throws(() => artistInventory({ ...graph, sources: [sources[0], plan().sources[2]] }));
