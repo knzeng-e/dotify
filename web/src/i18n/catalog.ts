@@ -280,15 +280,21 @@ export const useCatalogCopy = createCopy({
   'The network records your paying account, amount, and recipients.': 'Le réseau enregistre le compte utilisé, le montant et les bénéficiaires.',
   'The receipt identifies this track.': 'Le reçu indique le titre concerné.',
   'The Room service checks the track. If host sharing is configured or you request a chat post, the service also sees your paying account and amount. A host share adds a Room reference to the receipt.':
-    'Le service des salles vérifie le titre. Si une part revient à l’hôte ou si tu choisis d’informer le chat, ce service voit aussi le compte utilisé et le montant. Une part versée à l’hôte ajoute une référence de salle au reçu.',
+    'Le service des salles vérifie le titre. Si l’artiste a prévu une part pour l’hôte ou si tu choisis d’informer le chat, ce service voit aussi le compte utilisé et le montant. Une part versée à l’hôte ajoute une référence de salle au reçu.',
   'Share this tip in Room chat': 'Annoncer ce pourboire dans le chat',
-  'Post “Someone supported this track” with the track title after confirmation.':
-    'Après confirmation, le chat affichera « Quelqu’un a soutenu ce titre » et le nom du morceau.',
-  'A support message will appear in Room chat': 'Un message de soutien apparaîtra dans le chat',
+  'If the tip is confirmed during this visit, Dotify can post the track title without your name or amount.':
+    'Si ton pourboire est confirmé pendant cette visite, Dotify peut annoncer le titre soutenu sans indiquer ton nom ni le montant.',
+  'Chat post requested for this Room visit': 'Annonce dans le chat demandée pour cette visite',
   'Room chat announcement off': 'Annonce dans le chat désactivée',
   'Host tips connected.': 'Pourboires de l’hôte activés.',
   'Connecting your host account…': 'Connexion de ton compte d’hôte…',
   'Retry connection': 'Réessayer la connexion',
+  'If the track changes, reopen the tip on the original track to check this payment.':
+    'Si le titre change, rouvre le pourboire du titre d’origine pour vérifier ce paiement.',
+  'Closing this window keeps your chat request. Changing tracks, leaving or reconnecting cancels it.':
+    'Fermer cette fenêtre garde ta demande d’annonce. Changer de titre, quitter la salle ou te reconnecter l’annule.',
+  'Unlink previous account': 'Dissocier l’ancien compte',
+  'Retry account change': 'Réessayer le changement de compte',
   'Connect for host tips': 'Se connecter pour recevoir des pourboires',
   'Tip this track': 'Laisser un pourboire',
   'Send a gift': 'Faire un don',
@@ -300,8 +306,9 @@ export const useCatalogCopy = createCopy({
     'Solde insuffisant. Tu disposes de {balance} {symbol} pour un envoi de {amount} {symbol}, hors frais de réseau.',
   '{amount} {symbol} for “{title}”. The finalized receipt is ready.': '{amount} {symbol} pour « {title} ». Le reçu définitif est disponible.',
   '{amount} {symbol} for {artist}. The finalized receipt is ready.': '{amount} {symbol} pour {artist}. Le reçu définitif est disponible.',
-  'Tip sent; room announcement delayed': 'Pourboire envoyé, annonce en attente',
-  'Your payment is confirmed, but the chat announcement could not be delivered.': 'Paiement confirmé. L’annonce n’a pas pu être publiée dans le chat.',
+  'Tip confirmed. Chat post unconfirmed. Don’t pay again.': 'Pourboire confirmé. Annonce dans le chat non confirmée. Ne paie pas à nouveau.',
+  'Checking the Room tip…': 'Vérification du pourboire en salle…',
+  'Closing now cancels the review. No payment has been sent.': 'Fermer maintenant annule la vérification. Aucun paiement envoyé.',
   'Product transactions without a saved block reference need their receipt block once. Use the block shown in the network receipt linked above.':
     'Si la référence du bloc n’a pas été enregistrée, saisis une seule fois le numéro indiqué sur le reçu du réseau accessible ci-dessus.',
   'Receipt block number': 'Numéro du bloc du reçu',
@@ -351,6 +358,7 @@ export const useCatalogCopy = createCopy({
   'Network fees are additional and shown by your wallet.': 'Les frais de réseau s’ajoutent au total. Ton portefeuille les indiquera.',
   'Campaign reference': 'Référence de la campagne',
   'Change amount': 'Modifier le montant',
+  'Edit tip and sharing': 'Modifier le pourboire et le partage',
   '{amount} {symbol} for “{title}”. Finalized and recorded.': '{amount} {symbol} pour « {title} ». Envoi confirmé et enregistré.',
   '{amount} {symbol} for {artist}. Finalized and recorded.': '{amount} {symbol} pour {artist}. Envoi confirmé et enregistré.',
   'Paid to recipient': 'Versé au bénéficiaire',
@@ -495,6 +503,11 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
     'Un don précédent reste à confirmer. Vérifie-le dans ton portefeuille avant tout nouvel envoi.',
   'Reconnect to the room before preparing a room tip.': 'Rejoins la salle avant de préparer un pourboire.',
   'The room did not respond.': 'La salle n’a pas répondu.',
+  'Host tip removal unconfirmed. Retry before accepting more tips.': 'Retrait du compte hôte à confirmer. Réessaie avant de recevoir d’autres pourboires.',
+  'The split changed. No payment was sent. Check the recipients and amounts before confirming.':
+    'La répartition a changé. Aucun paiement envoyé. Vérifie les bénéficiaires et les montants avant de confirmer.',
+  'The Room tip could not be verified. Review the tip again. No payment was sent.':
+    'Impossible de vérifier le pourboire en salle. Vérifie-le à nouveau. Aucun paiement envoyé.',
   'This Room cannot share a tip without posting wallet details. Turn off the chat announcement to continue.':
     'Cette salle ne peut pas annoncer le pourboire sans révéler des informations du portefeuille. Désactive l’annonce pour continuer.',
   'This tip could not be prepared. Check your connection and try again. No payment has been sent.':
@@ -526,6 +539,8 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
   'The receipt does not match the saved contribution.': 'Le reçu ne correspond pas au soutien enregistré.',
   'The contribution is still being checked. No new payment will be sent.': 'Vérification du soutien en cours. Aucun nouveau paiement ne sera envoyé.',
   'Your account changed. Reopen this contribution.': 'Ton compte a changé. Rouvre ce soutien.',
+  'This review is no longer current.': 'Cette vérification n’est plus valable.',
+  'A contribution is pending. Check its receipt first.': 'Un soutien est en attente. Vérifie d’abord son reçu.',
   'Contribution confirmed. Each recipient’s settlement is recorded below.': 'Soutien confirmé. Le détail de chaque versement apparaît ci-dessous.',
   'No pending contribution was found.': 'Aucun soutien en attente.',
   'Reconnect the paying account to continue checking.': 'Reconnecte le compte utilisé pour le paiement afin de poursuivre la vérification.',
@@ -582,6 +597,7 @@ const catalogDiagnostics: Readonly<Record<string, string>> = {
   'The artist now shares tips with this host. Review the updated payment settings.':
     'L’artiste partage désormais les pourboires avec cet hôte. Vérifie la nouvelle répartition.',
   'Room contribution limit reached. Try later.': 'La limite de soutiens de cette salle est atteinte. Réessaie plus tard.',
+  'The contribution changed. Prepare it again.': 'Le soutien a changé. Prépare-le à nouveau.',
   'The paying account changed. Prepare the contribution again.': 'Le compte utilisé pour le paiement a changé. Prépare à nouveau ce soutien.',
   'Reconnecting to the room…': 'Reconnexion à la salle…'
 };

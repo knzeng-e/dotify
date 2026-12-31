@@ -9,6 +9,7 @@ export function HostContributions() {
   const { openWalletModal } = useUiFeedback();
   if (session.mode !== 'host' || !session.roomId) return null;
   const { status, message, retry } = session.hostTipBinding;
+  const retryRemoval = status === 'release-unconfirmed';
   return (
     <div className='host-contributions' role='status'>
       {status === 'ready' ? (
@@ -19,8 +20,19 @@ export function HostContributions() {
         <>
           <p>{localizedCatalogDiagnostic(t, message) || t('Connecting your host account…')}</p>
           {status !== 'connecting' && (
-            <button type='button' className='secondary-action compact-action' onClick={() => (wallet.connectedWallet ? retry() : openWalletModal('support'))}>
-              <RefreshCw size={16} aria-hidden='true' /> {wallet.connectedWallet ? t('Retry connection') : t('Connect for host tips')}
+            <button
+              type='button'
+              className='secondary-action compact-action'
+              onClick={() => (wallet.connectedWallet || retryRemoval ? retry() : openWalletModal('support'))}
+            >
+              <RefreshCw size={16} aria-hidden='true' />{' '}
+              {retryRemoval
+                ? wallet.connectedWallet
+                  ? t('Retry account change')
+                  : t('Unlink previous account')
+                : wallet.connectedWallet
+                  ? t('Retry connection')
+                  : t('Connect for host tips')}
             </button>
           )}
         </>

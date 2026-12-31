@@ -912,6 +912,16 @@ service namespace, key profile or publication setting.
 
 Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
 
+Deploy the matching signaling service before clients that recheck the payout
+account at wallet handoff. No new key, grant, origin or schema is required.
+Rehearse a host account change, a disconnect during review and a late
+confirmation after a track change with disposable identities. Verify the
+old account unlinks, the guest sees the revised split before approval and
+the saved receipt reopens only on the original work. Keep live transfers
+and artist policy activation subject to their own approval. A server restart
+drops Room state and pending chat permissions. It cannot revoke a signed
+proof or a submitted payment.
+
 Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.
 
 ## Direct CASH rehearsal build

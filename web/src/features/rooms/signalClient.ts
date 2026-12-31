@@ -89,10 +89,11 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       socket.volatile.emit(event, ...args);
     },
     request: (event, input, options, reply) => {
-      if (options.connectedOnly && !socket.connected) {
+      if (options.connectedOnly && (!socket.connected || socket.io.engine?._hasPingExpired() !== false)) {
         reply(new Error('Room connection interrupted'), undefined);
         return;
       }
+      const bufferIndex = socket.sendBuffer.length;
       const sender = socket.timeout(options.timeoutMs);
       (options.volatile ? sender.volatile : sender).emit(
         event,
@@ -103,6 +104,12 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
           else reply(null, response);
         }
       );
+      // Socket.IO rechecks expiry inside emit. If that check crossed the
+      // heartbeat deadline, remove just this packet before its deferred close.
+      // The disconnect rejects its ack normally. Connected polling uses the
+      // engine's separate write buffer and must be allowed to drain.
+      const queued = socket.sendBuffer[bufferIndex];
+      if (options.connectedOnly && queued?.data?.[0] === event && queued.data[1] === input) socket.sendBuffer.splice(bufferIndex, 1);
     }
   };
 }

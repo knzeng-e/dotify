@@ -743,6 +743,23 @@ See [privacy contract](../design/dotify-nearby-discovery-privacy.md) for retenti
 coarse-boundary uncertainty, residual inference and Product permission limits.
 Nearby foreground reads run every 15 seconds, Worldwide every 30; channels render independently. Listener reconnect/foreground resume is automatic unless paused or denied. The host selection persists for the room lifetime: transient suspension does not select Link only. Publication resumes in the foreground only after the required permission/location checks; denial requires explicit recovery. No city-exploration UI remains.
 
+### Room tip consent
+
+All three requests below are limited to the current connection. The client
+does not replay a queued quote, account link or chat key after reconnecting.
+See [review and recovery](../design/native-contributions.md#reviewing-a-room-tip).
+
+| Request | Action |
+| --- | --- |
+| `room:tip-bind` | Only the current host can bind a verified account. The exact payload `{token: ""}` unlinks it and cancels earlier pending binds, even when the quote budget is exhausted. |
+| `room:tip-quote` | Check the track and runtime. A direct, private tip uses `trackOnly: true`. Host allocations or a chat request also require the sender, amount and intent ID. A final check keeps the original expiry and uses no new chat opt-in. |
+| `room:tip-notify` | With explicit permission, check the per-tip disclosure key, final receipt and current membership. Deduplicate by chain, runtime and contribution ID in this Room, including receipts with both native and EVM references. Post the track title only. |
+
+A failed membership check consumes no notification slot. A direct opted-in
+intent lasts up to 30 minutes. The Room keeps at most 1,000 such pending
+intents and 1,000 announced IDs in memory. A repeated quote does not renew
+that permission. Restarting signaling loses Room state.
+
 `room:tip-bind` may return `code: "SESSION_INVALID"` when the API rejects the
 listener session with HTTP 401. The host may discard only the rejected token
 and establish a fresh signed session once. Network/service failures never
