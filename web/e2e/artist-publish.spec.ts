@@ -5,27 +5,7 @@ import { acceptAgreement, proposeAgreement } from '../src/features/agreements/su
 import { artistDirectoryAbi, musicRegistryAbi } from '../src/generated/contracts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-type ArtistPublishE2eState = {
-  runtimeCreated: boolean;
-  uploadRequests: {
-    audio: number;
-    cover: number;
-    metadata: number;
-  };
-  uploadFailures: number;
-  registerArtistTransactions: number;
-  registerTrackTransactions: number;
-  transactionFailures: number;
-  devAccountFallbackUsed: boolean;
-  tracks: Array<{ id: string; hash: `0x${string}`; imageRef: string }>;
-};
-
-declare global {
-  interface Window {
-    __DOTIFY_E2E_ARTIST_PUBLISH__?: ArtistPublishE2eState;
-  }
-}
+import type { ArtistPublishE2eState } from '../src/e2e/artistPublishMock';
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const audioFixture = path.join(fixtureDir, 'artist-release.wav');
@@ -92,20 +72,23 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean; generatedCover?: boolean } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
+  await selectReleaseAudio(page, options.hosted);
+  await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
+  await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
+  await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
+  await completeTrackDetails(page, royaltySharePercent);
+}
+
+async function selectReleaseAudio(page: Page, hosted = false) {
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
-  await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
-  await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
-  if (options.generatedCover) {
-    await expect(page.getByText('Generated cover', { exact: true })).toBeVisible();
-  } else {
-    await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
-    await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
-  }
+  await expect(page.getByText(hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
+}
 
+async function completeTrackDetails(page: Page, royaltySharePercent: string) {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('release-title-input').fill('E2E Published Signal');
   await page.getByTestId('release-description-input').fill('A deterministic artist publish e2e release.');
@@ -836,7 +819,12 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
     });
   });
   await createArtistProfile(page);
-  await completeReleaseDraft(page, { hosted: true, generatedCover });
+  if (generatedCover) {
+    await selectReleaseAudio(page, true);
+    await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
+    await expect(page.getByText('Generated cover', { exact: true })).toBeVisible();
+    await completeTrackDetails(page, E2E_ARTIST_SHARE_PERCENT);
+  } else await completeReleaseDraft(page, { hosted: true });
   await page.getByTestId('publish-release-button').click();
   await expect(page.getByRole('dialog')).toContainText('Track published');
   const state = (await readArtistPublishState(page))!;
