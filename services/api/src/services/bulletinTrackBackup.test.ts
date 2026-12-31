@@ -125,6 +125,31 @@ async function fixture(t: TestContext, packed = false, inaccurateSize = false) {
   return { dir, plan, file, descriptor, summary, alternative, object, leaf };
 }
 
+// Model a separately pinned plan with the exact Studio marker and a second
+// recording that still requires uploaded artwork.
+async function generatedFixture(t: TestContext, packed = false) {
+  const base = await fixture(t, packed);
+  const { dir, plan, descriptor, file } = base;
+  const key = runtimeAddress.toLowerCase() + ':' + hash.toLowerCase();
+  const marked = structuredClone(plan);
+  marked.sources = marked.sources.filter(s => s.id !== 'cover:' + key);
+  marked.sources.find(s => s.id === 'metadata:' + key)!.id = 'metadata-no-cover:' + key;
+  const planFile = join(dir, 'marked.json');
+  const generated = {
+    ...descriptor,
+    schema: 'dotify.bulletin.track-backup.v2',
+    cover: 'generated',
+    planFile,
+    expectedPlanSha256: await save(planFile, marked),
+    archives: descriptor.archives.filter(a => a.kind !== 'cover')
+  };
+  await save(file, generated);
+  const blocks = marked.sources.filter(s => s.id.endsWith(':' + key)).flatMap(s => s.blocks);
+  const unique = new Map(blocks.map(b => [b.cid, b.bytes]));
+  const counts = { ...base.summary, coverBlocks: 0, uniqueBlocks: unique.size, uniqueBytes: [...unique.values()].reduce((sum, size) => sum + size, 0) };
+  return { ...base, generated, marked, counts, key };
+}
+
 for (const packed of [false, true])
   test('offline inventory after simulated content expiry, shared cover, packed=' + packed, async t => {
     const { dir, file, plan, summary } = await fixture(t, packed);
@@ -145,6 +170,79 @@ for (const packed of [false, true])
     assert.deepEqual(await check(file, signal), summary);
     assert.deepEqual(await tree(dir), before);
   });
+
+for (const packed of [false, true])
+  test('generated thumbnail needs only the two pinned graphs, packed=' + packed, async t => {
+    const { dir, file, generated, counts, descriptor, alternative, summary } = await generatedFixture(t, packed);
+    const before = await tree(dir);
+    assert.deepEqual(await check(file, signal), counts);
+    assert.deepEqual(await tree(dir), before);
+    await save(file, { ...generated, archives: [...generated.archives].reverse() });
+    assert.deepEqual(await check(file, signal), counts);
+    // The marker applies only to its own recording.
+    await save(file, { ...descriptor, planFile: generated.planFile, expectedPlanSha256: generated.expectedPlanSha256, hash: otherHash, archives: alternative });
+    assert.deepEqual(await check(file, signal), summary);
+  });
+
+test('a generated descriptor cannot waive uploaded artwork or change the required archives', async t => {
+  const { file, descriptor, generated, alternative } = await generatedFixture(t);
+  const [metadata, audio, cover] = descriptor.archives;
+  const [otherMetadata, otherAudio] = alternative;
+  for (const invalid of [
+    { schema: descriptor.schema },
+    { schema: descriptor.schema, cover: undefined },
+    { schema: descriptor.schema, cover: undefined, archives: descriptor.archives },
+    { schema: 'dotify.bulletin.track-backup.v3' },
+    { cover: undefined },
+    { cover: 'uploaded' },
+    { key: 'unexpected' },
+    { planFile: descriptor.planFile, expectedPlanSha256: descriptor.expectedPlanSha256 },
+    { hash: otherHash, archives: [otherAudio, otherMetadata] },
+    { expectedPlanSha256: descriptor.expectedPlanSha256 },
+    { archives: [audio] },
+    { archives: [metadata] },
+    { archives: [metadata, audio, cover] },
+    { archives: [cover, audio] },
+    { archives: [metadata, cover] },
+    { archives: [audio, audio] },
+    { archives: [metadata, metadata] },
+    { archives: [audio, otherMetadata] },
+    { archives: [metadata, otherAudio] },
+    { archives: [{ ...metadata, manifestSha256: '0'.repeat(64) }, audio] },
+    { archives: [{ ...metadata, extra: true }, audio] },
+    { archives: [{ ...metadata, directory: metadata.directory + '/.' }, audio] }
+  ]) {
+    await save(file, { ...generated, ...invalid });
+    await assert.rejects(check(file, signal));
+  }
+  await save(file, { ...descriptor, cover: 'generated' });
+  await assert.rejects(check(file, signal));
+});
+
+test('only the exact pinned metadata-no-cover source without a cover may use v2', async t => {
+  const { file, plan, marked, generated, key } = await generatedFixture(t);
+  const cover = plan.sources.find(s => s.id === 'cover:' + key)!;
+  const metadata = marked.sources.find(s => s.id === 'metadata-no-cover:' + key)!;
+  const audio = marked.sources.find(s => s.id === 'audio:' + key)!;
+  const other = marked.sources.filter(s => !s.id.endsWith(':' + key));
+  for (const selected of [
+    [audio],
+    [metadata],
+    [audio, metadata, cover],
+    [audio, { ...metadata, id: 'metadata:' + key }],
+    [audio, { ...metadata, id: 'metadata-generated:' + key }],
+    [audio, { ...metadata, id: metadata.id.toUpperCase() }],
+    [audio, metadata, { ...metadata, id: metadata.id.toUpperCase() }],
+    [audio, metadata, { ...metadata, id: 'metadata:' + key }],
+    [audio, { ...metadata, kind: 'cover' }],
+    [audio, { ...metadata, root: audio.root, blocks: audio.blocks }],
+    [audio, { ...metadata, blocks: metadata.blocks.filter(b => b.cid === metadata.root) }]
+  ]) {
+    const expectedPlanSha256 = await save(generated.planFile, { ...marked, sources: [...other, ...selected] });
+    await save(file, { ...generated, expectedPlanSha256 });
+    await assert.rejects(check(file, signal));
+  }
+});
 
 test('only the exact recording and its three independently pinned archives may pass', async t => {
   const { file, descriptor, alternative, summary } = await fixture(t);
@@ -228,9 +326,11 @@ test('loss, corruption, interruption and unsafe inputs produce no partial result
   await assert.rejects(check(file, signal));
 });
 
-test('a later archive must not hide a change to the first while checking the same track', async t => {
-  const { dir, file, descriptor, object } = await fixture(t);
-  const marker = join(descriptor.archives[2].directory, 'archive.json');
+async function checkNestedVerification(t: TestContext, useGenerated: boolean) {
+  const { dir, file, object, generated, descriptor } = await generatedFixture(t);
+  const input = useGenerated ? generated : descriptor;
+  await save(file, input);
+  const marker = join(input.archives.at(-1)!.directory, 'archive.json');
   const open = files.open;
   let changed = false;
   const hook = t.mock.method(files, 'open', async (...args: Parameters<typeof open>) => {
@@ -248,7 +348,10 @@ test('a later archive must not hide a change to the first while checking the sam
     hook.mock.restore();
     syncBuiltinESMExports();
   }
-});
+}
+
+for (const generated of [false, true])
+  test('a later archive cannot hide a change to the first, generated=' + generated, t => checkNestedVerification(t, generated));
 
 test('operator inputs accept formatted JSON and refuse malformed UTF-8 even if the decoded filename exists', async t => {
   const { dir, file, descriptor, summary } = await fixture(t);
@@ -264,7 +367,7 @@ test('operator inputs accept formatted JSON and refuse malformed UTF-8 even if t
 });
 
 test('CLI reports counts only and hides even filesystem and parse failures', async t => {
-  const { file, descriptor, summary } = await fixture(t);
+  const { file, descriptor, summary, generated, counts } = await generatedFixture(t);
   const script = new URL('../scripts/bulletinTrackBackup.ts', import.meta.url).pathname;
   const run = (...args: string[]) =>
     spawnSync(process.execPath, ['--import', 'tsx', '--import', 'data:text/javascript,globalThis.fetch=()=>process.exit(41)', script, ...args], {
@@ -272,16 +375,25 @@ test('CLI reports counts only and hides even filesystem and parse failures', asy
       timeout: 15000,
       env: { PATH: process.env.PATH, MNEMONIC: 'synthetic-only' }
     });
-  const ok = run(file);
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.equal(ok.stderr, '');
-  assert.deepEqual(JSON.parse(ok.stdout), summary);
+  for (const [input, expected] of [
+    [descriptor, summary],
+    [generated, counts]
+  ]) {
+    await save(file, input);
+    const ok = run(file);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(ok.stderr, '');
+    assert.deepEqual(JSON.parse(ok.stdout), expected);
+  }
   const refused = (...args: string[]) => {
     const result = run(...args);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
-    assert.equal(result.stderr, 'BULLETIN_TRACK_BACKUP_INCOMPLETE. Check the private descriptor, pinned plan and all three archives.\n');
+    assert.equal(result.stderr, 'BULLETIN_TRACK_BACKUP_INCOMPLETE. Check the private descriptor, pinned plan and all required archives.\n');
   };
+  await save(file, { ...generated, cover: undefined });
+  refused(file);
+  await save(file, descriptor);
   refused(file, 'extra');
   await writeFile(file, '{"hash":"' + otherHash + '",' + JSON.stringify(descriptor).slice(1));
   refused(file);

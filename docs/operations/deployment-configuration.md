@@ -545,8 +545,8 @@ The [published-graph archive CLI](bulletin-published-archive.md) captures one ex
 Source availability is not a deployment or permission to apply an extension.
 
 The [offline track check](bulletin-track-backup.md) compares a separately
-reviewed plan with all three private graph snapshots. Run it on the recovery
-machine. It requires no API endpoint, deployment setting, signer or grant.
+reviewed plan with the private snapshots of the audio, metadata and any uploaded
+cover. Run it on the recovery machine. It requires no API endpoint, deployment setting, signer or grant.
 
 The [artist handoff rehearsal](artist-key-portability.md) runs only with
 isolated test inputs and disposable operator keys. There is no hosted route,

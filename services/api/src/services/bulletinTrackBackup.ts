@@ -1,31 +1,39 @@
-// Offline inventory only. The operator pins the plan and all three manifests
+// Offline inventory only. The operator pins the plan and each required manifest
 // independently of the archives. No key, writer, or network fallback.
 import assert from 'node:assert/strict';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { CID } from 'multiformats/cid';
 import { z } from 'zod';
-import { artistInventory } from './artistConservation.js';
 import { canonicalCheckpointDirectory, checkpointHash, checkpointMetadata } from './bulletinCheckpointFiles.js';
 import { conservationPlanSchema } from './bulletinConservation.js';
 import { inventoryBulletinDirectory } from './bulletinDirectoryInventory.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { withVerifiedPublishedBulletinArchive } from './bulletinPublishedArchive.js';
+import { recordingInventory } from './recordingSourceId.js';
 
 const kinds = ['audio', 'cover', 'metadata'] as const;
 const requiredPath = { audio: 'archive/master.bin', cover: 'cover/640.webp', metadata: 'release.json' };
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const archive = z.object({ kind: z.enum(kinds), directory: z.string().min(1), manifestSha256: digest }).strict();
-const descriptorSchema = z
+const uploadedCoverSchema = 'dotify.bulletin.track-backup.v1';
+const descriptorFields = z
   .object({
-    schema: z.literal('dotify.bulletin.track-backup.v1'),
     planFile: z.string().min(1),
     expectedPlanSha256: digest,
     runtimeAddress: z.string().regex(/^0x[0-9a-f]{40}$/i),
-    hash: z.string().regex(/^0x[0-9a-f]{64}$/i),
-    archives: z.array(archive).length(kinds.length)
+    hash: z.string().regex(/^0x[0-9a-f]{64}$/i)
   })
-  .strict()
-  .refine(d => new Set(d.archives.map(a => a.kind)).size === kinds.length, 'Duplicate archive role');
+  .strict();
+const descriptorSchema = z
+  .discriminatedUnion('schema', [
+    descriptorFields.extend({ schema: z.literal(uploadedCoverSchema), archives: z.array(archive).length(kinds.length) }),
+    descriptorFields.extend({
+      schema: z.literal('dotify.bulletin.track-backup.v2'),
+      cover: z.literal('generated'),
+      archives: z.array(archive.extend({ kind: z.enum(['audio', 'metadata']) })).length(2)
+    })
+  ])
+  .refine(d => new Set(d.archives.map(a => a.kind)).size === d.archives.length, 'Duplicate archive role');
 
 async function privateInput(path: string, maximum: number, signal: AbortSignal) {
   signal.throwIfAborted();
@@ -47,7 +55,7 @@ function checkedJson(bytes: Uint8Array): unknown {
 export async function checkBulletinTrackBackup(descriptorFile: string, owner: AbortSignal) {
   const signal = AbortSignal.any([owner, AbortSignal.timeout(360_000)]);
   const descriptor = await privateInput(descriptorFile, 64 * 1024, signal);
-  const { planFile, expectedPlanSha256, runtimeAddress, hash, archives } = descriptorSchema.parse(checkedJson(descriptor));
+  const { schema, planFile, expectedPlanSha256, runtimeAddress, hash, archives } = descriptorSchema.parse(checkedJson(descriptor));
   const rawPlan = await privateInput(planFile, 2 * 1024 * 1024, signal);
   assert.ok(checkpointHash(rawPlan) === expectedPlanSha256, 'Conservation plan changed');
   const plan = conservationPlanSchema.parse(checkedJson(rawPlan));
@@ -57,13 +65,16 @@ export async function checkBulletinTrackBackup(descriptorFile: string, owner: Ab
   // diagnostic sources can coexist. Include case aliases to reject ambiguity.
   const key = runtimeAddress.toLowerCase() + ':' + hash.toLowerCase();
   const sources = plan.sources.filter(s => s.id.toLowerCase().endsWith(':' + key));
-  assert.ok(artistInventory({ ...plan, sources }).has(key), 'Missing recording');
-  assert.ok(new Set(sources.map(s => s.root)).size === kinds.length, 'Expected distinct role roots');
+  const recording = recordingInventory({ ...plan, sources }).get(key);
+  assert.ok(recording, 'Missing recording');
+  // Only an explicit marker in the pinned recording permits a generated cover.
+  assert.equal(recording.hasCover, schema === uploadedCoverSchema, 'Cover differs from recording');
+  assert.equal(new Set(sources.map(s => s.root)).size, archives.length, 'Expected distinct role roots');
 
   const counts = { audio: 0, cover: 0, metadata: 0 };
   const unique = new Map<string, number>();
-  // Nest the three existing archive guards. Every role is verified on entry
-  // and again after reading all three. This still needs immutable snapshots.
+  // Nest the archive guards. Every role is verified on entry and again
+  // after reading the others. This still needs immutable snapshots.
   async function visit(index: number): Promise<void> {
     if (index === archives.length) return;
     const { kind, directory, manifestSha256 } = archives[index];
