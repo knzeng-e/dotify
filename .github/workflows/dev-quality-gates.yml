@@ -53,6 +53,9 @@ jobs:
       - name: Check backlog manifest
         run: node scripts/backlog-sync.mjs --check --offline
 
+      - name: Check Product agent guides against the Web SDK
+        run: node scripts/ci/check-product-skills.mjs
+
       - name: Check whitespace
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -101,6 +104,9 @@ jobs:
 
       - name: Celerity paired capture tests
         run: npm run test:celerity-capture
+
+      - name: Check both pilot decisions with synthetic observations
+        run: npm run test:pilot-release-readiness
 
       - name: CASH work-tip feasibility tests (offline)
         run: npm run test:cash-tip-feasibility
@@ -246,12 +252,21 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Replay artist storage receipts against a disposable archive
+        run: npm run test:trial-receipts
+
       - name: Ensure FFmpeg for real AAC fixtures
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
+      - name: Verify artist-funded recordings with two isolated wallets
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
+
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
+
+      - name: Rehearse artist recovery on an independent reader
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
@@ -325,6 +340,12 @@ jobs:
       - name: Compile contracts
         run: npm run compile
 
+      - name: Exercise signed listening against local runtimes with simulated personhood
+        working-directory: services/api
+        run: |
+          npm ci
+          npm run test:personhood-journey
+
       - name: Run tests
         run: npm test
 
@@ -343,6 +364,12 @@ jobs:
             git diff -- web/src/generated/contracts services/api/src/generated
             exit 1
           fi
+
+      - name: Read an exported runtime inventory through an artist session
+        working-directory: services/api
+        run: |
+          if [ ! -x node_modules/.bin/tsx ]; then npm ci; fi
+          npm run test:artist-inventory
 
   product-devnet-build:
     name: W01 / Product DevNet build
@@ -548,6 +575,9 @@ jobs:
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api
 
+      - name: Verify responsive artwork transfer, cache reuse and gateway recovery
+        run: npm run test:artwork
+
       - name: Typecheck compact codec acceptance harness
         run: npx tsc --noEmit -p tsconfig.compact.json
 
@@ -566,6 +596,8 @@ jobs:
             web/.data/streaming-results/
             web/.data/compact-audio-results/
             web/.data/storage-comparison-results/
+            web/.data/artwork-results/
+            web/.data/artwork-report.json
             web/test-results/
           include-hidden-files: true
           if-no-files-found: ignore

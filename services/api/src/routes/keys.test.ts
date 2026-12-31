@@ -573,6 +573,31 @@ describe('content-key response caching', () => {
 
 describe('W34 session queue preparation', () => {
   const payload = () => ({ sessionToken: 'valid-session-token', purpose: 'individual', tracks: [{ contentHash: CONTENT_HASH, ...releaseRequestFields() }] });
+  for (const change of [{ address: RUNTIME }, { chainId: 31337 }, { jti: 'other' }] as const) {
+    for (const queue of [true, false]) {
+      it(`discards ${queue ? 'prepared' : 'single'} access if ${Object.keys(change)[0]} changed during the read`, async t => {
+        let checks = 0;
+        let keys = 0;
+        const server = await buildApp({
+          verifySessionToken: () => ({ valid: true, address: SESSION_ADDRESS, chainId: 420420417, jti: 'jti-1', ...(checks++ ? change : {}) }),
+          deriveContentKey: scope => {
+            keys++;
+            return allowAll.deriveContentKey(scope);
+          }
+        });
+        t.after(() => server.close());
+        const { sessionToken, purpose } = payload();
+        const response = await server.inject({
+          method: 'POST',
+          url: queue ? '/api/tracks/keys/prepare' : `/api/tracks/${CONTENT_HASH}/key-request`,
+          payload: queue ? payload() : { sessionToken, purpose, ...releaseRequestFields() }
+        });
+        assert.equal(response.statusCode, 401);
+        assert.equal(response.json().code, 'SESSION_INVALID');
+        assert.equal(keys, 0);
+      });
+    }
+  }
   it('checks each track as the authenticated session and returns mixed results without denied keys', async () => {
     const requests: unknown[] = [];
     const hashB = `0x${'ef'.repeat(32)}`;

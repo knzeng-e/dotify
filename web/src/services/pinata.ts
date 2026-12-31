@@ -26,30 +26,15 @@ import { getArtistPublishE2eCid, getArtistPublishE2eScenario, isArtistPublishE2e
 import { contentKeyVersionForAudioRef, encryptedRefToCID, normalizeEncryptedAudioRef } from '../shared/utils/protectedAudio';
 import { fetchThroughGateways } from './gatewayRace';
 import { loadPublicArtwork } from './publicArtworkCache';
+import { API_URL, GATEWAY, isRetiredGateway, PINATA_PUBLIC_GATEWAY, PUBLIC_GATEWAYS, READ_GATEWAYS } from './publicAssetGateways';
 import { clearStoredSession, ensureDotifySession, ensureDotifySessionForSigner, type KeyRequestSigner } from './keyService';
 import { getAddress, isAddress, type WalletClient } from 'viem';
 import { parseReleaseEditorialMetadata } from '../features/catalog/releaseMetadata';
 import type { ReleaseEditorialMetadata } from '../shared/types';
 
-// Backend API base URL. When set, uploads are routed server-side.
-const API_URL = (import.meta.env.VITE_DOTIFY_API_URL as string | undefined)?.replace(/\/$/, '');
-
 // Demo/local mode credentials — browser-side Pinata only.
 // These env vars have no effect when API_URL is configured.
 const JWT = import.meta.env.VITE_PINATA_JWT as string;
-const PINATA_PUBLIC_GATEWAY = 'https://gateway.pinata.cloud';
-function optionalEnvString(value: string | undefined): string | undefined {
-  const trimmed = value?.trim();
-  return trimmed || undefined;
-}
-
-const GATEWAY = optionalEnvString(import.meta.env.VITE_PINATA_GATEWAY as string | undefined) ?? PINATA_PUBLIC_GATEWAY;
-const READ_GATEWAYS = (import.meta.env.VITE_IPFS_READ_GATEWAYS as string | undefined)
-  ?.split(',')
-  .map(gateway => gateway.trim())
-  .filter(Boolean);
-const FALLBACK_GATEWAYS = ['https://ipfs.io', 'https://dweb.link', 'https://devnet-ipfs.api.polkadotcommunity.foundation'];
-const RETIRED_GATEWAY_HOSTS = new Set(['bulletin-kubo.tservices.es', 'paseo-ipfs.polkadot.io']);
 
 const PIN_FILE_URL = 'https://api.pinata.cloud/pinning/pinFileToIPFS';
 const PIN_JSON_URL = 'https://api.pinata.cloud/pinning/pinJSONToIPFS';
@@ -125,16 +110,7 @@ export function getGatewayUrl(cid: string): string {
 export function getGatewayUrls(cid: string): string[] {
   const bulletin = bulletinAssetUrl(cid, API_URL);
   if (bulletin) return bulletin;
-  const gateways = [GATEWAY, PINATA_PUBLIC_GATEWAY, ...(READ_GATEWAYS ?? []), ...FALLBACK_GATEWAYS].filter(gateway => !isRetiredGateway(gateway));
-  return Array.from(new Set(gateways.map(gateway => `${gateway.replace(/\/$/, '')}/ipfs/${cid}`)));
-}
-
-function isRetiredGateway(url: string): boolean {
-  try {
-    return RETIRED_GATEWAY_HOSTS.has(new URL(url).hostname.toLowerCase());
-  } catch {
-    return false;
-  }
+  return Array.from(new Set(PUBLIC_GATEWAYS.map(gateway => `${gateway.replace(/\/$/, '')}/ipfs/${cid}`)));
 }
 
 function isPinataGateway(gateway: string): boolean {
@@ -213,6 +189,7 @@ export type BackendUploadIdentity = {
   contentHash?: string;
   chainId: number;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
+  onAudioTransfer?: (stage: 'send' | 'accepted') => void;
   walletClient?: WalletClient;
   signer?: KeyRequestSigner;
 };
@@ -385,6 +362,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   form.append('audio', rawFile, rawFile.name);
   form.append('contentHash', contentHash);
 
+  identity?.onAudioTransfer?.('send');
   const res = await fetchBackendUpload(`${API_URL}/api/uploads/audio`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
@@ -397,6 +375,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
 
   const responseBody: unknown = await res.json();
   if (res.status !== 202) throw new Error('The backend returned an unsupported audio preparation response.');
+  identity?.onAudioTransfer?.('accepted');
   const prepared = await waitForAudioPreparation({ job: responseBody, storageKey, request: requestJob, onProgress: identity?.onAudioPreparation, discard });
   const data = prepared as { ref?: unknown; runtimeAddress?: unknown; contentHash?: unknown; keyVersion?: unknown };
   if (typeof data.ref !== 'string' || !data.ref.trim()) {

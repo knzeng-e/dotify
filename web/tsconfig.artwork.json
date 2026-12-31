@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/vite-env.d.ts", "e2e/artwork-delivery.pilot.ts", "e2e/fixtures/artwork-delivery.tsx", "playwright.artwork.config.ts"]
+}

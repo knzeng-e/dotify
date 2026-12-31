@@ -1,5 +1,6 @@
 import { fetchBulletinPublicAsset } from './bulletinPublicAssets';
 import { fetchThroughGateways } from './gatewayRace';
+import { API_URL, PUBLIC_GATEWAYS } from './publicAssetGateways';
 
 const CACHE = 'dotify-public-artwork-v1';
 const MAX_ENTRIES = 48;
@@ -7,8 +8,10 @@ const MAX_DISK_IMAGE_BYTES = 1024 * 1024;
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_MEMORY_BYTES = 16 * 1024 * 1024;
 const DISK_READ_TIMEOUT_MS = 500;
-const memory = new Map<string, { url: string; bytes: number }>();
+type ArtworkEntry = { url: string; bytes: number; disk?: Cache };
+const memory = new Map<string, ArtworkEntry>();
 const pending = new Map<string, Promise<string>>();
+const rejectedDiskKeys = new Set<string>();
 let totalBytes = 0;
 let activeReads = 0;
 let diskWritePending = false;
@@ -23,39 +26,113 @@ async function readSlot() {
   };
 }
 
-// Only immutable IPFS image paths are eligible. Never use this store for audio,
-// session tokens or keys; no artist/wallet identity enters the cache key.
-export function artworkCacheKey(url: string): string | null {
+function configuredOrigin(base: string | undefined) {
+  if (!base) return null;
   try {
-    const path = new URL(url).pathname.match(/^(?:\/api\/assets)?\/ipfs\/(b[a-z2-7]{20,}|Qm[1-9A-HJ-NP-Za-km-z]{44})(\/[^?#]*)?$/);
-    if (!path || /(?:\.mp3|\.wav|\.dav2|\.json|\.bin|\/audio)(?:$|\/)/i.test(path[2] ?? '')) return null;
-    return `https://dotify.artwork.invalid/ipfs/${path[1]}${path[2] ?? ''}`;
+    const url = new URL(base);
+    if (url.pathname !== '/' || url.search || url.hash || url.username || url.password) return null;
+    return url.origin;
   } catch {
     return null;
   }
 }
 
-function remember(key: string, blob: Blob) {
+const gatewayOrigins = new Set(PUBLIC_GATEWAYS.map(configuredOrigin));
+const apiOrigin = configuredOrigin(API_URL);
+
+// A CID in an arbitrary HTTP path does not authenticate the bytes. Only the
+// configured gateways and relay may share the same origin-independent key.
+export function artworkCacheKey(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    // Refuse credentials, tokens, fragments and paths normalized through
+    // traversal. Unknown legacy filenames still have native image delivery.
+    const raw = url.match(/^https?:\/\/[^/?#@\\\s]+(\/[^?#]*)$/i);
+    if (!raw || parsed.pathname !== raw[1] || parsed.username || parsed.password) return null;
+    const path = parsed.pathname.match(/^(\/api\/assets)?\/ipfs\/(b[a-z2-7]{20,}|Qm[1-9A-HJ-NP-Za-km-z]{44})(\/.*)?$/);
+    if (!path) return null;
+    const [, relay, cid, file = ''] = path;
+    if (relay && (parsed.origin !== apiOrigin || !file.startsWith('/cover/'))) return null;
+    if (file && !/^\/(?:cover\/)?(?:(?:64|160|320|640|placeholder)\.webp|(?:original|cover)\.(?:jpg|jpeg|png|gif|webp|avif))$/.test(file)) return null;
+    // v1 was shared with arbitrary gateways. Never read an old disk entry.
+    const scope = relay || gatewayOrigins.has(parsed.origin) ? 'configured' : `origin/${encodeURIComponent(parsed.origin)}`;
+    return `https://dotify.artwork.invalid/v2/${scope}/ipfs/${cid}${file}`;
+  } catch {
+    return null;
+  }
+}
+
+// Keep native fallback options available to the caller, but never let a
+// different origin or a historical flat path race for this cache entry.
+export function matchingArtworkSources(sources: string[]): string[] {
+  const key = artworkCacheKey(sources[0] ?? '');
+  return key ? sources.filter(url => artworkCacheKey(url) === key) : [];
+}
+
+function forget(key: string, entry: ArtworkEntry) {
+  memory.delete(key);
+  totalBytes -= entry.bytes;
+  URL.revokeObjectURL(entry.url);
+}
+
+function remember(key: string, blob: Blob, disk?: Cache) {
   const previous = memory.get(key);
   if (previous) return previous.url;
   const url = URL.createObjectURL(blob);
-  memory.set(key, { url, bytes: blob.size });
+  memory.set(key, { url, bytes: blob.size, disk });
   totalBytes += blob.size;
   while (memory.size > MAX_ENTRIES || totalBytes > MAX_MEMORY_BYTES) {
     const oldest = memory.entries().next().value;
     if (!oldest) break;
-    memory.delete(oldest[0]);
-    totalBytes -= oldest[1].bytes;
-    URL.revokeObjectURL(oldest[1].url);
+    forget(oldest[0], oldest[1]);
   }
   return url;
+}
+
+// A late decode failure must never evict a newer object for the same path.
+export function discardPublicArtwork(url: string) {
+  for (const [key, entry] of memory) {
+    if (entry.url !== url) continue;
+    forget(key, entry);
+    if (entry.disk) {
+      if (rejectedDiskKeys.size >= MAX_ENTRIES) rejectedDiskKeys.delete(rejectedDiskKeys.values().next().value!);
+      rejectedDiskKeys.add(key);
+      void deleteRejectedArtwork(entry.disk);
+    }
+    return;
+  }
+}
+
+// Keep deletion behind the same single writer, including a still-running put.
+// Only bounded keys are retained while a browser storage call is stalled.
+async function deleteRejectedArtwork(disk: Cache) {
+  if (diskWritePending || !rejectedDiskKeys.size) return;
+  diskWritePending = true;
+  try {
+    for (const key of rejectedDiskKeys) {
+      await disk.delete(key);
+      rejectedDiskKeys.delete(key);
+    }
+  } catch {
+    // An unavailable store must not prevent a fresh public download.
+  } finally {
+    diskWritePending = false;
+  }
 }
 
 async function boundedImage(response: Response, signal?: AbortSignal): Promise<Blob> {
   signal?.throwIfAborted();
   const type = response.headers.get('content-type')?.split(';')[0] ?? '';
-  if (!/^image\/(?:webp|png|jpeg|gif|avif)$/.test(type) || Number(response.headers.get('content-length') ?? 0) > MAX_BYTES || !response.body)
+  // An error or partial relay response may still carry an image MIME type.
+  if (
+    response.status !== 200 ||
+    !/^image\/(?:webp|png|jpeg|gif|avif)$/.test(type) ||
+    Number(response.headers.get('content-length') ?? 0) > MAX_BYTES ||
+    !response.body
+  ) {
+    void response.body?.cancel().catch(() => {});
     throw new Error('Artwork is not a bounded image.');
+  }
   const reader = response.body.getReader();
   const abort = () => {
     void reader.cancel(signal?.reason).catch(() => {});
@@ -79,12 +156,14 @@ async function boundedImage(response: Response, signal?: AbortSignal): Promise<B
     // body. Its lookup deadline owns the read; do not retain chunks awaiting it.
     if (!signal) await cancelled;
   }
+  if (!size) throw new Error('Artwork is empty.');
   return new Blob(chunks as BlobPart[], { type });
 }
 
 // Browser storage is optional. Its API calls can stall without rejecting;
 // give the complete lookup/body a small budget before using ordinary delivery.
 async function readDiskArtwork(key: string): Promise<{ disk: Cache; blob?: Blob } | undefined> {
+  if (rejectedDiskKeys.has(key)) return;
   let storage: CacheStorage;
   try {
     if (typeof caches === 'undefined') return;
@@ -131,13 +210,17 @@ function persistArtwork(disk: Cache | undefined, key: string, blob: Blob) {
       // Quota exhaustion leaves the useful in-memory cover available.
     } finally {
       diskWritePending = false;
+      void deleteRejectedArtwork(disk);
     }
   })();
 }
 
-export async function loadPublicArtwork(urls: string[]): Promise<string> {
+export async function loadPublicArtwork(candidates: string[]): Promise<string> {
+  // Validate a snapshot before sharing even a hit. No alias may supply bytes
+  // for another CID, variant or non-public path while the disk read is pending.
+  const urls = [...candidates];
   const key = artworkCacheKey(urls[0] ?? '');
-  if (!key) throw new Error('Only public immutable artwork can be cached.');
+  if (!key || urls.some(url => artworkCacheKey(url) !== key)) throw new Error('Only the same public immutable artwork can be cached.');
   const hit = memory.get(key);
   if (hit) {
     memory.delete(key);
@@ -149,7 +232,7 @@ export async function loadPublicArtwork(urls: string[]): Promise<string> {
   if (pending.size >= 128) throw new Error('Artwork cache queue is full.');
   const task = (async () => {
     const saved = await readDiskArtwork(key);
-    if (saved?.blob) return remember(key, saved.blob);
+    if (saved?.blob) return remember(key, saved.blob, saved.disk);
     const release = await readSlot();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 30_000);
@@ -160,7 +243,7 @@ export async function loadPublicArtwork(urls: string[]): Promise<string> {
             signal: controller.signal,
             hedgeDelayMs: 500,
             timeoutMs: 8000,
-            init: { cache: 'force-cache' },
+            init: { cache: 'force-cache', credentials: 'omit', redirect: 'error' },
             // Race complete image bodies: quick headers followed by a stalled body
             // must not prevent another gateway from winning.
             prepareResponse: async response => {
@@ -170,7 +253,7 @@ export async function loadPublicArtwork(urls: string[]): Promise<string> {
             label: 'cover'
           });
       const blob = await boundedImage(response);
-      const url = remember(key, blob);
+      const url = remember(key, blob, saved?.disk);
       persistArtwork(saved?.disk, key, blob);
       return url;
     } finally {

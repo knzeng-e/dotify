@@ -2,6 +2,12 @@
 
 ## Artist terms, 30 December 2026
 
+The [per-recording breakdown](../../operations/artist-renewals.md#check-a-published-recording)
+now distinguishes stored parts, artist-funded recurring registrations and
+the first prepaid window across all current terms. [Local checks](evidence/recording-coverage-2026-12-30.md)
+exercise the accounting and private view. Actual renewable storage and
+cold retrieval still require separate observations.
+
 The [artist monitor and budget model](../../operations/artist-renewals.md) are ready
 for an isolated rehearsal. Test the artist as the payer first, with Dotify
 monitoring. A separate sponsor must opt in explicitly. [Evidence](evidence/artist-renewals-2026-12-30.md)
@@ -18,6 +24,11 @@ gaps separately from writer authorization and quota.
 The [0.1.112 observations](evidence/bulletin-catalog-conservation-2026-12-28.md) require
 follow-up for *Adang Fobe* and both writer accounts. The checks send no
 renewal and leave the recovery and pilot gates open.
+
+The [artist receipt review](../../operations/artist-trial-receipts.md)
+checks two generated directories with one shared block. Qualification still
+requires an approved trial, a cold read and evidence of the paying account
+after prepayment. Removing one directory must leave the other covered.
 
 ## Remaining conservation scope — 6 December 2026
 

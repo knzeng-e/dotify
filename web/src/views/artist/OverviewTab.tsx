@@ -12,6 +12,7 @@ import { ReleaseEarningsList } from './ReleaseEarningsList';
 import { StudioSleeve } from './StudioSleeve';
 import { SharedListeningConsent } from './SharedListeningConsent';
 import { ArtistLiveRooms } from './ArtistLiveRooms';
+import { StudioTools } from './StudioTools';
 
 type OverviewTabProps = {
   artistName: string;
@@ -139,6 +140,7 @@ export function OverviewTab({
         </div>
       )}
       {releases.length > 0 && <ArtistLiveRooms tracks={releases.map(row => row.track)} runtime={artistRuntimeAddress} />}
+      {artistRuntimeAddress && import.meta.env.VITE_DOTIFY_ARTIST_INVENTORY === 'true' && <StudioTools runtime={artistRuntimeAddress} />}
 
       {!needsArtistProfile && (
         <details className='studio-technical studio-profile-settings'>

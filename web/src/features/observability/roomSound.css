@@ -1,0 +1,25 @@
+.qa-room-clock {
+  position: fixed;
+  inset: auto 50% calc(6rem + env(safe-area-inset-bottom)) auto;
+  transform: translateX(50%);
+  z-index: 80;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  font-size: var(--text-xs);
+}
+
+.qa-room-clock button {
+  min-height: 44px;
+  color: var(--link);
+  padding: 0 0.4rem;
+  text-decoration: underline;
+}

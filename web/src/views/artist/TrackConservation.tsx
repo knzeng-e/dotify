@@ -7,6 +7,7 @@ import { artistVisitSession } from '../../features/artist-studio/artistVisitSess
 import { useStudioCopy } from '../../i18n/studioViews';
 import { readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
 import { StoragePlanPanel } from './StoragePlanPanel';
+import { CoverageDetails } from './CoverageDetails';
 
 const url = import.meta.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
 export const conservationEnabled = Boolean(url && import.meta.env.VITE_DOTIFY_ARTIST_RENEWALS === 'true');
@@ -58,8 +59,15 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         ? reading.until!
         : Infinity
     );
+    const expire = () => {
+      if (Date.now() >= expires || Date.now() < reading.observedAt) setReading('unknown');
+    };
     const timer = setTimeout(() => setReading('unknown'), Math.max(0, expires - Date.now()));
-    return () => clearTimeout(timer);
+    document.addEventListener('visibilitychange', expire);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', expire);
+    };
   }, [reading]);
   async function check(released = false) {
     const controller = new AbortController();
@@ -214,6 +222,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
               : t('Review due within 30 days. Check your plans for this track.')}
           </p>
         )}
+        {!request && reading && typeof reading !== 'string' && 'coverage' in reading && reading.coverage && <CoverageDetails value={reading.coverage} />}
         {draft && !request && (
           <p>
             {!plan && (

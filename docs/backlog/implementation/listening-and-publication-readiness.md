@@ -20,6 +20,10 @@ while locating the authenticated backup and key for the missing track.
 
 The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
 
+The [local per-recording check](../../operations/artist-renewals.md#check-a-published-recording)
+counts shared dependencies once and separates the pending first charge,
+later windows and reserve. Use it during the independent account checks.
+
 1. Run the read-only monitor for two consenting artists. Bind each native
    account to the correct registered owner. Verify independent headroom for
    store, renew and operations. Demonstrate a supported Host request, refusal,
@@ -28,7 +32,10 @@ The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-st
    the full graph from the first publication. Start with the [isolated Studio test](../../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks).
    Check receipts, denial, recovery
    after interruption and another track sharing a cover. Observe a real cycle
-   with the artist offline and the actual quota charged. Test a grant refresh,
+   with the artist offline and the actual quota charged. Use the
+   [two-artist rehearsal](../../operations/artist-funded-recordings.md)
+   to check the full graph first and measure Host approval counts on device.
+   Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
    A separate signer funded by Dotify needs its own opt-in experiment.
    The [earlier result](evidence/bulletin-roles-2026-12-29.md) established

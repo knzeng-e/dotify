@@ -39,28 +39,14 @@ payment, identity, or recovery decision.
 
 ## Active execution focus
 
-Ticket 25 (`docs/backlog/25-thresholds-functional-v1.md`) is delivered on
-`main` by PR #92 and is a delivery record.
+Read the [selected sequence](docs/backlog/implementation/listening-and-publication-readiness.md)
+and [backlog](docs/backlog/README.md) for current scope. Keep earlier delivery
+records and current pilot acceptance distinct.
 
-The current "Now" gate is W30 / #285: harden the hosted services before the
-trusted pilot of at most 42 participants that starts on 2026-10-17 (W13
-owner update). W31 / #286 follows. The streaming track W32-W35 (#287-#290)
-and the scaling track W36-W37 (#291-#292) are Next; W33 makes the #88
-backend read-through decision.
-
-Keep #11, #36, and #37 as closed Record work. #11 delivered readiness
-surfaces, with residual DAV2 and gateway evidence moved to #88. #36 closed
-after hosted signaling evidence. #37 closed after #99 and manually checked
-production environment evidence.
-
-The immediate Product SDK planning track is
-`docs/backlog/polkadot-product-readiness-and-killer-dapp-roadmap.md` / #85.
-Treat Product SDK, Playground, Levity, and Humanity work as a gated feasibility
-track until Host capabilities, contract portability, Statement Store limits,
-privacy, and fallback behavior are proven against current upstream code.
-
-Keep this section short. Update it whenever the active Project 5 gate changes;
-do not leave completed tickets described as "Now" work.
+For Product tasks follow the [capability guide](docs/context/product-agent-workflow.md)
+and load the matching `.agents/skills/<name>/SKILL.md`. The old `polkadot-*`
+instructions in `.claude/skills` are available on explicit invocation for
+legacy Web maintenance. Their direct RPC examples do not apply inside the Host.
 
 ## Instruction and truth hierarchy
 
@@ -127,9 +113,9 @@ For each task:
 9. Report what changed, what was verified, and any residual risk. Do not claim a
    check passed if it was not run successfully.
 
-Parallelize independent reads and checks when useful. Keep one implementation
-owner by default; use additional agents only for genuinely independent research
-or evaluation that improves confidence.
+When coordinating parallel work, follow the [shared protocol](docs/context/dotify-agent-working-protocol.md#parallel-delivery).
+Give one person integration ownership. Ask the poet to trace one artist or
+listener choice at design time and check it in the resulting interaction.
 
 ## Engineering posture
 
