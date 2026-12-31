@@ -123,7 +123,8 @@ export async function saveDraft(
   header: DraftHeader,
   files: DraftFiles,
   signal: AbortSignal,
-  confirm: (ticket: string) => Promise<void>
+  confirm: (ticket: string) => Promise<void>,
+  commit?: () => Promise<void>
 ): Promise<string> {
   signal.throwIfAborted();
   const source = input.parse(files);
@@ -175,8 +176,10 @@ export async function saveDraft(
     await sync(directory);
     throw error;
   }
-  // Confirmation anchored the ticket. Finish even on disconnect, and
-  // preserve any ambiguous rename or sync failure for inspection.
+  // A journal write can fail after its rename. From this point on the
+  // ticket might already be durable. Keep every byte on ambiguous failure
+  // and finish an acknowledged commit even after the caller disconnects.
+  await commit?.();
   await rename(staging, path);
   await sync(directory);
   return ticket;
@@ -223,11 +226,14 @@ export async function readDraft(directory: string, ticket: string, signal: Abort
 }
 
 export async function discardDraft(directory: string, ticket: string, signal: AbortSignal, confirm: () => Promise<void>): Promise<void> {
-  const { count } = await verify(directory, ticket, signal);
+  await verify(directory, ticket, signal);
   const path = live(directory);
   const retired = path + '.retired';
   signal.throwIfAborted();
   await confirm();
+  // Confirmation can take time. Recheck the exact inventory before
+  // retiring it. The accepted operation now owns its own lifetime.
+  const { count } = await verify(directory, ticket, new AbortController().signal);
   // Commit retirement before unlinking anything. Finish only this inventory
   // even if the session disconnects, and never sweep an unexpected file.
   await rename(path, retired);

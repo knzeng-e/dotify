@@ -2,7 +2,8 @@
 // artists. No signer, storage transport or external grant is needed to review.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import fsPromises, { mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
@@ -526,4 +527,184 @@ test('revocation just before the local commit blocks creation and retirement eve
   assert.equal((await reservations()).length, 2);
   await open().discard(saved.ticket);
   await noIntent(directory);
+});
+
+// Advance or interrupt only the directory sync after a ledger rename.
+// The real rename and all ordinary file writes still run on disk.
+async function atLedgerSync(t, directory, during, work) {
+  const journal = join(directory, 'recordings.json');
+  let inode = (await fsPromises.stat(journal)).ino;
+  const { open } = fsPromises;
+  const mock = t.mock.method(fsPromises, 'open', async (...args) => {
+    const handle = await open(...args);
+    if (args[0] === directory) {
+      const sync = handle.sync.bind(handle);
+      handle.sync = async () => {
+        // The lock and the draft also sync this directory.
+        const next = (await fsPromises.stat(journal)).ino;
+        if (next !== inode) {
+          inode = next;
+          during(JSON.parse(await readFile(journal, 'utf8')));
+        }
+        return sync();
+      };
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    await work();
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+test('an uncertain ledger sync preserves the entire staged recording under the interruption guard', async t => {
+  const { directory, input, open } = await setup(t);
+  let interrupted = false;
+  await atLedgerSync(
+    t,
+    directory,
+    ledger => {
+      if (!interrupted && ledger.preparation) {
+        interrupted = true;
+        throw new Error('Ledger directory sync interrupted');
+      }
+    },
+    () => assert.rejects(open().stage(input), unavailable)
+  );
+  assert.equal(interrupted, true);
+  const {
+    preparation: { ticket }
+  } = JSON.parse(await readFile(join(directory, 'recordings.json'), 'utf8'));
+  const pending = join(directory, 'recording-draft.pending');
+  const raw = await readFile(join(pending, 'index.json'));
+  assert.equal(checkpointHash(raw), ticket);
+  const rows = Object.values(JSON.parse(raw.toString()).files).flat();
+  assert.ok(rows.length > 1);
+  for (const [index, row] of rows.entries()) assert.equal(checkpointHash(await readFile(join(pending, String(index)))), row.sha256);
+  await refuse(open(), ticket);
+  await assert.rejects(open().stage(input), unavailable);
+  assert.deepEqual(await readFile(join(pending, 'index.json')), raw);
+});
+
+test('one artist can have only one encoding in flight even before copying large buffers', async t => {
+  const { input, open } = await setup(t);
+  const read = t.mock.fn(() => input.master);
+  const first = open().stage(input);
+  const other = open().stage({
+    ...input,
+    get master() {
+      return read();
+    }
+  });
+  await assert.rejects(other, unavailable);
+  await first;
+  assert.equal(read.mock.callCount(), 0);
+});
+
+test('a change of artist during final readback cannot produce a quote', async t => {
+  const { state, input, open, port } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const before = state.registered;
+  const revoked = open({
+    finalizedHead: async signal => {
+      const result = await port.finalizedHead(signal);
+      state.registered = null;
+      return result;
+    }
+  });
+  await assert.rejects(revoked.review(ticket), unavailable);
+  state.registered = before;
+  assert.equal((await open().pending()).ticket, ticket);
+});
+
+test('a different finalized hash or an inconsistent account nonce cannot replace the last validated point', async t => {
+  const { state, open, input, port } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const baseline = await open().review(ticket);
+  const other = '0x' + 'fc'.repeat(32);
+  await assert.rejects(
+    open({
+      observe: async (plan, signal) => ({ ...(await port.observe(plan, signal)), blockHash: other }),
+      finalizedHead: async () => other
+    }).review(ticket),
+    unavailable
+  );
+  state.nonce++;
+  await assert.rejects(open().review(ticket), unavailable);
+  state.nonce--;
+  assert.deepEqual(await open().review(ticket), baseline);
+  state.head++;
+  state.nonce--;
+  await assert.rejects(open().review(ticket), unavailable);
+  state.nonce += 2;
+  assert.equal((await open().review(ticket)).head, state.head);
+});
+
+for (const transition of ['expiry', 'timeout', 'revocation']) {
+  test('refuse a funded estimate after ' + transition + ' while saving the final observation', async t => {
+    const { state, open, input, directory } = await setup(t);
+    const { ticket, expiresAt } = await open().stage(input);
+    let interrupted = false;
+    await atLedgerSync(
+      t,
+      directory,
+      ledger => {
+        const draft = ledger.preparation;
+        if (interrupted || draft?.point?.head !== state.head) return;
+        interrupted = true;
+        if (transition === 'expiry') state.clock = expiresAt;
+        if (transition === 'timeout') state.clock += BULLETIN_RPC_READ_MS;
+        if (transition === 'revocation') state.registered = null;
+      },
+      () => assert.rejects(open().review(ticket), unavailable)
+    );
+    assert.equal(interrupted, true);
+    if (transition === 'expiry') {
+      state.clock--;
+      await assert.rejects(open().pending(), unavailable);
+      state.clock++;
+      assert.equal((await open().pending()).expired, true);
+    }
+    await noIntent(directory);
+  });
+}
+
+test('pending reports expiry during readback and cannot forget it after restart', async t => {
+  const { directory, input, open, state } = await setup(t);
+  const { ticket, expiresAt } = await open().stage(input);
+  state.clock = expiresAt - 1;
+  await atLedgerSync(
+    t,
+    directory,
+    () => {
+      state.clock = expiresAt;
+    },
+    async () => {
+      assert.deepEqual(await open().pending(), { ticket, expiresAt, expired: true });
+    }
+  );
+  state.clock--;
+  await assert.rejects(open().pending(), unavailable);
+  state.clock++;
+  await open().discard(ticket);
+});
+
+test('a change of artist during the last retirement sync keeps the recording intact', async t => {
+  const { directory, input, open, state, who } = await setup(t);
+  const saved = await open().stage(input);
+  let barriers = 0;
+  await atLedgerSync(
+    t,
+    directory,
+    () => {
+      if (++barriers === 2) state.registered = null;
+    },
+    async () => assert.rejects(open().discard(saved.ticket), unavailable)
+  );
+  assert.equal(barriers, 2);
+  state.registered = who;
+  assert.deepEqual(await open().pending(), saved);
 });

@@ -15,6 +15,9 @@ import { observeRecordingPlan, type Reader } from './observation.js';
 import type { Port } from './writer.js';
 
 const lifetime = 7 * 86400000;
+// Bound allocation even before the cross-process journal lock can be
+// acquired. Calls for other artists are independent.
+const staging = new Set<string>();
 const initial = { kind: 'publish', months: 6 } as const;
 const unavailable = () => new Error('Recording preparation unavailable');
 type Dependencies = Custody & Reader & Pick<Port, 'session' | 'registered'>;
@@ -24,6 +27,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
   const config = configuration(root, artist, bounds);
   const { directory, who, binding } = config;
   const { session } = deps;
+  const account = who.genesis + ':' + who.account;
 
   async function registered() {
     const current = await interruptible(session, BULLETIN_RPC_READ_MS, signal => deps.registered(signal));
@@ -62,6 +66,19 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
     return state.lastSeen;
   };
 
+  // A slow sync can outlive a session or the remaining draft lifetime.
+  // Check again before reporting a usable draft. Persist any expiry that
+  // crossed the boundary during I/O before letting go of the ledger.
+  const confirmedTime = async (state: State, persist: () => Promise<void>, expiresAt: number) => {
+    await registered();
+    const now = integer.min(state.lastSeen).parse(clock());
+    if (state.lastSeen < expiresAt && now >= expiresAt) {
+      state.lastSeen = now;
+      await persist();
+    }
+    return now;
+  };
+
   const resume = async (state: State, ticket: string) => {
     assert.ok(state.preparation && state.preparation.ticket === ticket);
     const { header, files } = await readDraft(directory, ticket, session);
@@ -76,14 +93,13 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
   };
   return {
     async stage(source: DraftInput) {
-      let input: DraftInput;
+      if (staging.has(account)) throw unavailable();
+      staging.add(account);
+      let master: Buffer | undefined;
       try {
         session.throwIfAborted();
-        input = snapshot(source);
-      } catch {
-        throw unavailable();
-      }
-      try {
+        const input = snapshot(source);
+        master = input.master;
         return await locked(async (state, persist) => {
           checkScope(input.scope);
           assert.ok(!state.preparation && !(await hasDraft(directory)));
@@ -106,16 +122,19 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
               await registered();
               state.lastSeen = integer.min(state.lastSeen).parse(clock());
               assert.ok(state.lastSeen < expiresAt);
-              state.preparation = { ticket: seal, head: 0 };
-              await persist();
-            }
+              state.preparation = { ticket: seal, point: null };
+            },
+            persist
           );
-          await registered();
-          assert.ok((await tick(state, persist)) < expiresAt);
+          await tick(state, persist);
+          assert.ok((await confirmedTime(state, persist, expiresAt)) < expiresAt);
           return { ticket, expiresAt, expired: false };
         });
+      } catch {
+        throw unavailable();
       } finally {
-        input.master.fill(0);
+        staging.delete(account);
+        master?.fill(0);
       }
     },
     pending: () =>
@@ -124,7 +143,8 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         assert.equal(ticket, state.preparation?.ticket ?? null);
         if (ticket === null) return null;
         const { expiresAt } = await resume(state, ticket);
-        return { ticket, expiresAt, expired: (await tick(state, persist)) >= expiresAt };
+        await tick(state, persist);
+        return { ticket, expiresAt, expired: (await confirmedTime(state, persist, expiresAt)) >= expiresAt };
       }),
     review: (ticket: string) =>
       locked(async (state, persist) => {
@@ -134,14 +154,21 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         const requested = await tick(state, persist);
         assert.ok(requested < expiresAt);
         const reading = await observeRecordingPlan(deps, config, state, scope.plan, session, signal => deps.registered(signal));
-        assert.ok(reading.head >= state.preparation.head);
+        const prior = state.preparation.point;
+        const { head, blockHash, nonce } = reading;
+        if (prior) {
+          assert.ok(head >= prior.head && nonce >= prior.nonce);
+          if (head === prior.head) assert.ok(blockHash === prior.blockHash && nonce === prior.nonce);
+        }
         const checkedAt = await tick(state, persist);
         assert.ok(checkedAt < expiresAt && checkedAt - requested < BULLETIN_RPC_READ_MS);
         const { six, year } = compareTerms(reading, config, scope, draft, state);
         // A refused estimate cannot advance the writer's view of finality.
         // Remember progress separately, only after both projections validate.
-        state.preparation.head = reading.head;
+        state.preparation.point = { head, blockHash, nonce };
         await persist();
+        const readyAt = await confirmedTime(state, persist, expiresAt);
+        assert.ok(readyAt < expiresAt && readyAt - requested < BULLETIN_RPC_READ_MS);
         const offer = ({ months, reasons, opening, forecast, shortfall }: typeof six) => ({ months, reasons, ...opening, term: forecast, shortfall });
         return { head: reading.head, checkedAt, expiresAt, six: offer(six), year: offer(year) };
       }),
@@ -153,8 +180,8 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         // Publication capacity is not needed to retire it. An open writer
         // still blocks all changes, including deletion.
         await discardDraft(directory, ticket, session, async () => {
-          await registered();
           await tick(state, persist);
+          await registered();
         });
         delete state.preparation;
         await persist();

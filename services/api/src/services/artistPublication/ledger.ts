@@ -120,7 +120,7 @@ const stateSchema = z
     tracks: z.array(track).max(64),
     // Optional on ledgers created before pre-store preparation. Keep the
     // authoritative ticket separate from the replaceable checkpoint index.
-    preparation: z.strictObject({ ticket: digest, head: integer.max(0xffffffff) }).optional(),
+    preparation: z.strictObject({ ticket: digest, point: anchor.nullable() }).optional(),
     open: outbox.nullable(),
     lastNonce: integer.nullable()
   })

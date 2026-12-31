@@ -272,3 +272,11 @@ test('interrupted staging and retirement are never auto-promoted, replaced or cl
     assert.equal((await readdir(path + suffix)).length, 16);
   }
 });
+
+test('retirement cannot erase modified files while permission is being checked', async t => {
+  const { directory } = await setup(t);
+  const ticket = await saveDraft(directory, header, fixture(), signal, approve);
+  const file = join(directory, 'recording-draft', '0');
+  await assert.rejects(discardDraft(directory, ticket, signal, async () => writeFile(file, 'changed bytes')));
+  assert.equal(await readFile(file, 'utf8'), 'changed bytes');
+});
