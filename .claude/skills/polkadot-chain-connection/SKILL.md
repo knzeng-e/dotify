@@ -1,5 +1,6 @@
 ---
 name: polkadot-chain-connection
+disable-model-invocation: true
 description: Connect to Polkadot chains (Asset Hub, Bulletin, Individuality) using typed APIs from @polkadot-apps/chain-client and @polkadot-apps/descriptors.
 ---
 

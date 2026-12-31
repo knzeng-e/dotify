@@ -1,6 +1,23 @@
 import { createCopy } from './language';
 
+export const guestPermissionMessage = {
+  WebRtc: 'To hear this room, allow WebRTC in Polkadot. You can still listen on your own.',
+  Remote: 'To join this room, allow remote access in Polkadot. You can still listen on your own.'
+} as const;
+
+export const hostPermissionMessage = {
+  WebRtc: 'To open this room, allow WebRTC in Polkadot.',
+  Remote: 'To open this room, allow remote access in Polkadot.'
+} as const;
+
 export const usePlayerCopy = createCopy({
+  [hostPermissionMessage.WebRtc]: 'Pour ouvrir cette salle, autorise WebRTC dans Polkadot.',
+  [hostPermissionMessage.Remote]: 'Pour ouvrir cette salle, autorise l’accès à distance dans Polkadot.',
+  'The connection dropped before your request was sent.': 'La connexion a été coupée avant l’envoi de ta demande.',
+  'We couldn’t confirm that your room opened.': 'Impossible de confirmer l’ouverture de ta salle.',
+  'We couldn’t confirm you joined.': 'Impossible de confirmer ton entrée dans la salle.',
+  [guestPermissionMessage.WebRtc]: 'Pour écouter cette salle, autorise WebRTC dans Polkadot. Tu peux toujours écouter en solo.',
+  [guestPermissionMessage.Remote]: 'Pour rejoindre cette salle, autorise l’accès à distance dans Polkadot. Tu peux toujours écouter en solo.',
   'Room closed': 'La salle a fermé.',
   'Room expired': 'La salle a expiré.',
   'Room code required': 'Entre le code de la salle.',
@@ -216,6 +233,9 @@ export const usePlayerCopy = createCopy({
   'Open a room': 'Ouvrir une salle',
   'with this track': 'avec ce titre',
   'Open Dotify in browser': 'Ouvrir Dotify dans le navigateur',
+  'Couldn’t open the browser. Try again or return to Music.': 'Impossible d’ouvrir le navigateur. Réessaie ou reviens à la musique.',
+  'Joining the room…': 'Connexion à la salle…',
+  'Couldn’t join the room': 'Impossible de rejoindre la salle',
   'Try another room': 'Essayer une autre salle',
   'Try opening a room again': 'Réessayer d’ouvrir une salle',
   'People and room controls': 'Participants et réglages',

@@ -70,9 +70,10 @@ export function artistScope(input: Monitor, runtime: string): EnrollmentPolicy {
 // Distinguish the three counters. The first recurring cycle is charged on
 // registration. A further full policy window is reserved separately. Any
 // simultaneous new stores must also fit the same operation budget.
-type Grant = Pick<RenewalRead, 'genesis' | 'renewalAccount' | 'head' | 'authorization' | 'grantAbsent' | 'remainingChainRenewBytes' | 'retention'>;
+export type Grant = Pick<RenewalRead, 'genesis' | 'renewalAccount' | 'head' | 'authorization' | 'grantAbsent' | 'remainingChainRenewBytes' | 'retention'>;
+type Funding = Pick<EnrollmentPolicy, 'genesis' | 'payer' | 'maxBlocks' | 'maxBytes'>;
 
-export function capacity(read: Grant, policy: EnrollmentPolicy, additions: number[], stores: number[] = []) {
+export function capacity(read: Grant, policy: Funding, additions: number[], stores: number[] = []) {
   assert.ok(policy.genesis === read.genesis && policy.payer === read.renewalAccount);
   const total = (sizes: number[]) =>
     sizes.reduce((sum, n) => {
@@ -82,7 +83,7 @@ export function capacity(read: Grant, policy: EnrollmentPolicy, additions: numbe
   return checkBudget(read, policy, { blocks: additions.length, bytes: total(additions) }, { blocks: stores.length, bytes: total(stores) });
 }
 
-function checkBudget(read: Grant, policy: EnrollmentPolicy, additions: { blocks: number; bytes: bigint }, stores: { blocks: number; bytes: bigint }) {
+function checkBudget(read: Grant, policy: Funding, additions: { blocks: number; bytes: bigint }, stores: { blocks: number; bytes: bigint }) {
   const renew = BigInt(policy.maxBytes) + additions.bytes;
   const store = stores.bytes;
   const operations = policy.maxBlocks + additions.blocks + stores.blocks;

@@ -214,7 +214,10 @@ export const useStudioCopy = createCopy({
   'Native block number': 'Numéro du bloc natif',
   'Publishing steps': 'Étapes de publication',
   'MP3, WAV, FLAC, M4A, AAC, Ogg or WebM · up to 50 MiB and 15 minutes': 'MP3, WAV, FLAC, M4A, AAC, Ogg ou WebM · 50 Mio et 15 minutes maximum',
-  'JPEG, PNG, WebP or GIF · up to 5 MiB': 'JPEG, PNG, WebP ou GIF · 5 Mio maximum',
+  'Still JPEG, PNG, WebP or GIF up to 5 MiB. The full image becomes public on upload.':
+    'Image fixe JPEG, PNG, WebP ou GIF de 5 Mio maximum. Toute l’image devient publique dès l’envoi.',
+  'This demo uploads the original file publicly as soon as you select it. Remove location data first.':
+    'Cette démo rend le fichier original public dès que tu le choisis. Retire d’abord les données de localisation.',
   'Track title (required)': 'Titre du morceau (obligatoire)',
   'Artist name (required)': 'Nom d’artiste (obligatoire)',
   'You can change the credit for this track alone.': 'Tu peux changer ce nom pour ce titre uniquement.',
@@ -252,10 +255,16 @@ export const useStudioCopy = createCopy({
   'Review before publishing': 'Vérification avant publication',
   'Final review': 'Dernière vérification',
   By: 'Par',
-  'Nothing is published until you approve it and Dotify confirms the track is visible in the catalog.':
-    'Dotify attend ton accord, puis vérifie que ton titre apparaît dans le catalogue avant de confirmer sa publication.',
+  'Dotify makes the track details and full cover public before you approve the track.':
+    'Dotify rend publics les détails du titre et la pochette entière avant ta validation.',
+  'Dotify makes the track details public before you approve the track.': 'Dotify rend publics les détails du titre avant ta validation.',
+  'Saving makes your corrections public before you approve the catalog update.':
+    'Tes corrections deviennent publiques dès l’envoi, avant que tu valides la mise à jour du catalogue.',
+  'Dotify confirms publication once your approved track appears in the catalog.':
+    'Dotify confirme la publication quand le titre que tu as validé apparaît dans le catalogue.',
   Continue: 'Continuer',
   'Track preview': 'Aperçu du titre',
+  'The square crop may change when Dotify prepares your cover.': 'Le cadrage carré peut changer lors de la préparation de ta pochette.',
   'This is how the track will appear to listeners. Storage and proof details remain available under Advanced.':
     'Voici ce que verra ton public. Les informations de stockage et les justificatifs restent dans les options avancées.',
   'Your own tracks': 'Tes propres titres',
@@ -482,6 +491,9 @@ export const useStudioCopy = createCopy({
   'Add audio': 'Ajouter le son',
   'Preparing cover…': 'Préparation de la pochette…',
   'Add cover image': 'Ajouter la pochette',
+  'Replace cover': 'Remplacer la pochette',
+  'Public cover': 'Pochette publique',
+  'Saved cover': 'Pochette enregistrée',
   'Audio selected': 'Son sélectionné',
   'Audio missing': 'Son manquant',
   'Listen to your draft': 'Écouter le brouillon',
@@ -490,7 +502,6 @@ export const useStudioCopy = createCopy({
   'Cover selected': 'Pochette sélectionnée',
   'Cover ready': 'Pochette prête',
   'Generated cover': 'Pochette générée',
-  'You can add your own cover before publishing.': 'Tu peux ajouter ta propre pochette avant de publier.',
   'Listening is free. Voluntary tips follow this distribution.': 'L’écoute est gratuite. Cette répartition s’applique aux pourboires volontaires.',
   'You receive the unassigned share. Choose the recipients of this recording’s Dotify revenue.':
     'La part non attribuée te revient. Choisis les bénéficiaires des revenus de cet enregistrement sur Dotify.',

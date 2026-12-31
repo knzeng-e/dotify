@@ -3,10 +3,11 @@ import { deriveH160, ss58Encode } from '@parity/product-sdk/address';
 import { compactNumber } from 'bulletin-bindings';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { bytesToHex } from 'viem';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { expectedCall, network, trialGraph, type Item, type Operation } from './fixture';
 import { hashBytes } from '../../../shared/utils/hash';
 import { trialHost } from './host';
+import { readTrial, runTrial } from './session';
 import Trial from './panel';
 import { assertMetadata, signedOperation } from './verify';
 
@@ -86,7 +87,12 @@ it('offers only a read first and hides unadmitted or stale trials', () => {
   expect(screen(true)).not.toMatch(/Write [0-9]|Prepay and renew|0xc3c3/);
 });
 
-it('inspects via the Host without a signer, rechecks the account after approval and validates the finalized body', async () => {
+afterEach(() => {
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+async function openHost() {
   const item = graph[0],
     operator = { evmAddress: deriveH160(key), productPublicKey: bytesToHex(key) };
   const scope = {
@@ -103,7 +109,6 @@ it('inspects via the Host without a signer, rechecks the account after approval 
   };
   const at = hashBytes(key),
     signal = new AbortController().signal;
-  const intent = { op: 'store' as const, hash: item.digest, after: 100, nonce: 6 };
   const final = hashBytes(item.data);
   const encoded = shape('store', item);
   const create = vi.fn(async () => encoded);
@@ -117,22 +122,32 @@ it('inspects via the Host without a signer, rechecks the account after approval 
     ]
   }));
   const body = vi.fn(async () => [encoded]);
-  const account_authorization = vi.fn(async () => ({
+  const grant = {
     transactions_allowance: 100,
     transactions_used: 1,
     bytes_allowance: 5000n,
     bytes_used: 0n,
     bytes_permanent_used: 0n,
     expires_at: 120000
-  }));
+  };
+  const account_authorization = vi.fn(async () => grant);
   const account_nonce = vi.fn(async () => 6);
-  const blank = { getValue: async () => undefined };
+  const getFinalizedBlock = vi.fn(async () => ({ hash: at, number: 100 }));
+  const retention = vi.fn(async () => 20000);
+  const used = vi.fn(async () => 20n);
+  const position = vi.fn(async (_digest: string): Promise<number[] | undefined> => undefined);
+  const registration = vi.fn(async (): Promise<object | undefined> => undefined);
+  const row = { cid_codec: BigInt(item.codec), size: item.data.length, content_hash: item.digest, hashing: { type: 'Blake2b256' } };
   const api = {
     query: {
-      TransactionStorage: { RetentionPeriod: { getValue: async () => 20000 }, TransactionByContentHash: blank },
-      DataRenewal: { PermanentStorageUsed: { getValue: async () => 20n }, Renewals: blank }
+      TransactionStorage: {
+        RetentionPeriod: { getValue: retention },
+        TransactionByContentHash: { getValue: position },
+        Transactions: { getValue: async () => [{}, row] }
+      },
+      DataRenewal: { PermanentStorageUsed: { getValue: used }, Renewals: { getValue: registration } }
     },
-    apis: { BulletinTransactionStorageApi: { account_authorization }, AccountNonceApi: { account_nonce } },
+    apis: { BulletinTransactionStorageApi: { account_authorization, can_renew: async () => true }, AccountNonceApi: { account_nonce } },
     constants: { DataRenewal: { MaxPermanentStorageSize: () => 7000n } },
     tx: { TransactionStorage: { store_with_cid_config: () => ({ getEncodedData: async () => expectedCall('store', item), create }) } }
   };
@@ -144,7 +159,7 @@ it('inspects via the Host without a signer, rechecks the account after approval 
       bulletin: {
         getChainSpecData: async () => ({ genesisHash: network }),
         getUnsafeApi: () => api,
-        getFinalizedBlock: async () => ({ hash: at, number: 100 }),
+        getFinalizedBlock,
         getMetadata: async () => metadata,
         submit,
         getBlockBody: body
@@ -154,32 +169,356 @@ it('inspects via the Host without a signer, rechecks the account after approval 
   });
   mock.signer.mockResolvedValue({ getSigner: () => ({ publicKey: key }), destroy: close });
   const port = await trialHost(scope, signal);
-  expect(await port.inspect(signal)).toMatchObject({ head: 100, nonce: 6, ops: 99, shared: 6980n });
+  let data: string | null = null;
+  const storage = {
+    getItem: () => data,
+    setItem: (_key: string, value: string) => {
+      data = value;
+    }
+  };
+  const run = (choice: Parameters<typeof runTrial>[3] = 'read', request = signal) => runTrial(scope, port, storage, choice, request);
+  const { book, read, approval } = await run();
+  if (!book || !read || !approval) throw Error('Expected a pending review');
+  const review = { book, read, choice: approval };
+  const send = (request = signal) => port.send(review, request);
+  return {
+    read,
+    run,
+    choice: approval,
+    send,
+    book: () => readTrial(scope, storage),
+    port,
+    scope,
+    operator,
+    signal,
+    at,
+    final,
+    encoded,
+    account_authorization,
+    grant,
+    account_nonce,
+    used,
+    retention,
+    position,
+    registration,
+    getFinalizedBlock,
+    close,
+    create,
+    submit,
+    body,
+    destroy
+  };
+}
+
+it('inspects via the Host without a signer, rechecks the account after approval and validates the finalized body', async () => {
+  const { read, send, port, scope, operator, signal, at, final, encoded, account_authorization, close, create, submit, body, destroy } = await openHost();
+  expect(read).toMatchObject({ head: 100, nonce: 6, ops: 99, shared: 6980n });
   expect(account_authorization).toHaveBeenCalledWith(account, { at, signal });
   expect(mock.signer).not.toHaveBeenCalled();
   scope.available = false;
-  expect(await port.send(intent, item, signal)).toBe('not-sent');
+  expect(await send()).toBe('not-sent');
   scope.available = true;
   const abort = new AbortController();
   abort.abort();
-  expect(await port.send(intent, item, abort.signal)).toBe('not-sent');
+  expect(await send(abort.signal)).toBe('not-sent');
   expect(mock.signer).not.toHaveBeenCalled();
   create.mockRejectedValueOnce('user-cancelled');
-  expect(await port.send(intent, item, signal)).toBe('declined');
+  expect(await send()).toBe('declined');
   create.mockImplementationOnce(async () => {
     mock.connect.mockResolvedValueOnce({ ...operator, productPublicKey: at });
     return encoded;
   });
-  expect(await port.send(intent, item, signal)).toBe('not-sent');
+  expect(await send()).toBe('not-sent');
   create.mockResolvedValueOnce(shape('store', graph[1]));
-  expect(await port.send(intent, item, signal)).toBe('not-sent');
+  expect(await send()).toBe('not-sent');
   expect(submit).not.toHaveBeenCalled();
-  expect(await port.send(intent, item, signal)).toMatchObject({ tx: hashBytes(encoded), height: 101, storageIndex: 1 });
+  expect(await send()).toMatchObject({ tx: hashBytes(encoded), height: 101, storageIndex: 1 });
   expect(submit).toHaveBeenCalledTimes(1);
   expect(body).toHaveBeenCalledWith(final, signal);
   body.mockResolvedValueOnce([]);
-  await expect(port.send(intent, item, signal)).rejects.toThrow();
+  await expect(send()).rejects.toThrow();
   expect(close).toHaveBeenCalledTimes(5);
   port.destroy();
   expect(destroy).toHaveBeenCalledOnce();
+});
+
+type Host = Awaited<ReturnType<typeof openHost>>;
+it('withholds the prior account and journal on a decline, including when a different account returns', async () => {
+  const h = await openHost();
+  h.create.mockRejectedValueOnce('user-cancelled');
+  expect(await h.run(h.choice)).toEqual({ action: { kind: 'declined' }, book: null, read: null, approval: null });
+  const { approval } = await h.run();
+  h.create.mockImplementationOnce(async () => {
+    mock.connect.mockResolvedValueOnce({ ...h.operator, productPublicKey: h.at });
+    return Promise.reject('user-cancelled');
+  });
+  expect(await h.run(approval!)).toEqual({ action: { kind: 'not-sent' }, book: null, read: null, approval: null });
+  expect(h.book().pending).toBeNull();
+  expect(h.submit).not.toHaveBeenCalled();
+  expect((await h.run()).read?.publicKey).toBe(h.scope.publicKey);
+  h.port.destroy();
+});
+
+it('requires a fresh review when the head moves while the final identity check is waiting', async () => {
+  const h = await openHost();
+  let release!: () => void;
+  const identity = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const lookup = vi.fn(async () => {
+    await identity;
+    return h.operator;
+  });
+  h.create.mockImplementationOnce(async () => {
+    h.registration.mockImplementationOnce(async () => {
+      mock.connect.mockImplementationOnce(lookup);
+      return undefined;
+    });
+    return h.encoded;
+  });
+  const pending = h.run(h.choice);
+  try {
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    expect(h.book().pending).toEqual(h.choice.intent);
+    h.getFinalizedBlock.mockResolvedValue({ number: 101, hash: h.final });
+  } finally {
+    release();
+  }
+  expect(await pending).toEqual({ action: { kind: 'not-sent' }, book: null, read: null, approval: null });
+  expect(h.book().pending).toBeNull();
+  const { approval } = await h.run();
+  expect(approval?.intent).toEqual({ ...h.choice.intent, after: 101 });
+  expect(h.create).toHaveBeenCalledOnce();
+  expect(h.submit).not.toHaveBeenCalled();
+  h.port.destroy();
+});
+
+it('skips the wallet prompt when the account changes as the call is prepared', async () => {
+  const h = await openHost();
+  h.account_nonce.mockImplementationOnce(async () => {
+    mock.connect.mockResolvedValueOnce({ ...h.operator, productPublicKey: h.at });
+    return h.read.nonce;
+  });
+  expect(await h.send()).toBe('not-sent');
+  expect(h.create).not.toHaveBeenCalled();
+  expect(h.submit).not.toHaveBeenCalled();
+  expect(h.close).toHaveBeenCalledOnce();
+  h.port.destroy();
+});
+
+const changes: [string, (host: Host) => void][] = [
+  [
+    'a renewal spent reserved operations',
+    h => {
+      h.grant.transactions_used = 80;
+    }
+  ],
+  [
+    'storage headroom fell',
+    h => {
+      h.grant.bytes_used = 3900n;
+    }
+  ],
+  [
+    'renewal headroom fell',
+    h => {
+      h.grant.bytes_permanent_used = 3900n;
+    }
+  ],
+  [
+    'another payer consumed shared capacity',
+    h => {
+      h.used.mockResolvedValue(5900n);
+    }
+  ],
+  [
+    'the grant is expiring',
+    h => {
+      h.grant.expires_at = 20101;
+    }
+  ],
+  [
+    'the grant read failed',
+    h => {
+      h.account_authorization.mockRejectedValueOnce(Error('unavailable'));
+    }
+  ],
+  [
+    'the retention window changed',
+    h => {
+      h.retention.mockResolvedValue(15000);
+    }
+  ],
+  [
+    'the same block has appeared',
+    h => {
+      h.position.mockResolvedValueOnce([101, 1]);
+    }
+  ],
+  [
+    'the payer changed mid-read',
+    h => {
+      h.registration.mockImplementationOnce(async () => {
+        mock.connect.mockResolvedValueOnce({ ...h.operator, productPublicKey: h.at });
+        return undefined;
+      });
+    }
+  ],
+  [
+    'the account disconnected mid-read',
+    h => {
+      h.registration.mockImplementationOnce(async () => {
+        mock.connect.mockRejectedValueOnce(Error('disconnected'));
+        return undefined;
+      });
+    }
+  ],
+  [
+    'the approval expired mid-read',
+    h => {
+      h.registration.mockImplementationOnce(async () => {
+        vi.setSystemTime(h.choice.expires);
+        return undefined;
+      });
+    }
+  ],
+  [
+    'the finalized view advanced during the read',
+    h => {
+      h.getFinalizedBlock.mockResolvedValueOnce({ number: 101, hash: h.final }).mockResolvedValue({ number: 102, hash: h.at });
+    }
+  ]
+];
+
+it.each(changes)('does not submit even at the same nonce when %s while approving', async (_label, change) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const h = await openHost();
+  h.create.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 101, hash: h.final });
+    change(h);
+    return h.encoded;
+  });
+  const result = await h.run(h.choice);
+  expect(result.action.kind).toBe('not-sent');
+  expect(result.book).toBeNull();
+  expect(result.read).toBeNull();
+  expect(result.approval).toBeNull();
+  expect(h.book()).toMatchObject({ pending: null, confirmed: null, receipts: [] });
+  expect(h.create).toHaveBeenCalledOnce();
+  expect(h.account_authorization).toHaveBeenLastCalledWith(account, { at: h.final, signal: h.signal });
+  expect(h.account_nonce).toHaveBeenLastCalledWith(account, { at: h.final, signal: h.signal });
+  expect(h.submit).not.toHaveBeenCalled();
+  expect(h.close).toHaveBeenCalledOnce();
+  h.port.destroy();
+});
+
+it('keeps the original deadline and block window through the wallet, including abort and late responses', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const h = await openHost();
+  const controller = new AbortController();
+  h.create.mockImplementationOnce(async () => {
+    controller.abort();
+    return h.encoded;
+  });
+  expect((await h.run(h.choice, controller.signal)).action.kind).toBe('not-sent');
+  h.getFinalizedBlock.mockResolvedValue({ number: 109, hash: h.final });
+  h.create.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 111, hash: h.at });
+    return h.encoded;
+  });
+  expect((await h.run(h.choice)).action.kind).toBe('not-sent');
+  const { approval } = await h.run();
+  vi.setSystemTime(approval!.expires - 1);
+  h.create.mockImplementationOnce(async () => {
+    vi.setSystemTime(approval!.expires);
+    return h.encoded;
+  });
+  expect((await h.run(approval!)).action.kind).toBe('not-sent');
+  expect(h.create).toHaveBeenCalledTimes(3);
+  expect(h.submit).not.toHaveBeenCalled();
+  expect(h.book().pending).toBeNull();
+  h.port.destroy();
+});
+
+it('re-inspects after a shortfall and only submits on a new explicit review', async () => {
+  const h = await openHost();
+  h.create.mockImplementationOnce(async () => {
+    h.used.mockResolvedValue(6999n);
+    return h.encoded;
+  });
+  expect((await h.run(h.choice)).action.kind).toBe('not-sent');
+  expect((await h.run()).action.kind).toBe('shortfall');
+  h.used.mockResolvedValue(100n);
+  const { approval } = await h.run();
+  expect(approval).toBeTruthy();
+  expect(h.submit).not.toHaveBeenCalled();
+  const original = h.submit.getMockImplementation()!;
+  h.submit.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 101, hash: h.final });
+    h.account_nonce.mockResolvedValue(7);
+    h.position.mockImplementation(async digest => (digest === graph[0].digest ? [101, 1] : undefined));
+    return original();
+  });
+  const result = await h.run(approval!);
+  expect(h.submit).toHaveBeenCalledOnce();
+  expect(result.book?.receipts).toHaveLength(1);
+  expect(result.book?.pending).toBeNull();
+  expect(result.approval?.intent.hash).toBe(graph[1].digest);
+  h.port.destroy();
+});
+
+it('allows a new finalized view inside the original bounds only if it still authorizes the same action and signer nonce', async () => {
+  const h = await openHost();
+  h.create.mockImplementationOnce(async () => {
+    h.account_nonce.mockResolvedValue(7);
+    return h.encoded;
+  });
+  expect((await h.run(h.choice)).action.kind).toBe('not-sent');
+  expect(h.submit).not.toHaveBeenCalled();
+  h.account_nonce.mockResolvedValue(6);
+  const { approval } = await h.run();
+  const later = hashBytes(graph[1].data);
+  h.create.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 110, hash: later });
+    h.grant.transactions_used += 1;
+    return h.encoded;
+  });
+  const original = h.submit.getMockImplementation()!;
+  h.submit.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 111, hash: h.final });
+    h.account_nonce.mockResolvedValue(7);
+    h.position.mockImplementation(async digest => (digest === graph[0].digest ? [111, 1] : undefined));
+    const receipt = await original();
+    return { ...receipt, block: { ...receipt.block, number: 111 } };
+  });
+  expect((await h.run(approval!)).book?.receipts[0].height).toBe(111);
+  expect(h.account_authorization).toHaveBeenCalledWith(account, { at: later, signal: h.signal });
+  expect(h.submit).toHaveBeenCalledOnce();
+  h.port.destroy();
+});
+
+it('keeps a replayed receipt from the pre-submission head pending for reconciliation', async () => {
+  const h = await openHost();
+  h.create.mockImplementationOnce(async () => {
+    h.getFinalizedBlock.mockResolvedValue({ number: 101, hash: h.final });
+    return h.encoded;
+  });
+  await expect(h.run(h.choice)).rejects.toThrow();
+  expect(h.book().pending).toEqual(h.choice.intent);
+  expect(h.book().confirmed).toBeNull();
+  expect(h.submit).toHaveBeenCalledOnce();
+  expect(h.body).not.toHaveBeenCalled();
+  h.port.destroy();
+});
+
+it('retains the pending approval when the Host loses the response after submission', async () => {
+  const h = await openHost();
+  h.submit.mockRejectedValueOnce(Error('lost'));
+  await expect(h.run(h.choice)).rejects.toThrow('lost');
+  expect(h.book().pending).toEqual(h.choice.intent);
+  expect((await h.run()).action.kind).toBe('uncertain');
+  await expect(h.run(h.choice)).rejects.toThrow();
+  expect(h.create).toHaveBeenCalledOnce();
+  expect(h.submit).toHaveBeenCalledOnce();
+  h.port.destroy();
 });

@@ -1,25 +1,48 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { AccountId } from '@polkadot-api/substrate-bindings';
-import { save } from './bulletinMediaState.js';
+import { load, save } from './bulletinMediaState.js';
+import { blankWatch, watchFile, watchHealth } from './artistWatch.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
 import { deriveProductAccountH160 } from './signatures.js';
 import { artistScope, monitorSchema } from './artistAllowance.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { initialJournal, enroll } from './artistRenewalPolicy.js';
-import { applyPlans, choosePlan, emptyPlans, initializePlans, makeOffer, ongoing, previewPlan, withPlans, poolOffers } from './artistPlans.js';
+import {
+  applyPlans,
+  choosePlan,
+  commitObservedPlans,
+  emptyPlans,
+  initializePlans,
+  makeOffer,
+  ongoing,
+  previewPlan,
+  withPlans,
+  poolOffers
+} from './artistPlans.js';
+import { statusSchema } from './artistRenewalStatus.js';
 import { termEnd } from './artistConservation.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 
 const start = Date.UTC(2026, 7, 31),
   day = 86400000;
+const readPlans = (path: string) => withPlans(path, async plans => plans, false);
+async function observe(dir: string, planning: string, data: unknown) {
+  const view = statusSchema.parse(data);
+  const snapshot = await readPlans(planning);
+  await commitObservedPlans(planning, snapshot, structuredClone(snapshot), view, async () => {});
+  await save(dir, 'availability.json', view);
+}
 function setup(n = 1) {
   const account = AccountId(42).dec(new Uint8Array(32).fill(n));
   const owner = deriveProductAccountH160(AccountId(42).enc(account));
@@ -42,8 +65,8 @@ function setup(n = 1) {
   const request = { action: 'reserve' as const, hash: '0x' + '01'.repeat(32), runtime, months: 6 as const, observedAt: start, previousUntil: null };
   return { owner, scope, draft, offer, request };
 }
-function graph(): ConservationPlan {
-  const { request, scope } = setup();
+function graph(n = 1): ConservationPlan {
+  const { request, scope } = setup(n);
   return {
     schema: 'dotify.bulletin.conservation-plan.v1',
     identity: { genesis: scope.genesis, account: 'writer' },
@@ -51,7 +74,7 @@ function graph(): ConservationPlan {
     criticalBlocks: 5000,
     retainedReserve: { transactions: 1, bytes: '1' },
     sources: (['audio', 'cover', 'metadata'] as const).map((kind, i) => {
-      const root = CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(i))).toString();
+      const root = CID.createV1(0x70, create(0xb220, new Uint8Array(32).fill(i + (n - 1) * 3))).toString();
       return { id: kind + ':' + request.runtime + ':' + request.hash, kind, root, blocks: [{ cid: root, bytes: 10 }] };
     })
   };
@@ -93,6 +116,195 @@ test('a second artist cannot spend the reserved rolling window of the first', ()
   windows[0].remaining = '139';
   assert.equal(check(), false);
   assert.equal(a.draft.status, 'shortfall');
+});
+
+async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-monitor-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const a = setup(),
+    b = setup(2);
+  const config = monitorSchema.parse({
+    schema: 'dotify.artist-monitor.v1',
+    genesis: BULLETIN_MEDIA_GENESIS,
+    directory: join(dir, 'state'),
+    statusDirectory: dir,
+    planningDirectory: planning ? join(dir, 'plans') : undefined,
+    publisherFile: join(dir, 'profile'),
+    catalogFile: join(dir, 'catalog'),
+    chainId: 420420417,
+    directoryAddress: a.scope.directoryAddress,
+    artists: [a.scope.artists[0], { ...b.scope.artists[0], trial: { id: 'ab'.repeat(16), admitUntil: start + day } }]
+  });
+  await save(dir, 'policy.json', config);
+  await mkdir(config.directory, { mode: 0o700 });
+  await save(config.directory, 'artist-terms.json', {});
+  await save(config.directory, watchFile, blankWatch(config));
+  if (config.planningDirectory) await initializePlans(config.planningDirectory);
+  const part = { maxBytes: 10, maxTransactions: 1, minimumLifetimeBlocks: 100 };
+  const profile = {
+    account: 'writer',
+    directory: join(dir, 'jobs'),
+    seedFile: join(dir, 'unused', 'seed'),
+    budget: part,
+    releasePolicy: { registeredArtists: { chainId: config.chainId }, cover: part, metadata: part }
+  };
+  const catalog = {
+    chainId: config.chainId,
+    directoryAddress: config.directoryAddress,
+    artists: config.artists.map(({ runtime, owner }, i) => ({ runtimeAddress: runtime, artistAddress: owner, releaseCount: i === 1 && emptySecond ? 0 : 1 })),
+    releases: (emptySecond ? [a] : [a, b]).map(({ request, owner }) => ({
+      runtimeAddress: request.runtime,
+      artistAddress: owner,
+      hash: request.hash,
+      active: true
+    }))
+  };
+  let now = start;
+  const run = async (remaining: number, mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' = 'registered') => {
+    now++;
+    const entries = Object.fromEntries(
+      config.artists.map(({ account }, i) => {
+        const plan = i === 1 && emptySecond ? null : graph(i + 1);
+        const head = 1000 + (now - start) * 2 + i;
+        const read = {
+          genesis: config.genesis,
+          inventoryAccount: profile.account,
+          renewalAccount: account,
+          remainingChainRenewBytes: String(i === 1 ? remaining : 1000),
+          retention: 201600,
+          head,
+          blockHash: '0x' + head.toString(16).padStart(64, '0'),
+          authorization:
+            mode === 'unconfirmed' && i === 1 ? null : { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' },
+          grantAbsent: false,
+          blocks: plan?.sources.map(({ root }, j) => {
+            const pending = mode === 'pending' && i === 0 && j === 0;
+            return {
+              cid: root,
+              state: 'retained',
+              bytes: 10,
+              expiresAt: 30000,
+              registration: pending ? null : { own: true, recurring: true, paid: true },
+              renewal: pending ? 'eligible' : 'registered'
+            };
+          })
+        };
+        return [account, { plan, read: mode === 'disconnected' && i === 1 ? null : read }];
+      })
+    );
+    await save(dir, 'fixture.json', { now, profile, catalog, entries });
+    const child = fileURLToPath(new URL('./artistMonitor.fixture.ts', import.meta.url));
+    const args = ['--import', 'tsx', '--experimental-test-module-mocks', child, join(dir, 'policy.json'), '--observe', join(dir, 'fixture.json')];
+    const code = await promisify(execFile)(process.execPath, args, { timeout: 30000, env: {} }).then(
+      () => 0,
+      (error: Error & { code: number; stderr: string }) => {
+        assert.ok(
+          [2, 3].includes(error.code) || (mode === 'disconnected' && error.code === 1 && error.stderr.includes('ARTIST_MONITOR_INCOMPLETE')),
+          error.stderr
+        );
+        return error.code;
+      }
+    );
+    const health = watchHealth(config, await load(join(config.directory, watchFile)), now);
+    assert.equal(health.code, code);
+    const view = statusSchema.parse(await load(join(dir, 'availability.json')));
+    assert.equal(Object.hasOwn(view, 'offers'), planning);
+    const report = (await load(join(config.directory, 'monitor.json'))) as { artists: { blockers: string[] }[] };
+    return { health, view, report };
+  };
+  return { run, a, b, catalog, dir, config };
+}
+for (const planning of [false, true]) {
+  test(`monitor protects both active windows at the lowest chain reading (planning ${planning})`, async t => {
+    const { run, a, b, catalog, dir, config } = await monitor(t, planning);
+    for (const [cap, code, draft, status] of [
+      [200, 3, 'shortfall', 'review'],
+      [260, 2, 'shortfall', 'scheduled'],
+      [289, 2, 'shortfall', 'scheduled'],
+      [290, 0, 'fits', 'scheduled']
+    ] as const) {
+      const { view, health, report } = await run(cap);
+      assert.equal(health.code, code);
+      assert.ok('scheduled' in health);
+      assert.equal(health.scheduled, 6);
+      assert.equal(health.blocking, code === 3 ? 2 : 0);
+      assert.equal(health.reminders, code === 2 ? 2 : 0);
+      for (const artist of report.artists) assert.deepEqual(artist.blockers, code === 3 ? ['shared-renewal-reserve'] : []);
+      assert.deepEqual(
+        view.tracks.map(r => r.status),
+        [status, status]
+      );
+      assert.deepEqual(
+        view.drafts?.map(d => d.status),
+        [draft, draft]
+      );
+      for (const { request, scope, owner } of [a, b]) {
+        const detail = view.coverage![request.runtime];
+        assert.equal(detail.tracks[request.hash].all.prepaid, 3);
+        assert.equal(detail.budget?.reserve.bytes, 130);
+        for (const privateValue of [scope.payer, request.runtime, owner]) assert.ok(!JSON.stringify(health).includes(privateValue));
+        if (planning) assert.equal(view.offers![request.runtime].chainFree, String(Math.max(0, cap - 260)));
+      }
+      if (code === 3) {
+        t.mock.method(Date, 'now', () => view.observedAt);
+        const api = Fastify();
+        t.after(() => api.close());
+        const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+        const session = async () => ({ valid: true as const, chainId: config.chainId, address: a.owner, jti: '' });
+        await api.register(artistAvailability(model, dir, session, config.planningDirectory));
+        const response = await api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer mine' } });
+        assert.equal(response.statusCode, 200);
+        assert.equal(response.json().tracks[0].status, 'review');
+        assert.equal(response.json().drafts[0].status, 'shortfall');
+        for (const secret of [b.request.runtime, b.owner, b.scope.payer, 'chainFree', 'shared-renewal-reserve']) assert.ok(!response.body.includes(secret));
+      }
+    }
+  });
+}
+test('an empty account needs its own first window before a draft or trial can fit, including after an interrupted pass', async t => {
+  const { run, b } = await monitor(t, false, true);
+  const before = await run(289);
+  assert.deepEqual(
+    before.view.drafts?.map(d => d.status),
+    ['fits', 'shortfall']
+  );
+  assert.equal(before.view.trials![b.request.runtime].available, false);
+  const failed = await run(290, 'disconnected');
+  assert.equal(failed.health.code, 1);
+  assert.deepEqual(failed.view, before.view);
+  assert.deepEqual(failed.report, before.report);
+  const after = await run(290);
+  assert.equal(after.health.code, 0);
+  assert.equal(after.view.trials![b.request.runtime].available, true);
+});
+test('pending registrations take priority over new approvals and do not erase observed coverage', async t => {
+  const { run } = await monitor(t, true);
+  const { view, health, report } = await run(269, 'pending');
+  assert.ok('scheduled' in health);
+  assert.equal(health.scheduled, 5);
+  for (const artist of report.artists) assert.ok(artist.blockers.includes('shared-renewal-reserve'));
+  assert.deepEqual(
+    view.tracks.map(r => r.status),
+    ['review', 'review']
+  );
+  const restored = await run(290);
+  assert.equal(restored.health.code, 0);
+  assert.ok('scheduled' in restored.health);
+  assert.equal(restored.health.scheduled, 6);
+});
+test('an unconfirmed grant keeps the active reserve even when its artist has no offer', async t => {
+  const { run, b } = await monitor(t, true);
+  const { view, health } = await run(289, 'unconfirmed');
+  assert.equal(health.code, 3);
+  assert.equal(view.offers![b.request.runtime], undefined);
+  assert.deepEqual(
+    view.tracks.map(t => t.status),
+    ['scheduled', 'review']
+  );
+  assert.deepEqual(
+    view.drafts?.map(d => d.status),
+    ['shortfall', 'review']
+  );
 });
 test('a released draft cannot be replayed and an old request cannot cancel a later hold', () => {
   const { offer, request, draft } = setup(),
@@ -183,7 +395,7 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     artistAvailability(model, dir, async token => ({ valid: true, chainId, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), planning)
   );
   const trial = { id: 'ab'.repeat(16), floor: 1, admitUntil: observedAt + 90000, available: true, reserveBytes: 100, reserveOperations: 30 };
-  await save(dir, 'availability.json', {
+  await observe(dir, planning, {
     chainId,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -223,7 +435,7 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
     artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), plans)
   );
   const base = '/api/artist/availability';
-  await save(dir, 'availability.json', {
+  await observe(dir, plans, {
     chainId: 42,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -245,4 +457,176 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
   assert.ok(!(await get('other')).body.includes(input.hash));
   snapshot.catchingUp = true;
   assert.equal((await post('mine', input)).statusCode, 409);
+});
+
+test('a legacy planning journal needs a new observation, while the independent read-only route still works', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-upgrade-')),
+    planning = join(dir, 'terms'),
+    api = Fastify(),
+    reader = Fastify();
+  t.after(async () => {
+    await api.close();
+    await reader.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initializePlans(planning);
+  const { scope, draft, offer, request, owner } = setup();
+  const observedAt = Date.now() - 5000;
+  const input = { ...request, observedAt };
+  const legacy = emptyPlans();
+  choosePlan(legacy, input, draft, offer, observedAt, observedAt);
+  legacy.cancelled[setup(2).draft.runtime] = observedAt;
+  await save(planning, 'artist-plans.json', legacy);
+  const view = statusSchema.parse({
+    chainId: 42,
+    directoryAddress: scope.directoryAddress,
+    observedAt,
+    drafts: [draft],
+    offers: { [draft.runtime]: offer },
+    tracks: []
+  });
+  await save(dir, 'availability.json', view);
+  const model = {
+    getMetadata: () => ({ state: 'empty' }),
+    getSnapshot: () => ({
+      chainId: 42,
+      directoryAddress: scope.directoryAddress,
+      releases: [],
+      artists: [{ artistAddress: owner, runtimeAddress: draft.runtime, releaseCount: 0 }]
+    }),
+    refresh: async () => {}
+  } as unknown as CatalogReadModel;
+  const session = async () => ({ valid: true as const, chainId: 42, address: owner, jti: '' });
+  await api.register(artistAvailability(model, dir, session, planning));
+  await reader.register(artistAvailability(model, dir, session));
+  const url = '/api/artist/availability';
+  const headers = { authorization: 'Bearer mine' };
+  const read = () => api.inject({ url, headers });
+  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release' }, headers });
+  assert.equal((await read()).statusCode, 409);
+  assert.equal((await release()).statusCode, 409);
+  const independent = await reader.inject({ url, headers });
+  assert.equal(independent.statusCode, 200);
+  assert.equal(independent.json().drafts[0].status, 'fits');
+  assert.equal(independent.json().choices, undefined);
+  assert.deepEqual(await readPlans(planning), legacy);
+  // An invalid binding is corruption. Do not treat it as an uninitialized journal.
+  await save(planning, 'artist-plans.json', { ...legacy, projection: 'invalid' });
+  assert.equal((await read()).statusCode, 503);
+  assert.equal((await release()).statusCode, 503);
+  await assert.rejects(observe(dir, planning, { ...view, observedAt: observedAt + 1 }));
+  await save(planning, 'artist-plans.json', legacy);
+  await observe(dir, planning, { ...view, observedAt: observedAt + 1 });
+  const { projection, ...preserved } = await readPlans(planning);
+  assert.ok(projection);
+  assert.deepEqual(preserved, { ...legacy, lastWrite: observedAt + 1 });
+  const current = await read();
+  assert.equal(current.json().choices[0].plans[0].hash, request.hash);
+  assert.ok(!current.body.includes(projection));
+  assert.equal((await release()).statusCode, 409);
+  // An observation-only writer cannot silently reactivate the planner.
+  const statusOnly = { ...view, observedAt: observedAt + 2, offers: undefined };
+  await assert.rejects(observe(dir, planning, statusOnly));
+  await save(dir, 'availability.json', statusOnly);
+  assert.equal((await read()).statusCode, 503);
+  assert.equal((await release()).statusCode, 409);
+  assert.equal((await reader.inject({ url, headers })).statusCode, 200);
+  assert.equal((await readPlans(planning)).projection, projection);
+});
+
+test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-publication-')),
+    planning = join(dir, 'terms'),
+    api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initializePlans(planning);
+  const a = setup(),
+    b = setup(2);
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const observedAt = clock - 5000;
+  const model = {
+    getMetadata: () => ({ state: 'empty' }),
+    getSnapshot: () => ({
+      chainId: 42,
+      directoryAddress: a.scope.directoryAddress,
+      releases: [],
+      artists: [a, b].map(({ owner, draft }) => ({ artistAddress: owner, runtimeAddress: draft.runtime, releaseCount: 0 }))
+    }),
+    refresh: async () => {}
+  } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'A' ? a.owner : b.owner, jti: '' }), planning)
+  );
+  const base = '/api/artist/availability';
+  const getB = () => api.inject({ url: base, headers: { authorization: 'Bearer B' } });
+  const reserve = (who: typeof a, time: number) =>
+    api.inject({
+      method: 'POST',
+      url: base + '/plan',
+      payload: { ...who.request, observedAt: time },
+      headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' }
+    });
+  // Each draft holds 160 bytes. Both cannot fit in a pool of 319 bytes.
+  const project = (time: number, active: boolean, remaining = '319') => {
+    const offers = { [a.draft.runtime]: { ...a.offer }, [b.draft.runtime]: { ...b.offer } };
+    const drafts = [{ ...a.draft }, { ...b.draft }];
+    poolOffers([{ remaining, obligations: active ? 160n : 0n }], offers, drafts, new Set(active ? [a.draft.runtime] : []));
+    return statusSchema.parse({ chainId: 42, directoryAddress: a.scope.directoryAddress, observedAt: time, tracks: [], offers, drafts });
+  };
+  const original = project(observedAt, false);
+  await observe(dir, planning, original);
+  const before = await readPlans(planning);
+  assert.equal((await reserve(a, observedAt)).statusCode, 200);
+  assert.equal((await reserve(b, observedAt)).statusCode, 409);
+  // A concurrent consent invalidates a monitor pass that started before the hold.
+  await assert.rejects(
+    commitObservedPlans(planning, before, before, original, async () => assert.fail('Overwrote terms')),
+    /choices changed/
+  );
+  const snapshot = await readPlans(planning);
+  const next = structuredClone(snapshot);
+  const time = ++clock;
+  const material = graph(),
+    terms = initialJournal(a.scope);
+  applyPlans(next, a.scope, material, terms, enroll(a.scope, terms, material, time).state, time);
+  assert.ok(next.agreements[0].accepted);
+  const reduced = project(time, true);
+  await assert.rejects(
+    commitObservedPlans(planning, snapshot, next, reduced, async () => {
+      throw Error('terms write failed');
+    }),
+    /terms write failed/
+  );
+  assert.deepEqual(await readPlans(planning), snapshot);
+  await commitObservedPlans(planning, snapshot, next, reduced, async () => {
+    // The second artist arrives during the monitor's locked commit.
+    assert.equal((await reserve(b, observedAt)).statusCode, 503);
+  });
+  // Simulate a stop before availability.json is replaced. Its old timestamp
+  // is still fresh and there is no longer a pending hold to subtract.
+  const committed = await readPlans(planning);
+  assert.ok(committed.agreements[0].accepted);
+  assert.equal((await getB()).statusCode, 409);
+  assert.equal((await reserve(b, observedAt)).statusCode, 409);
+  await save(dir, 'availability.json', project(time, false));
+  assert.equal((await reserve(b, time)).statusCode, 409);
+  assert.deepEqual(await readPlans(planning), committed);
+  await save(dir, 'availability.json', reduced);
+  assert.equal((await getB()).json().drafts[0].status, 'shortfall');
+  assert.equal((await reserve(b, time)).statusCode, 409);
+  await assert.rejects(observe(dir, planning, project(time, true, '320')), /did not advance/);
+  const refreshed = ++clock;
+  await observe(dir, planning, project(refreshed, true, '320'));
+  assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  const final = await readPlans(planning);
+  assert.deepEqual(final.agreements[0], committed.agreements[0]);
+  assert.deepEqual(
+    final.agreements.map(p => p.accepted),
+    [true, false]
+  );
 });

@@ -17,6 +17,7 @@ export function AlbumOffer({ album, offer, state, play }: { album: Album; offer:
   const [error, setError] = useState('');
   const owned = copies(book, offer).some(c => c.edition === album.id);
   const needed = review?.tracks.reduce<0 | 1 | 2>((n, s) => (proofFor(s) > n ? proofFor(s) : n), 0) ?? 0;
+  const locked = review?.tracks.filter(s => !hasProof(book, proofFor(s))) ?? [];
   function preview() {
     try {
       setAccepted(false);
@@ -39,7 +40,7 @@ export function AlbumOffer({ album, offer, state, play }: { album: Album; offer:
         </div>
       </div>
       <div className='album-choices'>
-        <AlbumContents album={album} play={play} available={id => offer.releases.some(r => r.active && r.id === id)} />
+        <AlbumContents album={album} offer={offer} play={play} />
         {!album.price ? (
           <p>{t('Listening only')}</p>
         ) : owned ? (
@@ -57,28 +58,24 @@ export function AlbumOffer({ album, offer, state, play }: { album: Album; offer:
       </div>
       {review && (
         <Sheet title={review.album.title} close={() => setReview(undefined)}>
-          <AlbumContents album={review.album} />
-          {!!needed && (
+          <strong className='edition-summary'>
+            {offer.name} · {cash(review.album.price)}
+          </strong>
+          <AlbumContents album={review.album} offer={offer} />
+          {needed === 0 ? null : !locked.length ? (
+            <strong>{t('Verified in this rehearsal')}</strong>
+          ) : (
             <>
               <p className='edition-notice'>
-                {t('To download {titles}, each holder needs their own proof.', {
-                  titles: review.tracks
-                    .filter(s => proofFor(s))
-                    .map(s => s.title)
-                    .join(', ')
+                {t('To play or download {titles}, each holder needs their own proof.', {
+                  titles: locked.map(s => t('“{title}”', { title: s.title })).join(', ')
                 })}
               </p>
-              {hasProof(book, needed) ? (
-                <strong>{t('Verified in this rehearsal')}</strong>
-              ) : (
-                <>
-                  <ProofTest before level={needed} />
-                  <label className='proof-later'>
-                    <input type='checkbox' checked={accepted} onChange={e => setAccepted(e.target.checked)} />
-                    {t('I understand these tracks will stay locked until verification.')}
-                  </label>
-                </>
-              )}
+              <ProofTest before level={needed} />
+              <label className='proof-later'>
+                <input type='checkbox' checked={accepted} onChange={e => setAccepted(e.target.checked)} />
+                {t(locked.length === 1 ? 'I’ll verify later. This track stays locked until then.' : 'I’ll verify later. These tracks stay locked until then.')}
+              </label>
             </>
           )}
           {!!review.existing.length && (
@@ -99,7 +96,7 @@ export function AlbumOffer({ album, offer, state, play }: { album: Album; offer:
               price={review.album.price}
               recipient={review.recipient}
               confirm={() => {
-                if (run(s => buyAlbum(s.book, currentOffer(s, offer), review))) setReview(undefined);
+                if (run(s => buyAlbum(s.book, currentOffer(s, offer), review, accepted && locked.length > 0))) setReview(undefined);
               }}
             />
           )}

@@ -12,11 +12,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { CID } from 'multiformats/cid';
 
+import { readEntryBinding, timestamp, count as isNonNegativeInteger, entryGates, eligibility, reportExit } from './lib/pilot-entry.mjs';
+import { aggregateShape, countedFailures, sampleGates, tasks as REQUIRED_PILOT_TASKS, validFixes } from './lib/pilot-sample.mjs';
 import { normalizeIpfsCid } from './lib/ipfs-cid.mjs';
 import { buildProductDevnetJourneyReport, gitCommit, readProductDevnetSnapshot, summarizeGates } from './product-devnet-journey-harness.mjs';
 
-export const PILOT_RELEASE_SCHEMA_VERSION = 2;
+export const PILOT_RELEASE_SCHEMA_VERSION = 3;
 export const ROLLBACK_EVIDENCE_SCHEMA_VERSION = 1;
 
 const DEPENDENCIES = ['W01', 'W02', 'W03', 'W04', 'W05', 'W06', 'W07', 'W08', 'W09', 'W10', 'W11', 'W12'];
@@ -33,28 +36,7 @@ const REQUIRED_RELEASE_PLAN_SECTIONS = [
   'Go/No-Go Record'
 ];
 
-const REQUIRED_PILOT_TASKS = ['publish', 'startRoom', 'joinFromLinkOrQr', 'recoverAfterInterruption', 'inspectSplit', 'supportArtist'];
-
-const SENSITIVE_KEYS = [
-  'contentkey',
-  'privatekey',
-  'mnemonic',
-  'seed',
-  'signature',
-  'sessiontoken',
-  'nonce',
-  'email',
-  'phone',
-  'ipaddress',
-  'rawresponse',
-  'rawidentifier',
-  'ip',
-  'walletaddress',
-  'listeneraddress'
-];
-
 const REQUIRED_PILOT_METRIC_GROUPS = ['timeToFirstSoundSeconds', 'recoveryTimeSeconds', 'supportCompletion', 'understanding'];
-const ALLOWED_PRIVACY_STATUS_KEYS = new Set(['continuouslocationcollected', 'walletlinkedlisteninghistorycollected', 'rawinterviewresponsesstored']);
 
 function gate(status, id, label, detail, source = 'local') {
   return { id, label, status, detail, source };
@@ -81,54 +63,41 @@ function readJson(path) {
 }
 
 function readOptionalJson(path) {
-  return path ? readJson(path) : null;
+  if (!path) return null;
+  const value = readJson(path);
+  if (!isPlainObject(value)) throw new Error('Expected evidence object.');
+  return value;
 }
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isNonNegativeInteger(value) {
-  return Number.isInteger(value) && value >= 0;
-}
-
 function isNonNegativeFiniteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
 }
 
-function parseDateMs(value) {
-  if (typeof value !== 'string') return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function isFullGitSha(value) {
-  return typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value);
+  return typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
 }
 
 function versionText(appVersion) {
-  if (Array.isArray(appVersion) && appVersion.every(part => Number.isInteger(part) && part >= 0)) return `[${appVersion.join(', ')}]`;
-  if (typeof appVersion === 'string') return appVersion.replace(/\s+/g, ' ').trim();
+  if (Array.isArray(appVersion) && appVersion.length === 3 && appVersion.every(isNonNegativeInteger)) return `[${appVersion.join(', ')}]`;
+  if (typeof appVersion === 'string' && /^\[\s*\d+,\s*\d+,\s*\d+\s*\]$/.test(appVersion))
+    return (
+      '[' +
+      appVersion
+        .slice(1, -1)
+        .split(',')
+        .map(part => part.trim())
+        .join(', ') +
+      ']'
+    );
   return null;
 }
 
-function containsSensitiveKeyVariant(key) {
-  const normalized = key.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (ALLOWED_PRIVACY_STATUS_KEYS.has(normalized)) return false;
-  if (SENSITIVE_KEYS.some(sensitive => (sensitive === 'ip' ? normalized === 'ip' : normalized.includes(sensitive)))) return true;
-  return (
-    normalized.includes('participantemail') ||
-    normalized.includes('contactdetail') ||
-    normalized.includes('walletlinkedhistory') ||
-    normalized.includes('listeninghistory') ||
-    normalized.includes('rawinterview') ||
-    normalized.includes('rawresponse') ||
-    normalized.includes('rawidentifier')
-  );
-}
-
-function containsSensitiveString(value) {
-  return /0x[0-9a-fA-F]{40}/.test(value) || /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(value) || /\b(?:\d{1,3}\.){3}\d{1,3}\b/.test(value);
+export function referencesPull(subject, number) {
+  return [...subject.matchAll(/#(\d+)\b/g)].some(match => match[1] === String(number));
 }
 
 function gitSubjects(repoRoot) {
@@ -218,14 +187,14 @@ export function evaluateDependencyEvidence(repoRoot) {
     const pullNumber = extractPullNumber(text);
     if (!pullNumber) {
       gates.push(fail(`dependency:${id}:pr`, `${id} PR integration`, 'No PR number could be read from the evidence file.', path));
-    } else if (subjects.some(subject => subject.includes(`(#${pullNumber})`) || subject.includes(`#${pullNumber}`))) {
+    } else if (subjects.some(subject => referencesPull(subject, pullNumber))) {
       gates.push(pass(`dependency:${id}:pr`, `${id} PR integration`, `PR #${pullNumber} is present in local history.`, 'git log'));
     } else {
       gates.push(fail(`dependency:${id}:pr`, `${id} PR integration`, `PR #${pullNumber} was not found in local history.`, 'git log'));
     }
 
     const readiness = extractLineValue(text, 'Release readiness') ?? 'not recorded';
-    gates.push(pass(`dependency:${id}:release-state`, `${id} release state`, readiness, path));
+    gates.push((readiness === 'not recorded' ? notRun : pass)(`dependency:${id}:release-state`, `${id} historical release note`, readiness, path));
   }
 
   return gates;
@@ -273,21 +242,27 @@ export function evaluateReleasePackage(repoRoot) {
 
 export function evaluateContractInventory(deployments) {
   const gates = [];
-  const addresses = [
-    ['factory', deployments.factory],
-    ['directory', deployments.directory],
-    ['initializer', deployments.initializer],
-    ...Object.entries(deployments.pallets ?? {}).map(([name, value]) => [`pallets.${name}`, value])
-  ];
-  const invalid = addresses.filter(([, value]) => !/^0x[0-9a-fA-F]{40}$/.test(String(value ?? '')));
-
-  if (invalid.length === 0) {
+  const pallets = ['cutPallet', 'loupePallet', 'ownershipPallet', 'registryPallet', 'royaltiesPallet', 'accessPallet', 'metadataPallet'];
+  const addresses = ['factory', 'directory', 'initializer'].map(name => deployments?.[name]).concat(pallets.map(name => deployments?.pallets?.[name]));
+  if (
+    isPlainObject(deployments?.pallets) &&
+    Object.keys(deployments.pallets).length === pallets.length &&
+    deployments.nativeTokenDecimals === 10 &&
+    addresses.every(value => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0+$/.test(value))
+  ) {
     gates.push(pass('contract-addresses', 'Contract address inventory', `${addresses.length} EVM addresses are well formed.`, 'deployments.json'));
   } else {
-    gates.push(fail('contract-addresses', 'Contract address inventory', `Invalid addresses: ${invalid.map(([name]) => name).join(', ')}.`, 'deployments.json'));
+    gates.push(
+      fail(
+        'contract-addresses',
+        'Contract address inventory',
+        'Require three nonzero roles, all seven known modules and ten native decimals.',
+        'deployments.json'
+      )
+    );
   }
 
-  const normalized = addresses.map(([, value]) => String(value).toLowerCase());
+  const normalized = addresses.map(value => (typeof value === 'string' ? value.toLowerCase() : ''));
   if (new Set(normalized).size === normalized.length) {
     gates.push(pass('contract-address-uniqueness', 'Contract address uniqueness', 'No duplicate deployment addresses.', 'deployments.json'));
   } else {
@@ -341,39 +316,6 @@ export function evaluatePublishedReleaseBinding(env, pilotReleaseCid, productSmo
   return gates;
 }
 
-function containsSensitiveData(value, path = []) {
-  if (value === null || value === undefined) return null;
-
-  if (typeof value === 'string') {
-    if (containsSensitiveString(value)) return [...path, '<sensitive-like-value>'].join('.');
-    return null;
-  }
-
-  if (Array.isArray(value)) {
-    for (let index = 0; index < value.length; index += 1) {
-      const nested = containsSensitiveData(value[index], [...path, String(index)]);
-      if (nested) return nested;
-    }
-    return null;
-  }
-
-  if (typeof value === 'object') {
-    for (const [key, child] of Object.entries(value)) {
-      if (containsSensitiveKeyVariant(key)) return [...path, key].join('.');
-      const nested = containsSensitiveData(child, [...path, key]);
-      if (nested) return nested;
-    }
-  }
-
-  return null;
-}
-
-function taskSucceeded(value) {
-  if (value === true) return true;
-  if (value && typeof value === 'object') return value.status === 'pass' || value.completed === true;
-  return false;
-}
-
 function validatePilotCandidate(pilotEvidence, context = {}) {
   const candidate = pilotEvidence?.candidate;
   const expectedCommit = typeof context.commit === 'string' && context.commit !== 'unknown' ? context.commit : null;
@@ -382,7 +324,7 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
   const expectedAdapter = context.runtimeAdapterKind;
   const expectedChain = context.productChain;
   const requirePilotReleaseCid = context.requirePilotReleaseCid === true;
-  const generatedAtMs = parseDateMs(context.generatedAt) ?? Date.now();
+  const generatedAtMs = timestamp(context.generatedAt) ?? Date.now();
   const problems = [];
 
   if (!isPlainObject(candidate)) {
@@ -393,24 +335,24 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
     };
   }
 
-  if (!isFullGitSha(candidate.gitSha)) {
+  if (!isFullGitSha(candidate.gitSha) || !isFullGitSha(expectedCommit)) {
     problems.push('candidate.gitSha must be a full 40-character git SHA');
   } else if (expectedCommit && candidate.gitSha !== expectedCommit) {
     problems.push(`candidate.gitSha ${candidate.gitSha} does not match ${expectedCommit}`);
   }
 
   const candidateVersion = versionText(candidate.productAppVersion);
-  if (!candidateVersion) {
+  if (!candidateVersion || !expectedAppVersion) {
     problems.push('candidate.productAppVersion must be a Product appVersion string or number array');
   } else if (expectedAppVersion && candidateVersion !== expectedAppVersion) {
     problems.push(`candidate.productAppVersion ${candidateVersion} does not match ${expectedAppVersion}`);
   }
 
   if (candidate.runtimeAdapterKind !== 'product-cdm' || candidate.runtimeAdapterKind !== expectedAdapter) {
-    problems.push(`candidate.runtimeAdapterKind must match the published product-cdm profile (found ${candidate.runtimeAdapterKind ?? 'missing'})`);
+    problems.push(`candidate.runtimeAdapterKind must match the published product-cdm profile`);
   }
   if (candidate.productChain !== 'devnet' || candidate.productChain !== expectedChain) {
-    problems.push(`candidate.productChain must match the published devnet profile (found ${candidate.productChain ?? 'missing'})`);
+    problems.push(`candidate.productChain must match the published devnet profile`);
   }
 
   const candidateCid = normalizeIpfsCid(candidate.deployedCid);
@@ -423,7 +365,7 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
     problems.push(`candidate.deployedCid ${candidateCid} does not match pilot release ${expectedPilotReleaseCid}`);
   }
 
-  const capturedAtMs = parseDateMs(candidate.capturedAt);
+  const capturedAtMs = timestamp(candidate.capturedAt);
   if (capturedAtMs === null) {
     problems.push('candidate.capturedAt must be an ISO timestamp');
   } else if (capturedAtMs > generatedAtMs + 5 * 60_000) {
@@ -434,7 +376,7 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
     passed: problems.length === 0,
     detail:
       problems.length === 0
-        ? `Candidate ${candidate.gitSha} ${candidateVersion} (${candidate.runtimeAdapterKind}/${candidate.productChain}) deployed as ${candidate.deployedCid}.`
+        ? `Candidate ${candidate.gitSha} ${candidateVersion} (${candidate.runtimeAdapterKind}/${candidate.productChain}) deployed as ${candidateCid}.`
         : problems.join('; ')
   };
 }
@@ -455,18 +397,7 @@ function validateSecondsMetric(metrics, key, requiredFields, problems) {
   }
 }
 
-function validateCountMap(value, key, problems) {
-  if (!isPlainObject(value)) {
-    problems.push(`${key} must be an object`);
-    return;
-  }
-
-  for (const [name, count] of Object.entries(value)) {
-    if (!isNonNegativeInteger(count)) problems.push(`${key}.${name} must be a non-negative integer`);
-  }
-}
-
-function validateOutcomeMetrics(metrics) {
+function validateOutcomeMetrics(metrics, unique) {
   const problems = [];
 
   if (!isPlainObject(metrics)) {
@@ -485,10 +416,14 @@ function validateOutcomeMetrics(metrics) {
   } else {
     if (!isNonNegativeInteger(support.completed)) problems.push('supportCompletion.completed must be a non-negative integer');
     if (!isNonNegativeInteger(support.failed)) problems.push('supportCompletion.failed must be a non-negative integer');
-    if (isNonNegativeInteger(support.completed) && isNonNegativeInteger(support.failed) && support.completed + support.failed === 0) {
-      problems.push('supportCompletion must include at least one observed support attempt');
+    if (
+      isNonNegativeInteger(support.completed) &&
+      isNonNegativeInteger(support.failed) &&
+      (support.completed === 0 || !isNonNegativeInteger(support.completed + support.failed))
+    ) {
+      problems.push('supportCompletion must include a completed action and safe counts');
     }
-    validateCountMap(support.failureCategories ?? {}, 'supportCompletion.failureCategories', problems);
+    if (!countedFailures(support.failureCategories, support.failed)) problems.push('Support failure categories must reconcile with attempts');
   }
 
   const understanding = metrics.understanding;
@@ -500,6 +435,7 @@ function validateOutcomeMetrics(metrics) {
     }
     const artistTotal = (understanding.artistControlYes ?? 0) + (understanding.artistControlNo ?? 0);
     const valueTotal = (understanding.valueFlowYes ?? 0) + (understanding.valueFlowNo ?? 0);
+    if (!isNonNegativeInteger(unique) || artistTotal > unique || valueTotal > unique) problems.push('Responses per question cannot exceed unique participants');
     if (artistTotal === 0) problems.push('understanding must include artist-control responses');
     if (valueTotal === 0) problems.push('understanding must include value-flow responses');
   }
@@ -510,18 +446,9 @@ function validateOutcomeMetrics(metrics) {
   };
 }
 
-function rollbackGate(pilotEvidence, context) {
+function rollbackGate(context) {
   const evidence = context.rollbackEvidence;
-  if (!evidence) {
-    return pilotEvidence?.rollback?.rehearsed === true && pilotEvidence.rollback.catalogKeyCompatibility === 'passed'
-      ? pass('rollback-rehearsal', 'Rollback rehearsal', 'Safe rollback rehearsal passed and catalog/key compatibility was confirmed.', 'pilot JSON')
-      : blocked(
-          'rollback-rehearsal',
-          'Rollback rehearsal',
-          'Expected a candidate-bound rollback JSON or rollback.rehearsed=true and catalogKeyCompatibility="passed" in pilot JSON.',
-          'rollback or pilot JSON'
-        );
-  }
+  if (evidence == null) return blocked('rollback-rehearsal', 'Rollback rehearsal', 'Supply the separate candidate-bound rollback record.', 'rollback JSON');
   if (!isPlainObject(evidence)) return fail('rollback-rehearsal', 'Rollback rehearsal', 'Rollback JSON must be an object.', 'rollback JSON');
 
   const problems = [];
@@ -531,7 +458,7 @@ function rollbackGate(pilotEvidence, context) {
       return false;
     }
     for (const key of Object.keys(value)) {
-      if (!keys.includes(key)) problems.push(`${label}.${key} is not an allowed field`);
+      if (!keys.includes(key)) problems.push(`${label} contains an unrecognized field`);
     }
     return true;
   };
@@ -546,13 +473,14 @@ function rollbackGate(pilotEvidence, context) {
   const releaseCid = normalizeIpfsCid(evidence.releaseCid);
   const rollbackCid = normalizeIpfsCid(evidence.rollbackCid);
   if (!releaseCid || releaseCid !== normalizeIpfsCid(context.pilotReleaseCid)) problems.push('releaseCid must match --pilot-release-cid');
-  if (!rollbackCid || rollbackCid === releaseCid) problems.push('rollbackCid must be a distinct valid CID');
+  if (!rollbackCid || (releaseCid && CID.parse(rollbackCid).toV1().equals(CID.parse(releaseCid).toV1())))
+    problems.push('rollbackCid must be a distinct valid CID');
   if (evidence.profile !== 'product-cdm' || evidence.profile !== context.runtimeAdapterKind)
     problems.push('profile must match the published product-cdm build');
 
   if (allowedKeys(evidence.dotns, ['rootRollbackTx', 'appRollbackTx', 'rootRestoreTx', 'appRestoreTx', 'oldReadback', 'releaseReadback'], 'dotns')) {
     const txs = ['rootRollbackTx', 'appRollbackTx', 'rootRestoreTx', 'appRestoreTx'].map(key => evidence.dotns[key]);
-    if (txs.some(tx => typeof tx !== 'string' || !/^0x[0-9a-f]{64}$/i.test(tx)) || new Set(txs).size !== 4) {
+    if (txs.some(tx => typeof tx !== 'string' || !/^0x[0-9a-f]{64}$/i.test(tx) || /^0x0+$/i.test(tx)) || new Set(txs.map(tx => tx.toLowerCase())).size !== 4) {
       problems.push('dotns must contain four distinct finalized transaction hashes');
     }
     if (evidence.dotns.oldReadback !== true || evidence.dotns.releaseReadback !== true) problems.push('both DotNS CID read-backs must pass');
@@ -565,7 +493,7 @@ function rollbackGate(pilotEvidence, context) {
     )
   ) {
     if (
-      !Number.isInteger(evidence.checks.oldCatalogTracks) ||
+      !Number.isSafeInteger(evidence.checks.oldCatalogTracks) ||
       evidence.checks.oldCatalogTracks <= 0 ||
       evidence.checks.releaseCatalogTracks !== evidence.checks.oldCatalogTracks
     )
@@ -590,12 +518,12 @@ function rollbackGate(pilotEvidence, context) {
 export function evaluatePilotEvidence(pilotEvidence, context = {}) {
   const gates = [];
 
-  if (!pilotEvidence) {
+  if (pilotEvidence == null) {
     gates.push(
       notRun(
         'pilot-sample',
         'Pilot sample',
-        'No aggregate pilot evidence JSON was supplied. Target sample remains 3 artists, 5 hosts, and 20 listeners.',
+        'No aggregate pilot evidence JSON was supplied. At most 42 consenting participants with overlapping roles.',
         'pilot JSON'
       )
     );
@@ -617,7 +545,7 @@ export function evaluatePilotEvidence(pilotEvidence, context = {}) {
         'pilot JSON'
       )
     );
-    gates.push(rollbackGate(null, context));
+    gates.push(rollbackGate(context));
     gates.push(notRun('pilot-candidate-identity', 'Pilot candidate identity', 'No pilot candidate identity was supplied.', 'pilot JSON'));
     gates.push(notRun('go-no-go-record', 'Go/no-go record', 'No pilot decision or three prioritized fixes supplied.', 'pilot JSON'));
     return gates;
@@ -626,25 +554,14 @@ export function evaluatePilotEvidence(pilotEvidence, context = {}) {
   if (pilotEvidence.schemaVersion === PILOT_RELEASE_SCHEMA_VERSION) {
     gates.push(pass('pilot-schema', 'Pilot evidence schema', `schemaVersion ${PILOT_RELEASE_SCHEMA_VERSION}.`, 'pilot JSON'));
   } else {
-    gates.push(
-      fail(
-        'pilot-schema',
-        'Pilot evidence schema',
-        `Expected schemaVersion ${PILOT_RELEASE_SCHEMA_VERSION}, found ${pilotEvidence.schemaVersion ?? 'missing'}.`,
-        'pilot JSON'
-      )
-    );
+    gates.push(fail('pilot-schema', 'Pilot evidence schema', `Expected schemaVersion ${PILOT_RELEASE_SCHEMA_VERSION}.`, 'pilot JSON'));
   }
 
-  const sensitivePath = containsSensitiveData(pilotEvidence);
-  if (sensitivePath) {
-    gates.push(fail('pilot-secret-hygiene', 'Pilot evidence privacy hygiene', `Sensitive or address-like field found at ${sensitivePath}.`, 'pilot JSON'));
-  } else {
-    gates.push(
-      pass('pilot-secret-hygiene', 'Pilot evidence privacy hygiene', 'No keys, signatures, contact data, IPs, or wallet-like addresses detected.', 'pilot JSON')
-    );
-  }
-
+  gates.push(
+    aggregateShape(pilotEvidence)
+      ? pass('pilot-secret-hygiene', 'Pilot evidence privacy hygiene', 'Fields follow the aggregate schema.', 'pilot JSON')
+      : fail('pilot-secret-hygiene', 'Pilot evidence privacy hygiene', 'Unrecognized fields or invalid codes. Keep only the approved aggregates.', 'pilot JSON')
+  );
   const candidate = validatePilotCandidate(pilotEvidence, context);
   if (candidate.passed) {
     gates.push(pass('pilot-candidate-identity', 'Pilot candidate identity', candidate.detail, 'pilot JSON'));
@@ -652,28 +569,8 @@ export function evaluatePilotEvidence(pilotEvidence, context = {}) {
     gates.push(fail('pilot-candidate-identity', 'Pilot candidate identity', candidate.detail, 'pilot JSON'));
   }
 
-  const participants = pilotEvidence.participants;
-  const participantsAreCounts =
-    isPlainObject(participants) &&
-    isNonNegativeInteger(participants.artists) &&
-    isNonNegativeInteger(participants.hosts) &&
-    isNonNegativeInteger(participants.listeners);
-  const artists = participantsAreCounts ? participants.artists : 0;
-  const hosts = participantsAreCounts ? participants.hosts : 0;
-  const listeners = participantsAreCounts ? participants.listeners : 0;
-  if (!isPlainObject(participants)) {
-    gates.push(notRun('pilot-sample', 'Pilot sample', 'Expected participants.artists, participants.hosts, and participants.listeners.', 'pilot JSON'));
-  } else if (!participantsAreCounts) {
-    gates.push(fail('pilot-sample', 'Pilot sample', 'Participant counts must be non-negative integers.', 'pilot JSON'));
-  } else if (artists >= 3 && hosts >= 5 && listeners >= 20) {
-    gates.push(pass('pilot-sample', 'Pilot sample', `${artists} artists, ${hosts} hosts, ${listeners} listeners.`, 'pilot JSON'));
-  } else {
-    gates.push(
-      notRun('pilot-sample', 'Pilot sample', `Expected at least 3 artists, 5 hosts, 20 listeners; got ${artists}/${hosts}/${listeners}.`, 'pilot JSON')
-    );
-  }
-
-  const outcomeMetrics = validateOutcomeMetrics(pilotEvidence.outcomeMetrics);
+  gates.push(...sampleGates(pilotEvidence));
+  const outcomeMetrics = validateOutcomeMetrics(pilotEvidence.outcomeMetrics, pilotEvidence.participants?.unique);
   if (outcomeMetrics.passed) {
     gates.push(pass('pilot-outcome-metrics', 'Pilot outcome metrics', outcomeMetrics.detail, 'pilot JSON'));
   } else {
@@ -682,50 +579,13 @@ export function evaluatePilotEvidence(pilotEvidence, context = {}) {
   }
 
   const tasks = pilotEvidence.tasks ?? {};
-  const missingTasks = REQUIRED_PILOT_TASKS.filter(task => !taskSucceeded(tasks[task]));
+  const missingTasks = REQUIRED_PILOT_TASKS.filter(task => tasks[task] !== true);
   if (missingTasks.length === 0 && outcomeMetrics.passed) {
     gates.push(pass('pilot-tasks', 'Pilot tasks', 'All W13 pilot tasks are marked observed/pass with required outcome metrics.', 'pilot JSON'));
   } else if (missingTasks.length === 0) {
     gates.push(notRun('pilot-tasks', 'Pilot tasks', 'Pilot task flags are complete, but aggregate outcome metrics are missing or invalid.', 'pilot JSON'));
   } else {
     gates.push(notRun('pilot-tasks', 'Pilot tasks', `Missing or incomplete tasks: ${missingTasks.join(', ')}.`, 'pilot JSON'));
-  }
-
-  const joinAttempts = pilotEvidence.joinAttempts;
-  const observedAttempts = isPlainObject(joinAttempts) ? joinAttempts.observed : 0;
-  const successfulAttempts = isPlainObject(joinAttempts) ? joinAttempts.successful : 0;
-  if (!isPlainObject(joinAttempts)) {
-    gates.push(notRun('pilot-join-target', 'Pilot join target', 'Expected joinAttempts.observed and joinAttempts.successful.', 'pilot JSON'));
-  } else if (!isNonNegativeInteger(observedAttempts) || !isNonNegativeInteger(successfulAttempts) || successfulAttempts > observedAttempts) {
-    gates.push(
-      fail(
-        'pilot-join-target',
-        'Pilot join target',
-        'Join attempts must be non-negative integers and successful must be less than or equal to observed.',
-        'pilot JSON'
-      )
-    );
-  } else {
-    const joinRate = observedAttempts > 0 ? successfulAttempts / observedAttempts : 0;
-    if (observedAttempts >= 20 && joinRate >= 0.95) {
-      gates.push(
-        pass(
-          'pilot-join-target',
-          'Pilot join target',
-          `${successfulAttempts}/${observedAttempts} successful supported-device joins (${Math.round(joinRate * 1000) / 10}%).`,
-          'pilot JSON'
-        )
-      );
-    } else {
-      gates.push(
-        notRun(
-          'pilot-join-target',
-          'Pilot join target',
-          `Target is >=95% over >=20 observed attempts; got ${successfulAttempts}/${observedAttempts}.`,
-          'pilot JSON'
-        )
-      );
-    }
   }
 
   const privacy = pilotEvidence.privacy ?? {};
@@ -748,13 +608,13 @@ export function evaluatePilotEvidence(pilotEvidence, context = {}) {
     );
   }
 
-  gates.push(rollbackGate(pilotEvidence, context));
+  gates.push(rollbackGate(context));
 
   const decision = pilotEvidence.goNoGo?.decision;
   const fixes = pilotEvidence.goNoGo?.prioritizedFixes;
-  if ((decision === 'go' || decision === 'no-go' || decision === 'hold') && Array.isArray(fixes) && fixes.length === 3 && candidate.passed) {
+  if ((decision === 'go' || decision === 'no-go' || decision === 'hold') && validFixes(fixes) && candidate.passed) {
     gates.push(pass('go-no-go-record', 'Go/no-go record', `Decision ${decision} with three prioritized fixes.`, 'pilot JSON'));
-  } else if ((decision === 'go' || decision === 'no-go' || decision === 'hold') && Array.isArray(fixes) && fixes.length === 3) {
+  } else if ((decision === 'go' || decision === 'no-go' || decision === 'hold') && validFixes(fixes)) {
     gates.push(fail('go-no-go-record', 'Go/no-go record', 'Decision cannot be accepted until candidate identity matches the readiness report.', 'pilot JSON'));
   } else {
     gates.push(notRun('go-no-go-record', 'Go/no-go record', 'Expected decision go/no-go/hold and exactly three prioritized fixes.', 'pilot JSON'));
@@ -806,6 +666,15 @@ export function buildPilotReleaseReport(input) {
     commit: input.commit,
     generatedAt
   });
+  // The host and room harness may diagnose a rejected field by quoting it.
+  // Reports for reviewers carry gate results only, never raw participant input.
+  for (const key of ['productSmokeGates', 'roomGates']) {
+    productJourney[key] = productJourney[key].map(item => ({
+      ...item,
+      detail: item.status === 'not-run' ? 'Awaiting a candidate-bound observation.' : 'See the private journey check for details.',
+      source: 'private export'
+    }));
+  }
   const dependencyGates = evaluateDependencyEvidence(input.repoRoot);
   const releasePackageGates = evaluateReleasePackage(input.repoRoot);
   const contractGates = evaluateContractInventory(snapshot.deployments);
@@ -821,7 +690,9 @@ export function buildPilotReleaseReport(input) {
     requirePilotReleaseCid: true,
     generatedAt
   });
-  const gates = [
+  const binding = readEntryBinding(input.repoRoot);
+  const reviewGates = entryGates(input, { ...input, binding, generatedAt, productAppVersion: inventory.appVersion });
+  const required = [
     ...dependencyGates,
     ...releasePackageGates,
     ...contractGates,
@@ -829,22 +700,29 @@ export function buildPilotReleaseReport(input) {
     ...productJourney.staticGates,
     ...productJourney.productSmokeGates,
     ...productJourney.roomGates,
-    ...pilotGates
+    ...reviewGates,
+    ...pilotGates.filter(item => item.id === 'rollback-rehearsal')
   ];
+  const decision = eligibility(required, pilotGates, input.pilotEvidence);
+  const gates = [...required, ...pilotGates.filter(item => item.id !== 'rollback-rehearsal')];
+  if (input.pilotEvidence && !decision.go) gates.push(blocked('decision', 'Pilot decision', 'The evidence does not establish a go decision.'));
 
   return {
     schemaVersion: PILOT_RELEASE_SCHEMA_VERSION,
     generatedAt,
     commit: input.commit,
     summary: summarizeGates(gates),
+    eligibility: decision,
+    reviewGates,
+    binding,
     inventory,
     pilotReleaseCandidate: {
       runtimeAdapterKind: snapshot.env.VITE_DOTIFY_RUNTIME_ADAPTER,
       productChain: snapshot.env.VITE_DOTIFY_PRODUCT_CHAIN,
       deployedCid: pilotReleaseCid
     },
-    dependencyGates,
-    releasePackageGates,
+    dependencyGates: dependencyGates.map(item => ({ ...item, source: item.source.replace(input.repoRoot + '/', '') })),
+    releasePackageGates: releasePackageGates.map(item => ({ ...item, source: item.source.replace(input.repoRoot + '/', '') })),
     contractGates,
     releaseBindingGates,
     productJourney,
@@ -860,6 +738,9 @@ export function renderPilotReleaseMarkdown(report) {
     `Candidate commit: \`${report.commit}\``,
     `Summary: **${report.summary.status}** (${report.summary.passCount} pass, ${report.summary.failCount} fail, ${report.summary.blockedCount} blocked, ${report.summary.notRunCount} not run)`,
     '',
+    `Decision **${report.eligibility.action}** · Entry ready **${report.eligibility.entryReady ? 'yes' : 'no'}** · Pilot go **${report.eligibility.go ? 'yes' : 'no'}**`,
+    'Owner review is required. This check cannot invite participants or change a deployment.',
+    '',
     '## Release Inventory',
     '',
     `- Product ID: \`${report.inventory.productId}\``,
@@ -874,6 +755,14 @@ export function renderPilotReleaseMarkdown(report) {
     `- Factory: \`${report.inventory.factory}\``,
     `- ArtistDirectory: \`${report.inventory.directory}\``,
     `- Initializer: \`${report.inventory.initializer}\``,
+    '',
+    `- Deployments SHA-256 \`${report.binding.deploymentsDigest}\``,
+    `- Product profile SHA-256 \`${report.binding.profileDigest}\``,
+    `- Startup catalogue SHA-256 \`${report.binding.catalogDigest}\` · ${report.binding.startupTracks} active`,
+    '',
+    '## Deployment and device review',
+    '',
+    renderGateTable(report.reviewGates),
     '',
     '## Dependency Evidence',
     '',
@@ -913,7 +802,8 @@ export function renderPilotReleaseMarkdown(report) {
     '- Product room smoke: pass `--room-json <room-evidence.json>` after a Product host shares a canonical room link and a browser guest hears audio without connecting an account.',
     '- Pilot release deployment: pass `--pilot-release-cid <cid>` using the current published product-cdm/devnet executable CID. Product payment/key and room evidence must identify that same CID.',
     '- Rollback rehearsal: pass `--rollback-json <rollback-evidence.json>` after the old/new DotNS read-backs and catalog/key checks. This does not imply a participant pilot.',
-    '- Pilot aggregate: pass `--pilot-json <aggregate-pilot-evidence.json>` after owner-authorized participant sessions. Use pilot schema v2 with `candidate`, `participants`, `tasks`, `outcomeMetrics`, `joinAttempts`, `privacy`, `rollback`, and `goNoGo`; store aggregate counts and timings only.'
+    '- Entry review uses `--entry-json <file>` with repeated `--first-sound-json <file>` exports for this candidate.',
+    '- After owner-authorized sessions, pass `--pilot-json <file>` with schema v3. Keep only the approved aggregates. Keep the rollback record separate.'
   ].join('\n');
 }
 
@@ -924,6 +814,10 @@ export function parseArgs(argv) {
     roomJson: null,
     rollbackJson: null,
     pilotJson: null,
+    entryJson: null,
+    firstSoundJson: [],
+    requireEntry: false,
+    requireGo: false,
     pilotReleaseCid: null,
     jsonOut: null,
     mdOut: null,
@@ -932,7 +826,7 @@ export function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
-    const next = argv[index + 1];
+    const next = argv[index + 1]?.startsWith('--') ? undefined : argv[index + 1];
     if (value === '--repo-root' && next) {
       args.repoRoot = resolve(next);
       index += 1;
@@ -942,6 +836,16 @@ export function parseArgs(argv) {
     } else if (value === '--room-json' && next) {
       args.roomJson = resolve(next);
       index += 1;
+    } else if (value === '--require-entry') {
+      args.requireEntry = true;
+    } else if (value === '--require-go') {
+      args.requireGo = true;
+    } else if (value === '--entry-json' && next) {
+      args.entryJson = resolve(next);
+      index++;
+    } else if (value === '--first-sound-json' && next) {
+      args.firstSoundJson.push(resolve(next));
+      index++;
     } else if (value === '--pilot-json' && next) {
       args.pilotJson = resolve(next);
       index += 1;
@@ -968,7 +872,7 @@ export function parseArgs(argv) {
 }
 
 function help() {
-  return `Usage: npm run smoke:pilot-release -- [--product-smoke-json <file>] [--room-json <file>] [--pilot-release-cid <cid>] [--rollback-json <file>] [--pilot-json <file>] [--json-out <file>] [--md-out <file>]
+  return `Usage: npm run smoke:pilot-release -- [--product-smoke-json <file>] [--room-json <file>] [--pilot-release-cid <cid>] [--rollback-json <file>] [--pilot-json <file>] [--entry-json <file>] [--first-sound-json <file> ...] [--require-entry | --require-go] [--json-out <file>] [--md-out <file>]
 
 Reconciles W13 pilot-release readiness from checked-in evidence, Product DevNet
 configuration, optional live Product/room/rollback smoke exports, and optional aggregate
@@ -980,9 +884,10 @@ the decision to the candidate git SHA, Product appVersion, deployed CID, capture
 time, aggregate metrics, and join-count invariants. When pilot JSON is supplied,
 --pilot-release-cid must be the current published product-cdm/devnet executable
 CID. Product payment/key and room evidence must bind to that same release CID.
-The command exits non-zero
-only when local release state is unsafe or inconsistent. Missing live/pilot
-evidence is reported as blocked or not-run.`;
+Supply --entry-json and one --first-sound-json per physical export.
+Invalid facts exit 1. Missing evidence remains visible in ordinary review mode.
+--require-entry exits 2 until the operational, device and rollback checks pass.
+--require-go also requires a complete participant assessment with a go decision.`;
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -1002,6 +907,8 @@ async function main(argv = process.argv.slice(2)) {
     roomEvidence: readOptionalJson(args.roomJson),
     rollbackEvidence: readOptionalJson(args.rollbackJson),
     pilotEvidence: readOptionalJson(args.pilotJson),
+    entryEvidence: readOptionalJson(args.entryJson),
+    firstSoundEvidence: args.firstSoundJson.map(readJson),
     pilotReleaseCid: args.pilotReleaseCid,
     commit: gitCommit(args.repoRoot)
   });
@@ -1011,7 +918,7 @@ async function main(argv = process.argv.slice(2)) {
   if (args.mdOut) writeFileSync(args.mdOut, `${markdown}\n`);
 
   console.log(markdown);
-  return report.summary.failCount > 0 ? 1 : 0;
+  return reportExit(report, args);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -1019,8 +926,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then(code => {
       process.exitCode = code;
     })
-    .catch(error => {
-      console.error(error instanceof Error ? error.message : String(error));
+    .catch(() => {
+      console.error('Cannot finish the pilot check. Check the arguments, candidate files and evidence JSON. Run with --help for usage.');
       process.exitCode = 1;
     });
 }

@@ -29,7 +29,7 @@ import { pinFilesToPinata, type PinataFile } from './pinata.js';
 import { parseStreamingManifest } from './streamingFormat.js';
 import type { StreamingScope } from './streamingFormat.js';
 import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
-import { releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import { CoverReservationConflictError, releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
 import { releaseQuotaReserve, requireNewReleaseQuota, requirePreparedReleaseQuota } from './bulletinReleaseCapacity.js';
 import { buildBulletinMediaGraph } from './bulletinGraph.js';
@@ -364,6 +364,7 @@ export async function createStreamingPublicationStore(
         if (asset.kind === 'metadata' && admittedRepair) {
           assert.equal(graph.root, admittedRepair.newRoot, 'Repaired metadata root changed');
         } else {
+          if (asset.kind === 'cover' && sameKind.length === 1 && sameKind[0].job !== name) throw new CoverReservationConflictError();
           assert.ok(!sameKind.length || (sameKind.length === 1 && sameKind[0].job === name), 'Public asset pilot already owns this asset');
         }
       }
