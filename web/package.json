@@ -19,6 +19,7 @@
 		"test:artwork": "tsc -p tsconfig.artwork.json && playwright test --config playwright.artwork.config.ts",
 		"test:nearby": "playwright test --config playwright.nearby.config.ts && playwright test --config playwright.nearby-product.config.ts",
 		"test:audio-continuity": "playwright test --config playwright.audio.config.ts",
+		"test:studio-funding": "playwright test --config playwright.studio-funding.config.ts --workers=1",
 		"dev:artist-month": "SIGNAL_HOST=127.0.0.1 SIGNAL_ORIGINS=http://127.0.0.1:5274 VITE_SIGNAL_URL=http://127.0.0.1:8788 concurrently -k -n signal,product \"npm:signal\" \"vite --host 127.0.0.1 --mode artist-month --strictPort --port 5274\"",
 		"dev:listen": "concurrently -n signal,web -c magenta,cyan \"npm:signal\" \"npm:dev\"",
 		"build": "tsc -b && vite build",

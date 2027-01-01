@@ -8,6 +8,7 @@ import { conservationEnabled, draftConservationEnabled, TrackConservation } from
 import { PanelTitle } from '../../shared/ui/PanelTitle';
 import { accessModeLabelFromState } from '../../shared/utils/format';
 import { listeningOfferIssue } from '../../features/artist-studio/listeningOffer';
+import { StudioFunding } from '../../features/artist-studio/funding/gate';
 import {
   buildReleasePublicationFacts,
   buildReleaseTechnicalFacts,
@@ -34,7 +35,7 @@ import type {
   ReleaseStep,
   TransactionFeedback
 } from '../../shared/types';
-import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Suspense, useLayoutEffect, useRef, useState, type ChangeEvent } from 'react';
 
 function DraftPreview({ source, onPlay }: { source: string; onPlay: () => void }) {
   const t = useStudioCopy();
@@ -124,7 +125,26 @@ type NewReleaseTabProps = {
   onRegisterRights: () => void;
 };
 
-export function NewReleaseTab({
+export function NewReleaseTab(props: NewReleaseTabProps) {
+  const [realUpload, setRealUpload] = useState(false);
+  const t = useStudioCopy();
+  if (!StudioFunding) return <ReleaseEditor {...props} />;
+
+  // The actual draft remains with its scoped owner. Reopening the tab always
+  // asks again before mounting either file picker or any publication action.
+  return (
+    <Suspense fallback={<p role='status'>{t('Publish a track')}…</p>}>
+      <StudioFunding
+        realUpload={realUpload}
+        busy={props.assetAction !== 'idle' || props.isRegistering || Boolean(props.publicationVisibility)}
+        onChooseUpload={setRealUpload}
+      />
+      {realUpload && <ReleaseEditor {...props} />}
+    </Suspense>
+  );
+}
+
+function ReleaseEditor({
   releaseStep,
   artistStudioLocked,
   publicationQuarantined,

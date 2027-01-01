@@ -493,6 +493,9 @@ jobs:
       - name: Check the isolated artist and listener rehearsal
         run: npx playwright test --config playwright.artist-month.config.ts --workers=1
 
+      - name: Verify storage choice and recovery in the local Studio
+        run: npm run test:studio-funding
+
       - name: Verify default Web and Product Nearby discovery
         run: npm run test:nearby
 
