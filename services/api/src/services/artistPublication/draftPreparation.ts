@@ -94,12 +94,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
     const requested = await tick(state, persist);
     assert.ok(requested < expiresAt);
     const reading = await observeRecordingPlan(deps, config, state, scope.plan, session, signal => deps.registered(signal));
-    const prior = state.preparation.point;
     const { head, blockHash, nonce } = reading;
-    if (prior) {
-      assert.ok(head >= prior.head && nonce >= prior.nonce);
-      if (head === prior.head) assert.ok(blockHash === prior.blockHash && nonce === prior.nonce);
-    }
     const checkedAt = await tick(state, persist);
     assert.ok(checkedAt < expiresAt && checkedAt - requested < BULLETIN_RPC_READ_MS);
     const { six, year } = compareTerms(reading, config, scope, draft, state);
@@ -138,7 +133,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         state.lastSeen = now;
         const reviewed = quote(reading, config, scope, selection, draft, state);
         assert.equal(reviewed.summary.consent, offer.consent);
-        reserve(state, draft, selection, review.head, reviewed, { ticket: offer.ticket, decision: offer.decision });
+        reserve(state, draft, selection, reading, reviewed, { ticket: offer.ticket, decision: offer.decision });
         // One local commit, no wallet prompt. After an uncertain sync, inspect
         // the held job instead of reserving or submitting a second time.
         session.throwIfAborted();

@@ -18,6 +18,7 @@ type Quote = ReturnType<typeof quote>;
 // newer block number alone would allow an older nonce on the next prompt.
 export function recordPoint(state: State, { head, blockHash, nonce }: Anchor) {
   state.lastHead = head;
+  state.accountPoint = { head, blockHash, nonce };
   if (state.open?.handoff) {
     assert.ok(state.preparation);
     state.preparation.point = { head, blockHash, nonce };
@@ -41,15 +42,16 @@ export async function restoreDraft(config: Configuration, state: State, ticket: 
 
 // Both entry points journal the very same program. A new job invalidates
 // an outstanding private choice, even if released without a single call.
-export function reserve(state: State, draft: Prepared, selected: Choice, head: number, reviewed: Quote, handoff?: Outbox['handoff']) {
+export function reserve(state: State, draft: Prepared, selected: Choice, point: Anchor, reviewed: Quote, handoff?: Outbox['handoff']) {
   const { program, projection, summary } = reviewed;
   assert.ok(!state.open && !summary.alreadyEnrolled && !summary.reasons.length);
   if (handoff) {
-    assert.ok(state.preparation?.point && state.preparation.point.head === head);
+    assert.ok(state.preparation?.point);
+    assert.deepEqual(state.preparation.point, { head: point.head, blockHash: point.blockHash, nonce: point.nonce });
     assert.ok(state.preparation.ticket === handoff.ticket && state.preparation.offer === handoff.decision);
   }
   if (state.preparation) delete state.preparation.offer;
-  state.lastHead = head;
+  recordPoint(state, point);
   state.open = {
     kind: selected.kind,
     ...(handoff ? { handoff } : {}),

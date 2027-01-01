@@ -293,6 +293,14 @@ when the artist reserves the work. Neither clock promises retention.
    publication first. Retirement leaves existing tracks, receipts and
    nonce history intact. It only removes the working files.
 
+The ledger keeps the last finalized block number, hash and account nonce
+observed for a reservation or update. Releasing a hold and discarding a
+draft preserve that observation across both publication paths. A read at
+the same height must agree. A newer read cannot move the nonce backward.
+An older ledger starts with its recorded head and last spent nonce until
+the next accepted update. Keep the matching reader with the ledger when
+rolling back. Older strict readers cannot open the additional fields.
+
 If a commit stops partway through, preserve the account directory,
 `recording-draft.pending` or `recording-draft.retired`, the nonce ledger
 and the custody key. Stop the worker and inspect the journal and inventory

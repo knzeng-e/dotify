@@ -7,7 +7,7 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { artistHost, cap, grantLimit, recordingInput } from './recordingFixture.mjs';
+import { artistHost, cap, grantLimit, makeDraft, recordingInput } from './recordingFixture.mjs';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
 import { readBulletinMediaPath } from '../../src/services/bulletinGraph.ts';
@@ -292,6 +292,40 @@ test('a stalled receipt or byte read releases the lock on disconnect without rep
   assert.equal((await (await reopen()).next()).completed, 2);
   assert.equal(state.signed, 2);
   assert.equal(state.grant.remainingTransactions, grantLimit.operations - 2);
+});
+
+test('the account observation survives a released hold and disposal across both publication paths', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-draft-observation-')));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const { draft, state, prepare, reopen, who, writer } = await space(t, root, '11');
+  const choice = await prepare().select(draft.ticket, 6);
+  await choice.decide('hold');
+  await (await reopen()).release();
+  const other = await makeDraft(root, who, 3);
+  t.after(() => {
+    other.master.fill(0);
+    other.key.fill(0);
+  });
+  const publish = { kind: 'publish', months: 6 };
+  const review = consent => writer().review(other.draft, publish, consent);
+  state.nonce--;
+  await assert.rejects(review(), /observation|nonce/i);
+  await prepare().discard(draft.ticket);
+  await assert.rejects(review(), /observation|nonce/i);
+  state.nonce++;
+  state.head++;
+  state.nonce++;
+  const price = await review();
+  assert.ok((await review(price.consent)).held);
+  state.nonce--;
+  await assert.rejects(writer().next(other.draft), /observation|nonce/i);
+  assert.equal(state.signed, 0);
+  await writer().release(other.draft);
+  const next = await prepare().stage(await recordingInput(who, 4));
+  await assert.rejects(prepare().select(next.ticket, 6), /preparation unavailable/);
+  state.nonce++;
+  assert.equal((await prepare().select(next.ticket, 6)).status, 'offered');
+  assert.equal(state.signed, 0);
 });
 
 test('disconnect releases a stalled review and a new session can reopen the same step', async t => {

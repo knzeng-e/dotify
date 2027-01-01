@@ -42,10 +42,10 @@ export function validateReading(read: Reading, state: State, config: Configurati
   assert.equal(read.genesis, config.who.genesis);
   assert.equal(read.renewalAccount, config.who.account);
   const point = anchor.parse({ head: read.head, blockHash: read.blockHash, nonce: read.nonce });
-  if (state.open?.handoff) {
-    const held = state.preparation?.point;
-    assert.ok(held && point.head >= held.head && point.nonce >= held.nonce, 'Observation predates the held recording');
-    if (point.head === held.head) assert.ok(point.blockHash === held.blockHash && point.nonce === held.nonce, 'Held observation changed');
+  for (const prior of [state.accountPoint, state.preparation?.point]) {
+    if (!prior) continue;
+    assert.ok(point.head >= prior.head && point.nonce >= prior.nonce, 'Observation predates the recording review');
+    if (point.head === prior.head) assert.ok(point.blockHash === prior.blockHash && point.nonce === prior.nonce, 'Finalized observation changed');
   }
   assert.ok(point.head >= state.lastHead && (state.lastNonce === null || point.nonce > state.lastNonce), 'Stale finalized head or nonce');
   integer.min(1).max(0xffffffff).parse(read.retention);

@@ -123,7 +123,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       const { summary } = reviewed;
       if (!consent || summary.alreadyEnrolled || summary.reasons.length) return { ...summary, held: false };
       assert.equal(consent, summary.consent, 'Recording or required signatures changed');
-      reserve(state, draft, selected, view.head, reviewed);
+      reserve(state, draft, selected, view, reviewed);
       await persist();
       return { ...summary, held: true };
     });
@@ -459,7 +459,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       track.months = months;
       track.until = summary.until;
       track.lastReview = summary.consent;
-      state.lastHead = view.head;
+      recordPoint(state, view);
       state.lastSeen = now;
       await persist();
       return { ...summary, updated: true };
