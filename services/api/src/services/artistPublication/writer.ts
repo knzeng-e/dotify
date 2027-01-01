@@ -6,7 +6,7 @@ import { extensionQuote, checkDecisionTime, type ExtensionDecision } from './ter
 import { BULLETIN_RPC_READ_MS } from '../bulletinLimits.js';
 import { canonicalCheckpointDirectory } from '../bulletinCheckpointFiles.js';
 import { interruptible } from './interruptible.js';
-import { reserve, restoreDraft, signingWindow as day } from './draftHandoff.js';
+import { recordPoint, reserve, restoreDraft, signingWindow as day } from './draftHandoff.js';
 import type { Recovery } from './draftEncoding.js';
 import { heldRecording, mismatch, privateAction, reconcileFirst, unavailable } from './heldRecording.js';
 import { observeRecordingPlan } from './observation.js';
@@ -14,7 +14,7 @@ import { integer, save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
 import { accepts, active, allowance, checkPositions, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
-import { eraLength, type Anchor, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
+import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
 import { fingerprint, type Prepared } from './recording.js';
 import type { Reading } from './read.js';
 import { fitsReview, projectTerm, reviewedBudget } from './termBudget.js';
@@ -35,17 +35,10 @@ export type Port = {
   read(cid: string, signal: AbortSignal): Promise<Uint8Array>;
 };
 const selection = (open: Outbox): Choice => (open.kind === 'stop' ? { kind: 'stop' } : { kind: 'publish', months: open.months });
-
-// Keep the full finalized account observation with the working copy. A
-// newer block number alone would allow an older nonce on the next prompt.
-function recordPoint(state: State, { head, blockHash, nonce }: Anchor) {
-  state.lastHead = head;
-  if (state.open?.handoff) {
-    assert.ok(state.preparation);
-    state.preparation.point = { head, blockHash, nonce };
-  }
-}
-
+const sameDraft = (state: State, draft: Prepared) => {
+  assert.ok(state.open && state.open.id === draft.id && state.open.content === draft.scope.contentHash, 'Resume the exact held recording');
+  return state.open;
+};
 export function artistWriter(root: string, artist: Identity, bounds: Limits, wire: Protocol, port: Port, clock = Date.now) {
   const config = configuration(root, artist, bounds);
   const { who, directory } = config;
@@ -94,8 +87,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     const handle = handles.get(draft);
     const step = handle?.begin();
     return exclusive(config, clock, async (state, persist) => {
-      const job = state.open;
-      assert.ok(job && job.id === draft.id && job.content === draft.scope.contentHash, mismatch);
+      const job = sameDraft(state, draft);
       assert.ok(step ? step.matches(job) : !job.handoff, mismatch);
       const verify: Recheck = async (intent, eligible, reading, consent) => {
         if (!step) {

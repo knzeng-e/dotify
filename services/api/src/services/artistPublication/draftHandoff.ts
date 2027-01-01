@@ -7,11 +7,22 @@ import type { Choice, quote } from './admission.js';
 import { authenticate, type Recovery } from './draftEncoding.js';
 import { readDraft } from './draftFiles.js';
 import type { Configuration, Outbox, State } from './ledger.js';
+import type { Anchor } from './protocol.js';
 import { fingerprint, type Prepared } from './recording.js';
 
 export const draftLifetime = 7 * 86400000;
 export const signingWindow = 86400000;
 type Quote = ReturnType<typeof quote>;
+
+// Keep the full finalized account observation with the working copy. A
+// newer block number alone would allow an older nonce on the next prompt.
+export function recordPoint(state: State, { head, blockHash, nonce }: Anchor) {
+  state.lastHead = head;
+  if (state.open?.handoff) {
+    assert.ok(state.preparation);
+    state.preparation.point = { head, blockHash, nonce };
+  }
+}
 
 // Expiry limits NEW decisions. Already held work must remain recoverable,
 // particularly when the last submission may have reached finality.
