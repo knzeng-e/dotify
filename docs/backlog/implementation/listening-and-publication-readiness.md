@@ -8,15 +8,16 @@ used local fixtures. It supplies no new participant or device evidence.
 1.2.0 names the readiness goal here. It does not change a client version or
 the [earlier source prerelease](https://github.com/knzeng-e/dotify/releases/tag/1.5.0).
 
-Use [`dev` at 77f6d6ac](https://github.com/knzeng-e/dotify/tree/77f6d6acce98ed2f607dcedd62fd14fd7afb940a)
-as the baseline for this checkpoint. The linked PRs are separate candidates.
-Check [Dotify sprints](https://github.com/users/knzeng-e/projects/5) for their current status.
+Use [`dev` at 938e5f4b](https://github.com/knzeng-e/dotify/tree/938e5f4b7a0fc558d22a9bf018d2eeb9613cd555)
+as the baseline for this assessment. The second column records what we could
+test there. The final column links the candidates still to verify together.
+[Dotify sprints](https://github.com/users/knzeng-e/projects/5) tracks their current status.
 
 | Decision | Available on the baseline | Evidence still needed |
 | --- | --- | --- |
-| Can a song survive the loss of its serving copy? | [Catalog inventory](../../operations/artist-renewals.md#export-the-committed-w36-catalog), [offline backup check](../../operations/bulletin-track-backup.md) and a [budget per recording](../../operations/artist-funded-recordings.md#read-the-budget). | Refresh the inventory, verify independent media and key recovery, then prove a cold listen. Check the [reader](https://github.com/knzeng-e/dotify/pull/603) and [listening after a grant lapses](https://github.com/knzeng-e/dotify/pull/602) separately. |
-| Can an artist finish a second track without putting the first at risk? | [Studio planning](../../operations/artist-renewals.md#plan-a-track-in-studio) and a [two-artist rehearsal](../../operations/artist-funded-recordings.md) with generated files. The deployed service still pays for uploads. | Validate the [two-term quote](https://github.com/knzeng-e/dotify/pull/601) and [same-draft recovery](https://github.com/knzeng-e/dotify/pull/605) together. Prove an informed choice, independent accounts, a usable Host approval, exact charges, catalog readback and a real renewal with the artist offline. Use the [layout comparison](https://github.com/knzeng-e/dotify/pull/604) for sizing only. |
-| Did the same people complete the listening journey? | [Pilot entry checks](../../operations/pilot-release-plan.md#gono-go-record), including an explicit hold when evidence is missing. | On matching Web and Product builds, follow one verified payment through access, first sound and a [shared visit](https://github.com/knzeng-e/dotify/pull/599). Confirm the guest hears the right recording after an interruption. Verify credits, recipient, consent, relay and rollback on separate devices. |
+| Can a song survive the loss of its serving copy? | [Catalog inventory](../../operations/artist-renewals.md#export-the-committed-w36-catalog), [offline backup check](../../operations/bulletin-track-backup.md) and [listening after a grant lapses](https://github.com/knzeng-e/dotify/pull/602) with test audio. | Refresh the [inventory](https://github.com/knzeng-e/dotify/pull/603) and [estimate](https://github.com/knzeng-e/dotify/pull/609) at the same finalized block. Recover the [media](https://github.com/knzeng-e/dotify/pull/614) with the working copy unavailable and the key recovered separately. Prove a cold listen. |
+| Can an artist finish a second track without putting the first at risk? | [Studio planning](../../operations/artist-renewals.md#plan-a-track-in-studio), a [two-term quote](https://github.com/knzeng-e/dotify/pull/601) and a [two-artist rehearsal](../../operations/artist-funded-recordings.md) with generated files. The deployed Studio uses the service account. Its January 1 check found no active authorization. | Check [competing reservations](https://github.com/knzeng-e/dotify/pull/615), [return to the same draft](https://github.com/knzeng-e/dotify/pull/605) and [Host approval](https://github.com/knzeng-e/dotify/pull/617) together. Prove informed choice and independent accounts on actual devices, exact charges, catalog readback and a real renewal with the artist offline. Use the [layout comparison](https://github.com/knzeng-e/dotify/pull/604) for sizing only. |
+| Did the same people complete the listening journey? | [Shared listening](https://github.com/knzeng-e/dotify/pull/599), [Room tip checks](https://github.com/knzeng-e/dotify/pull/600) and [pilot entry checks](../../operations/pilot-release-plan.md#gono-go-record). | On matching Web and Product builds, follow one verified payment through access, first sound and a shared visit. Confirm the guest hears the right recording after an interruption. Verify credits, recipient, consent, relay and rollback on separate devices. |
 
 **First operational decision.** The [1 January check](evidence/bulletin-conservation-2027-01-01.md)
 found no registered renewal for the 348 retained music blocks. Recover
@@ -29,7 +30,8 @@ cannot establish retention. If the recording and key cannot be recovered,
 ask whether the artist wants to publish again. Respect a decision to
 leave it offline. Preserve the old catalog identity and reconcile access
 separately before making any replacement visible. The [Studio receipt check](https://github.com/knzeng-e/dotify/pull/608)
-addresses an uncertain disposable test operation only.
+addresses an uncertain disposable test operation only. No public Studio flow
+charges a real recording to the artist’s own storage allowance.
 
 **Outside pilot entry.** A subscription gives listening access. A copy
 carries four downloads per included track across all transfers. An included
