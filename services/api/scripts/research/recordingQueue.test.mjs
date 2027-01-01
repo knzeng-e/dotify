@@ -138,7 +138,22 @@ for (const packed of [false, true]) {
           port.session,
           assets => {
             assert.ok(Object.isFrozen(assets));
-            return { ...c.metadata, assets, track: { ...c.metadata.track, contentHash: scope.contentHash, durationSeconds: 9 } };
+            // The public-asset fixture exercises bytes only. Use Studio terms
+            // that the artist runtime can register before quoting this draft.
+            return {
+              ...c.metadata,
+              assets,
+              track: {
+                ...c.metadata.track,
+                contentHash: scope.contentHash,
+                durationSeconds: 9,
+                description: 'Generated audio from the queue',
+                zone: 'Studio',
+                requiredPersonhood: 'None'
+              },
+              royalties: [{ recipient: who.owner, bps: 10000 }],
+              settlement: { target: 'evm', royaltyBps: 10000, pricePlanck: '1000000000000000000' }
+            };
           },
           layout
         );
