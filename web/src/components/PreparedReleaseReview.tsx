@@ -1,6 +1,7 @@
 import { useStudioCopy } from '../i18n/studio';
 import { X } from 'lucide-react';
 import { Dialog } from './Dialog';
+import { draftCoverSource } from '../features/artist-studio/releaseDraft';
 import { CoverImage } from './CoverImage';
 import { formatRoyaltyPercent, releaseAccessConditionLabel } from '../features/artist-studio/releaseForm';
 import { preparedReleaseForm, type PreparedRelease } from '../features/artist-studio/preparedReleaseRecovery';
@@ -59,7 +60,12 @@ export function PreparedReleaseReview({
       </div>
       <div className='prepared-release-heading'>
         {manifest.assets.coverCID ? (
-          <CoverImage src={manifest.assets.coverCID} alt={t('Saved cover for {title}', { title: form.title })} loading='eager' sizes='96px' />
+          <CoverImage
+            src={draftCoverSource(null, manifest.assets.coverCID)}
+            alt={t('Saved cover for {title}', { title: form.title })}
+            loading='eager'
+            sizes='96px'
+          />
         ) : (
           <span>{t('No saved cover')}</span>
         )}

@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { coverGatewaySources, responsiveCoverSources } from './responsiveCover';
+import { coverGatewaySources, measuredCoverSources, responsiveCoverSources } from './responsiveCover';
 
 describe('responsive cover sources', () => {
+  it.each([
+    [44, 1, 64],
+    [44, 2, 160],
+    [148, 2, 320],
+    [148, 3, 320],
+    [310, 2, 640],
+    [0, 1, 320],
+    [900, 2, 640]
+  ])('uses the same measured %ipx at %ix for every cache and native recovery candidate', (width, density, expected) => {
+    const relay = 'https://api.example/api/assets/ipfs/bafyexample';
+    const gateway = 'https://gateway.example/ipfs/QmCover';
+    const sources = coverGatewaySources([`${relay}/cover/640.webp`, `${gateway}/cover/640.webp`]);
+    expect(measuredCoverSources(sources, width, density)).toEqual([
+      `${relay}/cover/${expected}.webp`,
+      `${gateway}/cover/${expected}.webp`,
+      `${gateway}/${expected}.webp`
+    ]);
+  });
+
   it('derives same-CID image variants without requesting a separate remote placeholder', () => {
     expect(responsiveCoverSources('https://gateway.example/ipfs/bafy/cover/640.webp')).toEqual({
       srcSet:
@@ -27,4 +46,9 @@ it('recovers only the known flat cover path at the same CID', () => {
     'https://example.com/cover/640.webp',
     'https://gateway.example/ipfs/QmOther/photo.png'
   ]);
+});
+
+it('keeps Bulletin recovery on the canonical public asset path', () => {
+  const relay = 'https://api.example/api/assets/ipfs/bafyexample/cover/640.webp';
+  expect(coverGatewaySources([relay])).toEqual([relay]);
 });

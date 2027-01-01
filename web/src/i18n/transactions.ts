@@ -74,9 +74,9 @@ const useTransactionCopy = createCopy({
     'Paiement confirmé. Ce compte peut écouter « {title} » en entier tant que le titre reste disponible, même si les conditions d’accès changent.',
   'Listening access available': 'Accès à l’écoute',
   'This account can already listen. No payment was sent.': 'Ce compte a déjà accès au titre. Aucun paiement n’a été envoyé.',
-  'Payment recorded, audio unavailable': 'Paiement enregistré, son indisponible',
-  'Your access is verified. Reopen the track to try loading the audio again; no new payment is needed.':
-    'Ton accès est confirmé. Rouvre le titre pour réessayer sans payer à nouveau.',
+  'Playback unavailable': 'Lecture indisponible',
+  'Payment confirmed. Playback couldn’t start. You won’t need to pay again.': 'Paiement confirmé. La lecture n’a pas démarré. Inutile de payer à nouveau.',
+  'Playback couldn’t start. No payment was sent.': 'La lecture n’a pas démarré. Aucun paiement n’a été envoyé.',
   'Access payment canceled': 'Paiement annulé',
   'Confirmation request expired': 'Demande de confirmation expirée',
   'Add {symbol} to continue': 'Ajouter des {symbol} pour continuer',

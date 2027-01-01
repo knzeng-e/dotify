@@ -62,13 +62,12 @@ type CreateRoomModalProps = {
   tracks: CatalogTrack[];
   initialTrack: CatalogTrack | undefined;
   displayName: string;
-  onSetDisplayName: (name: string) => void;
   onClose: () => void;
-  onOpenRoom: (track: CatalogTrack, visibility: RoomVisibilityChoice, profile: RoomProfile) => void;
+  onOpenRoom: (track: CatalogTrack, visibility: RoomVisibilityChoice, profile: RoomProfile, displayName: string) => void;
   onTrackIntent: (track: CatalogTrack) => void;
 };
 
-export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDisplayName, onClose, onOpenRoom, onTrackIntent }: CreateRoomModalProps) {
+export function CreateRoomModal({ tracks, initialTrack, displayName, onClose, onOpenRoom, onTrackIntent }: CreateRoomModalProps) {
   const t = useConversationCopy();
   const { connectedWallet } = useWalletContext();
   const { openWalletModal } = useUiFeedback();
@@ -77,7 +76,9 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
   const [chooseTrack, setChooseTrack] = useState(!initialTrack || activeView !== 'player');
   const [visibility, setVisibility] = useState<RoomVisibilityChoice>({ visibleNearby: false, radiusKm: 5 });
   const [profile, setProfile] = useState<RoomProfile>({ name: '', introduction: '' });
-  const hasChosenName = roomHostDisplayName(displayName) !== null;
+  const [draftName, setDraftName] = useState<string>();
+  const name = draftName ?? roomHostDisplayName(displayName) ?? '';
+  const chosenName = roomHostDisplayName(name);
 
   useEffect(() => {
     if (picked) onTrackIntent(picked);
@@ -156,8 +157,8 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
           <input
             id='create-room-name'
             className='field'
-            value={hasChosenName ? displayName : ''}
-            onChange={event => onSetDisplayName(event.target.value)}
+            value={name}
+            onChange={event => setDraftName(event.target.value)}
             placeholder={t('e.g. Alex')}
             maxLength={32}
             autoComplete='nickname'
@@ -190,8 +191,8 @@ export function CreateRoomModal({ tracks, initialTrack, displayName, onSetDispla
             <button
               className='primary-action wide'
               type='button'
-              disabled={!picked || !hasChosenName}
-              onClick={() => picked && onOpenRoom(picked, visibility, profile)}
+              disabled={!picked || !chosenName}
+              onClick={() => picked && chosenName && onOpenRoom(picked, visibility, profile, chosenName)}
             >
               <SvgBroadcast size={16} />
               {t('Open the room')}

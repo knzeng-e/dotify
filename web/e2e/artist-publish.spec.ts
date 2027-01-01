@@ -92,14 +92,25 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean; animatedCover?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
   await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
-  await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
+  await page.getByTestId('artist-cover-input').setInputFiles(
+    options.animatedCover
+      ? {
+          name: 'two-frames.gif',
+          mimeType: 'image/gif',
+          buffer: Buffer.from(
+            'R0lGODlhAQABAIAAAExpcf8AACH/C05FVFNDQVBFMi4wAwEAAAAh+QQFCgAAACwAAAAAAQABAAACAkwBACH5BAUKAAAALAAAAAABAAEAgExpcQAA/wICTAEAOw==',
+            'base64'
+          )
+        }
+      : coverFixture
+  );
   await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -1051,6 +1062,62 @@ test('mobile publication returns directly to My tracks after confirmation', asyn
   await expect(page.getByTestId('publish-release-button')).toHaveCount(0);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
+
+for (const fr of [true, false]) {
+  test('hosted Studio replaces a rejected cover without sending the audio twice · ' + (fr ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+    test.skip(!process.env.VITE_DOTIFY_API_URL, 'Hosted draft with mocked uploads');
+    test.setTimeout(60_000);
+    await page.setViewportSize(fr ? { width: 375, height: 812 } : { width: 1280, height: 840 });
+    await createArtistProfile(page, 'animated-cover');
+    await completeReleaseDraft(page, { hosted: true, animatedCover: true });
+    if (fr)
+      await page.evaluate(async () => {
+        const path = '/src/i18n/language.ts';
+        (await import(/* @vite-ignore */ path)).setLanguage('fr');
+      });
+    const button = (en: string, french: string) => page.getByRole('button', { name: fr ? french : en, exact: true });
+    const modal = page.getByRole('dialog');
+    const publish = page.getByTestId('publish-release-button');
+    const advance = button('Continue', 'Continuer');
+    await expect(
+      page.getByText(
+        fr
+          ? 'Dotify rend publics les détails du titre et la pochette entière avant ta validation.'
+          : 'Dotify makes the track details and full cover public before you approve the track.',
+        { exact: true }
+      )
+    ).toBeVisible();
+    await publish.click();
+    await expect(modal).toContainText(fr ? 'Cette pochette est animée.' : 'This cover is animated.');
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 0 });
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    await button('Close', 'Fermer').click();
+    await button('Replace cover', 'Remplacer la pochette').click();
+    await expect(page.getByText(fr ? 'Son sélectionné' : 'Audio selected', { exact: true })).toBeVisible();
+    await page.getByTestId('artist-cover-input').setInputFiles({
+      name: 'still.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAPElEQVRIie3WuQkAMBADQfcfqjB1oF5chcHBwOWCQ8+erE/vEJgXlYsiaFUV0aYzODGZQxUFXoOO/ZquL4pn9Hmqc/JDAAAAAElFTkSuQmCC',
+        'base64'
+      )
+    });
+    await expect(page.getByText(fr ? 'Pochette sélectionnée' : 'Cover selected', { exact: true })).toBeVisible();
+    await advance.click();
+    await expect(page.getByTestId('release-title-input')).toHaveValue('E2E Published Signal');
+    await expect(page.getByTestId('release-project-input')).toHaveValue('E2E Night Lines');
+    await advance.click();
+    await expect(page.getByTestId('release-price-input')).toHaveValue(fr ? '0,75' : '0.75');
+    await advance.click();
+    await expect(button('Replace cover', 'Remplacer la pochette')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await publish.click();
+    await expect(modal).toContainText(fr ? 'Titre publié' : 'Track published');
+    const state = await readArtistPublishState(page);
+    expect(state?.uploadRequests).toEqual({ audio: 1, cover: 2, metadata: 1 });
+    expect(state?.registerTrackTransactions).toBe(1);
+  });
+}
 
 test('upload failure surfaces an error and halts registration', async ({ page }) => {
   await createArtistProfile(page, 'upload-failure');

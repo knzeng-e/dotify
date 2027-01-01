@@ -1,6 +1,6 @@
 // Explicit operator invocation only. No application configuration or seed file.
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { artistForecast } from '../services/artistConservation.js';
+import { artistBudget } from '../services/artistConservation.js';
 import { canonicalCheckpointDirectory } from '../services/bulletinCheckpointFiles.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { conservationPlanSchema, assessBulletinConservation } from '../services/bulletinConservation.js';
@@ -61,20 +61,7 @@ async function once() {
   return connected(endpoint, budget ? 300_000 : renewal ? 120_000 : 60_000, async (request, signal) => {
     if (!renewal) return assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
     const read = await checkBulletinRenewal(plan, args[1], request, signal);
-    if (!budget) return read;
-    return {
-      schema: 'dotify.artist-budget.v1',
-      writes: 0,
-      head: read.head,
-      blockHash: read.blockHash,
-      genesis: read.genesis,
-      payer: read.renewalAccount,
-      grant: read.authorization,
-      grantAbsent: read.grantAbsent,
-      checks: read.checks,
-      severity: read.severity,
-      ...artistForecast(plan, read, Date.now())
-    };
+    return budget ? artistBudget(plan, read, Date.now()) : read;
   });
 }
 

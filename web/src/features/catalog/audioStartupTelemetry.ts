@@ -1,3 +1,9 @@
+import {
+  clearMediaSessionObservations,
+  mediaSessionObservations,
+  serializeAudioOutput,
+  type MediaSessionObservation
+} from '../player/mediaSessionObservations';
 import { sanitizeHostSoftwareObservation, type HostSoftwareObservation } from '../productHost/productHostInfo';
 import {
   clearSystemArtworkObservations,
@@ -63,6 +69,7 @@ export type HostAudioStartupMetric = {
 };
 
 export type AudioStartupTelemetrySnapshot = {
+  commands?: MediaSessionObservation[];
   artwork?: SystemArtworkObservation[];
   output?: AudioOutputObservation[];
   continuity?: ReturnType<typeof playbackContinuity.snapshot>;
@@ -188,6 +195,7 @@ function pushBounded<T>(items: T[], item: T): T[] {
 export function clearAudioStartupTelemetry(): void {
   playbackContinuity.reset();
   clearAudioOutputObservations();
+  clearMediaSessionObservations();
   clearSystemArtworkObservations();
   streamingMetrics = [];
   hostMetrics = [];
@@ -219,6 +227,7 @@ export function getAudioStartupTelemetrySnapshot(): AudioStartupTelemetrySnapsho
     continuity: playbackContinuity.snapshot(),
     artwork: systemArtworkObservations(),
     output: audioOutputObservations(),
+    commands: mediaSessionObservations(),
     streaming: [...streamingMetrics],
     host: [...hostMetrics],
     latestMediaPlayingMs: latestMediaPlaying?.elapsedMs ?? null
@@ -234,41 +243,55 @@ export function serializeAudioDiagnostics(snapshot: AudioStartupTelemetrySnapsho
     if (!attempts.has(id)) attempts.set(id, attempts.size + 1);
     return attempts.get(id);
   };
-  const host = snapshot.host.slice(-160);
-  const streaming = snapshot.streaming.slice(-160);
+  // Event targets and the QA snapshot may be shared with other code on the page.
+  // Read once, revalidate at the point of export and select fields below.
+  const validTime = ({ timestamp, elapsedMs }: { timestamp: number; elapsedMs: number }) =>
+    timestamp >= 0 && timestamp <= Number.MAX_SAFE_INTEGER && elapsedMs >= 0 && elapsedMs <= Number.MAX_SAFE_INTEGER;
+  const host = snapshot.host
+    .slice(-MAX_AUDIO_STARTUP_EVENTS)
+    .map(event => ({ ...event }))
+    .filter(isHostAudioStartupMetric)
+    .filter(validTime);
+  const streaming = snapshot.streaming
+    .slice(-MAX_AUDIO_STARTUP_EVENTS)
+    .map(event => ({ ...event }))
+    .filter(isStreamingStartupMetric)
+    .filter(validTime);
   [...host, ...streaming].sort((a, b) => a.timestamp - b.timestamp).forEach(event => attemptNumber(event.attemptId));
-  const safeNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined);
+  const safeNumber = (value: unknown) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= Number.MAX_SAFE_INTEGER ? value : undefined;
   const readTimings = (value?: StreamingReadTimings) =>
-    value &&
-    Object.fromEntries(
-      [
-        'objectsRead',
-        'objectsDecrypted',
-        'encryptedBytes',
-        'cachedObjects',
-        'hostObjects',
-        'httpObjects',
-        'recoveredObjects',
-        'readWorkMs',
-        'decryptWorkMs',
-        'maxReadMs',
-        'relayWaitMs',
-        'nativeReadMs',
-        'httpHeadersMs',
-        'httpBodyMs',
-        'nativeReadAttempts',
-        'nativeReadFailures',
-        'httpRequests',
-        'httpBodyReads',
-        'httpFailures'
-      ].map(key => [key, safeNumber(value[key as keyof StreamingReadTimings])])
-    );
+    !isRecord(value)
+      ? undefined
+      : Object.fromEntries(
+          [
+            'objectsRead',
+            'objectsDecrypted',
+            'encryptedBytes',
+            'cachedObjects',
+            'hostObjects',
+            'httpObjects',
+            'recoveredObjects',
+            'readWorkMs',
+            'decryptWorkMs',
+            'maxReadMs',
+            'relayWaitMs',
+            'nativeReadMs',
+            'httpHeadersMs',
+            'httpBodyMs',
+            'nativeReadAttempts',
+            'nativeReadFailures',
+            'httpRequests',
+            'httpBodyReads',
+            'httpFailures'
+          ].map(key => [key, safeNumber(value[key as keyof StreamingReadTimings])])
+        );
   return JSON.stringify(
     {
       schema: 'dotify.audio-diagnostics.v1',
       hostSoftware: sanitizeHostSoftwareObservation(hostSoftware),
       artwork: serializeSystemArtworkObservations(snapshot.artwork ?? []),
-      buildSha: /^[a-f0-9]{40}$/i.test(buildSha ?? '') ? buildSha : null,
+      buildSha: typeof buildSha === 'string' && /^[a-f0-9]{40}$/i.test(buildSha) ? buildSha : null,
       observedAt: new Date().toISOString(),
       streaming: streaming.map(
         ({
@@ -294,7 +317,10 @@ export function serializeAudioDiagnostics(snapshot: AudioStartupTelemetrySnapsho
           timestamp,
           fromCache,
           errorKind,
-          objectPath: /^(manifest\.json|(?:96|160|320)\/(?:init|segment-[0-9]{3})\.bin)$/.test(objectPath ?? '') ? objectPath : undefined
+          objectPath:
+            typeof objectPath === 'string' && /^(manifest\.json|(?:96|160|320)\/(?:init|segment-[0-9]{3})\.bin)$/.test(objectPath ?? '')
+              ? objectPath
+              : undefined
         })
       ),
       host: host.map(({ phase, elapsedMs, timestamp, terminalReason, attemptId, forRoomCapture }) => ({
@@ -305,21 +331,8 @@ export function serializeAudioDiagnostics(snapshot: AudioStartupTelemetrySnapsho
         terminalReason,
         forRoomCapture: typeof forRoomCapture === 'boolean' ? forRoomCapture : undefined
       })),
-      output: (snapshot.output ?? [])
-        .slice(-96)
-        .map(({ generation, event, timestamp, contextState, contextSeconds, mediaSeconds, paused, readyState, visibility, sessionType, sessionState }) => ({
-          generation,
-          event,
-          timestamp,
-          contextState,
-          contextSeconds,
-          mediaSeconds,
-          paused,
-          readyState,
-          visibility,
-          sessionType,
-          sessionState
-        }))
+      commands: mediaSessionObservations(snapshot.commands ?? []),
+      output: serializeAudioOutput(snapshot.output ?? [])
     },
     null,
     2
