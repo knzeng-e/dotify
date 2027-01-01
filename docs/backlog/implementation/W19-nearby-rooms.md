@@ -1,5 +1,16 @@
 # W19 — Find and open listening rooms nearby
 
+## Recheck visibility after a disconnect
+
+The #274 candidate restores the host role and the public invitation
+separately. Follow the [privacy contract](../../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host)
+and the [matched release check](../../operations/deployment-configuration.md#host-visibility-after-reconnection).
+Test a held Nearby and Worldwide room with another listener observing the radar.
+After an offline change to Link only, confirm the listener can enter with the
+original link and hear the stream without a key request. Confirm that a refused
+withdrawal and a later change of radius do not trigger a new fix until removal
+is acknowledged. Repeat the [local rehearsal](evidence/host-visibility-2026-12-30.md) on a physical Product Host before accepting the change.
+
 ## Execution alignment, 2026-11-09
 
 Issue #274 stays open in **Next** as supporting acceptance. The [selected execution order](listening-and-publication-readiness.md) gives #407 publication latency, #395 Room startup and #388 artwork priority. Nearby implementation is delivered. Exact-Host location/permission, lifecycle and two-client discovery-to-audio acceptance remain; Nearby is not the next feature expansion.

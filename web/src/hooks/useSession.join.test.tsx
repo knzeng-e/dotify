@@ -19,6 +19,7 @@ const port = vi.hoisted(() => {
 vi.mock('../features/rooms/signalClient', () => ({ createRoomRealtime: () => port, publishPlayerState: vi.fn(), describeSignalConnectError: () => 'offline' }));
 vi.mock('../features/rooms/signalDiagnostics', () => ({ diagnoseSignalFailure: vi.fn() }));
 vi.mock('../features/productHost/productHost', () => ({
+  requiresExplicitProductRoomEntry: () => false,
   ensureProductHostRoomPermissions: vi.fn(),
   openProductHostExternalUrl: vi.fn(),
   isProductHostWebRtcUnavailable: () => false
@@ -121,7 +122,8 @@ function deferred<T>() {
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const ownerDocument = new EventTarget();
+  const ownerDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', ownerDocument);
   vi.stubGlobal(
     'window',
     Object.assign(new EventTarget(), {
@@ -685,6 +687,34 @@ it('drops a disconnected host capability and waits for resume before pairing the
   Object.assign(peer, { connectionState: 'connected' });
   await act(async () => peer.onconnectionstatechange?.(new Event('connectionstatechange')));
   expect(session).toMatchObject({ sessionStatus: 'Live', error: null, listeners: [{ id: listener.listenerId, status: 'connected' }] });
+});
+
+it('resumes host pairing privately while an offline withdrawal waits for confirmation', async () => {
+  await hostRoom();
+  const discovery = session.hostDiscovery!;
+  port.request.mockImplementationOnce((_event, _input, _options, reply) => reply(null, { ok: true, expiresInMs: 90_000 }));
+  await discovery.start({ kind: 'worldwide' }, 5);
+  expect(discovery.snapshot().phase).toBe('active');
+
+  port.connected = false;
+  receive('disconnect', 'transport close');
+  discovery.stop();
+  port.connected = true;
+  port.id = 'returning-host';
+  receive('connect');
+  const resume = port.request.mock.lastCall!;
+  expect(resume.slice(0, 2)).toEqual(['room:resume', { roomId: hosted.roomId, hostResumeToken: hosted.hostResumeToken }]);
+  act(() => resume[3](null, { ...hosted, listeners: [], listenerCount: 0 }));
+  const withdrawal = port.request.mock.lastCall!;
+  expect(withdrawal[0]).toBe('nearby:off');
+  expect(session.hostDiscovery).toBe(discovery);
+  expect(discovery.snapshot().revocationPending).toBe(true);
+
+  await pair('listener:ready');
+  expect(port.emit).toHaveBeenCalledWith('webrtc:offer', { targetId: listener.listenerId, offer });
+  await act(async () => withdrawal[3](null, { ok: true }));
+  expect(discovery.snapshot().revocationPending).toBeUndefined();
+  expect(port.request.mock.calls.filter(([event]) => event === 'nearby:publish')).toHaveLength(1);
 });
 
 it.each(['resolved', 'rejected'])('discards a %s host ICE lookup after entering a guest room', async outcome => {

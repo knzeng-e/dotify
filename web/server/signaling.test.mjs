@@ -1,7 +1,7 @@
 // Integration tests for the Dotify signaling server (Ticket 04).
 // Run with: npm run test:signal
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { SIGNAL_LIMITS, boundedDescription, boundedCandidate } from './signaling-boundaries.mjs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -155,33 +155,79 @@ describe('signaling server', () => {
     });
   }
 
-  it('preserves the chosen Nearby publication through a brief authenticated host reconnect', async () => {
-    const host = connectClient();
-    const created = await createRoom(host);
-    const observer = connectClient();
-    await once(observer, 'connect');
-    const area = { schemaVersion: 2, cell: coarseNearbyCell(0, 0), radiusKm: 5 };
-    assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
-    assert.equal((await emitAck(observer, 'nearby:search', area)).results.length, 1);
-    await new Promise(resolve => {
-      server.io.sockets.sockets.get(host.id).once('disconnect', resolve);
+  const nearby = { schemaVersion: 2, cell: coarseNearbyCell(0, 0), radiusKm: 5 };
+  const worldwide = { schemaVersion: 2, worldwide: true };
+  for (const [scope, area] of Object.entries({ nearby, worldwide })) {
+    it(`only the authenticated host can retain or withdraw a ${scope} listing on reconnect`, async () => {
+      const host = connectClient();
+      const { roomId, hostResumeToken } = await createRoom(host);
+      const observer = connectClient();
+      await once(observer, 'connect');
+      assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
+      const [initial] = (await emitAck(observer, 'nearby:search', area)).results;
+      assert.equal((await emitAck(observer, 'room:resume', { roomId, hostResumeToken })).code, 'HOST_ALREADY_CONNECTED');
+      const disconnected = once(server.io.sockets.sockets.get(host.id), 'disconnect');
       host.disconnect();
+      await disconnected;
+      const spoof = await emitAck(observer, 'room:resume', { roomId, hostResumeToken: 'invalid'.repeat(6) });
+      assert.equal(spoof.code, 'INVALID_HOST_RESUME_TOKEN');
+      assert.deepEqual(await emitAck(observer, 'nearby:off', {}), { ok: false, code: 'HOST_REQUIRED' });
+      assert.deepEqual((await emitAck(observer, 'nearby:search', area)).results, []);
+      const watch = { ...area, schemaVersion: 5, watchId: randomUUID() };
+      assert.equal((await emitAck(observer, 'nearby:search', watch)).results[0].connection, 'reconnecting');
+
+      const returning = connectClient();
+      await once(returning, 'connect');
+      const response = await emitAck(returning, 'room:resume', { roomId, hostResumeToken, resumeDiscovery: scope });
+      assert.equal(response.ok, true);
+      assert.equal(response.resumedDiscovery, scope);
+      assert.doesNotMatch(JSON.stringify(response), /hostResumeToken|cell|radiusKm|discoveryId/);
+      const [retained] = (await emitAck(observer, 'nearby:search', watch)).results;
+      assert.equal(retained.connection, 'online');
+      assert.equal(retained.discoveryId, initial.discoveryId);
+      assert.equal((await emitAck(observer, 'nearby:search', area)).results[0].roomId, roomId);
+      assert.deepEqual(await new Promise(resolve => observer.emit('rooms:list', resolve)), []);
+      assert.equal((await emitAck(observer, 'room:join', { roomId })).ok, true);
+      assert.deepEqual(await emitAck(observer, 'nearby:off', {}), { ok: false, code: 'HOST_REQUIRED' });
+      assert.deepEqual(await emitAck(returning, 'nearby:off', {}), { ok: true });
+      assert.deepEqual(await emitAck(returning, 'nearby:off', {}), { ok: true });
     });
-    const returning = connectClient();
-    await once(returning, 'connect');
-    assert.equal(
-      (
-        await emitAck(returning, 'room:resume', {
-          roomId: created.roomId,
-          hostResumeToken: created.hostResumeToken
-        })
-      ).ok,
-      true
-    );
-    assert.equal((await emitAck(observer, 'nearby:search', area)).results[0].roomId, created.roomId);
-    assert.deepEqual(await new Promise(resolve => observer.emit('rooms:list', resolve)), []);
-    assert.equal((await emitAck(observer, 'room:join', { roomId: created.roomId })).ok, true);
-  });
+  }
+
+  for (const [reason, area, extra] of [
+    ['missing', nearby, {}],
+    ['missing for Worldwide', worldwide, {}],
+    ['malformed', nearby, { resumeDiscovery: ['nearby'] }],
+    ['accompanied by extra fields', nearby, { resumeDiscovery: 'nearby', radiusKm: 42 }],
+    ['switched to Worldwide', nearby, { resumeDiscovery: 'worldwide' }],
+    ['switched to Nearby', worldwide, { resumeDiscovery: 'nearby' }]
+  ]) {
+    it(`resumes the Room privately when discovery consent is ${reason}`, async () => {
+      const host = connectClient();
+      const { roomId, hostResumeToken } = await createRoom(host);
+      assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
+      assert.equal((await emitAck(host, 'nearby:hold', {})).ok, true);
+      const disconnected = once(server.io.sockets.sockets.get(host.id), 'disconnect');
+      host.disconnect();
+      await disconnected;
+      const returning = connectClient();
+      await once(returning, 'connect');
+      const resumed = await emitAck(returning, 'room:resume', { roomId, hostResumeToken, ...extra });
+      assert.equal(resumed.ok, true);
+      assert.equal(Object.hasOwn(resumed, 'resumedDiscovery'), false);
+      returning.emit('host:heartbeat');
+      assert.equal((await emitAck(returning, 'nearby:hold', {})).ok, false);
+      const observer = connectClient();
+      await once(observer, 'connect');
+      for (const query of [nearby, worldwide]) {
+        for (const schemaVersion of [2, 3, 4, 5]) {
+          const search = { ...query, schemaVersion, ...(schemaVersion === 5 ? { watchId: randomUUID() } : {}) };
+          assert.deepEqual((await emitAck(observer, 'nearby:search', search)).results, []);
+        }
+      }
+      assert.equal((await emitAck(observer, 'room:join', { roomId })).ok, true);
+    });
+  }
 
   it('issues relay proof only to current room participants', async () => {
     const outsider = connectClient();

@@ -39,6 +39,7 @@ import {
 import { isChosenDisplayName, sanitizeDisplayName, storeDisplayName } from '../features/identity/walletIdentity';
 import { nextCaptureAttempt, shouldReuseCapture, type CaptureAttempt } from '../features/rooms/streamCapture';
 import { RoomCreationController } from '../features/rooms/roomCreation';
+import { HostRoomSession } from '../features/rooms/hostRoomSession';
 import { queuePendingIce } from '../features/rooms/pendingIce';
 import {
   pauseHostAudio,
@@ -283,7 +284,7 @@ export function useSession(deps: UseSessionDeps) {
 
   const roomIdRef = useRef('');
   const hostIdRef = useRef('');
-  const hostResumeTokenRef = useRef('');
+  const hostRoomRef = useRef<HostRoomSession | null>(null);
   const modeRef = useRef<Mode>(mode);
   const listenersRef = useRef<ListenerRecord[]>([]);
   const socketRef = useRef<RoomRealtimePort | null>(null);
@@ -619,7 +620,8 @@ export function useSession(deps: UseSessionDeps) {
     }
     roomIdRef.current = '';
     hostIdRef.current = '';
-    hostResumeTokenRef.current = '';
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setRoomId('');
     setRoomArtist(null);
     // Outside a room, transport belongs to the local source again. Keeping
@@ -681,7 +683,7 @@ export function useSession(deps: UseSessionDeps) {
         socket.emit('presence:solo', { trackHash: soloTrackHashRef.current });
       }
 
-      if (modeRef.current === 'host' && roomIdRef.current && hostResumeTokenRef.current) {
+      if (modeRef.current === 'host' && roomIdRef.current && hostRoomRef.current?.port === socket) {
         closeHostConnection();
         setSessionStatus('Reconnecting room');
         resumeHostedRoom();
@@ -730,6 +732,7 @@ export function useSession(deps: UseSessionDeps) {
       setSocketStatus('offline');
       setRoomArtist(null);
       if (modeRef.current === 'host' && roomIdRef.current) {
+        if (hostRoomRef.current?.port === socket) hostRoomRef.current.disconnected();
         closeHostConnection();
         setSessionStatus('Reconnecting room');
         setError('The room connection was interrupted. Reconnecting...');
@@ -1854,7 +1857,8 @@ export function useSession(deps: UseSessionDeps) {
         }
 
         roomIdRef.current = response.roomId;
-        hostResumeTokenRef.current = response.hostResumeToken;
+        hostRoomRef.current?.close();
+        hostRoomRef.current = new HostRoomSession(socket, response.roomId, response.hostResumeToken);
         hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
         publishRoomQuality('room-created', 'host', {
           roomId: response.roomId,
@@ -1928,6 +1932,10 @@ export function useSession(deps: UseSessionDeps) {
     // not recorded. A silent reconnect goes through rejoinRoom, not here.
     storeDisplayName(identityAddress, joinDisplayName);
     setDisplayName(joinDisplayName);
+    // Joining can stall at a permission prompt before signaling leaves the old Room.
+    hostRoomRef.current?.nearby?.stop();
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setSessionAction('joining');
     // Replace the invitation entry so Back cannot restore a failed link or
     // open the location radar the person never selected.
@@ -2085,19 +2093,26 @@ export function useSession(deps: UseSessionDeps) {
   // remains alive. The opaque token proves continuity to the server without a
   // wallet prompt or public identifier; it is kept in memory for this room only.
   function resumeHostedRoom() {
-    const socket = socketRef.current;
-    const targetRoomId = roomIdRef.current;
-    const hostResumeToken = hostResumeTokenRef.current;
-    if (!socket?.connected || !targetRoomId || !hostResumeToken) return;
-
+    const host = hostRoomRef.current;
+    if (!host || host.port !== socketRef.current || host.roomId !== roomIdRef.current || !host.port.connected) return;
+    const socket = host.port;
+    const socketId = socket.id;
     const request = Symbol();
     hostRequestRef.current = request;
-    const socketId = socket.id;
-    socket.request('room:resume', { roomId: targetRoomId, hostResumeToken }, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS, connectedOnly: true }, (error, response) => {
+
+    host.resume(SIGNAL_ACK_TIMEOUT_MS, response => {
       if (hostRequestRef.current !== request) return;
       hostRequestRef.current = null;
-      if (!socket.connected || socket.id !== socketId || hostResumeTokenRef.current !== hostResumeToken || roomIdRef.current !== targetRoomId) return;
-      if (error || !response) {
+      if (
+        modeRef.current !== 'host' ||
+        hostRoomRef.current !== host ||
+        roomIdRef.current !== host.roomId ||
+        socketRef.current !== socket ||
+        !socket.connected ||
+        socket.id !== socketId
+      )
+        return;
+      if (!response) {
         setSessionStatus('Reconnecting room');
         setError('The room connection is still recovering.');
         return;
@@ -2217,7 +2232,7 @@ export function useSession(deps: UseSessionDeps) {
   useRoomRealtimeObservation({
     roomId,
     port: socketRef.current,
-    isHosting: mode === 'host' && Boolean(hostResumeTokenRef.current),
+    isHosting: mode === 'host' && Boolean(hostRoomRef.current),
     online: socketStatus === 'online' && sessionAction === 'idle',
     listenerCount
   });
@@ -2337,6 +2352,8 @@ export function useSession(deps: UseSessionDeps) {
     releaseMembership();
     listenerVisitRef.current = null;
     pendingRenameRef.current = null;
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     socketRef.current?.disconnect();
     closeAllPeers();
   }
@@ -2345,6 +2362,7 @@ export function useSession(deps: UseSessionDeps) {
     // State
     roomId,
     hostName,
+    hostDiscovery: hostRoomRef.current?.nearby ?? null,
     listeners,
     listenerCount,
     sessionStatus: entryFailure?.status ?? sessionStatus,

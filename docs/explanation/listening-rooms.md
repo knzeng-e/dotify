@@ -199,6 +199,12 @@ recovers, and wait for the host to send a fresh offer. If the host cannot
 resume before the server timeout, the room closes instead of silently keeping a
 stale listing.
 
+A resumed host can keep the music together while taking the Room off the radar.
+Choosing Link only during an outage queues a removal **decision** locally.
+The client sends a fresh withdrawal after reconnecting and waits for confirmation.
+The room code still works for invited guests.
+See [reconnecting a host](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host).
+
 ### Quality telemetry
 
 The frontend exposes a browser-local QA snapshot at

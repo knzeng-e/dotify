@@ -27,6 +27,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   const WATCH_MS = 45_000;
   const GRACE_MS = 8000;
   const queryKey = area => (area.worldwide ? 'worldwide' : `${area.cell}:${area.radiusKm}`);
+  const visibility = lease => (lease.worldwide ? 'worldwide' : 'nearby');
   function matches(item, area) {
     return (
       item &&
@@ -149,11 +150,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   const fail = code => ({ ok: false, code });
   function prune() {
     const time = now();
-    for (const [id, value] of presence)
-      if (value.expiresAt <= time || !rooms.has(id)) {
-        presence.delete(id);
-        changed(id);
-      }
+    for (const [id, value] of presence) if (value.expiresAt <= time || !rooms.has(id)) remove(id);
     for (const [socket, entries] of watches) {
       for (const [id, watch] of entries)
         if (watch.expiresAt <= time || socket.connected === false) {
@@ -187,6 +184,9 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     const roomId = socket.data.roomId;
     const room = rooms.get(roomId);
     return socket.data.role === 'host' && room?.hostId === socket.id ? roomId : null;
+  }
+  function remove(roomId) {
+    if (presence.delete(roomId)) changed(roomId);
   }
   async function artwork(track) {
     let timer;
@@ -287,9 +287,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   return {
     prune,
     changed,
-    remove(roomId) {
-      if (presence.delete(roomId)) changed(roomId);
-    },
+    remove,
     touch(roomId) {
       const record = presence.get(roomId);
       if (record?.hold && record.expiresAt > now() && rooms.get(roomId)?.hostId) {
@@ -300,16 +298,25 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     disconnected(roomId) {
       const record = presence.get(roomId);
       if (record) {
+        // A hold belongs to this connection. Losing the resume reply must
+        // never let pongs from a new socket renew it indefinitely.
+        delete record.hold;
         record.expiresAt = Math.min(record.expiresAt, now() + GRACE_MS);
         changed(roomId);
       }
     },
-    resumed(roomId) {
+    resumeLease(roomId, requested) {
       const record = presence.get(roomId);
-      if (record && record.expiresAt > now()) {
-        record.expiresAt = now() + NEARBY_TTL_MS;
-        changed(roomId);
+      if (!record) return;
+      const time = now();
+      const scope = visibility(record);
+      if (record.expiresAt <= time || requested !== scope) {
+        remove(roomId);
+        return;
       }
+      // The caller marks the room online before notifying its watchers.
+      record.expiresAt = time + NEARBY_TTL_MS;
+      return scope;
     },
     close() {
       closed = true;
@@ -324,7 +331,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     publicVisibility(roomId) {
       prune();
       const item = enabled && presence.get(roomId);
-      return item ? (item.worldwide ? 'worldwide' : 'nearby') : null;
+      return item ? visibility(item) : null;
     },
     register(socket) {
       const handler = (event, action) =>
@@ -366,7 +373,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
       handler('nearby:off', payload => {
         if (!exactKeys(payload, [])) return fail('INVALID_AREA');
         const roomId = hostRoom(socket);
-        if (roomId && presence.delete(roomId)) changed(roomId);
+        if (!roomId) return fail('HOST_REQUIRED');
+        remove(roomId);
         return { ok: true };
       });
       handler('nearby:hold', payload => {
