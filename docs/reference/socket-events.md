@@ -303,15 +303,15 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
-The server emits a public room-track snapshot only. It strips `audioRef`,
-`metadataRef`, and other source-bearing manifest references before storage or
-broadcast; listeners obtain sound exclusively through WebRTC.
-
 On a host reconnect, the client waits for the server to accept the same
 visit. If a new capture finished while the host was offline, its credits
 go out once before the playback clock and before pairing listeners.
 An explicit clear sends `null`. A failed capture or a callback from
 another visit cannot supply the resumed room's audio.
+
+The server emits a public room-track snapshot only. It strips `audioRef`,
+`metadataRef`, and other source-bearing manifest references before storage or
+broadcast; listeners obtain sound exclusively through WebRTC.
 
 ```typescript
 // Host emits

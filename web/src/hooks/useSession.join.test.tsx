@@ -1054,6 +1054,19 @@ it('leaves a resumed host intact when an older resume fails with the same socket
   expect(session).toMatchObject({ mode: 'host', roomId: hosted.roomId, error: null });
 });
 
+it('cannot resume the old host while the invitation to a different room is pending', async () => {
+  await hostRoom();
+  await act(async () => session.joinRoom('NEW234'));
+  expect(port.request.mock.lastCall![0]).toBe('room:join');
+  port.connected = false;
+  receive('disconnect', 'transport close');
+  port.id = 'other-socket';
+  port.connected = true;
+  receive('connect');
+  expect(port.request.mock.calls.map(([event]) => event)).not.toContain('room:resume');
+  expect(session.hostPeersRef.current.size).toBe(0);
+});
+
 it('ignores a late host resume after switching to a guest invitation', async () => {
   await act(async () => session.createSession(null));
   act(() => port.request.mock.calls[0][3](null, { ok: true, roomId: 'OLD234', hostName: 'Guest', hostResumeToken: 'first-room' }));
