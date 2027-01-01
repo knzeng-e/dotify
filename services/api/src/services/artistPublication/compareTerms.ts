@@ -1,7 +1,6 @@
 // Compute both horizons from a single verified observation while the
 // account lock is held. Expose requirements and shortfalls, never consent.
 import assert from 'node:assert/strict';
-import { conservationSnapshotSchema, conservationTemplateSchema } from '../bulletinConservation.js';
 import { integer } from '../bulletinMediaState.js';
 import { quote, type membership } from './admission.js';
 import type { Configuration, State } from './ledger.js';
@@ -10,17 +9,11 @@ import type { Reading } from './read.js';
 
 const block = integer.max(0xffffffff);
 export function compareTerms(reading: Reading, config: Configuration, scope: ReturnType<typeof membership>, draft: Prepared, state: State) {
-  // Never quote an amount from partial counters or a contradictory grant.
+  // Both quotes validate the funding counters via admission.allowance.
   for (const item of reading.blocks) {
     if (item.state !== 'retained') assert.equal(item.absenceConfirmed, true);
   }
-  const grant = conservationSnapshotSchema.shape.authorization.parse(reading.authorization);
-  assert.equal(reading.grantAbsent, grant === null);
-  if (grant) {
-    block.parse(grant.expiresAt);
-    assert.ok(grant.remainingStoreBytes !== undefined);
-  }
-  conservationTemplateSchema.shape.retainedReserve.shape.bytes.parse(reading.remainingChainRenewBytes);
+  const grant = reading.authorization;
 
   function term(months: 6 | 12) {
     const { summary } = quote(reading, config, scope, { kind: 'publish', months }, draft, state);

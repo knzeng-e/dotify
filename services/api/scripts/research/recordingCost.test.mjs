@@ -145,6 +145,33 @@ test('two artists budgeting the same master keep grants, readers and journals se
   assert.deepEqual(await Promise.all([readFile(a.path), readFile(b.path)]), original);
 });
 
+test('a contradictory grant after a recording quote blocks signing and dispatch independently', async t => {
+  const a = await setup(t);
+  const draft = await a.draft(1, true);
+  const review = await a.writer().review(draft, six);
+  assert.ok((await a.writer().review(draft, six, review.consent)).held);
+  let submissions = 0;
+  for (const phase of ['before', 'after']) {
+    const writer = a.writer({
+      ...a.port,
+      async observe(plan, signal) {
+        const view = await a.port.observe(plan, signal);
+        if (phase === 'before' || a.state.signed) view.grantAbsent = true;
+        return view;
+      },
+      async broadcast() {
+        submissions++;
+      }
+    });
+    await assert.rejects(writer.next(draft), { code: 'ERR_ASSERTION' });
+    assert.equal(a.state.signed, phase === 'before' ? 0 : 1);
+    assert.equal(submissions, 0);
+    const held = await a.writer().resume(draft);
+    assert.equal(held.completed, 0);
+    assert.equal(held.reconciling, false);
+  }
+});
+
 test('legacy enrollment needs exact authenticated artwork and audio before costs or renewals can rely on it', async t => {
   const a = await setup(t);
   const { scope, files, release, key, master } = await makeDraft(a.root, a.who, 1);
