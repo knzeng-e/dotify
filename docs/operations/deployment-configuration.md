@@ -501,6 +501,17 @@ real Host, approval count, recovery and independent payer checks pass.
 
 ### Artist renewal worker
 
+For a shared database, provision the [private W36 catalog export](artist-renewals.md#export-the-committed-w36-catalog).
+Use a separate reader for the fixed namespace view, check denial for an unrelated
+role and mount a dedicated persistent directory for the committed catalog.
+Only the exporter gets `CATALOG_DATABASE_URL`. Match `STATE_NAMESPACE`,
+`CATALOG_CONFIRMATIONS` and `CATALOG_POLL_INTERVAL_MS` to the indexer.
+Require a successful export before a monitor pass. Test rejection of a
+missing checkpoint, conflicting content at the same block, a stalled
+height past the freshness limit and a lost track. Test rollback and loss
+of the reader's grant before enabling the service. Provisioning and
+invocation remain separate operator actions.
+
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable
 state directory, publisher profile and read-only inventory, catalog export,

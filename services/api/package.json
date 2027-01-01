@@ -30,6 +30,8 @@
     "bulletin:initialize": "node dist/scripts/initializeBulletinPublisher.js",
     "bulletin:assets:initialize": "node dist/scripts/initializeBulletinAssets.js",
     "bulletin:metadata:repair": "node dist/scripts/prepareMetadataNameRepair.js",
+    "test:catalog-export": "node --import tsx --test --test-concurrency=1 src/services/artistCatalogExport.test.ts src/services/artistCatalogExport.integration.test.ts",
+    "bulletin:catalog-export": "node dist/scripts/exportArtistCatalog.js",
     "bulletin:artist-monitor": "node dist/scripts/monitorArtistAllowances.js",
     "bulletin:artist-renewals": "node dist/scripts/artistRenewals.js",
     "bulletin:conservation": "node dist/scripts/checkBulletinConservation.js",

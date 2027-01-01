@@ -41,6 +41,8 @@ An observation cannot change the artist's consent.
 
 ## Observe artist accounts without signing
 
+For shared API state, first run the [catalog export](#export-the-committed-w36-catalog) and verify its exit status.
+
 Build `services/api` with `npm run build`. Use a private policy (0600), absolute paths under owned private directories (0700), the publisher’s approved endpoint, and an up-to-date committed JSON catalog. The operator reads only publisher configuration and inventories. Isolate signing keys, content keys and the optional projection. Use unique registered Product accounts, runtimes and owners. Count at most 64 admitted titles across one monitor. Example limits are illustrative.
 
 ```json
@@ -226,7 +228,7 @@ Example private policy shape. Replace every placeholder, validate network, addre
 }
 ```
 
-Pre-create the optional projection directory separately. Use the same genesis and approved endpoint as the publisher. Supply a complete committed JSON catalog snapshot under five minutes old, refreshed atomically. Shared database deployments require a trusted snapshot exporter before activation. A stale, excluded or catching-up catalog blocks the pass. Use only a registered-artist publisher with a matching `publisher.json`, admission ledger and job receipts. Legacy titles without claims need audited reconstruction. Bound each pilot inventory to 64 titles and 8,192 dependency references including history. Count historical records in sizing. Benchmark scan time and partition by distinct sponsors before expanding. A shared hash must have one coordinator across partitions.
+Pre-create the optional projection directory separately. Use the same genesis and approved endpoint as the publisher. Supply a complete committed JSON catalog snapshot under five minutes old, refreshed atomically. Shared deployments need the [committed W36 export](#export-the-committed-w36-catalog) before activation. A stale, excluded or catching-up catalog blocks the pass. Use only a registered-artist publisher with a matching `publisher.json`, admission ledger and job receipts. Legacy titles without claims need audited reconstruction. Bound each pilot inventory to 64 titles and 8,192 dependency references including history. Count historical records in sizing. Benchmark scan time and partition by distinct sponsors before expanding. A shared hash must have one coordinator across partitions.
 
 ```sh
 # Once only, with the state directory still absent. Creates the journal.
@@ -252,3 +254,76 @@ Each writing pass persists terms and the optional pre-write projection. Earliest
 * Preserve `terms.json`, private inventories, receipts and the policy together off-volume. Never reinitialize a lost journal. After a crash confirm the process has stopped before reconciling its lock. An uncertain submission blocks further writes. A later confirmed matching recurring registration can settle a pending enable. Otherwise reconcile the signer nonce, finalized transaction, events and storage with an operator before any repair. Never resubmit blindly.
 * Missing blocks need restoration from authenticated materials. Verify every CID, graph edge and key mapping, store under separately approved capacity and reread the entire graph. Treat a changed root as a new artist-approved publication with migration of prior access. A gateway response cannot prove retention.
 * At term end the worker disables only registrations it manages with no remaining covered reference. An outstanding first prepayment must run first. Keep the signer authorized and the worker running until all due cancellations are confirmed. **Stopping the process does not cancel on-chain renewals.** An outage can extend spending beyond the target. Bound network grants, audit them independently and keep a manual recovery owner. Confirm the last relevant registration is gone before retiring state.
+
+## Export the committed W36 catalog
+
+Use this only for a monitor backed by [shared API state](shared-api-state.md).
+The exporter reads one committed version of the registration, catalog and
+matching checkpoint in a read-only transaction. It neither competes with the
+indexer nor reads a gateway. Its output is private and includes inactive works.
+
+1. Choose one dedicated database and namespace. Verify the trusted W36
+   writer, chain, directory and reconciled catalog against an independent
+   finalized observation. The first export has no previous height to compare.
+2. Provision one restricted login, with database CONNECT and schema USAGE,
+   no role memberships, elevated privileges, object creation or direct W36
+   access. Check inherited grants, including PUBLIC. Keep it separate from
+   the API, monitor signer and view owner. As the trusted owner with access
+   to this namespace, run the [one-time SQL](../../services/api/scripts/provision-artist-catalog-view.sql)
+   from `services/api` using an approved psql connection.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v namespace="$STATE_NAMESPACE" -v reader="$CATALOG_READER" \
+     -f scripts/provision-artist-catalog-view.sql
+   ```
+
+   The fixed [view](https://www.postgresql.org/docs/16/sql-createview.html)
+   excludes the session epoch, nonce, revocation and unrelated documents.
+   A named [default grant](https://www.postgresql.org/docs/16/sql-alterdefaultprivileges.html)
+   on the view blocks provisioning. Test SELECT as the reader and refusal
+   as a bystander. Review the grants again after any role changes.
+3. Build the API. Supply only the exporter with `CATALOG_DATABASE_URL` using
+   that login, an explicit password, host and database in a secret store.
+   Use `?sslmode=verify-full` with the trusted server name and CA for remote
+   PostgreSQL. Only a loopback test may omit the TLS option. Do not copy the
+   API environment or put a DSN in logs or arguments. Match `STATE_NAMESPACE`,
+   `CATALOG_CONFIRMATIONS` (default 2) and `CATALOG_POLL_INTERVAL_MS` (default
+   10000, range 1000–60000) to W36. This check assumes a five-minute
+   reconciliation interval.
+4. Point the monitor's `catalogFile` into an owned, empty 0700 directory on
+   a durable local filesystem. Keep policy, journals, snapshots for the API
+   and backups elsewhere. Use one cooperating writer, with the directory
+   mounted read-only for a separate monitor. The resulting 0600 file must
+   be readable by the monitor's OS identity. Even a check uses a temporary
+   exclusive lock. No sidecar or unrelated file may coexist.
+5. For each pass run `--export` before the monitor and stop on failure.
+   `--check` validates the inputs without publishing a file. Both use the
+   same absolute private policy path and return counts and age only.
+
+   ```sh
+   npm run --silent bulletin:catalog-export -- "$MONITOR" --check
+   npm run --silent bulletin:catalog-export -- "$MONITOR" --export
+   ```
+
+A fresh catalog must cover every monitored artist, preserve prior registrations
+and tracks, have no excluded records and reach the configured confirmation
+depth. Data must be at most five minutes old and reconciled within five
+minutes plus one poll on both clocks. The check trusts the W36 writer and
+clocks. It proves neither storage retention nor playback.
+
+At the same indexed height, both commands require the same block hash and
+the same W36 content revision across all artists and tracks. A heartbeat
+alone preserves the original file and age. A change to a track's activity,
+source or listening terms at that height stops the pass in the `catalog`
+phase, even if the new checkpoint is internally consistent. Investigate the
+conflict before running the monitor. A later confirmed block can carry a
+legitimate change while preserving the original registrations.
+
+On exit 1, check the reported phase, stop downstream work and keep the last
+file. Investigate stale data, chain changes or a lost lock before retrying.
+After interruption check the destination against the committed pair and
+confirm the writer has stopped before recovering any lock or stage file.
+For a planned cutover, pause both processes, revoke the reader's access,
+retire the old fixed-namespace view, preserve the old file separately and
+verify the new baseline before resuming. Never delete the current file to
+bypass a stale height or a missing track.
