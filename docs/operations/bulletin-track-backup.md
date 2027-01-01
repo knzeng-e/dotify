@@ -170,4 +170,6 @@ independent key provenance, renewal, historical finality or audibility.
 For a disposable rehearsal, run
 `DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-archive`
 in `services/api` with a reviewed FFmpeg binary. The fixture uses synthetic
-audio and an in-process network simulator.
+audio and an in-process network simulator. It decodes the reconstructed
+96, 160 and 320 kb/s renditions and checks for a signal in the first and
+last seconds. This does not test a browser, a physical device or a live chain.

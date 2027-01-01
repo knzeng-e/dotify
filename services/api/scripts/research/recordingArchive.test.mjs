@@ -2,6 +2,8 @@
 // Bulletin. Hand the reader only independent pins, a scoped key and archives.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { parseStreamingManifest, verifyStreamingManifest, decryptStreamingObject } from '../../src/services/streamingFormat.ts';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +22,64 @@ const save = async (file, value) => {
   await writeFile(file, bytes, { mode: 0o600 });
   return checkpointHash(bytes);
 };
+
+// Decode only the nine-second synthetic fixture. The reader has to follow
+// the reconstructed graph for every fragment, including the final seconds.
+async function decodeRenditions(get, root, manifestBytes, scope, key) {
+  const manifest = parseStreamingManifest(manifestBytes);
+  verifyStreamingManifest(manifest, key, scope);
+  assert.deepEqual(
+    manifest.renditions.map(r => r.bitrateKbps),
+    [96, 160, 320]
+  );
+  for (const rendition of manifest.renditions) {
+    const clear = [];
+    let input, pcm;
+    try {
+      for (const part of [rendition.init, ...rendition.segments]) {
+        const bytes = await readBulletinMediaPath(get, root, part.path, part.encryptedLength, signal);
+        clear.push(decryptStreamingObject(bytes, key, manifest, part));
+      }
+      input = Buffer.concat(clear);
+      pcm = execFileSync(
+        process.env.DOTIFY_TEST_FFMPEG,
+        [
+          '-nostdin',
+          '-v',
+          'error',
+          '-xerror',
+          '-protocol_whitelist',
+          'pipe',
+          '-f',
+          'mp4',
+          '-i',
+          'pipe:0',
+          '-map',
+          '0:a:0',
+          '-ac',
+          '1',
+          '-ar',
+          '12000',
+          '-f',
+          's16le',
+          'pipe:1'
+        ],
+        { input, timeout: 15000, maxBuffer: 256 * 1024, env: { LANG: 'C', LC_ALL: 'C' } }
+      );
+      const samples = pcm.length / 2;
+      assert.ok(samples >= 8.9 * 12000 && samples <= 9.2 * 12000);
+      for (const start of [0, samples - 12000]) {
+        let energy = 0;
+        for (let i = start; i < start + 12000; i++) energy += (pcm.readInt16LE(i * 2) / 32768) ** 2;
+        assert.ok(Math.sqrt(energy / 12000) > 0.001, 'Expected signal at both ends of each recording');
+      }
+    } finally {
+      for (const part of clear) part.fill(0);
+      input?.fill(0);
+      pcm?.fill(0);
+    }
+  }
+}
 
 async function publish(dir) {
   const host = artistHost(dir);
@@ -105,7 +165,9 @@ test('reopen the exact completed recording from private archives without the pub
       }
     const get = async cid => draft.block(cid).bytes;
     const root = kind => approved.sources.find(s => s.kind === kind).root;
-    assert.equal(checkpointHash(await readBulletinMediaPath(get, root('audio'), 'manifest.json', 256 * 1024, signal)), manifestHash);
+    const manifestBytes = await readBulletinMediaPath(get, root('audio'), 'manifest.json', 256 * 1024, signal);
+    assert.equal(checkpointHash(manifestBytes), manifestHash);
+    await decodeRenditions(get, root('audio'), manifestBytes, scope, pins.releaseKey);
     const { bytes } = await readPublicAsset(get, root('metadata'), 'release.json', signal);
     assert.equal(checkpointHash(bytes), metadataHash);
     assert.deepEqual(JSON.parse(bytes), release);
