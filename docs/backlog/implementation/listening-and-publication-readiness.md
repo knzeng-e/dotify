@@ -1,5 +1,40 @@
 # Publication, listening reliability and CASH — execution order
 
+## Pilot decision and next work
+
+**1 January 2027 · Hold the public pilot.** [Web and Product 0.1.112](evidence/product-0.1.112-rollout-2026-12-28.md)
+are the delivered testnet clients. The [December assessment](evidence/pilot-assessment-2026-12-30.md)
+used local fixtures. It supplies no new participant or device evidence.
+1.2.0 names the readiness goal here. It does not change a client version or
+the [earlier source prerelease](https://github.com/knzeng-e/dotify/releases/tag/1.5.0).
+
+Use [`dev` at 77f6d6ac](https://github.com/knzeng-e/dotify/tree/77f6d6acce98ed2f607dcedd62fd14fd7afb940a)
+as the baseline for this checkpoint. The linked PRs are separate candidates.
+Check [Dotify sprints](https://github.com/users/knzeng-e/projects/5) for their current status.
+
+| Decision | Available on the baseline | Evidence still needed |
+| --- | --- | --- |
+| Can a song survive the loss of its serving copy? | [Catalog inventory](../../operations/artist-renewals.md#export-the-committed-w36-catalog), [offline backup check](../../operations/bulletin-track-backup.md) and a [budget per recording](../../operations/artist-funded-recordings.md#read-the-budget). | Refresh the inventory, verify independent media and key recovery, then prove a cold listen. Check the [reader](https://github.com/knzeng-e/dotify/pull/603) and [listening after a grant lapses](https://github.com/knzeng-e/dotify/pull/602) separately. |
+| Can an artist finish a second track without putting the first at risk? | [Studio planning](../../operations/artist-renewals.md#plan-a-track-in-studio) and a [two-artist rehearsal](../../operations/artist-funded-recordings.md) with generated files. The deployed service still pays for uploads. | Validate the [two-term quote](https://github.com/knzeng-e/dotify/pull/601) and [same-draft recovery](https://github.com/knzeng-e/dotify/pull/605) together. Prove an informed choice, independent accounts, a usable Host approval, exact charges, catalog readback and a real renewal with the artist offline. Use the [layout comparison](https://github.com/knzeng-e/dotify/pull/604) for sizing only. |
+| Did the same people complete the listening journey? | [Pilot entry checks](../../operations/pilot-release-plan.md#gono-go-record), including an explicit hold when evidence is missing. | On matching Web and Product builds, follow one verified payment through access, first sound and a [shared visit](https://github.com/knzeng-e/dotify/pull/599). Confirm the guest hears the right recording after an interruption. Verify credits, recipient, consent, relay and rollback on separate devices. |
+
+**First operational decision.** The [30 December observation](evidence/artist-renewals-2026-12-30.md)
+found 0 of 257 dependencies retained for *Adang Fobe*. An earlier listen or
+a cached response cannot establish present retention. Recheck deadlines for
+the other two recordings before spending any allowance. If the recording
+and key cannot be recovered, ask whether the artist wants to publish
+again. Respect a decision to leave it offline. Preserve the old catalog
+identity and reconcile access separately before making any replacement visible.
+
+**Outside pilot entry.** A subscription gives listening access. A copy
+carries four downloads per included track across all transfers. An included
+subscriber track needs no further subscription for download. A proof-gated
+track still needs the current holder’s own verification. [Album tests](#albums-and-artist-access-research--2026-12-30)
+and [gift review](../../design/private-gift-review.md) use simulated funds.
+Keep live CASH, certificate sales and holder benefits separate from pilot
+admission. Before offering verified listening, confirm how listeners
+consent and how Lite and Full checks work on each supported device.
+
 ## Storage roles and verification
 
 **29 December 2026 · direction toward 1.2.0.** The current Product delivery

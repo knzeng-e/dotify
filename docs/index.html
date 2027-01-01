@@ -676,10 +676,18 @@
         text-transform: uppercase;
       }
 
+      .horizon-copy .section-lead a {
+        display: block;
+        width: fit-content;
+        padding-block: 0.6rem;
+      }
+
       .horizon-list h3 {
         margin: 0 0 0.55rem;
         font-size: 1.45rem;
         letter-spacing: -0.035em;
+        line-height: 1.23;
+        text-wrap: balance;
       }
 
       .horizon-list p {
@@ -1662,23 +1670,31 @@
       <section class="section" id="progress" aria-labelledby="horizon-title">
         <div class="horizon shell">
           <div class="horizon-copy">
-            <p class="section-kicker">December 2026</p>
+            <p class="section-kicker">January 2027</p>
             <h2 class="section-title" id="horizon-title">From prototype to pilot</h2>
+            <p class="section-lead">
+              A friend invites you to hear a song together. Later, you can return to it alone, on the artist’s terms.
+            </p>
+            <p class="section-lead">
+              Web and Product 0.1.112 are on testnet. <strong>The public pilot is on hold.</strong>
+              <a href="backlog/implementation/listening-and-publication-readiness.md#pilot-decision-and-next-work">What remains before 1.2.0</a>
+            </p>
           </div>
           <div>
             <ol class="horizon-list">
               <li>
                 <p class="horizon-label">Testnet delivery</p>
-                <h3>A full-length release reached the catalog</h3>
+                <h3>A song should still be there tomorrow</h3>
                 <p>
-                  After the <a href="backlog/implementation/evidence/studio-0.1.107-public-asset-rollout-2026-12-22.md">Web and Product 0.1.107 rollout</a>,
-                  an artist confirmed publication and a <a href="backlog/implementation/listening-coherence.md">catalog check</a> found the active track.
-                  An earlier test on Product 0.1.94 confirmed audible solo and room playback for <em>Adang Fobe</em>.
+                  An artist confirmed that <em>Adang Fobe</em> played solo and in a room on Product 0.1.94.
+                  In the <a href="backlog/implementation/evidence/artist-renewals-2026-12-30.md">December 30 check</a>,
+                  Bulletin no longer listed any of the recording’s 257 parts as retained. We need to recover the recording and its key
+                  from independent backups, then hear it again without relying on a cached copy.
                 </p>
               </li>
               <li>
                 <p class="horizon-label">Web and Product 0.1.112</p>
-                <h3>Follow the artist and return to your reply</h3>
+                <h3>Visit the artist and return to your reply</h3>
                 <p>
                   In the <a href="backlog/implementation/evidence/lagon-le-fil-2026-12-22.md">two-browser demonstration</a>,
                   a guest visited the artist, saved a track privately and returned to an unfinished message while the music continued.
@@ -1696,12 +1712,11 @@
                 <p class="horizon-label">Next · toward 1.2.0</p>
                 <h3>Keep a song within reach</h3>
                 <p>
-                  Artists should know how long each song will stay within reach.
-                  The local Studio lets artists <a href="operations/artist-renewals.md#plan-a-track-in-studio">plan six months or a year</a>,
-                  set aside a budget for one track and revisit the date as it approaches.
-                  A <a href="operations/artist-renewals.md#check-a-published-recording">file breakdown</a> shows what is stored and which parts renew automatically.
-                  When two songs share a cover, it counts once in the artist’s budget.
-                  Each renewal still depends on the artist’s approval and available storage.
+                  Today Dotify covers uploads on testnet. In the local Studio rehearsal, artists can
+                  <a href="operations/artist-renewals.md#plan-a-track-in-studio">compare six months with a year</a>.
+                  A <a href="operations/artist-renewals.md#check-a-published-recording">file breakdown</a> shows
+                  what needs renewing and how much storage to set aside. A cover shared by two songs counts once.
+                  The dates are estimates. Renewals still need approval and enough allowance.
                   A local <a href="operations/artist-renewals.md#export-the-committed-w36-catalog">catalog check</a>
                   pauses renewal planning if a previously known song goes missing.
                   A separate <a href="operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks">DevNet rehearsal</a>
@@ -1716,7 +1731,7 @@
                 <p class="horizon-label">Before a public pilot</p>
                 <h3>Repeat the journey on real devices</h3>
                 <p>
-                  Two listeners need to check sound through interruptions and reconnects. The
+                  Two people on separate devices need to hear the same song, even after a call or a lost connection. The
                   <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
                   storage renewal, payment receipts and recovery. A
                   <a href="operations/pilot-release-plan.md#gono-go-record">pilot review</a>
@@ -2050,16 +2065,18 @@
               <summary>Testnet preparation and CASH research</summary>
       <p>The <a href="how-to/prepare-fresh-testnet-generation.md">fresh-generation preparation</a> follows the merged audit and SDK corrections: complete artist setup includes release-detail corrections, and exact contract/CDM checks precede a coordinated API/client cutover. This remains source preparation; native settlement and named-device listening still require acceptance.</p>
       <p>The <a href="design/product-sdk-045-migration.md">coordinated SDK 0.45 source, merged into dev,</a> upgrades the Product family together and corrects legacy public-info decoding. Transaction V2 requires a verified Runtime 0.31.x before signing; the owner’s iPhone screenshots now show app build 23 with Runtime 0.31.0 configured, providing a new <a href="how-to/qualify-product-host-031.md">qualification target</a>. The <a href="backlog/implementation/evidence/host-info-ios-0.1.89-2026-11-22.md">source-bound iPhone 0.1.89 report</a> now accepts the first Host-info / Runtime 0.31.0 gate. The merged <a href="operations/host-account-qualification-client.md">account-address candidate</a> prepares the explicit account check and local Substrate/EVM address derivation. Its <a href="operations/host-account-0.1.90-delivery-2026-11-22.md">native 0.1.90 delivery</a> is independently verified from source ecba4ea0; the bounded publication authority is consumed and custody is restored/stopped; the <a href="backlog/implementation/evidence/host-account-ios-0.1.90-2026-11-22.md">named iPhone report and separate finalized Revive read</a> now accept account sharing/choice and its existing native mapping. A <a href="how-to/check-artist-onboarding-prerequisites.md">read-only prerequisite candidate</a> now prepares selected-artist native mapping and pending-runtime checks; the <a href="backlog/implementation/evidence/artist-prerequisites-2026-11-23.md">clean-source native read</a> now confirms the intended account mapping and absent artist runtime. A separate ten-contract readback passes. The <a href="how-to/create-artist-runtime-on-product.md">dedicated Product artist setup</a> was delivered as 0.1.91 and completed on the phone and a finalized read verifies the new runtime in the directory. A <a href="operations/shared-api-state.md#reset-a-managed-development-namespace">managed database reset candidate</a> prepares the new empty service generation. The owner-selected <a href="how-to/prepare-fresh-testnet-generation.md#development-reset-policy">development reset starts with empty application state</a>; historical migration and global pending-runtime discovery are outside its prerequisites. Interrupted artist creation retains state reconciliation and retry support. The <a href="backlog/implementation/listening-and-publication-readiness.md#fresh-generation-publication-attestation-candidate">publication attestation candidate</a> binds the client to the verified fresh factory and directory. Signer control and matched-generation listening acceptance remain required; the older Desktop observation stays separate. Existing deployed clients retain their accepted versions, and CASH remains disabled.</p>
-      <p>Before you accept an album, you should know what still comes with it.
-        A <a href="design/private-gift-review.md">local test</a> lets the intended recipient check downloads and concert entry before either wallet moves a copy.
-        The same rehearsal <a href="design/private-gift-review.md#restore-a-rehearsal-ledger">stops on an outdated backup</a> so a spent download or ticket stays spent.</p>
-      <p>In our <a href="reference/artist-month.md">local rehearsal</a>, a listener can spend a month with an artist or keep a copy of a track or album.
-        Before renewing, you can see which tracks stay and when others leave your selection.
-        The artist chooses which tracks the purchase includes. You can see what comes with the album and where you’ll need to verify before listening.
-        A month gives listening access. A copy carries four downloads per included track, shared across every transfer. Each new holder supplies their own verification where required.
-        When someone offers you a copy, you can check what’s left for each track and decide whether to accept. The copy stays with them until you do.
-        Even after the last download, the artist can welcome a holder with a concert discount or a single admission. A used ticket stays used when the music changes hands.
-        The <a href="design/artist-editions-2026-12-30.md">experiment</a> uses test audio and simulated funds. Live CASH subscriptions and collectible sales remain unavailable.</p>
+      <p>In the <a href="reference/artist-month.md">browser rehearsal</a>, Camille buys Naya’s album <em>Lumière</em> with test credit
+        and uses one download. Camille offers the copy to Ari, who can decline. If Ari accepts, the copy passes to Ari
+        with three downloads left for <em>Plein ciel</em> and four for <em>Les voix du soir</em>.
+        Ari must still verify their own account for the second song.</p>
+      <p>Artists choose which songs a purchase includes. Each starts with four downloads per copy, shared across transfers.
+        A subscription lets you listen. If your copy includes a subscriber track, you can download it without renewing.
+        A concert discount can outlast the last download. A used ticket stays used.</p>
+      <p>In the separate <a href="design/private-gift-review.md">wallet rehearsal</a>, the review is private.
+        A public wallet transfer moves the copy. The <a href="design/private-gift-review.md#restore-a-rehearsal-ledger">recovery check</a>
+        rejects an outdated backup.
+        These <a href="design/artist-editions-2026-12-30.md">experiments</a> use test audio and simulated funds.
+        Live CASH subscriptions and collectible sales remain unavailable.</p>
       <p>A <a href="design/product-cash-tip-decision-2026-11-13.md">dated CASH payment reassessment</a> tests interrupted-payment recovery and identifies a coherent published SDK family to investigate, while keeping artist-controlled distribution explicit. Published APIs and bundled Desktop declarations do not prove active Host payment support. CASH work tips await matched Host, amount-unit and settlement evidence; existing PAS support remains available.</p>
       <p>The <a href="design/product-cash-access-reconciliation-2026-12-19.md">CASH listening research</a> now examines the link between a reviewed artist subscription or track purchase, independently verified payment, artist-runtime access and exact royalty allocation. The reconciliation model exercises recovery and expiry offline. Live subscriptions await the matched payment, entitlement and beneficiary evidence.</p>
       <p>In the <a href="design/demo-payouts-2026-12-30.md">local payment rehearsal</a>, every artist’s share stays visible while a transfer is in doubt. Returning a listener’s unused credit takes a separate decision. These tests use fictional funds.</p>
