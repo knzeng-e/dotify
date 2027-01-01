@@ -30,16 +30,21 @@
     "bulletin:initialize": "node dist/scripts/initializeBulletinPublisher.js",
     "bulletin:assets:initialize": "node dist/scripts/initializeBulletinAssets.js",
     "bulletin:metadata:repair": "node dist/scripts/prepareMetadataNameRepair.js",
+    "test:catalog-export": "node --import tsx --test --test-concurrency=1 src/services/artistCatalogExport.test.ts src/services/artistCatalogExport.integration.test.ts",
+    "bulletin:catalog-export": "node dist/scripts/exportArtistCatalog.js",
     "bulletin:artist-monitor": "node dist/scripts/monitorArtistAllowances.js",
     "bulletin:artist-renewals": "node dist/scripts/artistRenewals.js",
     "bulletin:conservation": "node dist/scripts/checkBulletinConservation.js",
     "bulletin:catalog-plan": "node dist/scripts/buildBulletinPlan.js catalog",
     "bulletin:product-plan": "node dist/scripts/buildBulletinPlan.js product",
     "bulletin:admission:extend": "node dist/scripts/extendBulletinAdmission.js",
+    "test:artist-recordings": "node --import tsx --test --test-concurrency=1 scripts/research/artistRecordings.test.mjs scripts/research/recordingApproval.test.mjs scripts/research/recordingRecovery.test.mjs scripts/research/recordingWatch.test.mjs scripts/research/recordingBudget.test.mjs scripts/research/recordingSchedule.test.mjs scripts/research/recordingBatch.test.mjs scripts/research/recordingExtension.test.mjs",
     "bulletin:development:initialize": "node dist/scripts/initializeFreshBulletinDevelopment.js",
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
     "test:storage-model": "node --import tsx --test scripts/research/storageComparison.test.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
+    "test:track-backup": "node --import tsx --test src/services/bulletinTrackBackup.test.ts",
+    "bulletin:check-track-backup": "node dist/scripts/bulletinTrackBackup.js",
     "bulletin:authenticate-published": "node dist/scripts/authenticatePublishedBulletin.js"
   },
   "dependencies": {
@@ -66,6 +71,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/pg": "^8.23.1",
+    "rxjs": "7.8.2",
     "tsx": "^4.19.2",
     "typescript": "~5.6.2",
     "@types/ws": "8.18.1"

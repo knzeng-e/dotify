@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { useId } from 'react';
 import { Disc3, X } from 'lucide-react';
 import { Dialog } from '../../components/Dialog';
@@ -13,11 +13,23 @@ export function currentOffer(state: Pilot, offer: Offer) {
   if (!result) throw Error('This offer is no longer available.');
   return result;
 }
-export function Sheet({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+export function Sheet({
+  title,
+  children,
+  close,
+  dismissLabel,
+  fallbackFocus
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  dismissLabel?: string;
+  fallbackFocus?: RefObject<HTMLElement>;
+}) {
   const t = useArtistMonthCopy();
   const id = useId();
   return (
-    <Dialog labelledBy={id} size='compact' className='listening-review edition-review' initialFocus='dialog' onClose={close}>
+    <Dialog fallbackFocus={fallbackFocus} labelledBy={id} size='compact' className='listening-review edition-review' initialFocus='dialog' onClose={close}>
       <div className='month-line'>
         <span className='choice-caption'>
           <Disc3 aria-hidden='true' />
@@ -30,7 +42,7 @@ export function Sheet({ title, children, close }: { title: string; children: Rea
       <h3 id={id}>{title}</h3>
       {children}
       <button className='secondary-action' onClick={close}>
-        {t('Cancel')}
+        {dismissLabel ?? t('Cancel')}
       </button>
     </Dialog>
   );
@@ -82,13 +94,13 @@ export function Payment({
         )
       ) : (
         <button className='choice-action' key='confirm' onClick={confirm}>
-          {t(extension ? 'Confirm extension · {amount}' : 'Confirm purchase · {amount}', { amount: cash(price) })}
+          {t(extension ? 'Simulate extension · {amount}' : 'Simulate purchase · {amount}', { amount: cash(price) })}
         </button>
       )}
     </>
   );
 }
-export const tierName = (t: ReturnType<typeof useArtistMonthCopy>, level: number) => (level === 2 ? 'Full' : t('Lite or Full'));
+export const tierName = (t: ReturnType<typeof useArtistMonthCopy>, level: number) => (level === 2 ? t('Full proof') : t('Lite or Full proof'));
 export const proofLabel = (t: ReturnType<typeof useArtistMonthCopy>, level: 1 | 2) =>
   t(level === 2 ? 'Proof of humanity · Full' : 'Account check · Lite or Full');
 export function ProofTest({ level, before, onDone }: { level: 1 | 2; before?: boolean; onDone?: () => void }) {

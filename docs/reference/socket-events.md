@@ -369,6 +369,12 @@ socket.on('room:playback-mode', (payload: { playbackMode?: 'full' | 'preview' })
 listener in the same room. Outsiders, cross-room targets, listener-to-listener
 targets, and protocol-invalid directions are dropped.
 
+The client also binds these four events, `listener:ready`, `room:stream-ready`
+and `host:heartbeat` to the current connection. If its heartbeat expires
+before or during a send, the packet stays out of the reconnect queue.
+After admission the peers negotiate again. A busy polling transport can
+still send on the same live connection.
+
 ---
 
 ### `host:heartbeat`

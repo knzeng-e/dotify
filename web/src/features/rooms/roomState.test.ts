@@ -23,12 +23,22 @@ describe('getInitialRoomCode', () => {
     expect(getInitialRoomCode('')).toBe('');
   });
 
-  it('ignores room ids outside the 4-12 char range', () => {
+  it('ignores incomplete room ids', () => {
     expect(getInitialRoomCode('#/rooms/abc')).toBe('');
   });
 });
 
 describe('buildSessionLink', () => {
+  it('never carries an old room in the path or query into a new invitation', () => {
+    const link = buildSessionLink('XYZ789', 'https://dotify.example/app/rooms/ABC234?room=ABC234&theme=night');
+    expect(link).toBe('https://dotify.example/app/?theme=night#/rooms/XYZ789');
+    expect(getInitialRoomCode(link)).toBe('XYZ789');
+  });
+
+  it('does not forward user information in a shared link', () => {
+    expect(buildSessionLink('ABC234', 'https://name@dotify.example/app')).toBe('https://dotify.example/app#/rooms/ABC234');
+  });
+
   it('sets the hash route on the current origin', () => {
     expect(buildSessionLink('AB12CD', 'https://dotify.example/app?x=1')).toBe('https://dotify.example/app?x=1#/rooms/AB12CD');
   });

@@ -13,6 +13,13 @@ const updates = [
   ['room:lineup', lineup],
   ['room:playback-mode', { playbackMode: 'full' }],
   ['player:state', state],
+  ['host:heartbeat'],
+  ['listener:ready'],
+  ['room:stream-ready'],
+  ['webrtc:offer', { targetId: 'old-guest', offer: { type: 'offer', sdp: 'old-offer' } }],
+  ['webrtc:answer', { targetId: 'old-host', answer: { type: 'answer', sdp: 'old-answer' } }],
+  ['webrtc:ice-candidate', { targetId: 'old-host', candidate: { candidate: 'old-route' } }],
+  ['peer:connected', { targetId: 'old-host' }],
   ['webrtc:diagnostic', { phase: 'listener:offer-timeout' }]
 ] as const;
 
@@ -44,6 +51,10 @@ describe('Listening events belong to the current connection', () => {
     port.emitVolatile('player:state', state);
     expect(sent()).toEqual([]);
     expect(socket.sendBuffer).toEqual(previous);
+    Reflect.get(socket, 'onclose').call(socket, 'ping timeout');
+    expired.mockReturnValue(false);
+    Reflect.get(socket, 'onconnect').call(socket, 'replacement');
+    expect(sent()).toEqual([['unrelated', 'queued']]);
   });
 
   it.each([null, `0x${'b'.repeat(64)}`])('reconnect sends only the current solo declaration when trackHash is %s', trackHash => {
