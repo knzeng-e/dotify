@@ -80,8 +80,10 @@ server-managed grant or admission ledger.
 
 The custody candidate checks the remaining stores and one renewal of the
 whole graph before requesting each signature. It includes earlier stores still
-waiting for finality and the reserve for other titles. These are checks on a
-shared allowance. They do not schedule renewals or charge an artist's wallet.
+waiting for finality. For registered artists it reads other titles’ reservations
+after receiving the network response, so a draft accepted during that wait
+also counts. These checks on the shared allowance do not schedule renewals
+or charge an artist's wallet.
 
 - If quota or authorization runs out at that last check, later stores in the
   session stop too. Only the unused tail of the request sequence can be

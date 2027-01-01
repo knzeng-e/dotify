@@ -16,19 +16,37 @@ import type { BulletinTransactionCreator } from './bulletinFinality.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 import type { BulletinMediaTransport, BulletinStoreIdentity } from './bulletinMedia.js';
 export type BulletinSigner = { account: string; createTransaction: BulletinTransactionCreator; dispose(): void };
+export type BulletinReserve = { transactions: number; bytes: number; storageBytes?: number };
+
+function checkedReserve(value: BulletinReserve) {
+  const floor = { ...value };
+  assert.ok(
+    Number.isSafeInteger(floor.transactions) &&
+      floor.transactions >= 0 &&
+      Number.isSafeInteger(floor.bytes) &&
+      floor.bytes >= 0 &&
+      Number.isSafeInteger(floor.storageBytes ?? 0) &&
+      (floor.storageBytes ?? 0) >= 0,
+    'Invalid renewal reserve'
+  );
+  return floor;
+}
+
 export function createPapiMediaTransport({
   client,
   identity,
   signer = null,
   budget,
   reserved = { transactions: 0, bytes: 0 },
+  currentReserve,
   timings
 }: {
   client: Pick<PolkadotClient, '_request' | 'destroy' | 'getUnsafeApi'>;
   identity: BulletinStoreIdentity;
   signer?: Pick<BulletinSigner, 'account' | 'createTransaction'> | null;
   budget: { maxBytes: number; maxTransactions: number; minimumLifetimeBlocks?: number };
-  reserved?: { transactions: number; bytes: number; storageBytes?: number };
+  reserved?: BulletinReserve;
+  currentReserve?: () => Promise<BulletinReserve>;
   timings?: PublicationTimings;
 }) {
   identity = { ...identity };
@@ -149,20 +167,16 @@ export function createPapiMediaTransport({
   const minimumLifetimeBlocks = Math.max(100, budget.minimumLifetimeBlocks ?? 100);
   const base = createBulletinRpcTransport({ identity, request, minimumLifetimeBlocks, ...(submit ? { submit } : {}) });
   const raw = timings ? timedBulletinTransport(base, timings) : base;
-  const floor = { ...reserved };
-  assert.ok(
-    Number.isSafeInteger(floor.transactions) &&
-      floor.transactions >= 0 &&
-      Number.isSafeInteger(floor.bytes) &&
-      floor.bytes >= 0 &&
-      Number.isSafeInteger(floor.storageBytes ?? 0) &&
-      (floor.storageBytes ?? 0) >= 0,
-    'Invalid renewal reserve'
-  );
+  const initialReserve = checkedReserve(reserved);
   const transport: BulletinMediaTransport = {
     ...raw,
     async status(signal) {
       const status = await raw.status(signal);
+      // Include registrations made while the grant was in flight. Replace the
+      // initial floor, never debit both snapshots against the same grant.
+      const floor = currentReserve ? checkedReserve(await currentReserve()) : initialReserve;
+      signal.throwIfAborted();
+      assert.ok(!closed, 'Closed transport');
       requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + minimumLifetimeBlocks + 1);
       const tx = status.authorization.remainingTransactions - floor.transactions;
       const bytes = BigInt(status.authorization.remainingRenewBytes) - BigInt(floor.bytes);

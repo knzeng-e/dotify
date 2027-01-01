@@ -76,16 +76,19 @@ admission paths normally prune failed and ready records after seven days.
 including a declined resize that left no inventory or enlarged reservation.
 Active jobs cannot be discarded. Nonce reservations never expire with jobs.
 Cleanup waits for the Bulletin writer to finish updating the owner and
-recording files. A missing inventory while the writer is idle still needs
-operator review.
+recording files, even if a replacement happens during a cleanup pass.
+Missing or invalid files while the writer is idle still need operator review.
 
-In the shared Bulletin release candidate, an incomplete inventory or an
-enlarged audio reservation can bind the artist to the exact encrypted graph
-before the first signature. Automatic pruning and manual discard both keep
-that failed preparation beyond seven days, including the encrypted source
-and output, on the same private volume. It still occupies a queue slot and
-counts toward the byte limit. Resume the original job after a refill or seek
-operator review. The [writer recovery procedure](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+In the shared Bulletin release candidate, an inventory or an enlarged
+audio reservation can bind the artist to the exact encrypted graph before
+the first signature. Even if Bulletin confirms every block, the queue can
+still fail to save the reference. Retry that same job to finish the check
+without another upload.
+
+Automatic pruning and manual discard both keep a bound failed preparation
+beyond seven days, including the encrypted source and output, on the same
+private volume. It still occupies a queue slot and counts toward the byte
+limit. Resume the original job after a refill or seek operator review. The [writer recovery procedure](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
 covers unresolved submissions.
 
 Status polling is no-store, account/chain scoped, every 2.5 seconds with bounded

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { readFile, writeFile, access } from 'node:fs/promises';
+import { readFile, writeFile, access, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blake2b } from '@noble/hashes/blake2';
 import sharp from 'sharp';
+import fsPromises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
+import { createPapiMediaTransport } from './bulletinPapiTransport.js';
+import { bulletinHex } from './bulletinReceipt.js';
 import { serializeStoreAdmission } from './bulletinStoreAdmission.js';
 import { assetFixture } from './bulletinPublicAssets.fixture.js';
 import { createResponsiveCover } from './coverVariants.js';
@@ -344,6 +348,201 @@ it('reserves live writer quota before encoding, isolates concurrent drafts and a
     await queue.runNext();
     await queue.runNext();
     assert.equal(queue.get(retry.id, second.owner, second.scope.chainId)?.state, 'ready');
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
+});
+
+it('retains failed audio past seven days when the pin finished before the queue saved its reference', async t => {
+  const c = await assetFixture(t, 'registered');
+  const master = Buffer.alloc(64, 63);
+  const scope = scopeFor(master, c);
+  const owner = c.owner.address;
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const audioReference = t.mock.fn(store.audioReference!);
+  audioReference.mock.mockImplementationOnce(async () => {
+    throw new Error('Interrupted after pin');
+  });
+  const publisher = { ...store, audioReference };
+  const transcode = t.mock.fn(async () => encoded);
+  const eightDays = 8 * 24 * 60 * 60_000;
+  let now = 1;
+  let queue = queueFor(c, publisher, transcode, () => now);
+  try {
+    await queue.start(false);
+    const { id } = await queue.enqueue({ owner, scope, master });
+    const folder = join(c.queue, 'jobs', id);
+    const files = () => Promise.all(['source.bin', 'output/manifest.json', 'output/archive/master.bin'].map(path => readFile(join(folder, path))));
+    const inventory = async () => jobSchema.parse(await load(join(c.profile.directory, `stream-${id}.json`)));
+    await queue.runNext();
+    const failed = queue.get(id, owner, scope.chainId)!;
+    assert.equal(failed.state, 'failed');
+    assert.equal(failed.failure?.stage, 'persistence');
+    assert.equal(failed.result, undefined);
+    const pinned = await inventory();
+    assert.equal(pinned.ready, true);
+    assert.deepEqual(pinned.pending, {});
+    assert.deepEqual(audioReference.mock.calls[0].arguments, [scope, pinned.root]);
+    assert.equal(c.writes, pinned.blocks.length);
+    const prepared = await files();
+    const nonces = await readFile(join(c.queue, 'nonces', 'ledger.json'));
+    await queue.stop();
+
+    now += eightDays;
+    queue = queueFor(c, publisher, transcode, () => now);
+    await queue.start(false);
+    await assert.rejects(queue.discard(id, owner, scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
+    await queue.runNext();
+    assert.equal(queue.get(id, owner, scope.chainId)?.state, 'failed');
+    assert.ok((await readdir(join(c.queue, 'jobs'))).includes(id));
+    assert.deepEqual(await files(), prepared);
+    assert.deepEqual(await inventory(), pinned);
+
+    assert.equal((await queue.retry(id, owner, scope.chainId)).id, id);
+    await queue.runNext();
+    const ready = queue.get(id, owner, scope.chainId)!;
+    assert.equal(ready.state, 'ready');
+    assert.equal(ready.attempts, 2);
+    assert.equal(ready.result?.ref, await store.audioReference!(scope, pinned.root));
+    assert.equal(transcode.mock.callCount(), 1);
+    assert.deepEqual(await readFile(join(c.queue, 'nonces', 'ledger.json')), nonces);
+    assert.equal(c.writes, pinned.blocks.length);
+    await assert.rejects(access(folder), { code: 'ENOENT' });
+    now += eightDays;
+    await queue.runNext();
+    assert.equal(queue.get(id, owner, scope.chainId), null);
+    assert.deepEqual(await inventory(), pinned);
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
+});
+
+it('defers cleanup when a cover replaces the open owner file but rejects the same replacement while idle', async t => {
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const ownerFile = join(c.profile.directory, 'owner.json');
+  const { contentHash, keyVersion } = c.policy.scope;
+  const name = releaseJob(c.policy.scope, 'audio');
+  const open = fsPromises.open;
+  let replace: (() => Promise<unknown>) | undefined;
+  const links: number[] = [];
+  const mock = t.mock.method(fsPromises, 'open', async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    if (replace && String(args[0]) === ownerFile) {
+      const replaceOwner = replace;
+      replace = undefined;
+      try {
+        await replaceOwner();
+        links.push((await handle.stat()).nlink);
+      } catch (error) {
+        await handle.close();
+        throw error;
+      }
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    replace = () => store.pinAsset!(c.cover.files, 'cover', { ...c.owner, contentHash, keyVersion }, signal());
+    assert.equal(await store.canDiscard(name), false);
+    assert.deepEqual(links, [0]);
+    assert.equal(await store.canDiscard(name), true);
+
+    replace = async () => {
+      const copy = join(c.profile.directory, 'owner-copy.json');
+      await fsPromises.copyFile(ownerFile, copy);
+      await fsPromises.rename(copy, ownerFile);
+    };
+    await assert.rejects(store.canDiscard(name), /Invalid Bulletin state file/);
+    assert.deepEqual(links, [0, 0]);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    await store.close();
+  }
+});
+
+it('protects another registered artist admitted during the final authorization read', async t => {
+  const c = await assetFixture(t, 'registered');
+  const first = Buffer.alloc(64, 71);
+  const second = Buffer.alloc(64, 72);
+  const other = { owner: `0x${'44'.repeat(20)}`, scope: { ...scopeFor(second, c), runtimeAddress: `0x${'55'.repeat(20)}` }, master: second };
+  const { account, genesis, directory } = c.profile;
+  const { rpcFixture, codecs } = await import('./bulletinTransport.fixture.js');
+  const f = rpcFixture();
+  f.state.genesis = genesis;
+  const initial = await c.transport.nextNonce(signal());
+  f.state.head = initial.head;
+  const entry = codecs.builder.buildRuntimeCall('BulletinTransactionStorageApi', 'account_authorization');
+  let prompts = 0,
+    held: number | undefined,
+    admitted = false;
+  const open = c.deps.openSession;
+  c.deps.openSession = (...args) => {
+    const [profile, signer, reserved, , currentReserve] = args;
+    if (!signer) return open(...args);
+    assert.equal(reserved.transactions, 74);
+    const client = {
+      async _request(method: string, params: unknown[]) {
+        if (method !== 'state_call' || params[0] !== 'BulletinTransactionStorageApi_account_authorization') return f.request(method, params, signal());
+        // The second claim lands after the signer session opens, even after its
+        // last RPC starts. A's two other parts and B's three each need 16
+        // stores and 16 renewals. The prior account floor is ten operations.
+        if (!admitted) {
+          await queue.enqueue(other);
+          admitted = true;
+        }
+        assert.notEqual(held, undefined);
+        return bulletinHex(
+          entry.value.enc({
+            expires_at: f.state.head + 10000,
+            transactions_allowance: 10 + 5 * 32 + held!,
+            transactions_used: 0,
+            bytes_allowance: 20000000n,
+            bytes_used: 0n,
+            bytes_permanent_used: 0n
+          })
+        );
+      },
+      destroy() {},
+      getUnsafeApi() {
+        prompts++;
+        throw Error('No transaction expected');
+      }
+    } as unknown as Parameters<typeof createPapiMediaTransport>[0]['client'];
+    const signed = createPapiMediaTransport({ client, identity: { account, genesis }, signer, budget: profile.budget, reserved, currentReserve });
+    return {
+      close: signed.close,
+      transport: {
+        ...c.transport,
+        store(block, intent, s) {
+          held ??= intent.reserve?.transactions;
+          return signed.transport.store(block, intent, s);
+        }
+      }
+    };
+  };
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const queue = queueFor(c, store);
+  try {
+    await queue.start(false);
+    const { id } = await queue.enqueue({ owner: c.owner.address, scope: scopeFor(first, c), master: first });
+    await queue.runNext();
+    const stopped = queue.get(id, c.owner.address, c.owner.chainId)!;
+    assert.equal(admitted, true);
+    assert.equal(prompts, 0);
+    assert.equal(stopped.state, 'failed');
+    assert.deepEqual(stopped.failure?.capacity, { kind: 'bulletin-quota', account, genesis, transactions: 1, storageBytes: '0', renewalBytes: '0' });
+    assert.equal(stopped.attempts, 0);
+    const inventory = jobSchema.parse(await load(join(directory, `stream-${id}.json`)));
+    assert.deepEqual(inventory.pending, {});
+    assert.equal(inventory.attemptedStores, 0);
+    assert.equal(inventory.nextNonce, initial.nonce);
+    const owner = ownerSchema.parse(await load(join(directory, 'owner.json')));
+    assert.equal(owner.activeJob, null);
+    assert.equal(owner.nextNonce, initial.nonce);
   } finally {
     await queue.stop();
     await store.close();
