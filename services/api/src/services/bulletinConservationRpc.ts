@@ -5,7 +5,7 @@ import { AccountId, Bytes, Option, u32 } from '@polkadot-api/substrate-bindings'
 import { CID } from 'multiformats/cid';
 import { z } from 'zod';
 import { bulletinBytes, bulletinHex, createBulletinCodecs } from './bulletinReceipt.js';
-import { conservationPlanSchema, conservationSnapshotSchema, type ConservationSnapshot } from './bulletinConservation.js';
+import { conservationPlanSchema, conservationSnapshotSchema, type ConservationPlan, type ConservationSnapshot } from './bulletinConservation.js';
 import { assessRenewalAccount, remainingRenewalBytes } from './bulletinRenewalCheck.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import type { BulletinRpc } from './bulletinTransport.js';
@@ -31,17 +31,17 @@ async function finalizedTime({ snapshot, codecs, rpc }: Awaited<ReturnType<typeo
   return Number(value);
 }
 
-async function inspectPayer(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
-  const inventory = conservationPlanSchema.parse(input);
+function forPayer(inventory: ConservationPlan, account: string) {
   assertRenewalAccount(account);
-  const plan = { ...inventory, identity: { ...inventory.identity, account } };
-  return { inventory, plan, ...(await inspectInventory(plan, request, signal, reviewed)) };
+  return { ...inventory, identity: { ...inventory.identity, account } };
 }
 
 export async function readTimedRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal) {
-  const sample = await inspectPayer(input, account, request, signal);
+  const inventory = conservationPlanSchema.parse(input);
+  const plan = forPayer(inventory, account);
+  const sample = await inspectInventory(plan, request, signal);
   const blockTime = await finalizedTime(sample);
-  const { inventory, plan, snapshot, codecs, rpc, retention } = sample;
+  const { snapshot, codecs, rpc, retention } = sample;
   const read = { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
   return { read, blockTime };
 }
@@ -56,7 +56,9 @@ export function assertRenewalAccount(account: string) {
 // The wallet path pins its reviewed v16 runtime before inspecting storage.
 type ReviewedMetadata = { version: 16; verify: (bytes: Uint8Array) => void };
 export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
-  const { inventory, plan, snapshot, codecs, rpc, retention } = await inspectPayer(input, account, request, signal, reviewed);
+  const inventory = conservationPlanSchema.parse(input);
+  const plan = forPayer(inventory, account);
+  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal, reviewed);
   return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
 }
 
