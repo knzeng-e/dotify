@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
 import hre from 'hardhat';
 import { sha256, zeroHash, type Address, type Hex } from 'viem';
 import {
@@ -195,4 +196,11 @@ export async function artistFixture(db: DatabaseSync, originalBytes = Buffer.all
     sources,
     owner: adapter.owner
   };
+}
+
+// Keep independent rehearsal suites on the same connection lifecycle.
+export { memoryFixture };
+export function openHistory(path: string) {
+  const binding = provisionLedger(path, path + '.witness');
+  return () => reopenLedger(binding);
 }

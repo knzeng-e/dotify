@@ -1,3 +1,7 @@
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { artistFixture } from './artist.fixture';
@@ -28,7 +32,7 @@ async function checkout(db: DatabaseSync, bytes = sample) {
 describe('Local encrypted originals', () => {
   let db: DatabaseSync;
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = memoryFixture();
   });
   afterEach(() => db.close());
   it('refuses a missing or same-length replacement before the first byte on a fresh delivery ledger', async () => {
@@ -163,4 +167,43 @@ describe('Local encrypted originals', () => {
     await assert.rejects(f.read({ ...ok, offset: first.end }, vault));
     vault.destroy();
   });
+});
+
+it('erases staged bytes and charges nothing when the witness cannot commit', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dotify-test-body-'));
+  const pair = provisionLedger(join(folder, 'history'), join(folder, 'proof'));
+  const db = reopenLedger(pair);
+  try {
+    const f = await checkout(db);
+    const vault = f.master();
+    try {
+      const auth = await f.review(vault);
+      const staged: Buffer[] = [];
+      db.exec("CREATE TEMP TRIGGER fail_head BEFORE UPDATE ON witness.proof BEGIN SELECT RAISE(ABORT,'witness unavailable'); END");
+      await assert.rejects(
+        f.read(auth, {
+          ...vault,
+          open(...args) {
+            const plaintext = vault.open(...args);
+            staged.push(plaintext);
+            return plaintext;
+          }
+        }),
+        /witness unavailable/
+      );
+      assert.equal(staged.length, 1);
+      assert.ok(staged[0].length > 0 && staged[0].every(byte => byte === 0));
+      assert.equal(db.prepare('SELECT count(*) n FROM deliveries').get()!.n, 0);
+      db.exec('DROP TRIGGER temp.fail_head');
+      const retry = await f.read(auth, vault);
+      assert.equal(retry.remaining, 3);
+      assert.deepEqual(retry.body, sample.subarray(0, retry.end));
+      retry.body.fill(0);
+    } finally {
+      vault.destroy();
+    }
+  } finally {
+    db.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

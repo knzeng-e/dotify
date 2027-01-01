@@ -1,6 +1,7 @@
 // Private settlement experiment on Hardhat only. Local DEMO units have no
 // monetary value. The readers below are trusted service boundaries. The
 // exercise has no public HTTP route, Host bridge, payment key or deploy script.
+import { change, inspect } from './ledgerCustody';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual as same } from 'node:util';
@@ -59,17 +60,14 @@ type State = 'pending' | 'paid' | 'void';
 type Result = { state: State; key: Hex; copy: bigint | null };
 export function tokenId(key: Hex, contract: Address, edition: Hex) {
   return BigInt(
-    keccak256(
-      encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bytes32' }], [31337n, contract, edition, key])
-    )
+    keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bytes32' }], [31337n, contract, edition, key]))
   );
 }
 
 export function store(db: DatabaseSync, treasury: Address, source: Sources, now = Date.now) {
   address(treasury);
-  db.exec(`
-    PRAGMA busy_timeout=2500;
-    PRAGMA foreign_keys=ON;
+  function setup() {
+    db.exec(`
     CREATE TABLE IF NOT EXISTS exercise (
       id INTEGER PRIMARY KEY CHECK(id=1), treasury TEXT NOT NULL, last_clock INTEGER NOT NULL
     );
@@ -97,32 +95,33 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     CREATE INDEX IF NOT EXISTS by_artist ON purchases(listener,artist,runtime,kind,finish);
     CREATE INDEX IF NOT EXISTS by_recipient ON allocations(beneficiary);
   `);
-  db.prepare('INSERT OR IGNORE INTO exercise VALUES (1,?,0)').run(treasury);
+    db.prepare('INSERT OR IGNORE INTO exercise VALUES (1,?,0)').run(treasury);
+  }
   function time(t = now()) {
     clock(t);
     const origin = db.prepare('SELECT * FROM exercise WHERE id=1').get();
     assert.ok(origin && origin.treasury === treasury && Number(origin.last_clock) <= t, 'Wrong ledger or clock');
     return t;
   }
-  time();
+  change(db, () => {
+    setup();
+    time();
+  });
   function atomic<T>(action: (at: number) => T) {
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    return change(db, () => {
       const t = time();
       const result = action(t);
       assert.ok(!(result instanceof Promise));
       db.prepare('UPDATE exercise SET last_clock=? WHERE id=1').run(t);
-      db.exec('COMMIT');
       return result;
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
+    });
   }
   function balance(listener: Address) {
-    address(listener);
-    const row = db.prepare('SELECT amount FROM credit WHERE listener=?').get(listener);
-    return row ? BigInt(String(row.amount)) : 0n;
+    return inspect(db, () => {
+      address(listener);
+      const row = db.prepare('SELECT amount FROM credit WHERE listener=?').get(listener);
+      return row ? BigInt(String(row.amount)) : 0n;
+    });
   }
   function move(listener: Address, delta: bigint) {
     const value = balance(listener) + delta;
@@ -173,17 +172,22 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     return result;
   }
   function priorMonth(listener: Address, artist: Address, runtime: Address): Period | null {
-    address(listener);
-    address(artist);
-    address(runtime);
-    const row = db
-      .prepare(
-        "SELECT start,finish,anchor FROM purchases WHERE listener=? AND artist=? AND runtime=? AND kind='month' AND state='paid' ORDER BY finish DESC LIMIT 1"
-      )
-      .get(listener, artist, runtime);
-    return row ? { start: Number(row.start), end: Number(row.finish), anchor: Number(row.anchor) } : null;
+    return inspect(db, () => {
+      address(listener);
+      address(artist);
+      address(runtime);
+      const row = db
+        .prepare(
+          "SELECT start,finish,anchor FROM purchases WHERE listener=? AND artist=? AND runtime=? AND kind='month' AND state='paid' ORDER BY finish DESC LIMIT 1"
+        )
+        .get(listener, artist, runtime);
+      return row ? { start: Number(row.start), end: Number(row.finish), anchor: Number(row.anchor) } : null;
+    });
   }
   function existing(id: Hex, key: Hex): Result | null {
+    return inspect(db, () => readExisting(id, key));
+  }
+  function readExisting(id: Hex, key: Hex): Result | null {
     const row = db.prepare('SELECT state,commitment,token FROM purchases WHERE id=?').get(id);
     if (!row) return null;
     time();
@@ -366,14 +370,16 @@ export function store(db: DatabaseSync, treasury: Address, source: Sources, now 
     );
   }
   function earnings(account: Address) {
-    address(account);
-    const rows = db
-      .prepare(
-        `SELECT a.track,a.role,a.amount,p.kind,p.commitment FROM allocations a JOIN purchases p ON p.id=a.purchase
+    return inspect(db, () => {
+      address(account);
+      const rows = db
+        .prepare(
+          `SELECT a.track,a.role,a.amount,p.kind,p.commitment FROM allocations a JOIN purchases p ON p.id=a.purchase
       WHERE a.beneficiary=? AND p.state='paid' ORDER BY p.accepted,p.id,a.track,a.role`
-      )
-      .all(account);
-    return rows.map(({ track, role, amount, kind, commitment }) => ({ track, role, units: BigInt(String(amount)), kind, commitment }));
+        )
+        .all(account);
+      return rows.map(({ track, role, amount, kind, commitment }) => ({ track, role, units: BigInt(String(amount)), kind, commitment }));
+    });
   }
   return { fund, balance, accept, reconcile, priorMonth, coversMonth, earnings, settlements };
 }

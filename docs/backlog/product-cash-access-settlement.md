@@ -12,6 +12,10 @@ and independent verification requirements below open.
 
 ## Transfer and download research, 30 December 2026
 
+The [private gift review](../design/private-gift-review.md) exercises
+recipient consent, short holds and separate wallet evidence. See the
+[local checks](implementation/evidence/private-gift-review-2026-12-30.md).
+
 The [edition experiment](../design/artist-editions-2026-12-30.md) separates
 the month, single, album and per-recording extension. The artist selects
 purchased inclusions explicitly. Proof, quota and possession are checked
