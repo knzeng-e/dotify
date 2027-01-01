@@ -25,7 +25,10 @@ The [local order book](../design/artist-editions-2026-12-30.md#from-a-signed-pri
 binds fictional deposits to signed orders, editions, exact splits and a
 settled or cancelled issuance. The experiment exercises pending orders,
 private download sessions and holder checks. It trusts local observations.
-It cannot establish final CASH settlement or pay out a beneficiary.
+The [private DEMO journal](../design/demo-payouts-2026-12-30.md) now models
+the beneficiary payout and a separately signed return of unused credit. It
+holds uncertain outcomes across restarts. A live payment, independently
+verified beneficiary receipt and real refund path remain unqualified.
 
 Before live issuance, require the edition manifest and order ID, confirmed
 payment, exact allocation across the purchased recordings, a unique issue

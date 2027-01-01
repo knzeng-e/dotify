@@ -64,6 +64,8 @@ puts payment/contract corrections before further CASH work. The merged
 followed by merged [finalized key authority](reference/finalized-key-authority.md).
 Merged [artist authority](reference/runtime-artist-authority.md)
 keeps artist identity separate from delegated technical administration.
+The optional [Studio inventory](operations/artist-runtime-inventory.md)
+shows installed tools and the current technical administrator to the artist.
 Merged [NFT-free prices](reference/native-price-without-nft.md) provide exact
 EVM/native prices, without token minting or holder-based access.
 Merged [supported personhood handling](reference/personhood-status-policy.md)
@@ -142,6 +144,7 @@ but the first phone Room opening still times out.
 | ------------------------------------------------- | ------------------------------------------------------------------------- |
 | Host, join or discover a listening room           | [Listen together](how-to/listen-together.md)                              |
 | Check delayed lock-screen artwork | [Check system artwork](how-to/check-system-artwork.md) |
+| Check audible startup on Web and installed Product | [Measure first sound](how-to/measure-first-sound.md) |
 | Understand who needs a wallet or listening access | [Access policy](explanation/access-control-model.md)                      |
 | Understand source protection and recording limits | [Content protection](explanation/content-protection.md)                   |
 | Explore the interface                             | [Current captures and their provenance](images/release-preview/README.md) |

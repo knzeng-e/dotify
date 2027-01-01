@@ -22,6 +22,10 @@ Read, in this order:
 4. the specific issue/ticket file under `docs/backlog/`;
 5. related source files.
 
+For Product work, [select the relevant SDK skill](product-agent-workflow.md)
+before choosing a chain, signer or storage path. Read the local implementation
+and the types shipped in the lockfile alongside the guide.
+
 Do not start broad refactors unless the issue asks for them.
 
 ## Work pattern

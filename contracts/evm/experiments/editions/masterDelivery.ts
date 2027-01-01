@@ -5,10 +5,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { verifyMessage, type Address, type Hex } from 'viem';
 import { chunkBytes, privateDelivery, type Reader, type Selection } from './privateDelivery';
-import { clock, ref, address, reference } from './orderTerms';
+import { clock, ref, address, reference, maximumOriginal as maximum, type Original } from './orderTerms';
 
-type Master = { contract: Address; track: Hex; digest: Hex; size: number };
-const maximum = 64 * 1024 * 1024;
+type Master = { contract: Address; track: Hex } & Original;
 type Request = Selection &
   Master & {
     version: bigint;
@@ -109,10 +108,6 @@ export function delivery(db: DatabaseSync, contract: Address, reader: Reader, no
       const progress = await reserve({ holder, copy, track }, reference(message), offset, (check, time) => {
         assert.ok(time >= r.reviewed && (offset !== 0 || time - r.reviewed < 120000), 'Start a new review');
         assert.ok(check.version === version && check.master === digest && check.bytes === size, 'File or holder changed');
-        const recording = reference([domain, contract, track].join('/'));
-        db.prepare('INSERT OR IGNORE INTO originals VALUES (?,?,?)').run(recording, digest, size);
-        const original = db.prepare('SELECT digest,bytes FROM originals WHERE recording=?').get(recording);
-        assert.ok(original?.digest === digest && original.bytes === size, 'The original changed');
         body = vault.open({ contract, track, digest, size }, offset);
       });
       assert.ok(body && body.length === progress.end - progress.offset);

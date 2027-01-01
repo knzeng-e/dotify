@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import hre from 'hardhat';
-import { keccak256, toBytes, type Address, type Hex } from 'viem';
+import { keccak256, toBytes, zeroHash, type Address, type Hex } from 'viem';
 import { privateDelivery, type Extension } from '../privateDelivery';
 const id = (s: string) => keccak256(toBytes(s));
 const tracks = [
@@ -14,7 +14,7 @@ const tracks = [
   { recording: id('subscriber'), route: 1, included: true, proofTier: 0 },
   { recording: id('human'), route: 2, included: true, proofTier: 2 },
   { recording: id('outside'), route: 1, included: false, proofTier: 0 }
-];
+].map(track => ({ ...track, masterCommitment: track.included ? id('master ' + track.recording) : zeroHash }));
 async function setup() {
   const [artist, buyer, next, authority, operator] = await hre.viem.getWalletClients();
   const addr = [artist, buyer, next, authority, operator].map(a => a.account.address);
@@ -58,6 +58,9 @@ describe('Isolated local edition · a copy has its own lifecycle', () => {
       [],
       [tracks[0], tracks[0]],
       tracks.slice(4),
+      [{ ...tracks[0], masterCommitment: zeroHash }],
+      [{ ...tracks[0], masterCommitment: id('another master') }],
+      [tracks[0], { ...tracks[4], masterCommitment: id('not sold') }],
       [{ ...tracks[3], proofTier: 3 }],
       [{ ...tracks[0], proofTier: 1 }],
       ...[2, 3].map(route => [{ ...tracks[0], route }])

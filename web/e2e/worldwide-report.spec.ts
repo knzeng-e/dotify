@@ -89,7 +89,9 @@ for (const surface of ['Web', 'Product fixture'] as const) {
       await expect(card).toContainText('Worldwide', { timeout: 20000 });
       await expect.poll(() => wire.discoveryIds.get(roomId)).toMatch(/^[a-f0-9-]{36}$/);
       const reports = async () => {
-        const response = await request.get(`${signalUrl}/health`);
+        // A pooled socket can close between the two serial browser journeys.
+        // Only repeat this read on ECONNRESET, never the report or an HTTP error.
+        const response = await request.get(`${signalUrl}/health`, { maxRetries: 1 });
         expect(response.ok()).toBe(true);
         return (await response.json()).nearby.reports as number;
       };

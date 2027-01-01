@@ -43,6 +43,9 @@ const musicAccessAbi = [
 ] as const;
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+// LibMusicRegistry.AccessMode.Free. An account-specific grant is never a
+// substitute for an explicit Free release, even for the guest sentinel.
+const PUBLIC_ACCESS_MODE = 2;
 
 type ChainReadClient = Pick<PublicClient, 'readContract' | 'getBlock'>;
 
@@ -309,7 +312,7 @@ async function readReleaseVerdict(
     )
       return fail('RELEASE_IDENTITY_MISMATCH', 'Runtime release data no longer matches the canonical catalog release.');
     if (!track.active) return fail('RELEASE_INACTIVE', 'This release is inactive and cannot receive new key grants.');
-    if (!canAccess) {
+    if (canAccess !== true || (purpose === 'public' && track.accessMode !== PUBLIC_ACCESS_MODE)) {
       if (purpose === 'public') return fail('NOT_FREE', 'This track is not free; its access policy requires payment or verification.');
       return purpose === 'room_host'
         ? fail('HOST_ACCESS_REQUIRED', "The room host does not satisfy this track's access policy.")
@@ -415,7 +418,7 @@ export function createChainAccessService(options: ChainAccessServiceOptions = {}
     const request = (async (): Promise<TrackAccessResult> => {
       const finalized = readReleaseVerdict(client, directoryAddress, canonical.release, requester, purpose, blocks.finalized.hash, chainId);
       // A newly observed revocation must not wait for finality. Positive access
-      // must hold at BOTH hashes. Same-block observations share three reads.
+      // must hold at BOTH hashes. Same-block observations share four reads.
       const latest =
         blocks.latest.hash.toLowerCase() === blocks.finalized.hash.toLowerCase()
           ? finalized
