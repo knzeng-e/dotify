@@ -3,7 +3,7 @@ import { useStudioCopy } from '../../i18n/studioViews';
 import type { ArtistTab, CatalogTrack } from '../../shared/types';
 import { useEffect, useRef, useState } from 'react';
 import { deployments } from '../../shared/config/deployments';
-import { useDraftAssetUrl } from '../../features/artist-studio/releaseDraft';
+import { draftCoverSource, useDraftAssetUrl } from '../../features/artist-studio/releaseDraft';
 import { useDraftImports } from '../../features/artist-studio/useDraftImports';
 import {
   artistStudioLocked as deriveArtistStudioLocked,
@@ -108,7 +108,7 @@ export function ArtistConsole() {
   const editing = artistTab === 'new' && !session.roomId;
   const audioSource = useDraftAssetUrl(editing ? (audio?.file ?? null) : null);
   const fileHash = audio?.hash ?? '';
-  const coverSource = useDraftAssetUrl(editing ? coverFile : null) ?? coverCID;
+  const coverSource = draftCoverSource(useDraftAssetUrl(editing ? coverFile : null), coverCID);
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
 
   const artistTracks = catalog.allCatalogTracks.filter(track => isTrackManagedByArtist(track, activeEvmAddress, artistName));

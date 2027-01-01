@@ -5,22 +5,12 @@
 // defaults; tests pass explicit strings.
 
 import { isChosenDisplayName, sanitizeDisplayName } from '../identity/walletIdentity';
+import { getInitialRoomInvitation, roomInvitationBase } from './roomInvitation';
 import type { ListenerRecord } from '../../shared/types';
 
-/**
- * Read the room code from a share link hash.
- * Preferred form `#/rooms/<id>`, with legacy `#/?room=<id>` still honored.
- * Returns the uppercased code, or '' when none is present.
- */
-export function getInitialRoomCode(hash: string = typeof window === 'undefined' ? '' : window.location.hash): string {
-  // Preferred share-link form: #/rooms/<roomId>
-  const hashPath = hash.split('?')[0] ?? '';
-  const roomsMatch = hashPath.match(/\/rooms\/([A-Za-z0-9]{4,12})/);
-  if (roomsMatch) return roomsMatch[1].toUpperCase();
-
-  // Legacy form: #/?room=<roomId> (older shared links keep working)
-  const hashQuery = hash.split('?')[1] ?? '';
-  return new URLSearchParams(hashQuery).get('room')?.toUpperCase() ?? '';
+/** Seed routing only from a single complete destination. */
+export function getInitialRoomCode(href?: string): string {
+  return getInitialRoomInvitation(href).code;
 }
 
 /**
@@ -30,7 +20,9 @@ export function getInitialRoomCode(hash: string = typeof window === 'undefined' 
  */
 export function buildSessionLink(roomId: string, href: string = typeof window === 'undefined' ? '' : window.location.href): string {
   if (!roomId || !href) return '';
-  const url = new URL(href);
+  const url = roomInvitationBase(href);
+  url.username = '';
+  url.password = '';
   url.hash = `/rooms/${roomId}`;
   return url.toString();
 }

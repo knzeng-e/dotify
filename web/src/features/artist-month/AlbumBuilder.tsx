@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Disc3 } from 'lucide-react';
 import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth';
 import { amount, type Offer } from './month';
 import { cash, useOperation, toggle } from './controls';
-import { albumEligible, compose, publishAlbum, sellable, type Album } from './editions';
+import { albumEligible, compose, publishAlbum, type Album } from './editions';
 import { currentOffer, proofLabel, Sheet } from './EditionReview';
 import { AlbumContents } from './AlbumContents';
 
@@ -95,6 +95,10 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
   const [sold, setSold] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [review, setReview] = useState<Album>();
+  // A track can become free or be withdrawn while the album stays open.
+  // Never send a hidden selection to the preview or revive it on a later edit.
+  const available = sold.filter(id => offer.releases.some(r => r.id === id && r.active && albumEligible(r)));
+  if (sold.length !== available.length) setSold(available);
   const ordered = [...ids.map(id => offer.releases.find(r => r.id === id)!), ...offer.releases.filter(r => !ids.includes(r.id) && r.active)].filter(Boolean);
   function move(i: number, by: number) {
     const next = ids.slice();
@@ -126,10 +130,20 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
           </label>
           <label>
             {t('Album price in CASH')}
-            <input className='field' inputMode='decimal' value={price} onChange={e => setPrice(e.target.value)} />
+            <input
+              className='field'
+              inputMode='decimal'
+              value={price}
+              onChange={e => {
+                const next = e.target.value;
+                if (!next.trim()) setSold([]);
+                setPrice(next);
+                setError('');
+              }}
+            />
           </label>
         </div>
-        <small>{t('Albums without a price are for listening only.')}</small>
+        <small>{t(amount(price) ? 'Choose which tracks buyers can download.' : 'Albums without a price are for listening only.')}</small>
         {ordered.map((r, i) => {
           const chosen = ids.includes(r.id);
           return (
@@ -143,21 +157,25 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
                     disabled={!chosen && !r.active}
                     onChange={() => {
                       setIds(toggle(ids, r.id));
-                      setSold(!chosen && sellable(r) ? [...sold, r.id] : sold.filter(id => id !== r.id));
+                      if (chosen) setSold(sold.filter(id => id !== r.id));
+                      setError('');
                     }}
                   />
                   {chosen && <span className='edition-index'>{i + 1}</span>}
                   {r.title}
                 </label>
-                {chosen && !!amount(price) && albumEligible(r) && (
+                {chosen && r.active && !!amount(price) && albumEligible(r) && (
                   <label className='album-check'>
                     <input
                       type='checkbox'
                       checked={sold.includes(r.id)}
                       aria-label={t('Include {track} in the purchase', { track: r.title })}
-                      onChange={() => setSold(toggle(sold, r.id))}
+                      onChange={() => {
+                        setSold(toggle(sold, r.id));
+                        setError('');
+                      }}
                     />
-                    {t('Add to the purchase')}
+                    {t('Include in purchase')}
                   </label>
                 )}
                 {chosen && (
@@ -201,8 +219,11 @@ export function AlbumBuilder({ offer }: { offer: Offer }) {
         {error && <p role='alert'>{localizedMonthStatus(t, error)}</p>}
         {review ? (
           <Sheet title={review.title} close={() => setReview(undefined)}>
-            <AlbumContents album={review} />
-            <strong>{review.price ? cash(review.price) : t('Listening only')}</strong>
+            <strong className='edition-summary'>
+              {offer.name} · {review.price ? cash(review.price) : t('Listening only')}
+            </strong>
+            <AlbumContents album={review} offer={offer} />
+            {review.price > 0 && <p>{t('Each copy allows 4 downloads per included track. The balance follows the copy.')}</p>}
             {status}
             <button
               className='choice-action'

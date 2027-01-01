@@ -10,6 +10,15 @@ test('normalized Room output pauses on context suspension and recovers only thro
       window.AudioContext = class extends Original {
         createMediaElementSource(element: HTMLMediaElement) {
           Reflect.set(window, '__roomOutputContext', this);
+          // Register before the production graph subscribes. Capture ordering
+          // on AudioContext itself varies across browser engines.
+          this.addEventListener('statechange', event => {
+            const suppress = Reflect.get(window, '__suppressOutputSuspension');
+            if (suppress && this.state === 'suspended') {
+              event.stopImmediatePropagation();
+              suppress();
+            }
+          });
           return super.createMediaElementSource(element);
         }
       };
@@ -90,6 +99,25 @@ test('normalized Room output pauses on context suspension and recovers only thro
     expect(stoppedAt - position).toBeLessThan(1);
     await host.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(host.locator('audio').first()).toHaveJSProperty('paused', true);
+    await host.locator('.player-transport').getByRole('button', { name: 'Play', exact: true }).first().click();
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__normalizedRoomEnergy')()), { timeout: 10_000 }).toBeGreaterThan(0.01);
+    // A Host can suspend the graph in the background without delivering
+    // statechange. Deliver only pageshow on return, with a truly suspended graph.
+    await host.evaluate(async () => {
+      const context: AudioContext = Reflect.get(window, '__roomOutputContext');
+      const audio = document.querySelector('audio')!;
+      if (audio.paused || context.state !== 'running') throw new Error('Expected resumed playback before the second interruption');
+      const intercepted = new Promise<void>(resolve => {
+        Reflect.set(window, '__suppressOutputSuspension', resolve);
+      });
+      await Promise.all([intercepted, context.suspend()]);
+      Reflect.deleteProperty(window, '__suppressOutputSuspension');
+      if (Reflect.get(context, 'state') !== 'suspended' || audio.paused) throw new Error('Expected an unreported output suspension');
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    await expect(host.locator('audio').first()).toHaveJSProperty('paused', true);
+    await expect(host.getByText('Audio interrupted · tap Play to resume', { exact: true }).first()).toBeVisible();
+    await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__normalizedRoomEnergy')()), { timeout: 10_000 }).toBeLessThan(0.002);
     await host.locator('.player-transport').getByRole('button', { name: 'Play', exact: true }).first().click();
     await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__normalizedRoomEnergy')()), { timeout: 10_000 }).toBeGreaterThan(0.01);
     await host.locator('.player-transport').getByRole('button', { name: 'Pause', exact: true }).first().click();

@@ -12,10 +12,11 @@ import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
 import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
+import { recordingCoverage, type Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
-import { applyPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
+import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
 import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
@@ -81,6 +82,7 @@ async function run() {
     const snapshot = planning ? await withPlans(planning, async p => p, false) : null;
     const plans = structuredClone(snapshot);
     const offers: Record<string, Offer> = {};
+    const coverage: Record<string, Coverage> = {};
     const windows: Array<{ remaining: string; obligations: bigint }> = [];
     const active = new Set<string>();
     assert.ok(Object.keys(prior).every(runtime => config.artists.some(a => a.runtime === runtime)));
@@ -112,7 +114,7 @@ async function run() {
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
           const offer = makeOffer(scope, draft, grant);
-          if (planning && offer && !unmatched.length) offers[runtime] = offer;
+          if (offer && !unmatched.length) offers[runtime] = offer;
           drafts.push(draft);
           reports.push({
             runtime,
@@ -129,6 +131,9 @@ async function run() {
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
         const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
         const report = inspectArtist(scope, terms, plan, read);
+        const detail = recordingCoverage(scope, terms, plan, read, catalog);
+        if (unmatched.length || conflicts.size) detail.budget = null;
+        coverage[runtime] = detail;
         passes.push(compareObservations(scope, previous, read, terms.held, now, plan.warningBlocks, plan.criticalBlocks));
         if (conflicts.size) {
           report.summary.blockers.push('plan-mismatch');
@@ -143,7 +148,7 @@ async function run() {
           remaining: read.remainingChainRenewBytes,
           obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
-        if (planning && offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
+        if (offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
         drafts.push(draft);
         prior[runtime] = terms.state;
         tracks.push(...report.status);
@@ -153,9 +158,11 @@ async function run() {
     } finally {
       client.destroy();
     }
-    if (planning && !poolOffers(windows, offers, drafts, active)) {
+    // Accounts share a chain limit even when observed at different heads.
+    // Pool in memory on every pass. Only the optional planner saves offers.
+    if (!poolOffers(windows, offers, drafts, active)) {
       for (const report of reports) report.blockers.push('shared-renewal-reserve');
-      for (const track of tracks) if (track.status === 'scheduled') track.status = 'review';
+      for (const track of tracks) if (track.status === 'scheduled' || track.status === 'approval') track.status = 'review';
     }
     const watch = collectWatch(config, previous, passes, now);
     const comparisons = reports.map((report, i) => {
@@ -163,6 +170,7 @@ async function run() {
       assert.equal(runtime, report.runtime);
       if (blockers.size) {
         report.blockers.push(...blockers);
+        if (coverage[runtime]) coverage[runtime].budget = null;
         report.draft.status = 'review';
         delete offers[runtime];
         for (const t of tracks) if (t.runtime === runtime && t.status !== 'recover' && t.status !== 'ended') t.status = 'review';
@@ -195,19 +203,17 @@ async function run() {
       observedAt: now,
       tracks,
       drafts,
+      ...(Object.keys(coverage).length ? { coverage } : {}),
       ...(Object.keys(trials).length ? { trials } : {}),
       ...(planning ? { offers } : {})
     });
     const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };
     if (mode === '--observe') {
-      if (planning && plans) {
-        await withPlans(planning, async current => {
-          // A consent that arrived during the RPC read wins. Recompute before committing.
-          assert.deepEqual(current, snapshot);
-          await save(config.directory, filename, history.parse(prior));
-          Object.assign(current, plans);
-        });
-      } else await save(config.directory, filename, history.parse(prior));
+      const saveTerms = () => save(config.directory, filename, history.parse(prior));
+      if (planning) {
+        assert.ok(snapshot && plans);
+        await commitObservedPlans(planning, snapshot, plans, view, saveTerms);
+      } else await saveTerms();
       await save(config.directory, 'monitor.json', result);
       if (config.statusDirectory) {
         await privateDirectory(config.statusDirectory);

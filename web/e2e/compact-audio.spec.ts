@@ -113,6 +113,8 @@ test('a cold transport restart reopens the same compact graph with measurable ou
   const compatibility = browserName === 'webkit';
   await start(page, 'compact', compatibility);
   await hear(page);
+  const before = await snapshot(page);
+  expect(before.normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
   await page.evaluate(() => Reflect.get(window, '__compactAudio').dispose());
   await page.goto('about:blank');
   await request.post(`${api}/reset`);
@@ -120,6 +122,23 @@ test('a cold transport restart reopens the same compact graph with measurable ou
   await page.waitForFunction(() => Reflect.has(window, '__compactAudio'));
   await start(page, 'compact', compatibility);
   await hear(page);
+  expect((await snapshot(page)).normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
+});
+
+test('a healthy source cannot pass the downstream signal check when capture goes silent', async ({ page }) => {
+  await start(page, 'compact', true);
+  await hear(page);
+  await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).enableProbeInput(false));
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const reader = Reflect.get(window, '__compactAudio') as Harness;
+        return { source: reader.sourceEvidence()?.tone.detected, output: reader.signalEvidence().detected };
+      })
+    )
+    .toEqual({ source: true, output: false });
+  await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).enableProbeInput(true));
+  await expectSignal(page);
 });
 
 test('compact compatibility AAC reaches a WebRTC guest and plays to its authenticated end', async ({ page, browserName, iceServers }) => {
