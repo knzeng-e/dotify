@@ -144,8 +144,16 @@ cause open. A positive check requires the downstream probe to be running and
 to detect the tone.
 The control disables the live capture track, requires the source tone to
 continue while the running probe loses it, then restores capture and requires
-the tone again. The cold start also checks for a single explicit load with a
+the tone again. Both cold pages require exactly one explicit load with a
 source before Play. These observations use the generated tone only.
+
+In the standard → compact → standard check, each selection uses a different
+audio element. On replacement the previous capture track must end and the
+normalization context must close. Inspect the selection step and `sourceOutput`
+for the matching attach and retire events. Each new selection must decrypt
+its own first segment and deliver the downstream tone. The fixture waits for
+context closure to isolate the readings. It does not measure overlap, handoff
+latency or adoption of a preloaded element in the live player.
 
 The WebKit compatibility Room case first requires measured source PCM after an
 explicit Play gesture and pauses the source before connecting the loopback

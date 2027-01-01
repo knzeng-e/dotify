@@ -5,7 +5,7 @@ import { readStreamingManifest, decryptStreamingMedia } from '../../src/features
 import { compatibilityMp4 } from '../../src/features/catalog/compatibilityMp4';
 import { configureStreamingAudioElement } from '../../src/features/catalog/streamingMediaSource';
 import { registerAudioGain, forgetAudioGain, attachAudioNormalization, normalizedAudioCapture } from '../../src/features/player/audioNormalization';
-import { pauseHostAudio, resumeHostAudioOutput, releaseHostAudioOutput } from '../../src/features/player/hostAudioOutput';
+import { pauseHostAudio, resumeHostAudioOutput, retireHostAudio } from '../../src/features/player/hostAudioOutput';
 import { audioOutputObservations } from '../../src/features/player/audioOutputLifecycle';
 import type { StreamingScope } from '../../src/features/catalog/streamingFormat';
 import { syntheticTone } from './synthetic-audio-signal';
@@ -22,7 +22,7 @@ type Fixture = {
 };
 const fixture: Fixture = Reflect.get(window, '__codecFixture');
 const decode = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
-const audio = document.querySelector('audio')!;
+let audio = document.querySelector('audio')!;
 const nativeCalls: string[] = [];
 const metrics: ReaderMetric[] = [];
 const errors: string[] = [];
@@ -56,7 +56,7 @@ let guestAudio: HTMLAudioElement | undefined;
 
 // Observe the actual normalized leg in this synthetic page only. A healthy
 // source is useful for diagnosing silence, but cannot satisfy the output gate.
-function attachMeasuredOutput() {
+function attachMeasuredOutput(element: HTMLAudioElement) {
   const connect = AudioNode.prototype.connect;
   const observe = (node: GainNode) => {
     sourceGain = node;
@@ -73,30 +73,36 @@ function attachMeasuredOutput() {
     return Reflect.apply(connect, this, args);
   } as AudioNode['connect'];
   try {
-    attachAudioNormalization(audio);
+    attachAudioNormalization(element);
   } finally {
     AudioNode.prototype.connect = connect;
   }
 }
 
-async function releaseMeasuredOutput() {
+async function releaseMeasuredOutput(element: HTMLAudioElement) {
   const context = sourceGain?.context as AudioContext | undefined;
-  const tracks = normalizedAudioCapture(audio)?.stream.getAudioTracks() ?? [];
+  const tracks = normalizedAudioCapture(element)?.stream.getAudioTracks();
   sourceMeter = undefined;
   sourceGain = undefined;
-  if (!context) return releaseHostAudioOutput(audio);
-  // Production retires a graph synchronously. A cold restart must also wait
-  // for the browser to relinquish that context before leaving the document.
+  if (!context) {
+    retireHostAudio(element);
+    if (tracks) throw new Error('Missing context for the previous capture');
+    return;
+  }
+  // Production retires a graph synchronously. Wait for the browser to
+  // relinquish its context before measuring the next selection.
   const close = context.close;
   let closed: Promise<void> | undefined;
   context.close = () => (closed = close.call(context));
   try {
-    releaseHostAudioOutput(audio);
+    retireHostAudio(element);
   } finally {
     Reflect.deleteProperty(context, 'close');
   }
   await closed;
-  if (!closed || context.state !== 'closed' || tracks.some(track => track.readyState !== 'ended')) throw new Error('Previous audio graph is still active');
+  if (!closed || context.state !== 'closed') throw new Error('Previous normalization context did not close');
+  if (tracks?.length !== 1 || tracks[0].readyState !== 'ended' || normalizedAudioCapture(element))
+    throw new Error('Expected the previous capture to be removed and its single track to end');
 }
 
 function sourceEvidence() {
@@ -115,13 +121,12 @@ function sourceEvidence() {
 }
 
 async function stop() {
-  owner?.abort();
-  audio.pause();
-  audio.removeAttribute('src');
-  audio.load();
+  if (!owner || owner.signal.aborted) return;
+  owner.abort();
+  const released = releaseMeasuredOutput(audio);
   probeSource?.disconnect();
   probeSource = undefined;
-  await probe?.close();
+  const probeClosed = probe?.close();
   probe = undefined;
   analyser = undefined;
   samples = undefined;
@@ -130,17 +135,26 @@ async function stop() {
     URL.revokeObjectURL(url);
   }
   url = undefined;
+  await Promise.all([released, probeClosed]);
 }
 async function start(layout: Layout, compatibility = false, ahead = 4) {
-  // PersistentAudio starts a fresh element with its actual source. Only an
-  // earlier selection needs to be unloaded and its probe closed.
-  if (owner) await stop();
+  // Keep the untouched page element on first load. PersistentAudio mounts
+  // a fresh element for each subsequent resolved source.
+  if (owner) {
+    await stop();
+    const next = new Audio();
+    next.id = audio.id;
+    audio.replaceWith(next);
+    audio = next;
+  }
+  const element = audio;
+  const selection = new AbortController();
+  owner = selection;
   metrics.length = 0;
   errors.length = 0;
   firstSignalMs = null;
   lastSignal = syntheticTone(new Float32Array(), 48_000);
   startedAt = performance.now();
-  owner = new AbortController();
   const graph = fixture.graphs[layout];
   if (compatibility) {
     Object.defineProperty(window, 'MediaSource', { configurable: true, value: undefined });
@@ -151,27 +165,31 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
     audioRef: graph.ref,
     scope: fixture.scope,
     key: Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16)),
-    signal: owner.signal,
-    audio: () => audio,
+    signal: selection.signal,
+    audio: () => element,
     forRoomCapture: compatibility,
     bufferAheadSeconds: () => ahead,
     onError: error => errors.push(String(error)),
     onMetric: metric => metrics.push(metric)
     // No custom fetchObject: exercise ordinary Web/native dispatch.
   });
+  if (selection.signal.aborted) {
+    URL.revokeObjectURL(prepared.url);
+    selection.signal.throwIfAborted();
+  }
   url = prepared.url;
   progressive = prepared.progressive;
   // Match PersistentAudio's cold (non-adopted) element lifecycle.
-  audio.crossOrigin = 'anonymous';
-  audio.preload = 'auto';
-  audio.setAttribute('playsinline', '');
-  configureStreamingAudioElement(audio, url);
+  element.crossOrigin = 'anonymous';
+  element.preload = 'auto';
+  element.setAttribute('playsinline', '');
+  configureStreamingAudioElement(element, url);
   registerAudioGain(url, prepared.gainDb);
-  audio.src = url;
-  attachMeasuredOutput();
-  audio.load();
+  element.src = url;
+  attachMeasuredOutput(element);
+  element.load();
   if (!probe) {
-    const capture = normalizedAudioCapture(audio);
+    const capture = normalizedAudioCapture(element);
     if (!capture) throw new Error('Real normalized capture unavailable');
     probe = new AudioContext();
     analyser = probe.createAnalyser();
@@ -327,7 +345,6 @@ export const harness = {
   }),
   dispose: async () => {
     await stop();
-    await releaseMeasuredOutput();
     peers.forEach(peer => peer.close());
     guestAudio?.remove();
     await guestContext?.close();

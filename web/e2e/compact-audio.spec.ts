@@ -100,46 +100,60 @@ test('compact AAC produces signal and seeks forward and back without a silent cl
   expect((await snapshot(page)).firstSignalMs).toBeGreaterThan(0);
 });
 
-test('standard and compact selections share the real audio element without reinterpreting old references', async ({ page, browserName }) => {
+test('standard and compact selections replace the audio element without reinterpreting old references', async ({ page, browserName }) => {
   const compatibility = browserName === 'webkit';
-  for (const layout of ['standard', 'compact', 'standard'] as const) {
-    expect(await start(page, layout, compatibility)).toEqual({ progressive: !compatibility });
-    await hear(page);
-    const state = await snapshot(page);
-    expect(state.currentTime).toBeLessThan(4);
-    expect(state.metrics.some(metric => metric.phase === 'first-segment-decrypted')).toBe(true);
+  const elements = await page.evaluateHandle(() => new Set<Element>());
+  const lifecycle = [
+    { event: 'attached', generation: 1 },
+    { event: 'retired', generation: 1 },
+    { event: 'attached', generation: 2 },
+    { event: 'retired', generation: 2 },
+    { event: 'attached', generation: 3 }
+  ];
+  for (const [index, layout] of (['standard', 'compact', 'standard'] as const).entries()) {
+    await test.step(`Selection ${index + 1} · ${layout}`, async () => {
+      expect(await start(page, layout, compatibility)).toEqual({ progressive: !compatibility });
+      expect(await page.locator('#audio').evaluate((element, seen) => seen.add(element).size, elements)).toBe(index + 1);
+      const { sourceOutput } = await snapshot(page);
+      expect(sourceOutput.filter(({ event }) => event === 'attached' || event === 'retired')).toMatchObject(lifecycle.slice(0, 2 * index + 1));
+      await hear(page);
+      const state = await snapshot(page);
+      expect(state.currentTime).toBeLessThan(4);
+      expect(state.metrics.some(metric => metric.phase === 'first-segment-decrypted')).toBe(true);
+    });
   }
+  await elements.dispose();
 });
 
 test('a cold transport restart reopens the same compact graph with measurable output', async ({ page, request, browserName }) => {
   const compatibility = browserName === 'webkit';
-  const explicitLoads = await page.evaluate(async compatibility => {
-    const audio = document.querySelector('audio')!;
-    const original = audio.load;
-    const loads: boolean[] = [];
-    audio.load = function () {
-      loads.push(this.hasAttribute('src'));
-      return original.call(this);
-    };
-    try {
-      await (Reflect.get(window, '__compactAudio') as Harness).start('compact', compatibility);
-      return loads;
-    } finally {
-      Reflect.deleteProperty(audio, 'load');
-    }
-  }, compatibility);
-  expect(explicitLoads).toEqual([true]);
-  await hear(page);
-  const before = await snapshot(page);
-  expect(before.normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
+  async function checkColdLoad() {
+    const explicitLoads = await page.evaluate(async compatibility => {
+      const audio = document.querySelector('audio')!;
+      const original = audio.load;
+      const loads: boolean[] = [];
+      audio.load = function () {
+        loads.push(this.hasAttribute('src'));
+        return original.call(this);
+      };
+      try {
+        await (Reflect.get(window, '__compactAudio') as Harness).start('compact', compatibility);
+        return loads;
+      } finally {
+        Reflect.deleteProperty(audio, 'load');
+      }
+    }, compatibility);
+    expect(explicitLoads).toEqual([true]);
+    await hear(page);
+    expect((await snapshot(page)).normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
+  }
+  await test.step('First cold page', checkColdLoad);
   await page.evaluate(() => Reflect.get(window, '__compactAudio').dispose());
   await page.goto('about:blank');
   await request.post(`${api}/reset`);
   await page.goto('/e2e/fixtures/compact-audio.html');
   await page.waitForFunction(() => Reflect.has(window, '__compactAudio'));
-  await start(page, 'compact', compatibility);
-  await hear(page);
-  expect((await snapshot(page)).normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
+  await test.step('Cold page after transport restart', checkColdLoad);
 });
 
 test('a healthy source cannot pass the downstream signal check when capture goes silent', async ({ page }) => {
