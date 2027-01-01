@@ -112,6 +112,7 @@ export type CatalogTrack = {
   description: string;
   bulletinRef: string;
   metadataRef: string;
+  artistContractRef?: string;
   royaltyBps: number;
   txHash?: `0x${string}`;
   durationLabel: string;
@@ -123,6 +124,8 @@ export type CatalogTrack = {
   encrypted: boolean;
   registeredAtBlock?: number;
 };
+
+export type PublicationTarget = { runtime: `0x${string}`; account: `0x${string}` };
 
 export type OnchainTrackRecord = {
   artist: `0x${string}`;

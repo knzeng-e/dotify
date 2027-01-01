@@ -11,7 +11,7 @@ import { PublicationCapacityError } from '../features/uploads/publicationCapacit
 import { AudioPreparationError, AudioPreparationPending } from '../features/uploads/streamingPreparation';
 import { createEmptyReleaseMetadata } from '../features/catalog/releaseMetadata';
 
-import type { TransactionFeedback } from '../shared/types';
+import type { CatalogTrack, TransactionFeedback } from '../shared/types';
 import type { BackendUploadIdentity, ProtectedAudioUpload } from '../services/pinata';
 const runtime = vi.hoisted(() => ({
   getNativeTokenDecimals: vi.fn(async () => 10),
@@ -629,6 +629,105 @@ async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promi
     vi.unstubAllGlobals();
   }
 }
+
+it('confirms only the submitted recording after an account round trip, without another upload or signature', async () => {
+  const account = '0x0000000000000000000000000000000000000001';
+  const address = '0x0000000000000000000000000000000000000002';
+  const audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44);
+  const finished = vi.fn();
+  let feedback: TransactionFeedback | null = null;
+  const refresh = vi.fn<UseArtistConsoleDeps['refreshCatalogFromRegistry']>();
+  const first = publicationDeps({
+    directoryAddress: deployments.directory,
+    factoryAddress: deployments.factory,
+    coverFile: null,
+    title: ' After  rain ',
+    accessMode: 'classic',
+    priceDot: '0.5',
+    audioUploadRef: { current: Promise.resolve(audioRef) },
+    refreshCatalogFromRegistry: refresh,
+    onReleasePublished: finished,
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  const hash = first.draftAudio!.hash;
+  const exact: CatalogTrack = {
+    id: `${address}:${hash}`,
+    hash,
+    active: true,
+    source: 'artist',
+    artistAddress: account,
+    zone: 'Registry',
+    durationLabel: 'ready',
+    bulletinRef: '',
+    encrypted: true,
+    title: 'After  rain',
+    artist: first.artistName,
+    description: first.description,
+    audioRef,
+    imageRef: `dotify:cover:${hash}`,
+    metadataRef: 'ipfs://metadata-cid',
+    artistContractRef: `dotify:self-certified:${hash}`,
+    accessMode: 'classic',
+    priceDot: '0.5',
+    pricePlanck: 500000000000000000n,
+    personhoodLevel: 'DIM1',
+    royaltyBps: 10000,
+    royaltySplits: [{ recipient: account, label: 'Artist', bps: 10000 }]
+  };
+  first.artistTracks = [exact];
+  let resolve!: (value: CatalogTrack[]) => void;
+  refresh
+    .mockReturnValueOnce(
+      new Promise(done => {
+        resolve = done;
+      })
+    )
+    .mockResolvedValueOnce([{ ...exact, imageRef: 'ipfs://different' }])
+    .mockResolvedValueOnce([exact]);
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+  runtime.registerTrack.mockResolvedValueOnce('0x1234');
+  vi.stubGlobal('document', new EventTarget());
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    expect(runtime.registerTrack).toHaveBeenCalledWith(
+      address,
+      expect.objectContaining({
+        contentHash: hash,
+        title: exact.title,
+        audioRef,
+        imageRef: exact.imageRef,
+        metadataRef: exact.metadataRef,
+        artistContractRef: exact.artistContractRef,
+        accessMode: 1,
+        pricePlanck: exact.pricePlanck
+      })
+    );
+    expect(refresh).toHaveBeenCalledWith(undefined, { fresh: true, confirmPublication: { runtime: address, account } });
+    expect(finished).not.toHaveBeenCalled();
+    const second = await visit({ ...first, activeEvmAddress: address, connectedWallet: { method: 'extension', label: 'B', evmAddress: address } });
+    expect(second.publicationVisibility).toBeNull();
+    expect(feedback).toBeNull();
+    await visit(first);
+    await act(async () => resolve([exact]));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(finished).not.toHaveBeenCalled();
+    expect(feedback).toMatchObject({ tone: 'pending', message: expect.stringContaining('without resubmitting') });
+    const pending = await visit(first);
+    await act(async () => pending.registerRights());
+    await act(async () => pending.publicationVisibility!.check());
+    expect(finished).toHaveBeenCalledExactlyOnceWith(account, hash, true);
+    expect(feedback).toMatchObject({ tone: 'success', title: 'Track published' });
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).toHaveBeenCalledOnce();
+    expect(uploads.metadata).toHaveBeenCalledOnce();
+    expect(uploads.audio).not.toHaveBeenCalled();
+    expect(uploads.cover).not.toHaveBeenCalled();
+  });
+});
 
 it.each(['signing', 'confirming'])('stops profile setup during %s before it can prompt another account', async phase => {
   const other = '0x0000000000000000000000000000000000000002';

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeReadPort } from '../features/runtime/runtimePorts';
 import { localizedPaymentFeedback } from '../i18n/transactions';
 import type { CatalogApiRelease } from '../services/catalog';
-import type { TransactionFeedback } from '../shared/types';
+import type { CatalogTrack, TransactionFeedback } from '../shared/types';
 import { useCatalog, type UseCatalogDeps } from './useCatalog';
 
 const ports = vi.hoisted(() => ({
@@ -14,17 +14,30 @@ const ports = vi.hoisted(() => ({
   requestKey: vi.fn(),
   createSource: vi.fn(),
   pay: vi.fn(),
-  cache: vi.fn()
+  cache: vi.fn(),
+  apiConfigured: vi.fn(() => true),
+  fetchCatalog: vi.fn(),
+  getArtistCount: vi.fn(async () => 1n),
+  listArtistRuntimes: vi.fn(),
+  listRuntimeTracks: vi.fn()
 }));
 
-vi.mock('../services/catalog', () => ({
-  isCatalogApiConfigured: () => true,
+vi.mock('../services/catalog', async importOriginal => ({
+  ...(await importOriginal<typeof import('../services/catalog')>()),
+  isCatalogApiConfigured: ports.apiConfigured,
   readCachedCatalog: ports.cache,
-  fetchCatalog: async () => ({ ...ports.cache(), meta: { state: 'fresh', cacheAvailable: true } }),
-  isAuthoritativeCatalogResponse: () => true
+  fetchCatalog: ports.fetchCatalog
 }));
 vi.mock('../features/runtime/runtimeReaderProvider', () => ({
-  createRuntimeReader: () => ({ canAccess: ports.canAccess, hasPaid: ports.hasPaid, readTrack: ports.readTrack })
+  createRuntimeReader: () => ({
+    canAccess: ports.canAccess,
+    hasPaid: ports.hasPaid,
+    readTrack: ports.readTrack,
+    ensureContract: async () => true,
+    getArtistCount: ports.getArtistCount,
+    listArtistRuntimes: ports.listArtistRuntimes,
+    listRuntimeTracks: ports.listRuntimeTracks
+  })
 }));
 vi.mock('../features/runtime/runtimeWriterProvider', () => ({ createRuntimeWriter: () => ({ payForAccess: ports.pay, waitForTransaction: async () => {} }) }));
 vi.mock('../shared/config/contracts', () => ({ resolveEvmChain: async () => ({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } }) }));
@@ -72,7 +85,7 @@ let receipt: TransactionFeedback | null;
 let showReceipt: UseCatalogDeps['setTransactionFeedback'];
 const deps = {
   ethRpcUrl: 'https://rpc.invalid',
-  directoryAddress: undefined,
+  directoryAddress: runtime,
   activeView: 'player',
   openSupportWalletModal: vi.fn(),
   getActiveWalletClient: vi.fn(),
@@ -115,6 +128,14 @@ beforeEach(() => {
   const container = Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument });
   root = createRoot(container as unknown as HTMLElement);
   ports.cache.mockReturnValue({ items: [release] });
+  ports.apiConfigured.mockReturnValue(true);
+  ports.listArtistRuntimes.mockResolvedValue([{ artist, runtime }]);
+  ports.listRuntimeTracks.mockReset();
+  ports.fetchCatalog.mockImplementation(async () => ({
+    ...ports.cache(),
+    meta: { state: 'fresh', cacheAvailable: true },
+    pagination: { nextCursor: null, total: ports.cache().items.length }
+  }));
   ports.canAccess.mockResolvedValue(true);
   ports.readTrack.mockResolvedValue({ artist, active: true, requiredPersonhood: 0, accessMode: 1, pricePlanck: BigInt(release.priceWei) });
   ports.requestKey.mockResolvedValue({ access: 'allowed', contentKey: '07'.repeat(32) });
@@ -287,6 +308,256 @@ it('refuses a runtime whose release artist does not match the artist directory',
   await connect(artist);
   const reader = { listRuntimeTracks: vi.fn().mockResolvedValue([{ hash, record: { artist: listener } }]) } as unknown as RuntimeReadPort;
   await expect(catalog.fetchRuntimeCatalog(reader, artist, runtime)).rejects.toThrow('registered account');
+});
+
+describe('Studio catalog evidence', () => {
+  const options = { fresh: true, confirmPublication: { runtime, account: artist } } as const;
+  const record = { ...release, title: 'After  rain', imageRef: `dotify:cover:${hash}`, artistContractRef: `dotify:self-certified:${hash}` };
+  const fresh = { items: [record], meta: { state: 'fresh', cacheAvailable: true }, pagination: { nextCursor: null, total: 1 } };
+  function snapshot(item: CatalogApiRelease) {
+    return {
+      hash: item.hash,
+      record: {
+        ...item,
+        artist,
+        artistName: item.artist,
+        accessMode: 1,
+        requiredPersonhood: 0,
+        pricePlanck: BigInt(item.priceWei),
+        registeredAtBlock: 1n
+      },
+      royaltySplits: item.royaltySplits
+    };
+  }
+  async function check() {
+    let rows!: CatalogTrack[];
+    await act(async () => {
+      rows = await catalog.refreshCatalogFromRegistry(undefined, options);
+    });
+    return rows;
+  }
+
+  it('keeps the original marker, artist text and inactive duplicates separate from browsing', async () => {
+    await connect(artist);
+    ports.cache.mockReturnValue({ items: [record, { ...record, active: false }] });
+    const rows = await check();
+    expect(ports.fetchCatalog).toHaveBeenCalledWith({ includeInactive: true, fresh: true, allPages: true, storage: null, limit: 100 });
+    expect(rows.map(row => row.active)).toEqual([true, false]);
+    expect(rows[0]).toMatchObject({
+      title: record.title,
+      imageRef: record.imageRef,
+      pricePlanck: BigInt(record.priceWei),
+      artistContractRef: record.artistContractRef,
+      encrypted: true
+    });
+    expect(catalog.catalogTracks).toHaveLength(1);
+    expect(catalog.catalogTracks[0]).toMatchObject({ title: 'After rain', imageRef: expect.stringMatching(/^data:image/) });
+    expect(ports.requestKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { ...fresh, meta: { state: 'stale-cache', cacheAvailable: true } },
+    { ...fresh, meta: { state: 'rpc-outage', cacheAvailable: true } },
+    { ...fresh, meta: { state: 'indexer-outage', cacheAvailable: false } },
+    { ...fresh, meta: { state: 'fresh', cacheAvailable: false } },
+    { ...fresh, items: [{ ...record, priceWei: '' }] },
+    { ...fresh, pagination: { nextCursor: 'more', total: 1 } },
+    { ...fresh, pagination: { nextCursor: null, total: 2 } }
+  ])('never confirms a saved or incomplete API page (%o)', async response => {
+    await connect(artist);
+    ports.fetchCatalog.mockResolvedValueOnce(response);
+    expect(await check()).toEqual([]);
+    expect(catalog.catalogTracks[0].id).toBe(release.id);
+  });
+
+  it('retains the saved catalog for browsing on failure without returning it as evidence', async () => {
+    await connect(artist);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      ports.fetchCatalog.mockRejectedValueOnce(new Error('offline'));
+      expect(await check()).toEqual([]);
+      expect(catalog.catalogTracks[0].id).toBe(release.id);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('discards an earlier positive read after a more recent intentional update', async () => {
+    await connect(artist);
+    let resolve!: (value: typeof fresh) => void;
+    ports.fetchCatalog.mockReturnValueOnce(
+      new Promise(done => {
+        resolve = done;
+      })
+    );
+    let first!: Promise<CatalogTrack[]>;
+    await act(async () => {
+      first = catalog.refreshCatalogFromRegistry(undefined, options);
+      ports.cache.mockReturnValue({ items: [{ ...record, title: 'Updated' }] });
+      await catalog.refreshCatalogFromRegistry(hash, { fresh: true });
+      resolve(fresh);
+      expect(await first).toEqual([]);
+    });
+    expect(catalog.catalogTracks[0].title).toBe('Updated');
+  });
+
+  it('does not present a retained policy as a fresh registration when the index disagrees', async () => {
+    await connect(artist);
+    ports.readTrack.mockResolvedValue({ artist, active: true, requiredPersonhood: 0, accessMode: 2, pricePlanck: 0n });
+    await act(async () => {
+      await catalog.refreshCatalogFromRegistry(undefined, { fresh: true, confirmRelease: catalog.catalogTracks[0] });
+    });
+    expect(catalog.catalogTracks[0].accessMode).toBe('free');
+    expect(await check()).toEqual([]);
+    expect(catalog.catalogTracks[0].accessMode).toBe('free');
+    ports.readTrack.mockRejectedValueOnce(new Error('unavailable'));
+    expect(await check()).toEqual([]);
+  });
+
+  it('keeps the exact generated cover on direct registry reads too', async () => {
+    ports.apiConfigured.mockReturnValue(false);
+    ports.listRuntimeTracks.mockResolvedValueOnce([snapshot(record)]);
+    await connect(artist);
+    const rows = await check();
+    expect(rows[0]).toMatchObject({
+      title: record.title,
+      imageRef: record.imageRef,
+      active: true,
+      id: record.id,
+      artist: record.artist,
+      artistContractRef: record.artistContractRef,
+      encrypted: true
+    });
+    expect(catalog.catalogTracks[0].imageRef).toMatch(/^data:image/);
+  });
+
+  it.each([
+    [0, 0, 0n],
+    [0, 3, 0n],
+    [0, 1, 1n],
+    [4, 1, 0n],
+    [1, 1, 1n],
+    [1, 0, 0n],
+    [2, 1, 0n],
+    [2, 0, 1n],
+    [3, 2, 0n]
+  ] as const)('rejects invalid raw registration terms before display defaults (%i, %i, %s)', async (accessMode, requiredPersonhood, pricePlanck) => {
+    ports.apiConfigured.mockReturnValue(false);
+    const raw = snapshot(record);
+    ports.listRuntimeTracks.mockResolvedValueOnce([{ ...raw, record: { ...raw.record, accessMode, requiredPersonhood, pricePlanck } }]);
+    await connect(artist);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await check()).toEqual([]);
+      expect(catalog.catalogTracks).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    [1, 'DIM1'],
+    [2, 'DIM2']
+  ] as const)('retains the explicit raw verification level %i', async (requiredPersonhood, personhoodLevel) => {
+    ports.apiConfigured.mockReturnValue(false);
+    const raw = snapshot(record);
+    ports.listRuntimeTracks.mockResolvedValueOnce([{ ...raw, record: { ...raw.record, accessMode: 0, requiredPersonhood, pricePlanck: 0n } }]);
+    await connect(artist);
+    expect((await check())[0]).toMatchObject({ accessMode: 'human-free', personhoodLevel });
+  });
+
+  it.each(['target offline', 'other artist offline'])('requires the complete approved artist but isolates an unrelated outage (%s)', async failure => {
+    ports.apiConfigured.mockReturnValue(false);
+    ports.listRuntimeTracks.mockResolvedValueOnce([snapshot(release)]);
+    await connect(artist);
+    await act(async () => {
+      await catalog.refreshCatalogFromRegistry();
+    });
+    const previous = catalog.catalogTracks;
+    expect(catalog.catalogIsAuthoritative).toBe(true);
+    ports.getArtistCount.mockResolvedValueOnce(2n);
+    const otherRuntime = `0x${'d4'.repeat(20)}`;
+    ports.listArtistRuntimes.mockResolvedValueOnce([
+      { artist: listener, runtime: otherRuntime },
+      { artist, runtime }
+    ]);
+    ports.listRuntimeTracks.mockImplementation(async requested => {
+      if ((requested === runtime) === (failure === 'target offline')) throw new Error('offline');
+      const raw = snapshot(record);
+      return [{ ...raw, record: { ...raw.record, artist: requested === runtime ? artist : listener } }];
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const records = await check();
+      expect(records.map(row => row.id)).toEqual(failure === 'target offline' ? [] : [record.id]);
+      expect(catalog.catalogTracks).toBe(previous);
+      expect(catalog.selectedTrackId).toBe(release.id);
+      expect(catalog.catalogIsAuthoritative).toBe(false);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each([
+    [{ artist: listener, runtime }],
+    [
+      { artist, runtime },
+      { artist: listener, runtime }
+    ],
+    [
+      { artist, runtime },
+      { artist, runtime: listener }
+    ],
+    [
+      { artist, runtime },
+      { artist, runtime }
+    ]
+  ])('requires an unambiguous owner and runtime before reading records (%o)', async (...entries) => {
+    ports.apiConfigured.mockReturnValue(false);
+    ports.getArtistCount.mockResolvedValueOnce(BigInt(entries.length));
+    ports.listArtistRuntimes.mockResolvedValueOnce(entries);
+    await connect(artist);
+    expect(await check()).toEqual([]);
+    expect(ports.listRuntimeTracks).not.toHaveBeenCalled();
+  });
+
+  it.each(['stale API', 'fresh API', 'failed directory', 'partial directory', 'failed runtime', 'fresh directory'])(
+    'keeps the song already playing when a publication read omits it (%s)',
+    async scenario => {
+      const currentHash = `0x${'73'.repeat(32)}` as const;
+      const playing = { ...release, hash: currentHash, id: `${runtime}:${currentHash}`, title: 'Already playing' };
+      const api = scenario.endsWith('API');
+      ports.apiConfigured.mockReturnValue(api);
+      if (api) ports.cache.mockReturnValue({ items: [playing] });
+      else ports.listRuntimeTracks.mockResolvedValueOnce([snapshot(playing)]);
+      await connect(artist);
+      if (!api)
+        await act(async () => {
+          await catalog.refreshCatalogFromRegistry();
+        });
+      await act(async () => {
+        await catalog.openTrack(catalog.catalogTracks[0]);
+      });
+      expect(catalog.audioSource).toBe('blob:test');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        if (api) ports.fetchCatalog.mockResolvedValueOnce({ ...fresh, meta: { ...fresh.meta, state: scenario === 'stale API' ? 'stale-cache' : 'fresh' } });
+        else if (scenario === 'failed directory') ports.getArtistCount.mockRejectedValueOnce(new Error('offline'));
+        else if (scenario === 'failed runtime') ports.listRuntimeTracks.mockRejectedValueOnce(new Error('offline'));
+        else if (scenario === 'partial directory') ports.getArtistCount.mockResolvedValueOnce(2n);
+        else ports.listRuntimeTracks.mockResolvedValueOnce([snapshot(record)]);
+        const complete = scenario.startsWith('fresh');
+        expect((await check()).map(row => row.id)).toEqual(complete ? [record.id] : []);
+        expect(catalog.catalogTracks.map(row => row.id)).toEqual([complete ? record.id : playing.id]);
+        expect(catalog.selectedTrackId).toBe(playing.id);
+        expect(catalog.trackInfo?.hash).toBe(playing.hash);
+        expect(catalog.audioSource).toBe('blob:test');
+        expect(ports.requestKey).toHaveBeenCalledOnce();
+      } finally {
+        warn.mockRestore();
+      }
+    }
+  );
 });
 
 it('never treats a legacy Studio upload as a playable catalog selection', async () => {

@@ -224,6 +224,7 @@ export function createArtistPublishE2eTrack(input: ArtistPublishTrackInput): Cat
     description: input.description.trim(),
     bulletinRef: '',
     metadataRef: `ipfs://${input.metadataCID}`,
+    artistContractRef: `dotify:self-certified:${input.hash}`,
     royaltyBps: input.royaltyBps,
     txHash: E2E_ARTIST_RELEASE_TX_HASH,
     durationLabel: '0:42',

@@ -44,6 +44,7 @@ import { resolvePreparedAudioUploadForRuntime } from '../features/uploads/prepar
 import { resolvePreparedUpload, type PreparedUploadRef } from '../features/uploads/preparedUpload';
 import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
+import type { RuntimeTrackRegistration } from '../features/runtime/runtimePorts';
 import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
@@ -55,6 +56,7 @@ import {
   isArtistPublishE2eTrack,
   createArtistPublishE2eTrack,
   E2E_ARTIST_COLLISION_RUNTIME,
+  E2E_ARTIST_COVER_DATA_URL,
   E2E_ARTIST_PROFILE_TX_HASH,
   E2E_ARTIST_RELEASE_TX_HASH,
   E2E_ARTIST_RUNTIME,
@@ -319,7 +321,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, coverFile, setTransactionFeedback, setRightsStatus);
   const publication = usePublicationConfirmation({
     scope: releaseScope,
-    tracks: artistTracks,
     refresh: refreshCatalogFromRegistry,
     setFeedback: setTransactionFeedback,
     setStatus: setRightsStatus,
@@ -1199,6 +1200,22 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
       timing.mark('details');
 
+      // The exact values sent to the writer stay with the approval. Never
+      // reconstruct an approved registration from a later draft or catalog row.
+      const registration: RuntimeTrackRegistration = {
+        contentHash: fileHash,
+        ...details,
+        imageRef: isArtistPublishE2e ? E2E_ARTIST_COVER_DATA_URL : resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`,
+        audioRef: resolvedAudioRef || localAudioRef(fileHash),
+        metadataRef: ipfsMetadataRef,
+        artistContractRef: `dotify:self-certified:${fileHash}`,
+        accessMode: encodeAccessMode(accessMode),
+        pricePlanck: dotToPlanck(priceDotForAccessMode(accessMode, priceDot)),
+        requiredPersonhood: encodeRequiredPersonhood(accessMode, personhoodLevel),
+        royaltyRecipients,
+        royaltyShares
+      };
+
       if (isArtistPublishE2e) {
         if (!runtimeAddress) {
           throw new Error('Artist space missing');
@@ -1241,6 +1258,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           coverCID: resolvedCoverCID,
           metadataCID
         });
+        track.active = true;
+        track.royaltySplits = royaltyRecipients.map((recipient, i) => ({
+          recipient,
+          bps: royaltyShares[i],
+          label: i ? `Split ${i + 1}` : 'Primary recipient'
+        }));
         if (e2eScenario === 'catalog-delay' || e2eScenario === 'catalog-long-delay') {
           recordArtistPublishTrackRegistration();
           window.setTimeout(() => publishArtistPublishE2eTrack(track, false), e2eScenario === 'catalog-long-delay' ? 75_000 : 1200);
@@ -1270,7 +1293,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           timing,
           account: activeEvmAddress,
           runtime: targetRuntimeAddress,
-          hash: fileHash,
+          registration,
           feedback: {
             operationId,
             operationKind: 'publication',
@@ -1333,8 +1356,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
       const targetRuntimeAddress = runtimeAddress;
       const runtimeWriter = getRuntimeWriter();
-      const ipfsAudioRef = resolvedAudioRef || localAudioRef(fileHash);
-      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
 
       setRightsStatus('Waiting for publication approval');
       publicationStage = 'registry';
@@ -1349,19 +1370,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       preparation.finish(operationId);
       requestedApproval = true;
       timing.mark('approval');
-      const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, {
-        contentHash: fileHash,
-        ...details,
-        imageRef: ipfsCoverRef,
-        audioRef: ipfsAudioRef,
-        metadataRef: ipfsMetadataRef,
-        artistContractRef: `dotify:self-certified:${fileHash}`,
-        accessMode: encodeAccessMode(accessMode),
-        pricePlanck: dotToPlanck(priceDotForAccessMode(accessMode, priceDot)),
-        requiredPersonhood: encodeRequiredPersonhood(accessMode, personhoodLevel),
-        royaltyRecipients,
-        royaltyShares
-      });
+      const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, registration);
       submittedRegistrationTxHash = txHash;
       timing.mark('submitted');
 
@@ -1384,7 +1393,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         timing,
         account: activeEvmAddress,
         runtime: targetRuntimeAddress,
-        hash: fileHash,
+        registration,
         feedback: {
           operationId,
           operationKind: 'publication',

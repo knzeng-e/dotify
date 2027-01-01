@@ -369,7 +369,9 @@ export const studioMessages = {
   'Could not verify your artist account.': 'Impossible de vérifier ton compte artiste.',
   'Publication approved': 'Publication approuvée',
   'Your track is taking longer to appear in the catalog.': 'Ton titre met plus de temps à apparaître dans le catalogue.',
-  'Dotify will let you know when your track appears in the catalog.': 'Dotify te préviendra ici dès que ton titre figurera dans le catalogue.',
+  'Waiting for the catalog. Check again without resubmitting.': 'En attente du catalogue. Vérifie à nouveau sans renvoyer la demande.',
+  'The catalog doesn’t match what you approved. Check again without resubmitting.':
+    'Le catalogue ne correspond pas à ce que tu as approuvé. Vérifie à nouveau sans renvoyer la demande.',
   'Track published': 'Titre publié',
   'Time to publish': 'Temps de publication',
   'Initial checks': 'Premières vérifications',

@@ -1,26 +1,65 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import type { CatalogTrack, TransactionFeedback } from '../../shared/types';
+import type { CatalogTrack, PublicationTarget, TransactionFeedback } from '../../shared/types';
+import { isEncryptedAudioRef } from '../../shared/utils/protectedAudio';
+import { decodeAccessMode, decodePersonhood } from '../runtime/accessEncoding';
+import { parseExactEvmAmount } from '../runtime/nativePrice';
+import type { RuntimeTrackRegistration } from '../runtime/runtimePorts';
 import { buildReleasePublicationRoadmap } from './releaseForm';
 import type { PublicationTiming } from './publicationTiming';
 
-type PendingPublication = { runtime: `0x${string}`; hash: `0x${string}`; account: `0x${string}`; feedback: TransactionFeedback; timing?: PublicationTiming };
+type Publication = PublicationTarget & { registration: RuntimeTrackRegistration };
+type PendingPublication = Publication & { feedback: TransactionFeedback; timing?: PublicationTiming };
 type ApprovedPublication = PendingPublication & { approvedAt: number };
 type Schedule = NonNullable<TransactionFeedback['publicationCheck']>;
-type Progress = { reads: number; dueAt: number | null; reading: boolean; resume?: () => void };
+type Progress = { reads: number; dueAt: number | null; reading: boolean; mismatch?: boolean; resume?: () => void };
 
-type CatalogEvidence = Pick<CatalogTrack, 'source' | 'active' | 'id' | 'hash' | 'artistAddress'>;
-
-export function publicationIsVisible(tracks: CatalogEvidence[], pending: Pick<PendingPublication, 'runtime' | 'hash' | 'account'>) {
-  const id = `${pending.runtime}:${pending.hash}`.toLowerCase();
-  return tracks.some(
-    track =>
-      track.source === 'artist' &&
-      track.active !== false &&
-      track.id.toLowerCase() === id &&
-      track.hash.toLowerCase() === pending.hash.toLowerCase() &&
-      track.artistAddress?.toLowerCase() === pending.account.toLowerCase()
-  );
+function priceMatches(track: CatalogTrack, amount: bigint) {
+  if (track.pricePlanck !== amount || !track.priceDot?.trim()) return false;
+  try {
+    // Both the exact amount and the decimal shown to listeners must agree.
+    return parseExactEvmAmount(track.priceDot) === amount;
+  } catch {
+    return false;
+  }
 }
+
+// Count all occurrences before checking the artist or active flag. A conflicting
+// row for the same release makes even an otherwise exact match ambiguous.
+export function publicationVisibility(tracks: CatalogTrack[], { runtime, account, registration }: Publication) {
+  const id = `${runtime}:${registration.contentHash}`.toLowerCase();
+  const matches = tracks.filter(track => track.id?.toLowerCase() === id);
+  if (!matches.length) return 'absent';
+  const [track] = matches;
+  const { royaltyRecipients, royaltyShares } = registration;
+  const exact =
+    matches.length === 1 &&
+    track.source === 'artist' &&
+    track.active === true &&
+    track.hash?.toLowerCase() === registration.contentHash.toLowerCase() &&
+    track.artistAddress?.toLowerCase() === account.toLowerCase() &&
+    track.audioRef === registration.audioRef &&
+    track.encrypted === true &&
+    isEncryptedAudioRef(registration.audioRef) &&
+    track.imageRef === registration.imageRef &&
+    track.metadataRef === registration.metadataRef &&
+    track.artistContractRef === registration.artistContractRef &&
+    track.title === registration.title &&
+    track.artist === registration.artistName &&
+    track.description === registration.description &&
+    track.accessMode === decodeAccessMode(registration.accessMode) &&
+    priceMatches(track, registration.pricePlanck) &&
+    (track.accessMode !== 'human-free' || track.personhoodLevel === decodePersonhood(registration.requiredPersonhood)) &&
+    track.royaltyBps === royaltyShares.reduce((sum, share) => sum + share, 0) &&
+    Array.isArray(track.royaltySplits) &&
+    track.royaltySplits.length === royaltyRecipients.length &&
+    royaltyRecipients.every((recipient, i) => {
+      const split = track.royaltySplits[i];
+      return split?.recipient?.toLowerCase() === recipient.toLowerCase() && split.bps === royaltyShares[i];
+    });
+  return exact ? 'visible' : 'different';
+}
+
+const mismatchMessage = 'The catalog doesn’t match what you approved. Check again without resubmitting.';
 
 // Short intervals through the first minute, then fewer reads as the catalog
 // catches up. The same bounded 28 reads cover almost ten minutes plus latency.
@@ -32,14 +71,24 @@ export function nextVisibilityDelay(reads: number) {
   return 5_000;
 }
 
-export function catalogVisibilityFeedback(base: TransactionFeedback, delayed: boolean, schedule: Schedule, check: () => void): TransactionFeedback {
+export function catalogVisibilityFeedback(
+  base: TransactionFeedback,
+  delayed: boolean,
+  schedule: Schedule,
+  check: () => void,
+  mismatch = false
+): TransactionFeedback {
   return {
     ...base,
     tone: 'pending',
     publicationVisibility: delayed ? 'delayed' : 'checking',
     publicationCheck: schedule,
     title: 'Publication approved',
-    message: delayed ? 'Your track is taking longer to appear in the catalog.' : 'Dotify will let you know when your track appears in the catalog.',
+    message: mismatch
+      ? mismatchMessage
+      : delayed
+        ? 'Your track is taking longer to appear in the catalog.'
+        : 'Waiting for the catalog. Check again without resubmitting.',
     recoveryAction: { label: 'Check visibility', run: check, disabled: schedule.next === 'reading' },
     steps: buildReleasePublicationRoadmap('catalog', base.txHash)
   };
@@ -48,7 +97,6 @@ export function catalogVisibilityFeedback(base: TransactionFeedback, delayed: bo
 // Timers and recovery only read the catalog. Registry approval is never repeated.
 export function usePublicationConfirmation({
   scope,
-  tracks,
   refresh,
   setFeedback,
   setStatus,
@@ -56,8 +104,7 @@ export function usePublicationConfirmation({
   onPublished
 }: {
   scope: string;
-  tracks: CatalogTrack[];
-  refresh: (hash?: `0x${string}`, options?: { fresh?: boolean }) => Promise<CatalogTrack[]>;
+  refresh: (hash: undefined, options: { fresh: true; confirmPublication: PublicationTarget }) => Promise<CatalogTrack[]>;
   setFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
   setStatus: (status: string) => void;
   activeFeedback?: TransactionFeedback | null;
@@ -73,8 +120,8 @@ export function usePublicationConfirmation({
   const latest = useRef({ scope, refresh, setFeedback, setStatus, activeFeedback, onPublished });
   useLayoutEffect(() => {
     const changed = latest.current.scope !== scope;
-    // The first render back on A can already contain A's catalog row but
-    // still carry B's outgoing dialog. It must not veto A's completion.
+    // The first render back on A can still carry B's outgoing dialog.
+    // It must not veto A's completion.
     const visibleFeedback = changed && activeFeedback?.operationKind === 'publication' ? null : activeFeedback;
     latest.current = { scope, refresh, setFeedback, setStatus, activeFeedback: visibleFeedback, onPublished };
     if (changed) {
@@ -104,7 +151,7 @@ export function usePublicationConfirmation({
       // Finalize the reviewed draft even while a different dialog owns
       // attention. Only navigation and presentation depend on the dialog.
       const canNavigate = !latest.current.activeFeedback || latest.current.activeFeedback.operationId === item.feedback.operationId;
-      latest.current.onPublished?.(item.account, item.hash, canNavigate);
+      latest.current.onPublished?.(item.account, item.registration.contentHash, canNavigate);
       if (!canNavigate) return;
       latest.current.setFeedback(previous =>
         previous && previous.operationId !== item.feedback.operationId
@@ -127,12 +174,6 @@ export function usePublicationConfirmation({
     },
     [scope]
   );
-  // Music and the artist editor share these tracks. A later catalog refresh
-  // completes the operation even after the bounded background checks have ended.
-  useEffect(() => {
-    if (pending && publicationIsVisible(tracks, pending)) complete(pending);
-  }, [tracks, pending, complete]);
-
   useEffect(() => {
     if (!pending || completed.current.has(pending)) return;
     const item = pending;
@@ -146,7 +187,9 @@ export function usePublicationConfirmation({
       const delayed = progress.reads >= 12 || Date.now() - item.approvedAt >= 60_000;
       setClock({ item, timing });
       latest.current.setFeedback(previous =>
-        previous && previous.operationId !== item.feedback.operationId ? previous : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility)
+        previous && previous.operationId !== item.feedback.operationId
+          ? previous
+          : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility, progress.mismatch)
       );
     }
     async function check(manual = false) {
@@ -159,11 +202,14 @@ export function usePublicationConfirmation({
       progress.reading = true;
       show('reading');
       try {
-        // A background check must leave any song selected during the wait alone.
+        // Only a new read for this approval carries evidence. Browsing rows
+        // can predate the approval or come from a saved or bundled catalog.
         item.timing?.checkingCatalog();
-        const refreshed = await latest.current.refresh(undefined, { fresh: true });
+        const refreshed = await latest.current.refresh(undefined, { fresh: true, confirmPublication: { runtime: item.runtime, account: item.account } });
         if (!current()) return;
-        if (publicationIsVisible(refreshed, item)) {
+        const visibility = publicationVisibility(refreshed, item);
+        progress.mismatch = visibility === 'different';
+        if (visibility === 'visible') {
           complete(item);
           return;
         }
@@ -180,7 +226,11 @@ export function usePublicationConfirmation({
       progress.dueAt = delay === null ? null : Date.now() + delay;
       show(progress.dueAt ?? 'paused');
       latest.current.setStatus(
-        delay === null ? 'Publication approved. Check visibility to resume updates.' : 'Publication approved. Dotify is checking the catalog automatically.'
+        progress.mismatch
+          ? mismatchMessage
+          : delay === null
+            ? 'Publication approved. Check visibility to resume updates.'
+            : 'Publication approved. Dotify is checking the catalog automatically.'
       );
       if (delay !== null && !document.hidden) timer = setTimeout(check, delay);
     }
@@ -219,7 +269,11 @@ export function usePublicationConfirmation({
       const approval: ApprovedPublication = {
         ...item,
         approvedAt: Date.now(),
-        feedback: { ...item.feedback, operationKind: 'publication', operationId: item.feedback.operationId ?? `publication:${item.runtime}:${item.hash}` }
+        feedback: {
+          ...item.feedback,
+          operationKind: 'publication',
+          operationId: item.feedback.operationId ?? `publication:${item.runtime}:${item.registration.contentHash}`
+        }
       };
       setApprovals(previous => (previous.has(scope) ? previous : new Map(previous).set(scope, approval)));
       setStatus('Publication approved. Dotify is checking the catalog automatically.');
