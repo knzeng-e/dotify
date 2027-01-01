@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { artistHost, cap, makeDraft, start } from './recordingFixture.mjs';
+import { archiveCompletedRecording } from '../../src/services/artistPublication/localBackup.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
@@ -662,7 +664,7 @@ test('authority, limits and a fresh finalized reading remain mandatory after res
 
 for (const revised of [false, true])
   test(`discard waits for a separate writer and protects the enrolled ${revised ? 'retitled' : 'original'} recording`, async t => {
-    const { open, input, directory, port, key, writer, state } = await setup(t);
+    const { open, input, directory, port, key, writer, state, root, who, transcode } = await setup(t);
     const { ticket } = await open().stage(input);
     const { files } = await readDraft(directory, ticket, port.session);
     if (revised) {
@@ -689,6 +691,28 @@ for (const revised of [false, true])
     assert.equal((await open().pending()).ticket, ticket);
     assert.deepEqual(await writer().portfolio(), portfolio);
     assert.equal(state.signed, stores + prepayments);
+
+    // An independent writer can change the release title without changing
+    // the master. Only the edition actually enrolled can authorize retirement.
+    const parent = await temporary();
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const destination = join(parent, 'verified');
+    const archived = await archiveCompletedRecording({ root, artist: who, bounds: cap, destination, draft, signal: port.session }, () => state.clock);
+    const copy = await recoverArchivedRecording({
+      descriptorFile: join(destination, 'recovery.json'),
+      descriptorSha256: archived.descriptorSha256,
+      artist: who,
+      bounds: cap,
+      approved: archived.approved,
+      keyVersion: archived.keyVersion,
+      releaseKey: key,
+      signal: port.session
+    });
+    await open().discard(ticket, copy);
+    assert.equal(await open().pending(), null);
+    assert.deepEqual(await writer().portfolio(), portfolio);
+    assert.equal(state.signed, stores + prepayments);
+    assert.equal(transcode.mock.callCount(), 1);
   });
 
 test('a stale finalized head, malformed grant or conflicting payer cannot produce an estimate', async t => {
