@@ -22,18 +22,6 @@ wallets sign against local state. The encoder converts generated noise into
 three encrypted renditions and an archive. The test removes its private
 temporary state on completion. No deployment variable enables this writer.
 
-### Reproduce the Studio example
-
-Find the `# Studio sample` line in the test output. It gives the operation
-counts, byte totals, reserve and example review dates derived from this
-recording. Recheck them when the encoder, graph or term rules change.
-`scripts/research/recordingApproval.test.mjs` makes a fictional Host accept
-only the exact next call for one recording. The decision can be revoked,
-expires after 24 hours and cannot be reused after interruption. A missing
-reply requires checking the original transaction before a new decision.
-This exercise measures signed calls. The number of real wallet prompts
-still needs measuring on each supported Host.
-
 ### Check a recording request against the Product SDK
 
 With the locked dependencies installed in both `web` and `services/api`, run
@@ -60,6 +48,18 @@ block. A physical Host must still accept these messages, present an
 understandable decision and recover cleanly after interruption. Check
 the number of confirmations and time to completion on each device.
 Do not log addresses, signing data, file contents or approvals.
+
+### Reproduce the Studio example
+
+Find the `# Studio sample` line in the test output. It gives the operation
+counts, byte totals, reserve and example review dates derived from this
+recording. Recheck them when the encoder, graph or term rules change.
+`scripts/research/recordingApproval.test.mjs` makes a fictional Host accept
+only the exact next call for one recording. The decision can be revoked,
+expires after 24 hours and cannot be reused after interruption. A missing
+reply requires checking the original transaction before a new decision.
+This exercise measures signed calls. The number of real wallet prompts
+still needs measuring on each supported Host.
 
 ## Follow one recording
 
