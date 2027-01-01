@@ -190,6 +190,8 @@ export type BackendUploadIdentity = {
   chainId: number;
   // Signed sessions and grants can outlive the Studio visit that requested them.
   isCurrent?: () => boolean;
+  // Leaving the draft cancels its early check, never a submitted job.
+  preflightSignal?: AbortSignal;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
   onAudioTransfer?: (stage: 'send' | 'accepted') => void;
   walletClient?: WalletClient;
@@ -217,7 +219,7 @@ async function fetchBackendUpload(identity: BackendUploadIdentity | undefined, u
   }
 }
 
-type BackendUploadPurpose = 'audio' | 'cover' | 'metadata';
+type BackendUploadRequest = { purpose: 'audio'; bytes: number; contentHash: string } | { purpose: 'cover' | 'metadata'; bytes: number };
 
 export function formatBackendUploadError(body: BackendUploadErrorBody | null | undefined, fallback: string): string {
   const message = typeof body?.error === 'string' && body.error.trim() ? body.error : fallback;
@@ -249,9 +251,15 @@ async function parseBackendError(res: Response, fallback: string): Promise<Error
   return backendUploadError(body, fallback);
 }
 
-async function requestUploadAuthorization(identity: BackendUploadIdentity | undefined, purpose: BackendUploadPurpose, bytes: number): Promise<string> {
+async function requestUploadAuthorization(identity: BackendUploadIdentity | undefined, upload: BackendUploadRequest): Promise<string> {
   if (!identity) throw new Error('Connect the artist wallet before uploading release assets.');
-  assertUploadCurrent(identity);
+  const audio = upload.purpose === 'audio';
+  const visit = audio ? identity.preflightSignal : undefined;
+  const assertCurrent = () => {
+    visit?.throwIfAborted();
+    assertUploadCurrent(identity);
+  };
+  assertCurrent();
   const sessionAddress = identity.signer?.address ?? identity.walletClient?.account?.address;
   const ensureSession = () =>
     identity.signer
@@ -262,31 +270,60 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
   let sessionToken = await ensureSession();
   if (!sessionToken) throw new Error('The backend requires signed artist sessions for uploads. Sign in and try again.');
 
-  const requestAuthorization = (token: string) => {
-    assertUploadCurrent(identity);
-    return fetch(`${API_URL}/api/uploads/authorize`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ purpose, bytes })
-    });
+  const requestAuthorization = async (token: string) => {
+    assertCurrent();
+    const deadline = audio ? AbortSignal.timeout(45_000) : undefined;
+    try {
+      // Only the configured service should see the fingerprint. No audio
+      // bytes or transfer event precede an issued upload authorization.
+      const res = await fetch(`${API_URL}/api/uploads/authorize`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        ...(deadline && {
+          redirect: 'error',
+          cache: 'no-store',
+          referrerPolicy: 'no-referrer',
+          signal: visit ? AbortSignal.any([visit, deadline]) : deadline
+        }),
+        body: JSON.stringify(upload)
+      });
+      const data = (await res.json().catch(() => null)) as (BackendUploadErrorBody & { uploadAuthorization?: unknown }) | null;
+      assertCurrent();
+      return { res, data };
+    } catch (error) {
+      assertCurrent();
+      if (audio) throw new PublicationCapacityError({ kind: 'preflight-unavailable' });
+      throw error;
+    }
   };
 
-  let res = await requestAuthorization(sessionToken);
-  if (res.status === 401 && sessionAddress) {
-    assertUploadCurrent(identity);
+  let reply = await requestAuthorization(sessionToken);
+  if (reply.res.status === 401 && sessionAddress) {
+    assertCurrent();
     clearStoredSession(sessionAddress, sessionToken);
     sessionToken = await ensureSession();
-    if (sessionToken) res = await requestAuthorization(sessionToken);
+    if (sessionToken) reply = await requestAuthorization(sessionToken);
   }
-  if (!res.ok) {
-    throw await parseBackendError(res, `Upload authorization failed (${res.status})`);
+  const { res, data } = reply;
+  assertCurrent();
+  if (audio) {
+    // Only the typed refusal can justify asking for more capacity. Treat
+    // malformed replies and an unavailable edge like an inconclusive check.
+    if (res.status === 409 && data?.code === 'STREAMING_PUBLICATION_CAPACITY')
+      throw parsePublicationCapacity(data.capacity) ?? new PublicationCapacityError({ kind: 'preflight-unavailable' });
+    if (
+      !data ||
+      (res.status >= 500 && data.code !== 'STREAMING_PUBLICATION_NOT_ADMITTED') ||
+      (res.ok && (data.code || typeof data.uploadAuthorization !== 'string' || !data.uploadAuthorization.trim()))
+    )
+      throw new PublicationCapacityError({ kind: 'preflight-unavailable' });
   }
-  const data = (await res.json()) as { uploadAuthorization?: unknown };
-  if (typeof data.uploadAuthorization !== 'string' || !data.uploadAuthorization) {
-    throw new Error('The backend returned an invalid upload authorization.');
+  if (!res.ok) throw backendUploadError(data, `Upload authorization failed (${res.status})`);
+  if (typeof data?.uploadAuthorization !== 'string' || !data.uploadAuthorization) {
+    throw new Error('The server did not return an upload authorization.');
   }
   return data.uploadAuthorization;
 }
@@ -368,7 +405,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
       } else throw error;
     }
   }
-  const authorization = await requestUploadAuthorization(identity, 'audio', rawFile.size);
+  const authorization = await requestUploadAuthorization(identity, { purpose: 'audio', bytes: rawFile.size, contentHash: contentHash.toLowerCase() });
 
   const form = new FormData();
   form.append('audio', rawFile, rawFile.name);
@@ -416,7 +453,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
  */
 export async function uploadCoverToBackend(file: File, identity?: BackendUploadIdentity): Promise<string> {
   if (!API_URL) throw new Error('Backend API is not configured (VITE_DOTIFY_API_URL).');
-  const authorization = await requestUploadAuthorization(identity, 'cover', file.size);
+  const authorization = await requestUploadAuthorization(identity, { purpose: 'cover', bytes: file.size });
 
   const form = new FormData();
   form.append('cover', file, file.name);
@@ -445,7 +482,7 @@ export async function uploadCoverToBackend(file: File, identity?: BackendUploadI
 export async function uploadMetadataToBackend(manifest: DotifyTrackManifest, identity?: BackendUploadIdentity): Promise<string> {
   if (!API_URL) throw new Error('Backend API is not configured (VITE_DOTIFY_API_URL).');
   const body = JSON.stringify(manifest);
-  const authorization = await requestUploadAuthorization(identity, 'metadata', new TextEncoder().encode(body).byteLength);
+  const authorization = await requestUploadAuthorization(identity, { purpose: 'metadata', bytes: new TextEncoder().encode(body).byteLength });
 
   const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/metadata`, {
     method: 'POST',

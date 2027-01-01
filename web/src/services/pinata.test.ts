@@ -236,6 +236,121 @@ describe('protected audio upload metadata', () => {
 });
 
 describe('backend upload authorization', () => {
+  it.each([
+    { kind: 'release-slots', data: { code: 'STREAMING_PUBLICATION_CAPACITY', capacity: { kind: 'release-slots', scope: 'artist' } }, status: 409 },
+    { kind: 'preflight-unavailable', data: { code: 'STREAMING_CAPACITY_UNAVAILABLE', error: 'private-status-details' }, status: 503 },
+    {
+      kind: 'preflight-unavailable',
+      data: { code: 'STREAMING_PUBLICATION_CAPACITY', error: 'private-status-details', capacity: { kind: 'unknown' } },
+      status: 409
+    },
+    { kind: 'preflight-unavailable', data: { error: 'private-status-details' }, status: 502 },
+    { kind: 'preflight-unavailable', data: { code: 'CUSTODY_UNAVAILABLE', error: 'private-status-details' }, status: 503 },
+    { kind: 'preflight-unavailable', data: { uploadAuthorization: ' ' }, status: 200 }
+  ])('checks only the selected audio fingerprint before any bytes or transfer milestone on $kind', async ({ kind, data, status }) => {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    const file = new File([new Uint8Array([5, 6, 7])], 'private-name.wav');
+    const onAudioTransfer = vi.fn();
+    const hash = '0x' + 'AB'.repeat(32);
+    const signer = { address: '0x1111111111111111111111111111111111111111' as const, signMessage: vi.fn() };
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    const send = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(data, { status }));
+    const pending = uploadAudioToBackend(file, hash, { signer, chainId: 420420417, contentHash: '0x' + 'cc'.repeat(32), onAudioTransfer });
+    await expect(pending).rejects.toMatchObject({ name: 'PublicationCapacityError', capacity: { kind } });
+    await expect(pending).rejects.not.toThrow('private-status-details');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0]).toBe('https://api.test/api/uploads/authorize');
+    const init = send.mock.calls[0][1]!;
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer artist-session' } });
+    expect(JSON.parse(String(init.body))).toEqual({ purpose: 'audio', bytes: 3, contentHash: hash.toLowerCase() });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(onAudioTransfer).not.toHaveBeenCalled();
+    expect(signer.signMessage).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the same audio once under a refreshed artist session without transferring after a refusal', async () => {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    const signer = { address: '0x1111111111111111111111111111111111111111' as const, signMessage: vi.fn() };
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValueOnce('expired').mockResolvedValueOnce('fresh');
+    const send = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ code: 'SESSION_EXPIRED' }, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ code: 'STREAMING_PUBLICATION_CAPACITY', capacity: { kind: 'release-slots' } }, { status: 409 }));
+    const contentHash = '0x' + 'ab'.repeat(32);
+    const onAudioTransfer = vi.fn();
+    await expect(uploadAudioToBackend(new File(['x'], 'draft.wav'), contentHash, { chainId: 420420417, signer, onAudioTransfer })).rejects.toMatchObject({
+      capacity: { kind: 'release-slots' }
+    });
+    expect(sessionMocks.clearStoredSession).toHaveBeenCalledWith(signer.address, 'expired');
+    expect(send.mock.calls.map(([url, init]) => [url, new Headers(init?.headers).get('authorization'), init?.body])).toEqual(
+      ['expired', 'fresh'].map(token => [
+        'https://api.test/api/uploads/authorize',
+        'Bearer ' + token,
+        JSON.stringify({ purpose: 'audio', bytes: 1, contentHash })
+      ])
+    );
+    expect(onAudioTransfer).not.toHaveBeenCalled();
+  });
+
+  it('keeps lost permission checks separate from a lost audio upload', async () => {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    const send = vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new DOMException('status response unavailable', 'TimeoutError'));
+    const onAudioTransfer = vi.fn();
+    await expect(
+      uploadAudioToBackend(new File(['x'], 'unused.wav'), '0x' + 'ab'.repeat(32), {
+        chainId: 420420417,
+        signer: { address: `0x${'11'.repeat(20)}`, signMessage: vi.fn() },
+        onAudioTransfer
+      })
+    ).rejects.toMatchObject({ name: 'PublicationCapacityError', capacity: { kind: 'preflight-unavailable' } });
+    expect(onAudioTransfer).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts the storage check when its attempt ends even if the response still arrives', async () => {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    const attempt = new AbortController();
+    const onAudioTransfer = vi.fn();
+    const send = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      attempt.abort();
+      return Response.json({ uploadAuthorization: 'stale' });
+    });
+    await expect(
+      uploadAudioToBackend(new File(['x'], 'unused.wav'), '0x' + 'ab'.repeat(32), {
+        chainId: 420420417,
+        signer: { address: `0x${'11'.repeat(20)}`, signMessage: vi.fn() },
+        onAudioTransfer,
+        preflightSignal: attempt.signal
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(send.mock.calls[0][1]?.signal?.aborted).toBe(true);
+    expect(onAudioTransfer).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send audio if the Studio visit changes during a fresh capacity check', async () => {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    let active = true;
+    const onAudioTransfer = vi.fn();
+    const send = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
+      active = false;
+      return Response.json({ uploadAuthorization: 'old-visit-only' });
+    });
+    await expect(
+      uploadAudioToBackend(new File(['x'], 'unused.wav'), '0x' + 'ab'.repeat(32), {
+        chainId: 420420417,
+        signer: { address: `0x${'11'.repeat(20)}`, signMessage: vi.fn() },
+        onAudioTransfer,
+        isCurrent: () => active
+      })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(onAudioTransfer).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('obtains a purpose-scoped artist authorization before uploading', async () => {
     const { uploadCoverToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
     const signer = {

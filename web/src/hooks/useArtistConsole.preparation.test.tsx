@@ -1,4 +1,4 @@
-import { act, useLayoutEffect } from 'react';
+import { act, StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { releaseScopeFor } from '../features/artist-studio/releaseDraft';
 import { deployments } from '../shared/config/deployments';
@@ -606,7 +606,9 @@ it.each(['missing', 'other-account', 'other-network', 'room', 'wallet-mismatch']
   }
 );
 
-async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promise<ReturnType<typeof useArtistConsole>>) => Promise<void>) {
+async function mountedStudio(
+  test: (visit: (deps: UseArtistConsoleDeps) => Promise<ReturnType<typeof useArtistConsole>>, unmount: () => void) => Promise<void>
+) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const ownerDocument = new EventTarget();
   vi.stubGlobal('window', Object.assign(new EventTarget(), { document: ownerDocument, HTMLIFrameElement: class {}, location: { search: '' } }));
@@ -620,10 +622,19 @@ async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promi
     return null;
   }
   try {
-    await test(async deps => {
-      await act(async () => root.render(<Probe deps={deps} />));
-      return studio;
-    });
+    await test(
+      async deps => {
+        await act(async () => {
+          root.render(
+            <StrictMode>
+              <Probe deps={deps} />
+            </StrictMode>
+          );
+        });
+        return studio;
+      },
+      () => act(() => root.render(null))
+    );
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
@@ -684,10 +695,8 @@ it.each(['signing', 'confirming'])('stops profile setup during %s before it can 
   });
 });
 
-it.each(['room', 'account'])('starting a %s transition during protected storage stops all further publication steps', async change => {
-  const other = '0x0000000000000000000000000000000000000002';
-  let feedback: TransactionFeedback | null = null;
-  const first = publicationDeps({
+function hostedDraft(setTransactionFeedback: UseArtistConsoleDeps['setTransactionFeedback']) {
+  return publicationDeps({
     directoryAddress: deployments.directory,
     factoryAddress: deployments.factory,
     currentChainId: 420420417,
@@ -697,18 +706,23 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
       evmAddress: '0x0000000000000000000000000000000000000001',
       keyRequestSigner: { address: '0x0000000000000000000000000000000000000001', signMessage: vi.fn() }
     },
-    setTransactionFeedback: value => {
-      feedback = typeof value === 'function' ? value(feedback) : value;
-    }
+    setTransactionFeedback
   });
-  const second =
-    change === 'room'
-      ? { ...first, draftBlocked: true }
-      : publicationDeps({
-          activeEvmAddress: other,
-          connectedWallet: { method: 'extension', label: 'B', evmAddress: other },
-          setTransactionFeedback: first.setTransactionFeedback
-        });
+}
+
+it.each(['room', 'account', 'network', 'audio', 'cover'] as const)('aborts the pending check across a %s change and back', async change => {
+  const other = '0x0000000000000000000000000000000000000002';
+  let feedback: TransactionFeedback | null = null;
+  const first = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  const changes = {
+    room: { draftBlocked: true },
+    account: { activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } },
+    network: { currentChainId: 42 },
+    audio: { draftAudio: { ...first.draftAudio!, file: new File(['replacement'], 'fixture.wav') } },
+    cover: { coverFile: new File(['replacement'], 'cover.png') }
+  } as const;
   let finish!: (value: string) => void;
   const hold = new Promise<string>(resolve => {
     finish = resolve;
@@ -723,10 +737,18 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
     });
     expect(uploads.audio).toHaveBeenCalledTimes(1);
     expect(feedback).toMatchObject({ tone: 'pending' });
-    await visit(second);
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    await visit({ ...first });
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    await visit({ ...first, ...changes[change] });
+    expect(identity.preflightSignal?.aborted).toBe(true);
     expect(feedback).toBeNull();
     await visit(first);
+    expect(identity.preflightSignal?.aborted).toBe(true);
+    const otherTask: TransactionFeedback = { tone: 'pending', title: 'Payment', message: 'Other task' };
+    feedback = otherTask;
     await act(async () => {
+      identity.onAudioPreparation?.('ready');
       finish('audio-a');
       await pending;
     });
@@ -734,7 +756,106 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
     expect(uploads.metadata).not.toHaveBeenCalled();
     expect(runtime.registerTrack).not.toHaveBeenCalled();
     expect(first.setAudioCID).not.toHaveBeenCalled();
+    expect(feedback).toBe(otherTask);
+  });
+});
+
+it('aborts a pending audio check on unmount and ignores its late failure', async () => {
+  let feedback: TransactionFeedback | null = null;
+  const deps = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  let fail!: (reason: Error) => void;
+  uploads.backend.mockReturnValueOnce(true);
+  const check = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  uploads.audio.mockReturnValueOnce(check);
+  await mountedStudio(async (visit, unmount) => {
+    const studio = await visit(deps);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerRights();
+    });
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    unmount();
+    expect(identity.preflightSignal?.aborted).toBe(true);
+    fail(new PublicationCapacityError({ kind: 'preflight-unavailable' }));
+    await pending;
     expect(feedback).toBeNull();
+    expect(deps.audioUploadRef.current).toBeNull();
+    expect(uploads.cover).not.toHaveBeenCalled();
+  });
+});
+
+it('still confirms a requested approval when the artist enters a Room before submission', async () => {
+  const deps = hostedDraft(vi.fn());
+  uploads.backend.mockReturnValueOnce(true);
+  uploads.audio.mockResolvedValueOnce('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
+  uploads.cover.mockResolvedValueOnce('cover-cid');
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+  let submit!: (hash: string) => void;
+  const approval = new Promise<string>(resolve => {
+    submit = resolve;
+  });
+  runtime.registerTrack.mockReturnValueOnce(approval);
+  await mountedStudio(async visit => {
+    const studio = await visit(deps);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerRights();
+    });
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    await visit({ ...deps, draftBlocked: true });
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    vi.stubGlobal('document', new EventTarget());
+    await act(async () => {
+      submit('0x1234');
+      await pending;
+    });
+    expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234');
+  });
+});
+
+it('remembers an audio transfer across an automatic runtime retry but starts fresh on the next Publish', async () => {
+  let feedback: TransactionFeedback | null = null;
+  const deps = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  const unavailable = new PublicationCapacityError({ kind: 'preflight-unavailable' });
+  uploads.backend.mockReturnValueOnce(true).mockReturnValueOnce(true);
+  uploads.audio
+    .mockImplementationOnce(async (_audio, _hash, identity: BackendUploadIdentity) => {
+      identity.onAudioTransfer?.('send');
+      identity.onAudioTransfer?.('accepted');
+      return { ref: 'audio-b', runtimeAddress: '0x0000000000000000000000000000000000000003' };
+    })
+    .mockRejectedValueOnce(unavailable)
+    .mockRejectedValueOnce(unavailable);
+  await mountedStudio(async visit => {
+    const studio = await visit(deps);
+    await act(async () => studio.registerRights());
+    expect(uploads.audio).toHaveBeenCalledTimes(2);
+    const first: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    expect(uploads.audio.mock.calls[1][2].preflightSignal).toBe(first.preflightSignal);
+    expect(feedback).toMatchObject({
+      message: expect.stringContaining('A previous audio transfer started'),
+      recoveryAction: { label: 'Retry with this draft' },
+      steps: undefined
+    });
+    await act(async () => {
+      feedback!.recoveryAction!.run();
+    });
+    expect(uploads.audio).toHaveBeenCalledTimes(3);
+    const retry: BackendUploadIdentity = uploads.audio.mock.calls[2][2];
+    expect(retry.preflightSignal).not.toBe(first.preflightSignal);
+    expect(retry.preflightSignal?.aborted).toBe(false);
+    expect(feedback).toMatchObject({ message: expect.stringContaining('Your audio file wasn’t sent this time'), steps: undefined });
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
   });
 });
 
