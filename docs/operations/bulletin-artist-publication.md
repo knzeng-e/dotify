@@ -86,7 +86,10 @@ shared allowance. They do not schedule renewals or charge an artist's wallet.
 - If quota or authorization runs out at that last check, later stores in the
   session stop too. Only the unused tail of the request sequence can be
   released. A clean stop preserves the prepared graph and its unspent budget.
-  Another artist can proceed after a refill when the durable records agree,
+  A debit can appear in the allowance just before its receipt reaches the
+  writer. Check the same draft again after receipts settle before requesting
+  a refill. The apparent shortfall can clear without using more allowance.
+  Another artist can proceed once capacity and the durable records agree,
   no sends remain unresolved and the finalized account nonce matches.
 - If a request may already have reached the signer, keep its recorded attempt
   and reconcile the exact submission before any retry. A missing file, a quota

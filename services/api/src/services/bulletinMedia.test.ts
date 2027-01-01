@@ -1157,60 +1157,97 @@ function unsignedSession(t: TestContext, getUnsafeApi?: Parameters<typeof create
   return { session, prompts: () => prompts };
 }
 
-test('final storage admission counts each outstanding sibling once at exact graph capacity', async t => {
-  const c = await fixture(t);
-  const original = c.transport.store.bind(c.transport);
-  const ordered = new Map<number, () => Promise<BulletinSubmissionReceipt>>();
-  const both = deferred();
-  c.transport.authorization.remainingTransactions = c.graph.blocks.length * 2;
-  c.transport.authorization.remainingBytes = c.graph.bytes;
-  c.transport.authorization.remainingRenewBytes = c.graph.bytes;
-  // Feed the real reservation queue and finality observer from the offline
-  // ledger. Neither of the first two stores finalizes until both are admitted.
-  const fakeApi = () => ({
-    tx: {
-      TransactionStorage: {
-        store_with_cid_config: () => ({
-          createSubmitAndWatch: (_signer: unknown, { nonce }: { nonce: number }) => ({
-            subscribe(observer: { next(event: unknown): void; error(error: unknown): void }) {
-              if (nonce === 11) both.resolve();
-              const gate = nonce === 10 ? both.promise : Promise.resolve();
-              void gate
-                .then(() => ordered.get(nonce)!())
-                .then(
-                  receipt =>
-                    observer.next({
-                      type: 'finalized',
-                      ok: true,
-                      block: { number: receipt.block },
-                      events: [{ type: 'TransactionStorage', value: { type: 'Stored', value: { index: receipt.index } } }]
-                    }),
-                  error => observer.error(error)
-                );
-              return { unsubscribe() {} };
-            }
-          })
-        })
+for (const delayed of [false, true]) {
+  test(
+    delayed
+      ? 'a finalized debit ahead of its watcher can resume at exact capacity without refilling or repeating a store'
+      : 'final storage admission counts each outstanding sibling once at exact graph capacity',
+    async t => {
+      const c = await fixture(t);
+      const original = c.transport.store.bind(c.transport);
+      const ordered = new Map<number, () => Promise<BulletinSubmissionReceipt>>();
+      const both = deferred(),
+        debited = deferred();
+      c.transport.authorization.remainingTransactions = c.graph.blocks.length * 2;
+      c.transport.authorization.remainingBytes = c.graph.bytes;
+      c.transport.authorization.remainingRenewBytes = c.graph.bytes;
+      // Feed the real reservation queue and finality observer from the offline
+      // ledger. Delay either the debit or just its notification to the watcher.
+      const fakeApi = () => ({
+        tx: {
+          TransactionStorage: {
+            store_with_cid_config: () => ({
+              createSubmitAndWatch: (_signer: unknown, { nonce }: { nonce: number }) => ({
+                subscribe(observer: { next(event: unknown): void; error(error: unknown): void }) {
+                  if (nonce === 11) both.resolve();
+                  const gate = nonce === 10 && !delayed ? both.promise : Promise.resolve();
+                  void gate
+                    .then(() => ordered.get(nonce)!())
+                    .then(
+                      async receipt => {
+                        if (nonce === 10 && delayed) {
+                          debited.resolve();
+                          await both.promise;
+                        }
+                        observer.next({
+                          type: 'finalized',
+                          ok: true,
+                          block: { number: receipt.block },
+                          events: [{ type: 'TransactionStorage', value: { type: 'Stored', value: { index: receipt.index } } }]
+                        });
+                      },
+                      error => observer.error(error)
+                    );
+                  return { unsubscribe() {} };
+                }
+              })
+            })
+          }
+        }
+      });
+      const openSession = () => {
+        const { session } = unsignedSession(t, fakeApi as unknown as Parameters<typeof createPapiMediaTransport>[0]['client']['getUnsafeApi']);
+        let reads = 0;
+        session.transport.status = async () => {
+          if (delayed && ++reads === 2) await debited.promise;
+          return c.transport.status();
+        };
+        session.transport.lookup = async cid => c.transport.lookup(cid);
+        c.transport.store = async (block, intent) => {
+          ordered.set(intent.nonce, () => original(block, intent));
+          try {
+            return await session.transport.store(block, intent, signal());
+          } finally {
+            if (intent.nonce === 11) both.resolve();
+          }
+        };
+        return session;
+      };
+      let session = openSession();
+      if (delayed) {
+        // A grant snapshot can show the charge before the matching receipt.
+        // The writer must first account for the earlier send and release only
+        // unsigned siblings. A fresh session should need no additional quota.
+        await assert.rejects(c.store.pin(c.files, c.job, signal()), PublicationCapacityError);
+        assert.equal(session.attemptedTransactions, 1);
+        assert.equal((await ownerOf(c.directory)).activeJob, null);
+        const saved = await c.store.inventory(c.job);
+        assert.equal(saved.nextNonce, 11);
+        assert.deepEqual(saved.pending, {});
+        assert.equal(Object.keys(saved.receipts).length, 1);
+        session.close();
+        session = openSession();
       }
+      assert.equal(await c.store.pin(c.files, c.job, signal()), c.graph.root);
+      assert.equal(session.attemptedTransactions, c.graph.blocks.length - Number(delayed));
+      assert.equal(c.transport.writes.length, c.graph.blocks.length);
+      assert.equal(new Set(c.transport.writes).size, c.graph.blocks.length);
+      assert.equal(c.transport.authorization.remainingTransactions, c.graph.blocks.length);
+      assert.equal(c.transport.authorization.remainingBytes, 0);
+      assert.equal(c.transport.authorization.remainingRenewBytes, c.graph.bytes);
     }
-  });
-  const { session } = unsignedSession(t, fakeApi as unknown as Parameters<typeof createPapiMediaTransport>[0]['client']['getUnsafeApi']);
-  session.transport.status = async () => c.transport.status();
-  session.transport.lookup = async cid => c.transport.lookup(cid);
-  c.transport.store = async (block, intent) => {
-    ordered.set(intent.nonce, () => original(block, intent));
-    try {
-      return await session.transport.store(block, intent, signal());
-    } finally {
-      if (intent.nonce === 11) both.resolve();
-    }
-  };
-  assert.equal(await c.store.pin(c.files, c.job, signal()), c.graph.root);
-  assert.equal(session.attemptedTransactions, c.graph.blocks.length);
-  assert.equal(c.transport.authorization.remainingTransactions, c.graph.blocks.length);
-  assert.equal(c.transport.authorization.remainingBytes, 0);
-  assert.equal(c.transport.authorization.remainingRenewBytes, c.graph.bytes);
-});
+  );
+}
 
 test('progress reporting cannot strand a clean refusal between the two cursor saves', async t => {
   const c = await fixture(t);
