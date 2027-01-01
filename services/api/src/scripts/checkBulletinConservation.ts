@@ -4,7 +4,13 @@ import { artistBudget } from '../services/artistConservation.js';
 import { canonicalCheckpointDirectory } from '../services/bulletinCheckpointFiles.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { conservationPlanSchema, assessBulletinConservation } from '../services/bulletinConservation.js';
-import { assertRenewalAccount, checkBulletinRenewal, readBulletinConservation, readTimedConservation } from '../services/bulletinConservationRpc.js';
+import {
+  assertRenewalAccount,
+  checkBulletinRenewal,
+  readBulletinConservation,
+  readTimedConservation,
+  readTimedRenewal
+} from '../services/bulletinConservationRpc.js';
 import { initializeHealth, observeHealth, readHealth } from '../services/conservationHealth.js';
 import { withDeadline } from '../services/deadline.js';
 import { openConservationSocket } from '../services/conservationSocket.js';
@@ -60,8 +66,9 @@ async function once() {
   }
   return connected(endpoint, budget ? 300_000 : renewal ? 120_000 : 60_000, async (request, signal) => {
     if (!renewal) return assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
-    const read = await checkBulletinRenewal(plan, args[1], request, signal);
-    return budget ? artistBudget(plan, read, Date.now()) : read;
+    if (!budget) return checkBulletinRenewal(plan, args[1], request, signal);
+    const { read, blockTime } = await readTimedRenewal(plan, args[1], request, signal);
+    return artistBudget(plan, read, blockTime);
   });
 }
 

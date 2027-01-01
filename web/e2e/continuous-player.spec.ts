@@ -205,6 +205,8 @@ test.describe('track gestures', () => {
 
   test('a longer title and an access check keep Next under the finger without requesting access', async ({ page }) => {
     await play(page);
+    await expect(page.locator('.track-attribution .contribution-action')).toHaveCount(0);
+    await expect(page.locator('#tip-status')).toHaveCount(0);
     await changeLanguage(page, 'fr');
     const next = page.getByRole('button', { name: 'Titre suivant', exact: true });
     await next.tap({ trial: true });

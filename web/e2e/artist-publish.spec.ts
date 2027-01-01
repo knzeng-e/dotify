@@ -5,27 +5,7 @@ import { acceptAgreement, proposeAgreement } from '../src/features/agreements/su
 import { artistDirectoryAbi, musicRegistryAbi } from '../src/generated/contracts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-type ArtistPublishE2eState = {
-  runtimeCreated: boolean;
-  uploadRequests: {
-    audio: number;
-    cover: number;
-    metadata: number;
-  };
-  uploadFailures: number;
-  registerArtistTransactions: number;
-  registerTrackTransactions: number;
-  transactionFailures: number;
-  devAccountFallbackUsed: boolean;
-  tracks: Array<{ id: string; hash: `0x${string}` }>;
-};
-
-declare global {
-  interface Window {
-    __DOTIFY_E2E_ARTIST_PUBLISH__?: ArtistPublishE2eState;
-  }
-}
+import type { ArtistPublishE2eState } from '../src/e2e/artistPublishMock';
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const audioFixture = path.join(fixtureDir, 'artist-release.wav');
@@ -35,8 +15,8 @@ const E2E_ARTIST_SHARE_PERCENT = '72.5';
 const E2E_ARTIST_RUNTIME = '0x000000000000000000000000000000000000a712';
 const E2E_ARTIST_COLLISION_RUNTIME = '0x000000000000000000000000000000000000b712';
 
-async function readArtistPublishState(page: Page) {
-  return page.evaluate(() => window.__DOTIFY_E2E_ARTIST_PUBLISH__ as ArtistPublishE2eState | undefined);
+async function readArtistPublishState(page: Page): Promise<ArtistPublishE2eState | undefined> {
+  return page.evaluate(() => window.__DOTIFY_E2E_ARTIST_PUBLISH__);
 }
 
 // Explicit per-test state reset. Playwright already gives each test a fresh browser
@@ -959,9 +939,9 @@ test('artist can create a runtime, publish a release, and see it in the listener
       body: JSON.stringify({
         schema: 'dotify.track.v2',
         createdAt: '2026-10-11T10:00:00.000Z',
-        assets: { audioCID: 'e2e-artist-audio-cid', coverCID: 'e2e-artist-cover-cid', encrypted: true },
+        assets: { audioCID: 'Qm' + 'a'.repeat(44), coverCID: 'e2e-artist-cover-cid', encrypted: true },
         track: {
-          contentHash: `0x${'11'.repeat(32)}`,
+          contentHash: publishState?.tracks[0].hash,
           title: 'E2E Published Signal',
           artistName: 'E2E Artist',
           description: 'A deterministic artist publish e2e release.',

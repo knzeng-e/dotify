@@ -4,6 +4,10 @@
 export class RoomCreationController {
   private pending: { controller: AbortController; sent: boolean } | null = null;
 
+  get pendingSignal(): AbortSignal | undefined {
+    return this.pending?.controller.signal;
+  }
+
   begin(): AbortSignal {
     this.cancel();
     const controller = new AbortController();

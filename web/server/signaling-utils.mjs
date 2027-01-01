@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { roomReleaseKey } from './room-track.mjs';
 
 const ROOM_ID_LENGTH = 6;
 // Wire values must never invoke object-supplied coercion hooks. Preserve the
@@ -49,14 +50,13 @@ export function sanitizeTrack(track) {
   }
 
   const accessMode = ['free', 'classic', 'human-free', 'subscription'].includes(track.accessMode) ? track.accessMode : 'human-free';
+  const release = roomReleaseKey(track.runtimeAddress, track.hash);
 
   return {
     title: sanitizeText(track.title, 'Untitled', 120),
     artist: sanitizeText(track.artist, 'Unknown artist', 80),
-    hash: sanitizeText(track.hash, '', 80),
-    ...(typeof track.runtimeAddress === 'string' && /^0x[\da-f]{40}$/i.test(track.runtimeAddress)
-      ? { runtimeAddress: track.runtimeAddress.toLowerCase() }
-      : {}),
+    hash: release ? track.hash.toLowerCase() : sanitizeText(track.hash, '', 80),
+    ...(release ? { runtimeAddress: track.runtimeAddress.toLowerCase() } : {}),
     // TrackInfo crosses the public room and anonymous join boundaries. Source
     // and manifest references are not needed for WebRTC playback: a manifest
     // can reveal the encrypted audio CID even when audioRef itself is absent.

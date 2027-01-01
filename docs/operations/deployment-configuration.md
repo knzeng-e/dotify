@@ -42,6 +42,23 @@ on a fresh browser profile. Check Rooms with location declined, then follow
 a direct link and test Worldwide. Use the [two-listener checks](../backlog/lagon.md#review-the-listening-journey)
 on matching Web and Product clients. No new environment setting is required.
 
+### Room credits and tips (#229, #532)
+
+Plan a matched delivery of signaling, Web and Product for the
+[Room attribution change](../explanation/listening-rooms.md#whose-credits-are-these).
+Earlier servers or host builds can choose a runtime from a hash alone.
+That inferred pair looks like an explicit selection on the wire. Replace
+both sides and start a fresh test Room. The event names, protocol version
+and environment settings stay the same.
+
+Check two publications of one recording. Without a publishing runtime,
+keep playing and confirm no artist announcement, new tip, artist link
+or remote bookmark. Send the second publication from the host, check
+the open sheet and both player views against that artist, then switch
+during a pending lookup. A late reply must not restore the former
+artist. Inspect the recipient before any approval. This check needs
+no payment. Roll back the matched set together if needed.
+
 ## Native price and NFT removal (#493)
 
 The [#493 candidate model](../reference/native-price-without-nft.md) changes
@@ -314,6 +331,14 @@ For [first-sound qualification](../how-to/measure-first-sound.md), the existing
 The tester arms each sample explicitly. Keep the panel off for normal users.
 The marker adds no hosted setting, remote endpoint or automatic report upload.
 
+The same opt-in gates the [Product checks](product-devnet-deployment.md).
+Before accepting the candidate, verify that the controlled executable can
+collect the required observations, including Host system information. A
+different debug CID cannot qualify the published client. If a necessary
+panel or Host capability is absent, keep the matching check open. Treat
+tab storage, guest links and exported records as private. The comparison
+runs locally with [one pair per surface and version](pilot-release-plan.md#gono-go-record).
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
@@ -432,6 +457,11 @@ than copying an old release table.
 
 Every `VITE_*` value is public. Keep wallet secrets, upload credentials,
 content-key secrets and private worker tokens out of frontend builds and logs.
+For pilot room checks, distinguish a credential grant from the
+[path actually selected](../explanation/listening-rooms.md#quality-telemetry).
+The local relay rehearsal needs no deployment variables. Keep its process,
+test switch and one-run credentials off shared and deployed hosts.
+
 Use the [key-delivery threat model](../security/content-key-delivery-threat-model.md)
 for authority and revocation, and the [environment reference](../reference/environment-variables.md)
 for variable names and ownership. Preserve retained content-key versions needed
@@ -721,6 +751,31 @@ maintenance conditions and check active Rooms before a restart. An empty Room
 count does not by itself authorize deployment. Preserve the configured single
 signaling machine until shared-state scaling has been implemented and accepted.
 
+### Host visibility after reconnection
+
+The #274 candidate changes the v5 [host resume exchange](../reference/socket-events.md#roomresume).
+It adds no secrets, origins or settings. Deliver signaling first under the
+maintenance conditions above. Pair it with Web and Product, including the
+[final discovery check](https://github.com/knzeng-e/dotify/pull/596) after
+all artwork lookups. A previous client can still restore host control.
+Omitting the scope drops the old invitation. An older server can extend an
+old hold even after an offline withdrawal, so keep the new server when
+rolling back a client. If the server needs rollback, pause public discovery
+until the matched versions have passed this check.
+
+1. Run `npm run test:signal` and `npm run test:nearby` in `web`.
+2. On two devices, publish a test Room, background the host, disconnect,
+   select Link only and reconnect. Check both Nearby and Worldwide. A
+   detected loss can show Reconnecting briefly. Check that the invitation
+   leaves the other radar and remains absent after a fresh search.
+3. Join with the original link. Confirm guest audio, no key request and no
+   fresh location prompt on the host. Repeat after changing a location
+   grant to Ask or Denied. Record the platform and observed capture state.
+4. Refuse a withdrawal, change the radius, then choose Link only before
+   the next reply. Verify the warning, retry action and final removal.
+   Check the [permission limits](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host)
+   separately on a browser and a Product Host.
+
 ### Room preview candidate
 
 For the December 25 development candidate, test the
@@ -748,6 +803,24 @@ After explicitly joining, stall the first audio connection. Confirm the
 stays on **Connecting audio** until a connection and stream are available.
 Restore the network and check actual sound, one guest entry and no extra
 approval. If both attempts time out, check **Retry audio**.
+
+### Signaling log check
+
+The [diagnostic change](../reference/socket-events.md#bounded-room-diagnostics)
+requires no new variables. Update the signaling service first. Verify both
+browser and Product clients before relying on the smaller payload. Older
+clients can transmit exception text, and a previous server can still write
+invitation codes and socket identifiers. A rollback restores that exposure.
+Review log collectors, access restrictions and existing retention separately.
+This change cannot erase earlier records or control reverse-proxy logs.
+
+Before a release, run `npm run test:signal` from `web`. Use the isolated
+`e2e/room-diagnostics.spec.ts` with tracing off for polling and WebSocket.
+Confirm an injected ICE error keeps its phase and code, drops the synthetic
+address and private text, and leaves incoming audio audible. Review
+`peer:route` dashboards for the separate `peerEvent` field. Correlate a
+single synthetic test by its short time window. Never collect a private
+invitation to identify a failure.
 
 ## Validation checklist
 
