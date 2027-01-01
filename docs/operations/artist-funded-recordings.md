@@ -234,10 +234,11 @@ cd services/api
 DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-preparation
 ```
 
-This exercise takes place in private custody. The test creates a temporary
-account ledger and nonce directory. It submits no transaction. Studio has
-no route to this rehearsal. Its seven-day draft lifetime is a local working
-assumption, separate from a six- or twelve-month listening commitment.
+This exercise runs in private custody with a temporary ledger, nonce
+directory, generated audio, simulated wallets and an in-memory archive.
+Studio has no route to this rehearsal. The seven-day window to choose a
+term starts before encoding. The 24-hour window for new signatures starts
+when the artist reserves the work. Neither clock promises retention.
 
 1. **Prepare once.** `artistPreparation.stage` accepts the registered
    artist's unsigned details, master and uploaded cover set. It uses the
@@ -257,10 +258,36 @@ assumption, separate from a six- or twelve-month listening commitment.
    Check the operation, storage and renewal gaps separately, including
    the grant end. A new review can reflect replenished capacity without
    re-encoding. An inconsistent finality point, account change, elapsed
-   read window or expired draft blocks the quote. A quote cannot reserve
-   capacity, grant consent, renew or publish. A real submission still
-   needs a fresh review and separate authorization.
-4. **Retire explicitly.** Expiry stops pricing. It leaves the private
+   read window or expired draft blocks the quote. A quote alone has no
+   effect on a wallet or the publication queue.
+4. **Ask for a choice.** Call `select(ticket, 6)` or `select(ticket, 12)`.
+   Show the selected term, shared block count, retention interval, opening
+   requirement, reserve, forecast and shortfalls. A blocked term cannot
+   be accepted. A shorter term needs its own decision. On an offer,
+   `decide('decline')` keeps the draft. Only `decide('hold')` reserves
+   this recording in the local queue. A newer comparison supersedes the
+   offer. The first of 60 seconds, ten finalized blocks or draft expiry
+   ends it. The artist, nonce, inventory and costs are checked again.
+5. **Resume the same work.** On restart, ask the writer for
+   `reopenPreparation({ deriveKey, nonceDirectory })` first. If it returns
+   a handle, use its progress, pending flag and deadline. A stale handle
+   must be reopened. If it returns `null`, check the portfolio and the
+   pending draft before deciding what remains. An error is never evidence
+   that a slot is empty.
+6. **Advance once.** Each explicit `next()` can request one signature.
+   The [writer checks](#follow-one-recording) still apply. When a reply
+   is missing, the next call checks the saved transaction without another
+   signature, even after both deadlines. Disconnecting stops the reads.
+   A pending transaction stays in the ledger. For new work after the
+   signing window, show the remaining cost with `resume()` and submit
+   its one-use consent on the same handle only after a fresh decision.
+   Recheck after 60 seconds, ten blocks or an account change.
+7. **Finish or stop.** After the final receipt, call `next()` to verify
+   cold retrieval and complete the portfolio entry. Before any send use
+   `release()` to free the slot. For partial completion use `withdraw()`,
+   wait for outstanding prepayments and confirm the exact cancellation
+   plan as described under [retirement](#interruptions-and-retirement).
+8. **Retire explicitly.** Expiry stops new offers. It leaves the private
    files in place. `discard(ticket)` requires the same verified artist and
    intact files, even after expiry. Finish or resolve any outstanding
    publication first. Retirement leaves existing tracks, receipts and

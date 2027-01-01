@@ -56,10 +56,12 @@ separate local signatures from actual Host approval and renewal.
 ### Return after a capacity shortfall
 
 The [private preparation rehearsal](../operations/artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store)
-lets a registered artist review the same encrypted recording after capacity
-changes. It covers the standard layout with an uploaded cover. Studio still
-needs an approved handoff from that review to the artist's wallet and the
-publication queue, plus a trial on a physical Host.
+lets each registered artist return to the same encrypted recording, choose
+a term and reserve the reviewed work in a private queue. Two simulated
+accounts exercise independent grants, one refused signature, lost replies
+and cold retrieval. This covers the standard layout with uploaded artwork.
+Studio still needs a supported Host grant request, artist approval on a
+physical device and finalized storage and catalog readback for both artists.
 
 ## Artist allowance candidate — 2026-12-19
 
