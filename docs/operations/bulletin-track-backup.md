@@ -131,9 +131,10 @@ checks. Store no real descriptor, key, catalog or archive in the repository.
 
 ## Rebuild a completed artist recording
 
-Use this private custody check when the working directory is gone and you
-need the exact recording reviewed by an artist. Start with one artist-funded
-recording. Recovery supports standard audio files and compact rendition
+Run this private custody check before retiring a working copy or after
+losing it. Use a separate process with no access to the working directory.
+Start with one artist-funded recording and keep its only copy intact until
+the rebuild succeeds. Recovery supports standard audio files and compact rendition
 packs. The approved `release.json` determines how to read the audio. A bare
 audio root means standard files. A complete reference must name the same
 root, key version and layout as the archive. A disagreement stops recovery.
@@ -145,8 +146,8 @@ Never rewrite the reference to try a different layout.
    together from the same trusted checkpoint. A recording ID alone does not
    identify the artist’s account. Never derive these pins from the recovery
    disk or from a new copy of the metadata.
-2. Use the same artist’s original portfolio plan. Preserve source and block
-   order. Uploaded artwork needs a v1 descriptor and three immutable
+2. Use the pinned plan saved with this recording, including when it lists
+   just this title from a larger portfolio. Preserve source and block order. Uploaded artwork needs a v1 descriptor and three immutable
    archives. For generated artwork, use v2 and the audio and metadata
    archives. The approved inventory must carry `metadata-no-cover` and the
    original metadata must have an empty `coverCID`. A missing uploaded
