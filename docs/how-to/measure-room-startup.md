@@ -31,6 +31,32 @@ Play was needed. Desktop emulation cannot establish iOS background acceptance.
 The report includes bounded output/context observations, not a microphone recording
 or a proof of acoustic output.
 
+## Check lock-screen and headset actions
+
+Use a reviewed build with known playback rights, a previous song in the
+history and a next song in the queue. Do one solo journey and a separate
+Room journey with a consenting guest. Keep one report per journey. Note
+the actual device and Host build privately.
+
+1. Once audio is audible, lock the phone. Check the displayed artwork,
+   song and controls. Try Pause, unlock, then wait. Explicit Play should
+   be needed before audio resumes. Repeat with a headset if available.
+2. While hosting or listening solo, try Next, then Previous after more
+   than three seconds of playback. This Previous restarts the current song.
+   Press it again within three seconds to return through history. A swipe
+   to the previous song requests the change directly. A guest has local
+   pause and play, and cannot advance the host's queue.
+3. Return to the app after an interruption. If output stopped, check the
+   position, both listeners' sound and the recovery message. Resume
+   explicitly. Copy the report before reloading or switching candidates.
+
+Compare the `commands` timestamps with the `output` events and artwork
+publication steps. A command means the current binding received a supported
+system action. A media element can also pause directly. An empty command
+list alone cannot identify the cause. The app records no seek position in
+the command or headset identifier. Note what actually sounded and appeared
+separately. A callback does not prove that the OS rendered the controls.
+
 ## Check a solo-to-Room handoff
 
 On a client containing [the continuity candidate](../adr/0059-preserve-solo-during-room-preparation.md),
@@ -50,8 +76,8 @@ from different attempt origins or count native clock advancement as audible soun
 ## Read the report
 
 The additive fields below belong to `dotify.audio-diagnostics.v1`.
-The report contains at most 160 streaming and 160 host events, plus 96 output
-observations. Long/repeated sessions can evict early events. Missing phases are
+The report contains at most 160 streaming and 160 host events, up to 96 output
+observations, 64 artwork events and 32 system commands. Long/repeated sessions can evict early events. Missing phases are
 unknown, never zero-duration or evidence of success.
 
 | Field or phase                                              | Meaning                                                                                                                                                                               |

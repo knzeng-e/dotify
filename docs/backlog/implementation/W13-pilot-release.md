@@ -69,8 +69,10 @@ rules are unchanged.
   TURN grants returned). W31 is recommended, not blocking.
 - **Distance:** API and signaling run in one region (Amsterdam). Record each
   participant's coarse region (continent level only), time to first sound,
-  join success, and whether a TURN relay was used, so W33 and W39 can be
-  decided from measurements.
+  join success and the [observed connection path](../../explanation/listening-rooms.md#quality-telemetry).
+  Keep unknown paths separate from direct and relayed samples. For the
+  forced relay run, corroborate the selected pair with an independent
+  allocation on two real networks. Report aggregates for W33 and W39.
 - **During the pilot:** fixes ship as small PRs from the W30-W35 sequences.
   Record the build SHA for every observation, since the build changes during
   the run.

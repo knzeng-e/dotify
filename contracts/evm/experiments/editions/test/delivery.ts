@@ -1,3 +1,7 @@
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { artistFixture } from './artist.fixture';
@@ -6,8 +10,8 @@ import { chunkBytes } from '../privateDelivery';
 const sample = Buffer.alloc(chunkBytes * 2 + 9);
 for (let i = 0; i < sample.length; i++) sample[i] = i % 251;
 
-async function checkout(db: DatabaseSync) {
-  const f = await artistFixture(db);
+async function checkout(db: DatabaseSync, bytes = sample) {
+  const f = await artistFixture(db, bytes);
   await f.shop.fund(f.deposit('init'));
   const purchase = await f.approve(f.terms('purchase'), 'album');
   const copy = await f.issue((await f.shop.accept(purchase)).issue);
@@ -18,10 +22,9 @@ async function checkout(db: DatabaseSync) {
     const signature = await owner.signMessage({ account: owner.account, message });
     return { request, secret, signature, offset: 0 };
   }
-  const master = (track = f.single, bytes = sample) => {
-    const vault = sealFixture(f.contract, track, bytes);
-    f.environment.bytes = bytes.length;
-    f.environment.master = vault.manifest.digest;
+  const master = (track = f.single, source = bytes) => {
+    const vault = sealFixture(f.contract, track, source);
+    f.originals.set(track, { size: source.length, digest: vault.manifest.digest });
     return vault;
   };
   return { ...f, read, copy, review, master };
@@ -29,9 +32,50 @@ async function checkout(db: DatabaseSync) {
 describe('Local encrypted originals', () => {
   let db: DatabaseSync;
   beforeEach(() => {
-    db = new DatabaseSync(':memory:');
+    db = memoryFixture();
   });
   afterEach(() => db.close());
+  it('refuses a missing or same-length replacement before the first byte on a fresh delivery ledger', async () => {
+    const f = await checkout(db);
+    const vault = f.master();
+    const valid = await f.review(vault);
+    f.originals.delete(f.single);
+    await assert.rejects(f.read(valid, vault), /missing/);
+    const other = f.master(f.single, Buffer.alloc(sample.length, 7));
+    await assert.rejects(f.read(await f.review(other), other), /original changed/);
+    f.originals.set(f.single, { digest: vault.manifest.digest, size: vault.manifest.size });
+    await assert.rejects(f.read(await f.review(other), other), /File or holder changed/);
+    await assert.rejects(f.read(valid, other), /Unexpected master/);
+    assert.equal((await f.read(valid, vault)).remaining, 3);
+    vault.destroy();
+    other.destroy();
+  });
+  it('enforces a stronger live policy on the next range and requires the next holder’s own proof', async () => {
+    const f = await checkout(db);
+    const vault = f.master(f.monthly);
+    const auth = await f.review(vault);
+    const first = await f.read(auth, vault);
+    f.policies.set(f.monthly, 2);
+    f.proofs.set(f.listener, 1);
+    const resume = { ...auth, offset: first.end };
+    await assert.rejects(f.read(resume, vault), /Proof required/);
+    f.proofs.set(f.listener, 2);
+    assert.equal((await f.read(resume, vault)).remaining, 3);
+    await f.handoff(f.copy);
+    const next = await f.review(vault, 1n, f.next);
+    await assert.rejects(f.read(next, vault), /Proof required/);
+    f.proofs.set(f.recipient, 2);
+    assert.equal((await f.read(next, vault)).remaining, 2);
+    // Dropping the current rule cannot erase the original album restriction.
+    const original = f.master(f.human);
+    f.policies.set(f.human, 0);
+    f.proofs.set(f.recipient, 1);
+    await assert.rejects(f.read(await f.review(original, 1n, f.next), original), /Proof required/);
+    f.policies.delete(f.monthly);
+    await assert.rejects(f.read(next, vault), /Unknown proof policy/);
+    vault.destroy();
+    original.destroy();
+  });
   it('charges only when the authenticated original opens, resumes in order and refuses a completed replay', async () => {
     const f = await checkout(db);
     const vault = f.master(f.monthly);
@@ -90,7 +134,7 @@ describe('Local encrypted originals', () => {
     vault.destroy();
   });
   it('keeps four slots across transfers for each included recording, refuses an excluded title even with a paid month', async () => {
-    const f = await checkout(db);
+    const f = await checkout(db, Buffer.from('local bytes'));
     await f.shop.accept(await f.approve(f.terms('month'), 'listen'));
     assert.ok(f.shop.coversMonth(f.listener, f.issuer, f.runtime, f.outside));
     const denied = f.master(f.outside);
@@ -123,4 +167,43 @@ describe('Local encrypted originals', () => {
     await assert.rejects(f.read({ ...ok, offset: first.end }, vault));
     vault.destroy();
   });
+});
+
+it('erases staged bytes and charges nothing when the witness cannot commit', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'dotify-test-body-'));
+  const pair = provisionLedger(join(folder, 'history'), join(folder, 'proof'));
+  const db = reopenLedger(pair);
+  try {
+    const f = await checkout(db);
+    const vault = f.master();
+    try {
+      const auth = await f.review(vault);
+      const staged: Buffer[] = [];
+      db.exec("CREATE TEMP TRIGGER fail_head BEFORE UPDATE ON witness.proof BEGIN SELECT RAISE(ABORT,'witness unavailable'); END");
+      await assert.rejects(
+        f.read(auth, {
+          ...vault,
+          open(...args) {
+            const plaintext = vault.open(...args);
+            staged.push(plaintext);
+            return plaintext;
+          }
+        }),
+        /witness unavailable/
+      );
+      assert.equal(staged.length, 1);
+      assert.ok(staged[0].length > 0 && staged[0].every(byte => byte === 0));
+      assert.equal(db.prepare('SELECT count(*) n FROM deliveries').get()!.n, 0);
+      db.exec('DROP TRIGGER temp.fail_head');
+      const retry = await f.read(auth, vault);
+      assert.equal(retry.remaining, 3);
+      assert.deepEqual(retry.body, sample.subarray(0, retry.end));
+      retry.body.fill(0);
+    } finally {
+      vault.destroy();
+    }
+  } finally {
+    db.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

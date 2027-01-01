@@ -9,8 +9,8 @@ export type DiscoveredRoom = NearbyResult & { scope: 'nearby' | 'worldwide'; own
 // One subscription per scope across navigation. Passive views can display
 // unexpired results and start Worldwide, without initiating a location read.
 export function useRoomDiscovery(port: RoomRealtimePort | null, enabled: boolean, passive = false) {
-  const nearby = useNearby(port, false, 'radar');
-  const worldwide = useNearby(port, false, 'worldwide');
+  const nearby = useNearby(port, 'radar');
+  const worldwide = useNearby(port, 'worldwide');
   const [paused, setPaused] = useState(false);
   const [radius, setRadius] = useState(5);
   const [rangePending, setRangePending] = useState(false);

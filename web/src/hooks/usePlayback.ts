@@ -224,10 +224,11 @@ export function usePlayback(deps: UsePlaybackDeps) {
     (audio: HTMLAudioElement | null = getControllingAudio()) => {
       // A MediaStream's currentTime is time since reception, not song position.
       // Neither its events nor a leftover solo element may own the room clock.
-      if (!audio || mode !== 'host' || audio !== localAudioRef.current) return;
-      // A late native play/foreground completion cannot replace explicit Pause.
+      if (!audio || audio !== localAudioRef.current) return;
+      // A late native play/foreground completion cannot replace Pause or room audio.
       // Real Play commands re-arm this intent before requesting native playback.
-      if (userPausedRef.current && !audio.paused) pauseHostAudio(audio);
+      if ((mode !== 'host' || userPausedRef.current) && !audio.paused) pauseHostAudio(audio);
+      if (mode !== 'host') return;
       if (audio.paused) playbackContinuity.nativePause();
       setTransport(previous => ({
         // Keep play intent while buffering so the transport still offers Pause.
@@ -268,7 +269,15 @@ export function usePlayback(deps: UsePlaybackDeps) {
   // Install the source owner before native metadata events can arrive. Source
   // readiness must respect the last explicit transport command.
   useLayoutEffect(() => {
-    if (mode !== 'host') return;
+    if (mode !== 'host') {
+      // Admission ends solo play intent even when preload has never played.
+      // A refused invitation stays in host mode and keeps its controls.
+      userPausedRef.current = true;
+      autoplayIntentRef.current = false;
+      const audio = localAudioRef.current;
+      if (audio && !audio.paused) pauseHostAudio(audio);
+      return;
+    }
     // A new element must not inherit the preceding track's playing intent.
     // Its own native play/pause events may update that intent before canplay.
     if (audioContinuation?.source !== audioSource) {
@@ -305,11 +314,14 @@ export function usePlayback(deps: UsePlaybackDeps) {
       });
     }
     setStatus(audioContinuation?.source === audioSource ? 'recovering' : 'preparing');
-  }, [audioSource, audioSourceGeneration, audioContinuation, mode]);
+  }, [audioSource, audioSourceGeneration, audioContinuation, mode, localAudioRef]);
 
   useEffect(() => {
     setRemotePausedByUser(false);
-    if (mode === 'listener') playbackContinuity.event('paused');
+    if (mode === 'listener') {
+      playbackContinuity.event('paused');
+      setStatus('joining');
+    }
   }, [roomId, mode]);
 
   // Consume the live stream continuously, but disable/mute output during host
@@ -405,10 +417,41 @@ export function usePlayback(deps: UsePlaybackDeps) {
     return true;
   }, []);
 
+  // Retire the solo owner and its catalog deadline before any queued native
+  // metadata, canplay or error event can settle the old attempt as a guest.
+  useLayoutEffect(() => {
+    const startup = hostStartupRef.current;
+    if (mode !== 'listener' || !startup) return;
+    if (!startup.mediaPlayingReported && reportHostPlaybackError(startup, 'selection-interrupted')) {
+      onHostMediaSettled(startup.source, true, startup.attemptId);
+    }
+    hostStartupRef.current = null;
+  }, [mode, onHostMediaSettled, reportHostPlaybackError]);
+
   const startupForAudio = useCallback(
     (audio: HTMLAudioElement): HostAudioStartup | null => {
       const startup = hostStartupRef.current;
       return audio === localAudioRef.current && startup && startupOwnsAudio(startup, audio) ? startup : null;
+    },
+    [localAudioRef]
+  );
+
+  // A pending play() may finish after Pause, source replacement or admission.
+  // Only the same active solo/host attempt can publish its result.
+  const playHostAudio = useCallback(
+    async (audio: HTMLAudioElement, onSettled?: (result: 'playing' | 'autoplay-blocked') => void) => {
+      const startup = hostStartupRef.current;
+      let result: 'playing' | 'autoplay-blocked' = 'playing';
+      try {
+        await Promise.all([resumeHostAudioOutput(audio), audio.play()]);
+      } catch {
+        result = 'autoplay-blocked';
+      }
+      if (audio !== localAudioRef.current) return;
+      if (userPausedRef.current && !audio.paused) pauseHostAudio(audio);
+      if (!startup || hostStartupRef.current !== startup || userPausedRef.current) return;
+      if (onSettled) onSettled(result);
+      else if (result === 'autoplay-blocked') setStatus(result);
     },
     [localAudioRef]
   );
@@ -439,20 +482,17 @@ export function usePlayback(deps: UsePlaybackDeps) {
       // evidence measures from the click and the next `playing` event is not
       // suppressed by the completed attempt for the original source load.
       const startup = beginLoadedSourcePlaybackAttempt();
-      try {
-        await Promise.all([resumeHostAudioOutput(audio), audio.play()]);
-        if (hostStartupRef.current === startup && !userPausedRef.current && audio === localAudioRef.current) setStatus('playing');
-      } catch {
-        if (userPausedRef.current || audio !== localAudioRef.current) return;
-        if (reportHostPlaybackError(startup, 'autoplay-blocked')) setStatus('autoplay-blocked');
-      }
-    } else {
-      userPausedRef.current = true;
-      autoplayIntentRef.current = false;
-      pauseHostAudio(audio);
-      playbackContinuity.event('paused');
-      setStatus('ready');
+      return playHostAudio(audio, result => {
+        if (result === 'playing' || reportHostPlaybackError(startup, result)) setStatus(result);
+        syncFromAudio(audio);
+        onEmitPlayerState(true);
+      });
     }
+    userPausedRef.current = true;
+    autoplayIntentRef.current = false;
+    pauseHostAudio(audio);
+    playbackContinuity.event('paused');
+    setStatus('ready');
     syncFromAudio(audio);
     onEmitPlayerState(true);
   }, [
@@ -464,7 +504,7 @@ export function usePlayback(deps: UsePlaybackDeps) {
     status,
     beginLoadedSourcePlaybackAttempt,
     reportHostPlaybackError,
-    localAudioRef,
+    playHostAudio,
     syncFromAudio,
     onEmitPlayerState
   ]);
@@ -493,11 +533,9 @@ export function usePlayback(deps: UsePlaybackDeps) {
       autoplayIntentRef.current = true;
       if (!audio.paused) return;
       beginLoadedSourcePlaybackAttempt();
-      void Promise.all([resumeHostAudioOutput(audio), audio.play()]).catch(() => {
-        if (!userPausedRef.current && audio === localAudioRef.current) setStatus('autoplay-blocked');
-      });
+      void playHostAudio(audio);
     },
-    [getControllingAudio, canUseTransport, mode, beginLoadedSourcePlaybackAttempt, localAudioRef, syncFromAudio]
+    [getControllingAudio, canUseTransport, mode, beginLoadedSourcePlaybackAttempt, playHostAudio, syncFromAudio]
   );
 
   const seekToProgress = useCallback(
@@ -639,19 +677,19 @@ export function usePlayback(deps: UsePlaybackDeps) {
 
   const handleEnded = useCallback(
     (audio: HTMLAudioElement) => {
-      if (mode !== 'host' || audio !== localAudioRef.current) return;
+      if (mode !== 'host' || audio !== localAudioRef.current || userPausedRef.current) return;
       syncFromAudio(audio);
       // Native `loop` normally suppresses `ended`, but keep repeat deterministic
       // on engines that still dispatch it at the media boundary.
       if (repeatEnabled) {
         audio.currentTime = 0;
-        void Promise.all([resumeHostAudioOutput(audio), audio.play()]).catch(() => setStatus('autoplay-blocked'));
+        void playHostAudio(audio);
         return;
       }
       const next = getNextTrack();
       if (next) openPlaybackTrack(next, { consumeLineup: lineupRef.current.some(item => item.trackId === next.id) });
     },
-    [getNextTrack, localAudioRef, mode, openPlaybackTrack, repeatEnabled, syncFromAudio]
+    [getNextTrack, localAudioRef, mode, openPlaybackTrack, playHostAudio, repeatEnabled, syncFromAudio]
   );
 
   const addToLineup = useCallback(
@@ -715,22 +753,18 @@ export function usePlayback(deps: UsePlaybackDeps) {
         return;
       }
       autoplayIntentRef.current = false;
-      const playbackStartup = startup;
-      void Promise.all([resumeHostAudioOutput(audio), audio.play()])
-        .then(() => {
-          if (hostStartupRef.current === playbackStartup && !userPausedRef.current) setStatus('playing');
-        })
-        .catch(() => {
-          if (userPausedRef.current || audio !== localAudioRef.current) return;
+      void playHostAudio(audio, result => {
+        if (result === 'autoplay-blocked') {
           // Autoplay rejection is terminal for the selection attempt. A later
           // explicit Play starts a new attempt; it must not inherit the wait
           // between the blocked autoplay and the person's next gesture.
-          if (!reportHostPlaybackError(playbackStartup, 'autoplay-blocked')) return;
-          onHostMediaSettled(playbackStartup?.source ?? null, true, playbackStartup?.attemptId ?? null);
-          setStatus('autoplay-blocked');
-        });
+          if (!reportHostPlaybackError(startup, result)) return;
+          onHostMediaSettled(startup.source, true, startup.attemptId);
+        }
+        setStatus(result);
+      });
     },
-    [audioContinuation, localAudioRef, onHostMediaSettled, reportHostPlaybackError, startupForAudio, syncFromAudio]
+    [audioContinuation, onHostMediaSettled, playHostAudio, reportHostPlaybackError, startupForAudio, syncFromAudio]
   );
 
   // Native lock-screen controls can pause the element without invoking the

@@ -69,26 +69,8 @@ export function stripExtension(fileName: string) {
 }
 
 export function normalizeRoomCode(roomCode: string) {
-  const raw = roomCode.trim();
-  if (!raw) return '';
-
-  const explicitMatch = raw.match(/(?:#\/)?rooms\/([A-Za-z0-9]{4,12})/i) ?? raw.match(/[?&]room=([A-Za-z0-9]{4,12})/i);
-  if (explicitMatch?.[1]) return explicitMatch[1].toUpperCase();
-
-  try {
-    const url = new URL(raw, window.location.href);
-    const hashMatch = url.hash.match(/\/rooms\/([A-Za-z0-9]{4,12})/i);
-    const searchRoom = url.searchParams.get('room');
-    if (hashMatch?.[1]) return hashMatch[1].toUpperCase();
-    if (searchRoom) return normalizeRoomCode(searchRoom);
-  } catch {
-    // Plain room codes are handled below.
-  }
-
-  return raw
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 12);
+  // Callers resolve links first. Never repair malformed input at the join boundary.
+  return /^(?:[a-z0-9]{6}|[a-z0-9]{4})$/i.test(roomCode) ? roomCode.toUpperCase() : '';
 }
 
 export function normalizeRooms<T>(rooms: T[]) {

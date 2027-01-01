@@ -108,3 +108,13 @@ and capacity for the measured cover. The artist subsequently confirmed publicati
 The [catalog read and access follow-up](implementation/listening-coherence.md)
 record the active release. Audible solo and Room playback, concurrent
 independent artists and grant recovery remain open.
+
+## Test consent before choosing a file
+
+Use the [local Studio rehearsal](../how-to/rehearse-artist-funding.md) to
+check that the artist can name the payer, distinguish the first renewal
+from the reserve, compare the cost of six and twelve months, and see
+a shortfall before storage begins. After a lost reply, confirm the
+original receipt and show any renewals already paid. Declining the
+remaining work preserves the confirmed part and its renewal.
+The exercise uses a generated example and cannot activate a writer.

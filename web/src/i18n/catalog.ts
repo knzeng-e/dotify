@@ -19,6 +19,7 @@ export const useCatalogCopy = createCopy({
   Free: 'Gratuit',
   Included: 'Inclus',
   Purchased: 'Acheté',
+  Received: 'Reçu',
   'Single purchase': 'Achat unique',
   Unlocked: 'Accès ouvert',
   'Access unavailable': 'Accès indisponible',
@@ -55,6 +56,8 @@ export const useCatalogCopy = createCopy({
   'Open {artist} in You → My artists to review this title.': 'Dans Moi → Mes artistes, ouvre la page de {artist} pour retrouver ce titre.',
   'Simulation only. Your guests can listen live once you have access.':
     'Simulation uniquement. Tes invités pourront écouter en direct dès que tu auras accès au titre.',
+  'Simulation only. Your room stays open. Choose another available track to keep listening together.':
+    'Simulation uniquement. Ta salle reste ouverte. Choisis un autre titre disponible pour continuer à écouter ensemble.',
   '"{title}" is currently unavailable. A previous access payment does not guarantee that a track remains online forever.':
     '« {title} » est indisponible pour le moment. Un achat ne garantit pas que le titre restera en ligne indéfiniment.',
   'The current listening conditions for “{title}” could not be confirmed.': 'Impossible de confirmer les conditions d’écoute de « {title} ».',
@@ -214,10 +217,11 @@ export const useCatalogCopy = createCopy({
   'Cover of {title}': 'Pochette de {title}',
   'Explore this artist': 'Découvrir l’artiste',
   Explicit: 'Contenu explicite',
-  'You’re still listening in the room.': 'Tu écoutes toujours la salle.',
+  'You’re still in the room.': 'Tu restes dans la salle.',
+  'Solo listening terms are unconfirmed.': 'Les conditions d’écoute en solo restent à confirmer.',
   'Explore without interrupting the music.': 'Découvre ce titre sans interrompre l’écoute.',
-  'The host shared these details. The artist’s solo listening terms could not be confirmed.':
-    'Ces informations viennent de l’hôte. Les conditions d’écoute solo de l’artiste restent à confirmer.',
+  'The host shared these details. We couldn’t confirm the artist’s credits.':
+    'Ces informations viennent de l’hôte. Les crédits de l’artiste restent à confirmer.',
   'About this track': 'À propos de ce titre',
   'Track details': 'Détails du titre',
   Credits: 'Crédits',

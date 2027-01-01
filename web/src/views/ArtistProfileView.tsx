@@ -3,7 +3,7 @@ import { useDiscoveryCopy, localizedPresence } from '../i18n/discovery';
 import { useCatalogCopy, localizedListeningTerms } from '../i18n/catalog';
 import { FavoriteButton } from '../features/catalog/Favorites';
 import type { CatalogTerms } from '../features/catalog/listeningTerms';
-import { hasReleaseChronology } from '../features/catalog/discoveryShelves';
+import { artistProfileGiftTrack, artistProfileTracks, hasReleaseChronology } from '../features/catalog/discoveryShelves';
 import { ArtistMonth } from '../features/artist-month/ArtistMonth';
 import { pilotEnabled } from '../features/artist-month/pilot';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
@@ -22,6 +22,7 @@ type ArtistProfileViewProps = {
   artistName: string;
   artistTrackId?: string;
   catalogTracks: CatalogTrack[];
+  allCatalogTracks: CatalogTrack[];
   openRooms: LiveRoom[];
   terms: CatalogTerms;
   roomHost: string | null;
@@ -127,6 +128,7 @@ export function ArtistProfileView({
   artistName,
   artistTrackId,
   catalogTracks,
+  allCatalogTracks,
   openRooms,
   terms,
   roomHost,
@@ -144,20 +146,14 @@ export function ArtistProfileView({
   const t = useCatalogCopy();
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const displayArtistName = normalizeDisplayText(artistName);
-  const { artistTracks, source, ambiguous, titles, chronological } = useMemo(() => {
-    const namesakes = catalogTracks.filter(track => track.artist === artistName);
-    const ambiguous = new Set(namesakes.map(t => t.artistAddress?.toLowerCase())).size > 1;
-    const source = namesakes.find(track => track.id === artistTrackId);
-    const artistTracks = source
-      ? namesakes.filter(t => t.artistAddress?.toLowerCase() === source.artistAddress?.toLowerCase())
-      : ambiguous || artistTrackId
-        ? []
-        : namesakes;
+  const { artistTracks, giftTrack, ambiguous, titles, chronological } = useMemo(() => {
+    const { artistTracks, source, ambiguous } = artistProfileTracks(catalogTracks, artistName, artistTrackId);
     const chronological = hasReleaseChronology(artistTracks);
     if (chronological) artistTracks.sort((a, b) => b.registeredAtBlock! - a.registeredAtBlock!);
     const titles = new Set(artistTracks.map(track => normalizeDisplayText(track.title)));
-    return { artistTracks, source, ambiguous, titles, chronological };
-  }, [catalogTracks, artistName, artistTrackId]);
+    const giftTrack = artistProfileGiftTrack(source, artistTracks, allCatalogTracks);
+    return { artistTracks, giftTrack, ambiguous, titles, chronological };
+  }, [catalogTracks, allCatalogTracks, artistName, artistTrackId]);
   // Beacons carry display text, never a verified artist identity. Only link
   // rooms playing an identifiable work. Do not imply the creator is there.
   const liveRooms = ambiguous ? [] : openRooms.filter(room => room.artist === artistName && titles.has(normalizeDisplayText(room.title)));
@@ -215,7 +211,7 @@ export function ArtistProfileView({
                 <Radio size={18} aria-hidden='true' /> {t('Open a room')}
               </button>
             )}
-            {source && leadTrack.artistAddress && <ArtistDonationButton track={leadTrack} />}
+            {giftTrack && <ArtistDonationButton track={giftTrack} />}
           </div>
         )}
       </header>

@@ -116,7 +116,7 @@ const runtimeBootstrapSteps = [
   },
   {
     label: 'Keep your tracks up to date',
-    detail: 'Correct titles, stories, and artwork without publishing the music again.'
+    detail: 'Correct titles, stories, and credits without publishing the music again.'
   },
   {
     label: 'Own the artist space',
@@ -316,7 +316,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }, [releaseScope]);
   useLayoutEffect(() => () => releaseUpdates.reset(), [releaseUpdates, releaseScope]);
   const { rightsStatus, setRightsStatus, isRegistering, begin: beginPublication } = usePublicationSession(releaseScope);
-  const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, setTransactionFeedback, setRightsStatus);
+  const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, coverFile, setTransactionFeedback, setRightsStatus);
   const publication = usePublicationConfirmation({
     scope: releaseScope,
     tracks: artistTracks,
@@ -419,8 +419,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     if (!connectedWallet) throw new Error('Connect your artist account before uploading track assets.');
     const chainId = currentChainId ?? connectedWallet.chainId ?? (await resolveEvmChain(ethRpcUrl)).id;
     if (!preparation.ready()) return undefined;
-    if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner };
-    return { chainId, walletClient: await getActiveWalletClient() };
+    if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner, isCurrent: preparation.ready };
+    return { chainId, walletClient: await getActiveWalletClient(), isCurrent: preparation.ready };
   }
 
   function releasePublicationTechnicalFacts(runtimeAddress: string | null = artistRuntimeAddress) {

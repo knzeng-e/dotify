@@ -180,8 +180,9 @@ state, and the CID and expiry of the earliest known dependency. An unknown
 expiry can be earlier. Use `blocks` to identify every affected source, including
 shared dependencies. A missing position means the finalized storage index
 does not confirm retention. A gateway may still serve the bytes. Preserve the
-original graph and check [independent archival evidence](bulletin-published-archive.md)
-and [audio authentication](bulletin-published-audio-check.md) before planning
+original graph. For a registered track, [check all required archived graphs
+against the reviewed plan](bulletin-track-backup.md), then verify
+[audio authentication](bulletin-published-audio-check.md) before planning
 any recovery. An account grant alone cannot restore a missing position.
 
 Check `authorizationState` separately. An explicit empty runtime grant is

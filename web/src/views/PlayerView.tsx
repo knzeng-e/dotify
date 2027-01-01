@@ -1,5 +1,7 @@
+import { useCatalogCopy } from '../i18n/catalog';
 import { usePlayerCopy, localizedPlayback } from '../i18n/player';
 import { TrackOffer } from '../features/artist-month/ArtistMonth';
+import { TrackCoverage } from '../features/artist-month/SubscriptionCoverage';
 import { pilotEnabled, pilotAccessLabel } from '../features/artist-month/pilot';
 import { lagonEnabled } from '../app/lagon';
 import { useTrackSwipe } from '../features/player/useTrackSwipe';
@@ -15,6 +17,7 @@ import { RoomProfileDialog, useHostedRoomProfile } from '../components/RoomProfi
 import { NearbyControls } from '../components/NearbyControls';
 import { ReleaseDetailsDialog } from '../components/ReleaseDetailsDialog';
 import { RoomHeaderActions } from '../components/RoomHeaderActions';
+import { RoomJoinFeedback } from '../components/RoomJoinFeedback';
 import { PlayerAccountButton } from '../components/PlayerAccountButton';
 import { ArtistPresenceBadge } from '../components/ArtistPresenceBadge';
 import { ArtistDonationButton } from '../components/ArtistDonationButton';
@@ -51,11 +54,12 @@ import { RoomChat } from '../components/RoomChat';
 import { RoomReactions } from '../components/RoomReactions';
 import { RoomQrCode } from '../components/RoomQrCode';
 import { Dialog } from '../components/Dialog';
+import { isLocalCatalogTrack } from '../features/catalog/trackModel';
 import { isPolicyManagedTrack, trackHasAccess } from '../features/access/accessPolicy';
 import { isChosenDisplayName } from '../features/identity/walletIdentity';
 import { roomHostDisplayName, roomListenerSyncLabel, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
 import { FavoriteButton } from '../features/catalog/Favorites';
-import { withRoomCredit, announcedOnTrack, listeningRelease, playbackTrack, playbackTrackDetails } from '../features/player/playbackPresentation';
+import { withRoomCredit, announcedOnTrack, listeningRelease, playbackTrackDetails } from '../features/player/playbackPresentation';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { nativeRuntimeAmountLabel } from '../features/payments/paymentModel';
 import { protectedPlaybackFailureCopy } from '../features/catalog/protectedPlaybackFailure';
@@ -87,6 +91,7 @@ function SoundBars() {
 
 export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: PlayerViewProps) {
   const t = usePlayerCopy();
+  const catalogCopy = useCatalogCopy();
   const catalog = useCatalogContext();
   const session = useSessionContext();
   const { requestRoomExit, playback, openTrack } = usePlaybackContext();
@@ -96,12 +101,13 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const trackInfo = catalog.trackInfo;
   const {
     selectedTrack,
+    currentTrack,
     roomDetailsTrack: roomSnapshot,
     favoriteTrack
   } = useMemo(() => {
     const selectedTrack = catalog.allCatalogTracks.find(track => track.id === catalog.selectedTrackId);
-    return { selectedTrack, ...listeningRelease(session.mode, session.roomId, trackInfo, selectedTrack, catalog.catalogTracks) };
-  }, [session.mode, session.roomId, trackInfo, catalog.allCatalogTracks, catalog.selectedTrackId, catalog.catalogTracks]);
+    return { selectedTrack, ...listeningRelease(session.mode, session.roomId, trackInfo, selectedTrack, catalog.allCatalogTracks) };
+  }, [session.mode, session.roomId, trackInfo, catalog.allCatalogTracks, catalog.selectedTrackId]);
   const roomDetailsTrack = withRoomCredit(roomSnapshot, session.roomArtist);
   const coverSource = catalog.coverSource;
   const accessGate = catalog.accessGate;
@@ -121,31 +127,19 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     productHostWebRtcUnavailable,
     error
   } = session;
-  const roomContribution = useMemo(
-    () => resolveRoomContributionTrack(catalog.catalogTracks, trackInfo, catalog.catalogIsAuthoritative),
-    [catalog.catalogIsAuthoritative, catalog.catalogTracks, trackInfo]
+  const contribution = useMemo(
+    () =>
+      roomId
+        ? resolveRoomContributionTrack(catalog.allCatalogTracks, trackInfo, mode === 'host' ? selectedTrack : undefined)
+        : resolvePlaybackContributionTrack(catalog.allCatalogTracks, catalog.selectedTrackId, trackInfo),
+    [catalog.allCatalogTracks, catalog.selectedTrackId, mode, roomId, selectedTrack, trackInfo]
   );
-  const playbackContribution = useMemo(
-    () => resolvePlaybackContributionTrack(catalog.catalogTracks, catalog.selectedTrackId, trackInfo, catalog.catalogIsAuthoritative),
-    [catalog.catalogIsAuthoritative, catalog.catalogTracks, catalog.selectedTrackId, trackInfo]
-  );
-  const contribution = roomId ? roomContribution : playbackContribution;
   const contributionTrack = contribution.state === 'ready' ? contribution.track : null;
-  const tipStatus =
-    contribution.state === 'recoverable'
-      ? mode === 'host'
-        ? t('Verifying this track for room tips...')
-        : t('The host needs to refresh this track before a tip can be routed safely.')
-      : contribution.state === 'unavailable' && contribution.reason === 'ambiguous-release'
-        ? roomId
-          ? t('This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.')
-          : t('This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.')
-        : contribution.state === 'unavailable' && contribution.reason === 'catalog-unverified'
-          ? t('Checking the complete catalog before this track can receive tips.')
-          : contribution.state === 'unavailable' && contribution.reason === 'runtime-mismatch'
-            ? t('This playback does not match the verified track. Tips stay unavailable.')
-            : t('This track has no verified contribution route.');
-  const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
+  // A device-only song has no payout route. Don't put a disabled action
+  // and a failure message between its title and the transport.
+  const localSolo = !roomId && selectedTrack && isLocalCatalogTrack(selectedTrack) && !trackInfo?.runtimeAddress && selectedTrack.hash === trackInfo?.hash;
+  const showUnresolvedTip = trackInfo && !localSolo && contribution.state !== 'ready';
+  const tipStatus = t('Tips unavailable. We couldn’t confirm the recipient.');
   const roomLight = useRef<HTMLCanvasElement>(null);
   const swipe = useTrackSwipe(playback, roomId, currentTrack);
   useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
@@ -166,12 +160,13 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const onNavigateToListen = () => {
     // Cancelling an uncompleted join/create stays immediate; presentation must
     // not give a late room acknowledgement time to win that navigation.
-    if (!roomId && sessionAction !== 'idle') navigateToView('listen');
+    if (!roomId && sessionAction !== 'idle') navigateToView('listen', sessionAction === 'joining' ? { replace: true, clearRoomLink: true } : undefined);
     else animatePlayerNavigation('close', () => navigateToView('listen'));
   };
-  const onOpenArtist = (name: string, id?: string) => {
-    openArtistProfile(name, id);
-  };
+  // The host's text and a verified visitor's display name are not profile ids.
+  const openPlayingArtist = roomId
+    ? favoriteTrack && (() => openArtistProfile(favoriteTrack.artist, favoriteTrack.id))
+    : () => openArtistProfile(streamArtist, selectedTrack?.id);
 
   const trackDetails = playbackTrackDetails(mode, trackInfo, selectedTrack);
   const effectiveAccessMode = trackDetails.accessMode;
@@ -260,8 +255,9 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
         : effectiveAccessMode === 'classic'
           ? t('Full track opened')
           : t('Ready to listen');
+  const pilotPriceLabel = pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined;
   const accessPriceLabel =
-    (pilotEnabled && selectedTrack && !isRoomGuest ? pilotAccessLabel(selectedTrack, selectedTrackHasAccess) : undefined) ??
+    (pilotPriceLabel ? catalogCopy(pilotPriceLabel) : undefined) ??
     (isRoomGuest
       ? t('Live room stream · Solo replay needs your own access')
       : selectedTrackInactive
@@ -358,7 +354,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     else document.getElementById('room-panel-people')?.scrollIntoView({ block: 'nearest' });
   };
   const passiveSignalFailure = !roomId && sessionAction === 'idle' && sessionStatus === 'Ready' && session.socketStatus !== 'online';
-  const soloRoomRecoveryIsJoin = mode === 'listener' || /room closed|expired|host left/i.test(`${sessionStatus} ${error ?? ''}`);
+  const soloRoomRecoveryIsJoin = /room closed|expired|host left/i.test(`${sessionStatus} ${error ?? ''}`);
 
   // Unlock ritual (Constellation phase C): when THIS track's real access flips
   // from needed to granted, a ring of light travels the cover once. Keyed off
@@ -383,6 +379,22 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     // move a transport or tip button between pointerdown and pointerup.
     playerGrid.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
   }, []);
+
+  // The catalogue can select its first release before anyone chooses to listen.
+  // Keep the stage only for an actual solo source, its preparation or its retry.
+  const hasSoloPlayback = playback.canUseTransport || catalog.audioSourcePending || catalog.trackSelectionPending || Boolean(playbackFailure);
+  const joinError = !roomId && sessionAction === 'idle' && sessionStatus === 'Join failed' ? error : null;
+  const joinFeedback = !roomId && (sessionAction === 'joining' || joinError) && (
+    <RoomJoinFeedback
+      error={joinError}
+      standalone={!hasSoloPlayback}
+      onTryAnother={onShowJoinModal}
+      onBack={onNavigateToListen}
+      onOpenBrowser={productHostWebRtcUnavailable ? session.openRoomInBrowser : undefined}
+    />
+  );
+  if (joinFeedback && !hasSoloPlayback) return joinFeedback;
+  const roomError = !roomId && sessionAction === 'idle' && !joinFeedback && !passiveSignalFailure ? error : null;
 
   const qrProjectorDialog =
     mode === 'host' && roomId && sessionLink && isQrProjectorOpen ? (
@@ -427,7 +439,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
       data-room-panel={roomPanel}
       aria-label={roomId ? t('Shared listening room') : t('Player')}
     >
-      {!roomId && (
+      {joinFeedback}
+      {!roomId && !joinFeedback && (
         <header className='solo-player-header'>
           <button type='button' className='icon-action' onClick={onNavigateToListen} aria-label={t('Back to Music')} title={t('Back to Music')}>
             <ChevronDown size={24} />
@@ -459,6 +472,23 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           >
             {t('Cancel')}
           </button>
+        </div>
+      )}
+      {roomError && (
+        <div className='solo-session-feedback'>
+          <p className='error-box' data-testid='session-error' role='alert'>
+            {t.known(roomError)}
+          </p>
+          {productHostWebRtcUnavailable ? (
+            <button className='primary-action' type='button' onClick={() => void session.openRoomInBrowser()}>
+              <ExternalLink size={16} />
+              {t('Open Dotify in browser')}
+            </button>
+          ) : (
+            <button className='secondary-action' type='button' onClick={soloRoomRecoveryIsJoin ? onShowJoinModal : onShowCreateModal}>
+              {soloRoomRecoveryIsJoin ? t('Try another room') : t('Try opening a room again')}
+            </button>
+          )}
         </div>
       )}
       {roomId && (
@@ -738,19 +768,17 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               {lagonEnabled && favoriteTrack && <FavoriteButton track={favoriteTrack} />}
             </div>
             <div className='track-attribution'>
-              {streamArtist && (
-                <button
-                  className='player-artist-link'
-                  type='button'
-                  onClick={() => onOpenArtist(streamArtist, roomId ? roomDetailsId : selectedTrack?.id)}
-                  title={t('View {name}', { name: streamArtist })}
-                >
-                  {streamArtist}
-                </button>
-              )}
+              {streamArtist &&
+                (openPlayingArtist ? (
+                  <button className='player-artist-link' type='button' onClick={openPlayingArtist} title={t('View {name}', { name: streamArtist })}>
+                    {streamArtist}
+                  </button>
+                ) : (
+                  <span className='player-artist-link'>{streamArtist}</span>
+                ))}
               {(roomId || !lagonEnabled) && ownerCredit}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
-              {trackInfo && contribution.state !== 'ready' && (
+              {showUnresolvedTip && (
                 <button
                   className='secondary-action contribution-action contribution-action-unavailable'
                   data-kind='tip'
@@ -768,8 +796,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </button>
               )}
             </div>
-            {trackInfo && contribution.state !== 'ready' && (
-              <p className='room-tip-status' id='tip-status' role='status'>
+            {showUnresolvedTip && (
+              <p className={roomId ? 'room-tip-status' : 'sr-only'} id='tip-status' role='status'>
                 {tipStatus}
               </p>
             )}
@@ -799,6 +827,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               </div>
             )}
 
+            {pilotEnabled && mode !== 'listener' && selectedTrack && selectedTrackHasAccess && <TrackCoverage track={selectedTrack} />}
             {roomId && mode === 'listener' && !remoteReady && (
               <p className='room-sync-note'>
                 <span className='live-dot' data-online={session.socketStatus === 'online'} aria-hidden='true' />
@@ -867,7 +896,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
 
       {!lagonEnabled && story}
 
-      {!roomId && canHostSelectedTrack && sessionAction === 'idle' && (
+      {!roomId && canHostSelectedTrack && sessionAction === 'idle' && !joinFeedback && !roomError && (
         <div className='solo-room-invite'>
           <div>
             <strong>{t('Make this track a shared room.')}</strong>
@@ -894,24 +923,6 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
             {t.known(playbackFailure.action)}
           </button>
           <AudioFailureDiagnostics />
-        </div>
-      )}
-
-      {!roomId && error && !passiveSignalFailure && (
-        <div className='solo-session-feedback'>
-          <p className='error-box' data-testid='session-error'>
-            {error && t.known(error)}
-          </p>
-          {productHostWebRtcUnavailable ? (
-            <button className='primary-action' type='button' onClick={() => void session.openRoomInBrowser()}>
-              <ExternalLink size={16} />
-              {t('Open Dotify in browser')}
-            </button>
-          ) : (
-            <button className='secondary-action' type='button' onClick={soloRoomRecoveryIsJoin ? onShowJoinModal : onShowCreateModal}>
-              {soloRoomRecoveryIsJoin ? t('Try another room') : t('Try opening a room again')}
-            </button>
-          )}
         </div>
       )}
 
@@ -942,7 +953,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 <NearbyControls key={roomId} nearby={session.nearbyHost} />
               </div>
               <HostContributions key={roomId} />
-              <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
+              <RoomProgramme track={contributionTrack} />
             </>
           )}
 
@@ -1187,7 +1198,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           termsKnown={terms[detailsTrack.id]?.status === 'known'}
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setDetailsId(null)}
-          onOpenArtist={() => onOpenArtist(detailsTrack.artist, detailsTrack.id)}
+          onOpenArtist={() => openArtistProfile(detailsTrack.artist, detailsTrack.id)}
         />
       )}
       {!accessGateOpen && roomDetailsOpen && roomDetailsTrack && roomId && (
@@ -1198,10 +1209,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           roomContext
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setRoomDetailsOpen(false)}
-          onOpenArtist={() => {
-            setRoomDetailsOpen(false);
-            onOpenArtist(roomDetailsTrack.artist, roomDetailsId);
-          }}
+          onOpenArtist={openPlayingArtist}
         />
       )}
       {!accessGateOpen && shareOpen && roomId && sessionLink && (

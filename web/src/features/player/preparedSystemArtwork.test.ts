@@ -29,6 +29,9 @@ class FixtureImage {
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
+  vi.stubEnv('VITE_PINATA_GATEWAY', 'https://one.example');
+  vi.stubEnv('VITE_IPFS_READ_GATEWAYS', 'https://two.example');
+  vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.example');
   images.length = 0;
   compositions = 0;
   pngOverride = undefined;
@@ -46,6 +49,7 @@ beforeEach(() => {
   });
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -65,7 +69,7 @@ async function fixture() {
   };
 }
 
-it('reuses the same immutable cover across gateway aliases without retaining mutable result objects', async () => {
+it('reuses the same immutable cover across configured gateway aliases without retaining mutable result objects', async () => {
   const f = await fixture();
   const path = '/ipfs/QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu/cover/640.webp';
   const first = { title: 'First', artist: 'One', imageRef: `https://one.example${path}` };
@@ -80,6 +84,32 @@ it('reuses the same immutable cover across gateway aliases without retaining mut
   expect((await f.resolveSystemArtwork(second, new AbortController().signal))[0].src).toBe(src);
   expect(compositions).toBe(1);
   expect(images).toHaveLength(1);
+});
+
+it('binds prepared pixels to their supplied origin even when the caller changes the track during decode', async () => {
+  const f = await fixture();
+  const { loadPublicArtwork } = await import('../../services/publicArtworkCache');
+  const cidPath = 'QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu/cover/640.webp';
+  const custom = { ...track('Room'), imageRef: `https://artist.example/ipfs/${cidPath}` };
+  const registered = { ...track('Catalog'), imageRef: `ipfs://${cidPath}` };
+  const input = { ...custom };
+  const first = f.resolveSystemArtwork(input, new AbortController().signal);
+  await vi.waitFor(() => expect(images).toHaveLength(1));
+  expect(loadPublicArtwork).toHaveBeenCalledWith([custom.imageRef]);
+  input.imageRef = registered.imageRef;
+  images[0].onload!();
+  const supplied = (await first)[0].src;
+  expect(f.preparedSystemArtwork(custom)?.[0].src).toBe(supplied);
+  expect(f.preparedSystemArtwork(registered)).toBeNull();
+  expect(f.preparedSystemArtwork({ ...custom, imageRef: `https://other.example/ipfs/${cidPath}` })).toBeNull();
+  const canonical = (await f.compose(registered))[0].src;
+  expect(canonical).not.toBe(supplied);
+  expect(f.preparedSystemArtwork({ ...registered, imageRef: `https://two.example/ipfs/${cidPath}` })?.[0].src).toBe(canonical);
+  expect(f.preparedSystemArtwork(custom)?.[0].src).toBe(supplied);
+  const impersonator = { ...custom, imageRef: `https://artist.example/api/assets/ipfs/${cidPath}` };
+  await f.compose(impersonator);
+  expect(f.preparedSystemArtwork(impersonator)).toBeNull();
+  expect(f.preparedSystemArtwork(registered)?.[0].src).toBe(canonical);
 });
 
 it('does not reuse a generated fallback for a different visual identity', async () => {

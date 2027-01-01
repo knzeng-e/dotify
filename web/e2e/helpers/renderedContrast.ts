@@ -70,7 +70,9 @@ async function sampleStableFrame(page: Page, unstable: (reason: string) => void)
   try {
     pixels = PNG.sync.read(await page.screenshot({ scale: 'css', animations: 'disabled' }));
   } finally {
-    await hiddenGlyphs.evaluate(element => element.remove());
+    await hiddenGlyphs.evaluate(node => {
+      node.parentNode?.removeChild(node);
+    });
   }
   // Live room discovery can move controls between the DOM read and screenshot.
   // Resample geometry changes, never retry simply because contrast is too low.
@@ -120,6 +122,8 @@ export async function renderedTextContrast(page: Page) {
     }
     return measured.result!;
   } finally {
-    await still.evaluate(element => element.remove());
+    await still.evaluate(node => {
+      node.parentNode?.removeChild(node);
+    });
   }
 }

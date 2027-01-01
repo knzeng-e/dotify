@@ -3,6 +3,7 @@ import type {
   CreateRoomResponse,
   JoinRoomResponse,
   ResumeRoomResponse,
+  RoomDiscoveryScope,
   TurnCapabilityResponse,
   OpenRoom,
   TrackInfo,
@@ -114,12 +115,21 @@ export type RoomRequests = {
     input: { roomId: string; displayName: string; announceArtist?: boolean; artistToken?: string; listenerResumeToken?: string };
     output: JoinRoomResponse;
   };
-  'room:resume': { input: { roomId: string; hostResumeToken: string }; output: ResumeRoomResponse };
+  'room:resume': { input: { roomId: string; hostResumeToken: string; resumeDiscovery?: RoomDiscoveryScope }; output: ResumeRoomResponse };
   'room:turn-capability': { input: Record<string, never>; output: TurnCapabilityResponse };
   'room:rename': { input: { displayName: string }; output: { ok: boolean; displayName?: string; error?: string } };
   'room:chat': { input: { text: string; replyTo?: string; mentions?: string[] }; output: { ok?: boolean; message?: string } };
   'room:request': { input: { text: string }; output: { ok?: boolean; message?: string } };
 };
+
+/** Only when the adapter knows that no packet left this connection.
+ * A missing reply to a dispatched packet never satisfies this condition.
+ */
+export class RoomRequestNotSent extends Error {
+  constructor() {
+    super('Room connection interrupted');
+  }
+}
 
 /** The event transport owns no media peers, access keys or room authority. */
 export interface RoomRealtimePort {

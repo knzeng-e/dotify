@@ -1,5 +1,5 @@
 import { useSystemMediaSession } from '../../features/player/useSystemMediaSession';
-import { playbackTrack, withRoomCredit } from '../../features/player/playbackPresentation';
+import { listeningRelease, withRoomCredit } from '../../features/player/playbackPresentation';
 // Playback provider - wraps the usePlayback hook (media elements + transport
 // state that survives tab changes) and owns the three cross-domain handlers it
 // and PersistentAudio need: open a track (catalog select/open + route to the
@@ -97,10 +97,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     onEmitPlayerState: session.emitPlayerState
   });
 
-  const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
+  const mediaTrack = useMemo(() => {
+    const selected = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
+    const { currentTrack } = listeningRelease(session.mode, session.roomId, catalog.trackInfo, selected, catalog.allCatalogTracks);
+    return withRoomCredit(currentTrack, session.roomArtist);
+  }, [session.mode, session.roomId, session.roomArtist, catalog.trackInfo, catalog.selectedTrackId, catalog.catalogTracks, catalog.allCatalogTracks]);
   useSystemMediaSession(
     playback,
-    withRoomCredit(playbackTrack(session.mode, catalog.trackInfo, selectedTrack), session.roomArtist),
+    mediaTrack,
     (playback.canUseTransport || catalog.trackSelectionPending || catalog.audioSourcePending) &&
       (session.mode === 'listener' || !catalog.playbackFailure) &&
       (!playerDismissed || Boolean(session.roomId))
@@ -179,7 +183,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (!leftPlayer || session.roomId || session.sessionAction === 'idle') return;
     // Leaving an uncompleted join/create must cancel the operation, not open
     // a room in the background when its acknowledgement arrives later.
-    stopPlayback();
+    // Until admission the listener still owns the original solo source.
+    if (session.sessionAction !== 'joining') stopPlayback();
     session.leaveSession();
     clearRoomLink();
     // Navigation owns cancellation; facade changes alone must not leave rooms.

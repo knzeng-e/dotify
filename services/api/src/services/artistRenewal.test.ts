@@ -953,6 +953,22 @@ test('one artist budget follows the last dependent title, deducts only prepaid w
     until: end,
     reviewGrant: false
   });
+  // The grant can cover the first registrations and one rolling window
+  // without covering all later charges through the last title's term.
+  read.authorization!.expiresAt = read.head + 2902;
+  read.authorization!.remainingStoreBytes = '0';
+  read.authorization!.remainingTransactions = 20;
+  read.authorization!.remainingRenewBytes = '200';
+  read.remainingChainRenewBytes = '0';
+  assert.deepEqual(measure(), { ...row, grantEnd: read.authorization!.expiresAt });
+  read.authorization!.remainingTransactions = 19;
+  assert.equal(measure().budget?.reviewGrant, true);
+  read.authorization!.remainingTransactions = 20;
+  read.authorization!.remainingRenewBytes = '199';
+  assert.equal(measure().budget?.reviewGrant, true);
+  read.authorization!.remainingRenewBytes = '200';
+  read.authorization!.expiresAt = read.head + 2901;
+  assert.equal(measure().budget?.reviewGrant, true);
   read.authorization!.expiresAt = read.head + 2500;
   assert.equal(measure().budget?.reviewGrant, true);
   terms.held.delete(cid(1));
@@ -1047,6 +1063,62 @@ test('the private file breakdown stays bound to current catalog roots and a live
   snapshot.releases[0].coverVariants = [];
   snapshot.releases[0].imageRef = 'dotify:cover:' + second.split(':')[1];
   await refused(withoutCover);
+});
+test('the owner sees one shared term warning per track without the private grant counters', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-coverage-terms-'));
+  const api = Fastify();
+  t.after(async () => {
+    await api.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+  const now = Date.now();
+  const { snapshot, graph, read, terms, measure } = coverageFixture(true);
+  terms.state.lastObserved = now;
+  const until = now + 2901 * 6000;
+  for (const entry of Object.values(terms.state.terms)) entry.until = until;
+  for (const block of read.blocks) {
+    terms.held.set(block.cid, until);
+    block.expiresAt = read.head + 900;
+    block.renewal = 'registered';
+    block.registration = { ...owned, paid: true };
+  }
+  read.retention = 1000;
+  // Each of the five distinct parts needs two later payments. The
+  // ten-part reserve brings the full horizon to 20 operations, 200 bytes.
+  const model = { refresh: async () => {}, getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => snapshot } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: (token === 'other' ? runtime : owner) as `0x${string}`, jti: 'a' }))
+  );
+  const get = (token: string) => api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer ' + token } });
+  const observed = studioProjection(policy, terms, graph, read).tracks.map(track => track.status);
+  for (const [operations, bytes, expected] of [
+    [19, '200', true],
+    [20, '199', true],
+    [20, '200', false]
+  ] as const) {
+    Object.assign(read.authorization!, { remainingTransactions: operations, remainingRenewBytes: bytes });
+    const report = studioProjection(policy, terms, graph, read);
+    report.coverage = { [runtime]: measure() };
+    await save(dir, 'availability.json', report);
+    const ok = await get('artist');
+    assert.equal(ok.statusCode, 200);
+    const tracks = ok.json().tracks;
+    assert.equal(tracks.length, 2);
+    assert.deepEqual(
+      tracks.map((track: { status: string }) => track.status),
+      observed
+    );
+    for (const track of tracks) {
+      assert.equal(track.coverage.budget.reviewGrant, expected);
+      assert.equal(track.coverage.budget.titles, 2);
+      assert.deepEqual(track.coverage.budget.later, { operations: 10, bytes: 100 });
+      assert.equal(track.coverage.all.scheduled, 3);
+      assert.equal(track.coverage.all.prepaid, 3);
+    }
+    assert.ok(!/remainingTransactions|remainingRenewBytes|remainingStoreBytes|authorization|remainingChainRenewBytes/.test(ok.body));
+    for (const secret of [owner, payer, cid(0), cid(1), cid(2), cid(3), cid(5)]) assert.ok(!ok.body.includes(secret));
+    assert.deepEqual((await get('other')).json().tracks, []);
+  }
 });
 test('Studio returns only the verified owner’s status and fails closed on stale evidence', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-status-'));

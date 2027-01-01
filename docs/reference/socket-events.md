@@ -202,6 +202,28 @@ caller's current room untouched.
 
 ---
 
+### `room:resume`
+
+The host sends `{ roomId, hostResumeToken }` on the new connection. Only
+this room’s host credential can restore control. The optional third field
+`resumeDiscovery` accepts `nearby` or `worldwide`. It can continue only the
+matching, unexpired invitation within eight seconds of a detected disconnect.
+A valid host resume with no scope, extra fields, an invalid value or a
+different scope removes any residual invitation before the host goes online.
+An invalid credential cannot change someone else's listing.
+
+The acknowledgement includes `resumedDiscovery` only for a retained invitation.
+A transport hold never carries over by itself. A foreground client rechecks
+its choice and permissions before republishing. A hidden one can hold a
+confirmed invitation but cannot fetch another location. An unanswered resume
+can be tried once on the same connection with a fresh check of the choice.
+Never queue a resume for the next socket.
+
+See [how discovery resumes](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host) and
+the [order of delivery](../operations/deployment-configuration.md#host-visibility-after-reconnection).
+
+---
+
 ### `room:join`
 
 **Direction:** Client → Server (with ack)
@@ -306,6 +328,13 @@ Updates the track being played in the room. Displayed in the Rooms list and the 
 The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
+
+For registered tracks include `runtimeAddress` and `hash` together. The
+server accepts nonzero hex identifiers of 20 and 32 bytes respectively
+and normalizes case. Missing attribution leaves the public description
+available. The server never fills in a publisher from a hash-only lookup.
+A later host update can identify the release. See
+[Room credits](../explanation/listening-rooms.md#whose-credits-are-these).
 
 ```typescript
 // Host emits
@@ -723,9 +752,9 @@ The cell is computed on-device; precise fixes never enter Socket.IO.
 | Request | Authority / response |
 | --- | --- |
 | `nearby:publish` | Current room-host socket only; `{ok:true, expiresInMs}`. Server sets 90-second lease; derives metadata from its room. |
-| `nearby:off`, `{}` | Removes current host's lease; `{ok:true}`. Never rate limited. |
+| `nearby:off`, `{}` | Authenticated room host only. `{ok:true}` confirms no current lease. Other callers receive `HOST_REQUIRED`. Never rate limited. |
 | `nearby:search` | No wallet or room membership. Returns the requested version, expiry, results and watch sequence where applicable. At most 20 matches, respecting both radii for Nearby. |
-| `nearby:hold`, `{}` | Current host only. Hold the last active area without publishing new coordinates. |
+| `nearby:hold`, `{}` | Current host only. Hold the last active area on this connection without publishing new coordinates. |
 | `room:profile:get`, `{}` and `room:profile`, `{name, introduction}` | Current host only. Read or save room text independently of discovery settings. On success, return the authoritative profile. |
 | `nearby:report`, `{discoveryId, reason}` | Reason is `unwanted`, `misleading` or `offensive`; `{ok:true}` counts an aggregate safety signal. Not a durable moderation case. |
 

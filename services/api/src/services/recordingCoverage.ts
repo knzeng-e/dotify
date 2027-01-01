@@ -209,6 +209,11 @@ export function recordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, p
     }
     const reserve = { operations: policy.maxBlocks, bytes: policy.maxBytes };
     if (!Number.isSafeInteger(later.bytes) || !Number.isSafeInteger(later.operations)) return null;
+    // This is the artist's whole term, not just the opening window. Compare
+    // both account counters with the three rows shown in Studio. Neither
+    // upload bytes nor chain-wide pressure describe this account's balance.
+    const required = (unit: keyof typeof reserve) => BigInt(first[unit]) + BigInt(later[unit]) + BigInt(reserve[unit]);
+    if (BigInt(grant.remainingTransactions) < required('operations') || BigInt(grant.remainingRenewBytes) < required('bytes')) reviewGrant = true;
     return { titles, distinct: horizons.size, until, first, later, reserve, reviewGrant };
   }
   return coverageSchema.parse({

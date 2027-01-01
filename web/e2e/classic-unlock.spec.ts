@@ -387,20 +387,42 @@ test('Bulletin reference without a direct URL reaches protected playback only af
   await expect(page.locator('audio').first()).toHaveAttribute('src', /^data:audio\/wav/);
 });
 
-async function unlockBulletinFixture(page: Page, scenario: string) {
+async function openBulletinReceipt(page: Page, scenario: string) {
   await page.goto(`/?e2eClassic=${scenario}`);
   await page.getByTestId('track-card-open').click();
   await openClassicSupport(page);
   await page.getByTestId('classic-unlock-button').click();
-  await expect(page.getByTestId('unlock-transaction-status')).toContainText('Access verified');
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const receipt = page.getByTestId('unlock-transaction-status');
+  await expect(receipt).toContainText('Access verified');
+  return receipt;
 }
 
-test('Bulletin key refusal never attaches audio despite positive runtime readback', async ({ page }) => {
-  await unlockBulletinFixture(page, 'bulletin-key-denied');
-  await expect(page.getByTestId('playback-failure')).toHaveAttribute('data-kind', 'access-not-confirmed', { timeout: 10_000 });
+async function unlockBulletinFixture(page: Page, scenario: string) {
+  const receipt = await openBulletinReceipt(page, scenario);
+  await receipt.getByRole('button', { name: 'Close', exact: true }).click();
+}
+
+test('a refused Bulletin key keeps the receipt and lets the listener retry playback without paying again', async ({ page }) => {
+  const receipt = await openBulletinReceipt(page, 'bulletin-key-denied');
+  await receipt.getByText('Technical details', { exact: true }).click();
+  const proof = receipt.getByRole('link', { name: 'View proof' });
+  await expect(proof).toHaveAttribute('href', /\/tx\/0x2{64}$/);
+  await expect(receipt.getByRole('status')).toHaveText('Payment confirmed. Playback couldn’t start. You won’t need to pay again.', { timeout: 10_000 });
+  await expect(receipt.getByLabel('Transaction facts', { exact: true })).toContainText('0.5 PAS');
+  await expect(receipt.getByLabel('Technical transaction details')).toContainText('Settlement');
+  await expect(proof).toHaveAttribute('href', /\/tx\/0x2{64}$/);
   expect((await readClassicUnlockState(page))?.fullKeyRequests).toBe(3);
   await expect(page.locator('audio[src]')).toHaveCount(0);
+  await receipt.getByRole('button', { name: 'Close', exact: true }).click();
+  const failure = page.getByTestId('playback-failure');
+  await expect(failure).toHaveAttribute('data-kind', 'access-not-confirmed');
+  // Restore only the synthetic key service. The real access check runs again.
+  await page.evaluate(() => history.replaceState(history.state, '', '/?e2eClassic=bulletin-source'));
+  await failure.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(page.locator('audio').first()).toHaveAttribute('src', /^data:audio\/wav/);
+  await expect(failure).toHaveCount(0);
+  await expect(receipt).toHaveCount(0);
+  expect((await readClassicUnlockState(page))?.fullKeyRequests).toBe(4);
   expect((await readClassicUnlockState(page))?.paymentAttempts).toBe(1);
 });
 
