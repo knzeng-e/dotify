@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { CID } from 'multiformats/cid';
 
 import { resolve } from 'node:path';
 import { readEntryBinding, eligibility, entryGates, reportExit } from './lib/pilot-entry.mjs';
 import { buildFirstSoundReadinessReport } from './first-sound-readiness.mjs';
+import { readProductDevnetSnapshot } from './product-devnet-journey-harness.mjs';
+import { completeRoomEvidence, completeSmokeEvidence } from './product-devnet-journey.fixtures.mjs';
 import {
+  buildPilotReleaseReport,
   evaluateContractInventory,
   referencesPull,
   evaluatePilotEvidence,
   evaluatePublishedReleaseBinding,
   parseArgs,
+  renderPilotReleaseMarkdown,
   PILOT_RELEASE_SCHEMA_VERSION
 } from './pilot-release-readiness.mjs';
 
@@ -196,6 +202,9 @@ test('pilot decision is rejected when candidate identity does not match the repo
 
   assert.equal(gates.find(gate => gate.id === 'pilot-candidate-identity')?.status, 'fail');
   assert.equal(gates.find(gate => gate.id === 'go-no-go-record')?.status, 'fail');
+  const detail = gates.find(gate => gate.id === 'pilot-candidate-identity').detail;
+  for (const field of ['gitSha', 'productAppVersion', 'deployedCid']) assert.ok(detail.includes(field));
+  for (const rejected of ['abcdefabcdefabcdefabcdefabcdefabcdefabcd', '[0, 1, 17]', OTHER_DEPLOYED_CID]) assert.ok(!detail.includes(rejected));
 });
 
 test('pilot evidence rejects an old viem profile even when SHA, version and CID match', () => {
@@ -261,6 +270,49 @@ test('pilot release CID has its own CLI argument', () => {
   const args = parseArgs(['--pilot-release-cid', `ipfs://${DEPLOYED_CID}`, '--rollback-json', '/tmp/rollback.json']);
   assert.equal(args.pilotReleaseCid, `ipfs://${DEPLOYED_CID}`);
   assert.equal(args.rollbackJson, '/tmp/rollback.json');
+});
+
+test('a second Product payment or Room path cannot replace a failed export, including through the alias', () => {
+  assert.equal(parseArgs(['--smoke-json', 'host.json']).productSmokeJson, resolve('host.json'));
+  for (const [first, second] of [
+    ['--product-smoke-json', '--product-smoke-json'],
+    ['--product-smoke-json', '--smoke-json'],
+    ['--smoke-json', '--product-smoke-json'],
+    ['--smoke-json', '--smoke-json'],
+    ['--room-json', '--room-json']
+  ]) {
+    assert.throws(() => parseArgs([first, 'failed.json', second, 'success.json']), /only one/);
+  }
+});
+
+test('only first-sound exports may repeat, in the order supplied', () => {
+  for (const option of ['--pilot-json', '--entry-json', '--rollback-json', '--pilot-release-cid', '--repo-root', '--json-out', '--md-out']) {
+    assert.throws(() => parseArgs([option, 'stop', option, 'go', '--require-go']), /only one/, option);
+    assert.throws(() => parseArgs([option, 'go', option, 'stop']), /only one/, option);
+  }
+  for (const option of ['--require-entry', '--require-go', '--help']) {
+    assert.throws(() => parseArgs([option, option]), /only one/, option);
+  }
+  const args = parseArgs(['--first-sound-json', 'a', '--entry-json', 'b', '--first-sound-json', 'c']);
+  assert.deepEqual(args.firstSoundJson, [resolve('a'), resolve('c')]);
+  assert.equal(args.entryJson, resolve('b'));
+  assert.throws(() => parseArgs(['--entry-json', '--require-go']), /--entry-json/);
+  assert.throws(() => parseArgs(['--unknown=private-person.invalid']), { message: 'Unknown pilot argument.' });
+});
+
+test('the CLI rejects duplicate decisions before opening any evidence and keeps private inputs out of errors', () => {
+  const cli = resolve(import.meta.dirname, 'pilot-release-readiness.mjs');
+  const privatePath = resolve(cli, 'private-person.invalid', 'missing.json');
+  for (const [argv, message] of [
+    [['--entry-json', privatePath, '--pilot-json', 'stop', '--pilot-json', 'go', '--require-go'], /only one --pilot-json/],
+    [['--first-sound-json', privatePath], /--first-sound-json/]
+  ]) {
+    const result = childProcess.spawnSync(process.execPath, [cli, ...argv], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, message);
+    assert.ok(!result.stderr.includes('private-person.invalid'));
+  }
 });
 
 const A = { ...REPORT_CONTEXT, rollbackEvidence: validRollbackEvidence() };
@@ -471,7 +523,14 @@ function samplesFor(e) {
         surface,
         device: android || ios ? 'phone' : 'laptop',
         os: ios ? 'ios' : android ? 'android' : 'macos',
-        browser: product ? 'product-webview' : surface.includes('safari') ? 'safari' : surface.endsWith('firefox') ? 'firefox' : 'chrome',
+        browser:
+          product && surface !== 'product-web-gateway'
+            ? 'product-webview'
+            : surface.includes('safari')
+              ? 'safari'
+              : surface.endsWith('firefox')
+                ? 'firefox'
+                : 'chrome',
         productHostVersion: product ? '1.2.3' : null,
         connection: 'wifi'
       },
@@ -479,6 +538,27 @@ function samplesFor(e) {
     };
   });
 }
+test('pilot entry rejects relabelled desktop and mobile observations even with new sample IDs', () => {
+  const { binding, entryEvidence } = pilotEntry();
+  for (const [surface, patch] of [
+    ['ios-safari', { device: 'laptop', os: 'macos', browser: 'chrome' }],
+    ['ios-safari', { browser: 'chrome' }],
+    ['android-chrome', { os: 'ios' }],
+    ['android-chrome', { device: 'desktop' }],
+    ['standalone-firefox', { browser: 'chrome' }],
+    ['standalone-safari', { os: 'linux' }],
+    ['standalone-chrome', { device: 'tablet', os: 'android' }],
+    ['product-desktop', { browser: 'chrome' }],
+    ['product-web-gateway', { browser: 'product-webview' }]
+  ]) {
+    const data = samplesFor(entryEvidence);
+    const item = data.find(row => row.profile.surface === surface);
+    Object.assign(item.profile, patch);
+    const outcome = entryGates({ entryEvidence, firstSoundEvidence: data }, { ...A, binding })[1];
+    assert.equal(outcome.status, 'fail', surface + ' ' + JSON.stringify(patch));
+  }
+});
+
 test('real first-sound evaluator distinguishes absent devices, changed builds, failed budgets and repeated samples', () => {
   const { binding, entryEvidence } = pilotEntry();
   const evaluate = firstSoundEvidence => entryGates({ entryEvidence, firstSoundEvidence }, { ...A, binding })[1];
@@ -522,7 +602,144 @@ test('entry, pause, hold, no-go and go remain distinct with appropriate exit cod
   assert.equal(result('go', { joinAttempts: { ...good.joinAttempts, successful: 18, failureCategories: { timeout: 2 } } }).go, false);
   assert.equal(result('go', {}, [...required, { id: 'rollback', status: 'blocked' }]).go, false);
   assert.equal(reportExit({ ...report, summary: { failCount: 1 } }, {}), 1);
-  const args = parseArgs(['--first-sound-json', 'a', '--entry-json', 'b', '--first-sound-json', 'c']);
-  assert.equal(args.firstSoundJson.length, 2);
-  assert.throws(() => parseArgs(['--entry-json', '--require-go']));
+});
+
+function mockCandidateHistory(t) {
+  // Keep the full decision deterministic even in a shallow checkout.
+  t.mock.method(childProcess, 'execFileSync', (command, args) => {
+    assert.equal(command, 'git');
+    return args.includes('log') ? '#133 #139 #142 #144 #146 #148 #150 #200 #135 #152 #153 #157' : '';
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  });
+}
+
+test('reports keep approved public identifiers and omit rejected profile and deployment values', t => {
+  mockCandidateHistory(t);
+  const repoRoot = resolve(import.meta.dirname, '../..') + '/';
+  const snapshot = readProductDevnetSnapshot(repoRoot);
+  const report = buildPilotReleaseReport({ ...A, repoRoot, snapshot });
+  assert.ok(!JSON.stringify(report).includes(repoRoot));
+  assert.equal(report.inventory.apiUrl, snapshot.env.VITE_DOTIFY_API_URL);
+  assert.equal(report.inventory.signalUrl, snapshot.env.VITE_SIGNAL_URL);
+  assert.equal(report.inventory.assetHubRpcUrl, snapshot.env.VITE_ETH_RPC_URL);
+  assert.equal(report.inventory.factory, snapshot.deployments.factory);
+  assert.deepEqual(report.inventory.pallets, snapshot.deployments.pallets);
+  assert.equal(report.pilotReleaseCandidate.deployedCid, DEPLOYED_CID);
+
+  const secret = 'private-credential.invalid';
+  Object.assign(snapshot.env, {
+    VITE_DOTIFY_PRODUCT_ID: secret,
+    VITE_PUBLIC_APP_URL: `${snapshot.env.VITE_PUBLIC_APP_URL}?key=${secret}`,
+    VITE_DOTIFY_API_URL: snapshot.env.VITE_DOTIFY_API_URL.replace('https://', `https://user:${secret}@`),
+    VITE_SIGNAL_URL: `${snapshot.env.VITE_SIGNAL_URL}/${secret}`,
+    VITE_ETH_RPC_URL: `${snapshot.env.VITE_ETH_RPC_URL}#${secret}`,
+    VITE_DOTIFY_RUNTIME_ADAPTER: secret,
+    VITE_DOTIFY_PRODUCT_CHAIN: secret
+  });
+  snapshot.deployments.initializer = secret;
+  snapshot.deployments.pallets[secret] = secret;
+  snapshot.productDeployConfigText = snapshot.productDeployConfigText.replace(/appVersion\s*:\s*\[[^\]]+\]/, `appVersion: [0, 1, ${secret}]`);
+  const denied = buildPilotReleaseReport({ ...A, repoRoot, snapshot });
+  assert.equal(reportExit(denied, { requireGo: true }), 1);
+  assert.ok(!JSON.stringify(denied.inventory).includes(secret));
+  assert.ok(!JSON.stringify(denied).includes(secret));
+  assert.ok(!renderPilotReleaseMarkdown(denied).includes(secret));
+});
+
+function candidateWithJourney(t) {
+  mockCandidateHistory(t);
+  const { entryEvidence } = pilotEntry();
+  const repoRoot = resolve(import.meta.dirname, '../..');
+  const snapshot = readProductDevnetSnapshot(repoRoot);
+  snapshot.productDeployConfigText = snapshot.productDeployConfigText.replace(/appVersion\s*:\s*\[[^\]]+\]/, `appVersion: ${A.productAppVersion}`);
+  const productSmokeEvidence = completeSmokeEvidence();
+  const roomEvidence = completeRoomEvidence();
+  productSmokeEvidence.context.productAppVersion = A.productAppVersion;
+  for (const item of [productSmokeEvidence, roomEvidence]) item.candidate.productAppVersion = A.productAppVersion;
+  const input = { ...A, repoRoot, snapshot, productSmokeEvidence, roomEvidence, entryEvidence, firstSoundEvidence: samplesFor(entryEvidence) };
+  const pilotEvidence = validPilotEvidence();
+  pilotEvidence.goNoGo.decision = 'go';
+  return { input, pilotEvidence };
+}
+
+test('pilot assessment requires observed participants for each task role, even when roles overlap', t => {
+  const { input, pilotEvidence } = candidateWithJourney(t);
+  for (const role of ['artists', 'hosts', 'listeners']) {
+    const participants = { ...pilotEvidence.participants, hosts: 20, listeners: 20, [role]: 0 };
+    const report = buildPilotReleaseReport({ ...input, pilotEvidence: { ...pilotEvidence, participants } });
+    assert.equal(status(report.pilotGates, 'pilot-sample'), 'fail', role);
+    assert.equal(reportExit(report, { requireGo: true }), 1);
+  }
+});
+
+test('equal rollback counts below the startup or reviewed inventory refuse both decisions', t => {
+  const { input, pilotEvidence } = candidateWithJourney(t);
+  const rollback = input.rollbackEvidence;
+  const startup = input.entryEvidence.coverage.activeTracks;
+  for (const [tracks, count] of [
+    [startup, 1],
+    [startup + 2, startup]
+  ]) {
+    const coverage = { ...input.entryEvidence.coverage, activeTracks: tracks, scheduledTracks: tracks, retainedTracks: tracks };
+    const rollbackEvidence = { ...rollback, checks: { ...rollback.checks, oldCatalogTracks: count, releaseCatalogTracks: count } };
+    const candidate = { ...input, entryEvidence: { ...input.entryEvidence, coverage }, rollbackEvidence };
+    const entry = buildPilotReleaseReport(candidate);
+    assert.equal(status(entry.pilotGates, 'rollback-rehearsal'), 'fail');
+    assert.equal(reportExit(entry, { requireEntry: true }), 1);
+    assert.equal(reportExit(buildPilotReleaseReport({ ...candidate, pilotEvidence }), { requireGo: true }), 1);
+  }
+});
+
+test('entry and go require a matched Product journey even with the same complete participant aggregate', t => {
+  const { input, pilotEvidence } = candidateWithJourney(t);
+  const { productSmokeEvidence, roomEvidence } = input;
+  const webPayment = { ...productSmokeEvidence, hostSurface: 'product-web-gateway' };
+  const webRoom = { ...roomEvidence, hostSurface: 'product-web-gateway', hostOrigin: productSmokeEvidence.context.publicAppUrl };
+  for (const pair of [
+    { productSmokeEvidence, roomEvidence },
+    { productSmokeEvidence: webPayment, roomEvidence: webRoom }
+  ]) {
+    const entry = buildPilotReleaseReport({ ...input, ...pair });
+    assert.equal(entry.eligibility.entryReady, true, entry.eligibility.entryBlockers.join(', '));
+    assert.equal(reportExit(entry, { requireEntry: true }), 0);
+    const report = buildPilotReleaseReport({ ...input, ...pair, pilotEvidence });
+    assert.equal(report.eligibility.go, true, report.eligibility.assessmentBlockers.join(', '));
+    assert.equal(reportExit(report, { requireGo: true }), 0);
+    const accepted = report.productJourney.surfaceMatrix.filter(row => row.status === 'pass');
+    assert.deepEqual(
+      accepted.map(row => row.hostSurface),
+      [pair.productSmokeEvidence.hostSurface]
+    );
+    assert.ok(!JSON.stringify(report).includes(productSmokeEvidence.context.listenerAddress));
+    assert.ok(!renderPilotReleaseMarkdown(report).includes(roomEvidence.canonicalRoomUrl));
+  }
+  for (const patch of [
+    { productSmokeEvidence: webPayment },
+    { roomEvidence: webRoom },
+    { productSmokeEvidence: { ...productSmokeEvidence, hostVersion: '1.2.4' }, roomEvidence: { ...roomEvidence, hostVersion: '1.2.4' } },
+    { productSmokeEvidence: { ...productSmokeEvidence, hostSurface: undefined } },
+    { productSmokeEvidence: { ...productSmokeEvidence, hostSurface: 'product-ios' } },
+    { productSmokeEvidence: { ...productSmokeEvidence, synthetic: true } },
+    { roomEvidence: { ...roomEvidence, fixture: true } },
+    { productSmokeEvidence: { ...productSmokeEvidence, hostVersion: null } },
+    { roomEvidence: { ...roomEvidence, hostVersion: '1.2.4' } },
+    { roomEvidence: { ...roomEvidence, guestAccountConnected: true } },
+    { roomEvidence: { ...roomEvidence, hostPeerConnected: false } },
+    { roomEvidence: { ...roomEvidence, candidate: { ...roomEvidence.candidate, deployedCid: OTHER_DEPLOYED_CID } } },
+    { productSmokeEvidence: null },
+    { roomEvidence: null }
+  ]) {
+    for (const aggregate of [null, pilotEvidence]) {
+      const report = buildPilotReleaseReport({ ...input, ...patch, pilotEvidence: aggregate });
+      assert.ok(report.eligibility.entryBlockers.includes('pilot-product-surface'));
+      assert.equal(report.eligibility.entryReady, false);
+      assert.equal(report.eligibility.go, false);
+      assert.notEqual(reportExit(report, { requireEntry: true }), 0);
+      assert.notEqual(reportExit(report, { requireGo: true }), 0);
+    }
+  }
 });
