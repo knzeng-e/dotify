@@ -124,11 +124,16 @@ const stateSchema = z
   .strict();
 export type State = z.infer<typeof stateSchema>;
 const file = 'recordings.json';
-export function configuration(root: string, artist: Identity, bounds: Limits) {
+// The same enrollment binds a live journal and its independently kept approval.
+export function recordingBinding(artist: Identity, bounds: Limits) {
   const who = Object.freeze(identity.parse(artist)),
     cap = limits.parse(bounds);
   assert.ok(!cap.serviceAccounts.includes(who.account));
-  const binding = fingerprint([who, cap]);
+  return { who, cap, binding: fingerprint([who, cap]) };
+}
+
+export function configuration(root: string, artist: Identity, bounds: Limits) {
+  const { who, cap, binding } = recordingBinding(artist, bounds);
   // One serial queue for the native account, even across a runtime change.
   return { root, who, cap, binding, directory: join(root, fingerprint([who.genesis, who.account])) };
 }

@@ -43,6 +43,7 @@
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
     "test:storage-model": "node --import tsx --test scripts/research/storageComparison.test.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
+    "test:recording-archive": "node --import tsx --test --test-concurrency=1 scripts/research/recordingArchive.test.mjs",
     "test:track-backup": "node --import tsx --test src/services/bulletinTrackBackup.test.ts",
     "bulletin:check-track-backup": "node dist/scripts/bulletinTrackBackup.js",
     "bulletin:authenticate-published": "node dist/scripts/authenticatePublishedBulletin.js"

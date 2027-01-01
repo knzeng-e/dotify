@@ -1,0 +1,208 @@
+// The producer holds a disposable wallet, encoder work directory and a mock
+// Bulletin. Hand the reader only independent pins, a scoped key and archives.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { artistHost, cap, makeDraft } from './recordingFixture.mjs';
+import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
+import { checkpointHash } from '../../src/services/bulletinCheckpointFiles.ts';
+import { capturePublishedBulletinArchive } from '../../src/services/bulletinPublishedArchive.ts';
+import { checkBulletinTrackBackup, withVerifiedBulletinTrackBackup } from '../../src/services/bulletinTrackBackup.ts';
+import { readPublicAsset, measurePublicAssetGraph } from '../../src/services/bulletinPublicAssets.ts';
+import { readBulletinMediaPath } from '../../src/services/bulletinGraph.ts';
+
+const signal = new AbortController().signal;
+const save = async (file, value) => {
+  const bytes = JSON.stringify(value);
+  await writeFile(file, bytes, { mode: 0o600 });
+  return checkpointHash(bytes);
+};
+
+async function publish(dir) {
+  const host = artistHost(dir);
+  await host.init();
+  const work = join(dir, 'encoder');
+  await mkdir(work, { mode: 0o700 });
+  const { draft, key, files, release, scope } = await makeDraft(work, host.who);
+  const writer = host.writer();
+  const choice = { kind: 'publish', months: 6 };
+  const consent = (await writer.review(draft, choice)).consent;
+  assert.ok((await writer.review(draft, choice, consent)).held);
+  for (let n = 0; ; n++) {
+    assert.ok(n <= 2 * new Set(draft.sources().flatMap(s => s.blocks.map(b => b.cid))).size);
+    const step = await writer.next(draft);
+    if (step.status === 'covered') break;
+    assert.equal(step.status, 'confirmed');
+  }
+  const { plan } = await writer.portfolio();
+  const planFile = join(dir, 'plan.json');
+  const expectedPlanSha256 = await save(planFile, plan);
+  const archives = [];
+  for (const { kind, root } of plan.sources) {
+    const directory = join(dir, kind);
+    const { manifestSha256 } = await capturePublishedBulletinArchive({ root, destination: directory, readBlock: host.port.read, signal });
+    archives.unshift({ kind, directory, manifestSha256 });
+  }
+  const descriptorFile = join(dir, 'recovery.json');
+  const descriptor = {
+    schema: 'dotify.bulletin.track-backup.v1',
+    runtimeAddress: host.who.runtime,
+    hash: scope.contentHash,
+    planFile,
+    expectedPlanSha256,
+    archives
+  };
+  await save(descriptorFile, descriptor);
+  const journal = join(configuration(dir, host.who, cap).directory, 'recordings.json');
+  const original = await readFile(journal);
+  const {
+    binding,
+    tracks: [{ id, content, sources }],
+    open
+  } = JSON.parse(original);
+  assert.equal(open, null);
+  assert.equal(id, draft.id);
+  const metadataHash = checkpointHash(files.metadata[0].bytes);
+  const manifestHash = checkpointHash(files.audio.find(f => f.path === 'manifest.json').bytes);
+  const pins = {
+    artist: host.who,
+    bounds: cap,
+    approved: { binding, id, content, sources },
+    keyVersion: scope.keyVersion,
+    releaseKey: Buffer.from(key),
+    descriptorFile,
+    signal
+  };
+  key.fill(0);
+  host.state.blocks.clear();
+  host.state.receipts.clear();
+  for (const f of [...files.audio, ...files.cover, ...files.metadata]) f.bytes.fill(0);
+  await rm(work, { recursive: true });
+  return { pins, descriptor, journal, original, manifestHash, metadataHash, release, scope };
+}
+
+test('reopen the exact completed recording from private archives without the publisher or working files', async t => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'dotify-recording-archive-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { pins, descriptor, journal, original, metadataHash, manifestHash, release, scope } = await publish(dir);
+  t.after(() => pins.releaseKey.fill(0));
+  const { approved, descriptorFile } = pins;
+  const before = await readdir(dir, { recursive: true });
+  await t.test('fresh preparation preserves every CID and the two original manifests', async () => {
+    const draft = await recoverArchivedRecording(pins);
+    assert.deepEqual(draft.scope, scope);
+    assert.equal(draft.id, approved.id);
+    assert.deepEqual(draft.sources(), approved.sources);
+    for (const source of approved.sources) for (const { cid, bytes } of source.blocks) assert.equal(draft.block(cid).bytes.length, bytes);
+    const get = async cid => draft.block(cid).bytes;
+    const root = kind => approved.sources.find(s => s.kind === kind).root;
+    assert.equal(checkpointHash(await readBulletinMediaPath(get, root('audio'), 'manifest.json', 256 * 1024, signal)), manifestHash);
+    const { bytes } = await readPublicAsset(get, root('metadata'), 'release.json', signal);
+    assert.equal(checkpointHash(bytes), metadataHash);
+    assert.deepEqual(JSON.parse(bytes), release);
+    assert.ok(!JSON.stringify(draft).includes(pins.releaseKey.toString('hex')));
+    assert.deepEqual(await readdir(dir, { recursive: true }), before);
+  });
+  const denied = async changes => assert.rejects(recoverArchivedRecording({ ...pins, ...changes }), { message: 'Could not verify the archived recording' });
+  await t.test('wrong identity, key, key version or approval cannot select the same recording', async () => {
+    const key = Buffer.from(pins.releaseKey);
+    await denied({ artist: artistHost(dir, pins.artist.runtime.slice(2, 4)).who });
+    await denied({ artist: { ...pins.artist, runtime: '0x' + '99'.repeat(20) } });
+    await denied({ releaseKey: Buffer.alloc(32) });
+    await denied({ keyVersion: 'dotify-content-key-v4' });
+    await denied({ approved: { ...approved, id: '0'.repeat(64) } });
+    await denied({ approved: { ...approved, sources: approved.sources.slice(0, 2) } });
+    await denied({ approved: { ...approved, content: '0x' + '66'.repeat(32) } });
+    assert.ok(pins.releaseKey.equals(key));
+    key.fill(0);
+  });
+  await t.test('the original directory and limits are part of the approval', async () => {
+    await denied({ artist: { ...pins.artist, directoryAddress: '0x' + 'de'.repeat(20) } });
+    await denied({ bounds: { ...pins.bounds, maxBytes: cap.maxBytes + 1 } });
+    await denied({ approved: { ...approved, binding: 'b'.repeat(64) } });
+  });
+  await t.test('another native artist cannot reuse an approval even with a matching replacement plan', async () => {
+    const artist = artistHost(dir, pins.artist.runtime.slice(2, 4)).who;
+    const plan = JSON.parse(await readFile(descriptor.planFile));
+    plan.identity.account = artist.account;
+    const planFile = join(dir, 'foreign-plan.json');
+    const expectedPlanSha256 = await save(planFile, plan);
+    const other = join(dir, 'foreign.json');
+    await save(other, { ...descriptor, planFile, expectedPlanSha256 });
+    await denied({ artist, descriptorFile: other });
+  });
+  await t.test('private cancellation reasons never escape', async () => {
+    const secret = 'private-marker';
+    const reason = new Error(secret);
+    const cancelled = AbortSignal.abort(reason);
+    await assert.rejects(
+      recoverArchivedRecording({ ...pins, signal: cancelled }),
+      err => err.name === 'AbortError' && !err.message.includes(secret) && err.cause === undefined
+    );
+  });
+  await t.test('the last read ends when a consumer returns or throws', async () => {
+    for (const failed of [false, true]) {
+      let graph;
+      const active = withVerifiedBulletinTrackBackup(descriptorFile, signal, async backup => {
+        graph = backup.graphs.get('metadata');
+        assert.ok((await graph.readBlock(graph.root, signal)).length > 0);
+        if (failed) throw new Error('test refusal');
+      });
+      if (failed) await assert.rejects(active, /test refusal/);
+      else await active;
+      await assert.rejects(graph.readBlock(graph.root, signal), { name: 'AbortError' });
+    }
+  });
+  await t.test('a substituted price has a complete, internally coherent archive but a different approved identity', async () => {
+    const changed = structuredClone(release);
+    changed.track.priceDot = '3';
+    changed.settlement.pricePlanck = '3000000000000000000';
+    const graph = await measurePublicAssetGraph([{ path: 'release.json', bytes: Buffer.from(JSON.stringify(changed)) }], 'metadata', scope, signal);
+    const directory = join(dir, 'changed');
+    const { manifestSha256 } = await capturePublishedBulletinArchive({
+      root: graph.root,
+      destination: directory,
+      readBlock: async cid => graph.blocks.find(b => b.cid === cid).bytes,
+      signal
+    });
+    const plan = JSON.parse(await readFile(descriptor.planFile));
+    const meta = plan.sources.find(s => s.kind === 'metadata');
+    meta.root = graph.root;
+    meta.blocks = graph.blocks.map(b => ({ cid: b.cid, bytes: b.bytes.length }));
+    const planFile = join(dir, 'other-plan.json');
+    const expectedPlanSha256 = await save(planFile, plan);
+    const other = join(dir, 'other-descriptor.json');
+    await save(other, {
+      ...descriptor,
+      planFile,
+      expectedPlanSha256,
+      archives: descriptor.archives.map(a => (a.kind === 'metadata' ? { kind: a.kind, directory, manifestSha256 } : a))
+    });
+    assert.ok((await checkBulletinTrackBackup(other, signal)).metadataBlocks > 0);
+    await denied({ descriptorFile: other });
+    await denied({ descriptorFile: other, approved: { ...approved, sources: plan.sources } });
+  });
+  await t.test('an in-flight change to caller input cannot redirect recovery', async () => {
+    const next = { ...pins, artist: { ...pins.artist }, releaseKey: Buffer.from(pins.releaseKey), approved: structuredClone(approved) };
+    const active = recoverArchivedRecording(next);
+    next.artist.runtime = '0x' + 'ff'.repeat(20);
+    next.approved.sources.length = 0;
+    next.releaseKey.fill(0);
+    assert.equal((await active).id, approved.id);
+  });
+  await t.test('cancellation and a lost cover block cannot yield a usable recording', async () => {
+    const controller = new AbortController();
+    const active = recoverArchivedRecording({ ...pins, signal: controller.signal });
+    controller.abort();
+    await assert.rejects(active, { name: 'AbortError' });
+    const cover = descriptor.archives.find(a => a.kind === 'cover');
+    const objects = join(cover.directory, 'objects');
+    await rm(join(objects, (await readdir(objects))[0]));
+    await denied({});
+    await assert.rejects(checkBulletinTrackBackup(descriptorFile, signal));
+  });
+  assert.ok(original.equals(await readFile(journal)));
+});

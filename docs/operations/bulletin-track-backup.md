@@ -128,3 +128,46 @@ network or changes renewal settings.
 
 Run `npm run test:track-backup` on disposable fixtures to rehearse the offline
 checks. Store no real descriptor, key, catalog or archive in the repository.
+
+## Rebuild a completed artist recording
+
+Use this private custody check when the working directory is gone and you
+need the exact recording reviewed by an artist. Start with one artist-funded
+recording, standard UnixFS audio and uploaded artwork. The inventory command
+above also understands generated artwork and compact archives. Stop at
+inventory for those combinations in this procedure.
+
+1. Independently recover the original enrollment and limits, including the
+   directory, runtime, native account and owner. Keep the approved journal
+   binding and that completed track’s `id`, `content` and ordered `sources`
+   together from the same trusted checkpoint. A recording ID alone does not
+   identify the artist’s account. Never derive these pins from the recovery
+   disk or from a new copy of the metadata.
+2. Use the same artist’s original portfolio plan, the three immutable
+   archives and the v1 descriptor above. Preserve source and block order.
+   Recover the original key version and one scoped release key independently
+   in private custody. Never pass the key as a command argument or log it.
+3. In the isolated custody process, call
+   [`recoverArchivedRecording`](../../services/api/src/services/artistPublication/recordingArchive.ts)
+   with `descriptorFile`, `artist`, `bounds`, `approved` (binding and the
+   three track fields), `keyVersion`, `releaseKey` and an abort `signal`.
+   The caller owns the key buffer and clears it in a `finally` block.
+   Use one recording at a time. Leave memory for both the reconstructed
+   objects and their independently rebuilt graphs.
+4. Keep the result inside custody. The check authenticates the original,
+   every rendition and the exact manifest bytes. It rebuilds the public
+   assets, compares the full inventory and recording ID, then rechecks
+   the snapshots. A price or credit edit changes the ID even when all
+   archive files still match a replacement plan. If any check fails, keep
+   the recording on hold and inspect the original inputs privately.
+
+This returns a prepared recording in memory. It grants no listening,
+signing or publication rights. It leaves the journal, nonce history and
+storage untouched. Confirm the current artist session, committed record,
+catalog terms and permissions separately. A match cannot establish
+independent key provenance, renewal, historical finality or audibility.
+
+For a disposable rehearsal, run
+`DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-archive`
+in `services/api` with a reviewed FFmpeg binary. The fixture uses synthetic
+audio and an in-process network simulator.
