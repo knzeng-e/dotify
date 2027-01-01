@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { createDeadline } from '../deadline.js';
 import { requestAbortController } from '../requestAbortController.js';
 import proxy from '@fastify/http-proxy';
 
@@ -39,11 +40,12 @@ export async function registerCustodyProxy(
   app.post(authorize, { config: { rateLimit: false } }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const visit = requestAbortController(request, reply);
+    const deadline = createDeadline(visit.signal, 45_000);
     try {
       const response = await fetch(upstream + authorize, {
         method: 'POST',
         redirect: 'error',
-        signal: AbortSignal.any([visit.signal, AbortSignal.timeout(45_000)]),
+        signal: deadline.signal,
         headers: {
           ...headersFor(request),
           'content-type': 'application/json',
@@ -51,7 +53,12 @@ export async function registerCustodyProxy(
         },
         body: JSON.stringify(request.body)
       });
-      const result = await response.json();
+      if (!response.body) return reply.code(503).send(unavailable(String(request.id)));
+      // In Node 22, aborting fetch after headers can leave a partial body
+      // waiting indefinitely. Also bind the JSON read to the same deadline.
+      const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: deadline.signal });
+      const result = await new Response(body).json();
+      deadline.signal.throwIfAborted();
       for (const header of ['retry-after', 'x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset']) {
         const value = response.headers.get(header);
         if (value) reply.header(header, value);
@@ -60,6 +67,7 @@ export async function registerCustodyProxy(
     } catch {
       return reply.code(503).send(unavailable(String(reply.request.id)));
     } finally {
+      deadline.dispose();
       visit.detach();
     }
   });

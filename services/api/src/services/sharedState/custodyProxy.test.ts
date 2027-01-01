@@ -92,3 +92,43 @@ it('preserves trusted identity and rate limits on the cancellable JSON path, ref
     await Promise.all([edge.close(), custody.close()]);
   }
 });
+
+it('cancels a stalled custody body even after fetch has returned the headers', async t => {
+  const edge = Fastify();
+  let disconnect!: () => void;
+  let closed = false;
+  edge.addHook('onRequest', async request => {
+    disconnect = () => request.raw.emit('aborted');
+  });
+  // The transport can stop forwarding aborts after returning the response.
+  // Leave the JSON unfinished until the reader cancels it.
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"private":"incomplete'));
+          },
+          pull() {
+            disconnect();
+          },
+          cancel() {
+            closed = true;
+          }
+        })
+      )
+  );
+  try {
+    await registerCustodyProxy(edge, { origin: 'http://127.0.0.1:5329', token: 'test', production: false });
+    const reply = await edge.inject({ method: 'POST', url: '/api/uploads/authorize', payload: { purpose: 'audio', bytes: 3 } });
+    assert.equal(reply.statusCode, 503);
+    assert.equal(reply.json().code, 'CUSTODY_UNAVAILABLE');
+    assert.equal(reply.headers['cache-control'], 'no-store');
+    assert.ok(!reply.body.includes('incomplete'));
+    assert.equal(closed, true);
+  } finally {
+    await edge.close();
+  }
+});
