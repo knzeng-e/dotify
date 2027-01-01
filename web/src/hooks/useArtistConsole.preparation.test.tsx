@@ -815,7 +815,7 @@ it('still confirms a requested approval when the artist enters a Room before sub
       submit('0x1234');
       await pending;
     });
-    expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234');
+    expect(runtime.waitForTransaction.mock.calls.map(([hash]: readonly unknown[]) => hash)).toEqual(['0x1234']);
   });
 });
 
