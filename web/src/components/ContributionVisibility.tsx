@@ -34,13 +34,13 @@ export function ContributionVisibility({ symbol, kind, room, share, onShare }: V
             <input type='checkbox' checked={share} onChange={event => onShare(event.target.checked)} />
             <span>
               <strong>{t('Share this tip in Room chat')}</strong>
-              <small>{t('Post “Someone supported this track” with the track title after confirmation.')}</small>
+              <small>{t('If the tip is confirmed during this visit, Dotify can post the track title without your name or amount.')}</small>
             </span>
           </label>
         ) : (
           <div>
             <MessageCircle size={18} aria-hidden='true' />
-            <strong>{share ? t('A support message will appear in Room chat') : t('Room chat announcement off')}</strong>
+            <strong>{share ? t('Chat post requested for this Room visit') : t('Room chat announcement off')}</strong>
           </div>
         ))}
     </aside>

@@ -16,6 +16,15 @@ Implement **W11** only. Read `AGENTS.md`, `docs/backlog/implementation/common.md
 
 Product is an explicitly tested destination for discovery, artist support, and room entry.
 
+Follow the [Host and guest procedure](../../operations/product-devnet-deployment.md).
+Keep payment, readback and the last successful key for one person and track
+on the same software as the Room check. Verify that late reads survive a
+temporary interruption without a second payment. Change audience while
+the read is pending and verify the receipt stays available without new
+authorization or a Room announcement. Check the original solo key request
+uses `individual`, hosting uses `room_host`, and the guest asks for no key.
+Collect the guest's account and sound observations together with consent.
+
 ## Read first
 
 - `web/src/features/productHost`

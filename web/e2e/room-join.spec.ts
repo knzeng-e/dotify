@@ -375,6 +375,67 @@ test('only host swipes change the shared track and a guest keeps their draft', a
   }
 });
 
+test('reconnect restores the captured song and consumed queue when the last host packets never arrived', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  try {
+    const host = await hostContext.newPage();
+    let loseUpdates = false;
+    let disconnect: (() => Promise<void>) | undefined;
+    let missedTrack = false;
+    let missedQueue = false;
+    await host.routeWebSocket(/\/socket\.io\//, route => {
+      const server = route.connectToServer();
+      route.onMessage(message => {
+        const frame = String(message);
+        if (frame === '5') disconnect = () => route.close();
+        // Simulate heartbeat expiry just before the app observes disconnect.
+        // Leave the actual guest, reconnect handshake and WebRTC intact.
+        if (loseUpdates && frame.startsWith('42["room:track"')) {
+          if (frame.includes('Second room track')) missedTrack = true;
+          return;
+        }
+        if (loseUpdates && frame.startsWith('42["room:lineup"')) {
+          missedQueue = true;
+          return;
+        }
+        server.send(message);
+      });
+    });
+    const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { captureMode: 'web-audio', catalogSequence: true, autoplay: true, sync: true });
+    await expect.poll(() => !!disconnect).toBe(true);
+    await host.getByRole('button', { name: 'Queue', exact: true }).click();
+    for (const title of ['Second room track', PROTECTED_TITLE]) {
+      await host.getByRole('textbox', { name: 'Find a track to add next' }).fill(title);
+      await host.getByRole('button', { name: `Add to queue ${title} by Dotify Room Host` }).click();
+    }
+    const guest = await joinAsListener(guestContext, roomId, { storedDisplayName: 'Echo' });
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
+    await guest.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(guest.locator('.host-lineup summary')).toContainText('Second room track');
+    loseUpdates = true;
+    const advance = () => host.locator('audio.native-player-source').first().dispatchEvent('ended');
+    await advance();
+    await expect.poll(() => missedTrack && missedQueue).toBe(true);
+    await expect(host.locator('.track-copy h2')).toHaveText('Second room track');
+    await expect(guest.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
+    await disconnect!();
+    loseUpdates = false;
+    await expect(guest.locator('.track-copy h2')).toHaveText('Second room track', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest);
+    for (const page of [host, guest]) await expect(page.locator('.host-lineup summary')).toContainText(PROTECTED_TITLE);
+    await advance();
+    await expect(guest.locator('.track-copy h2')).toHaveText(PROTECTED_TITLE, { timeout: 15_000 });
+    await expect(guest.locator('.host-lineup summary')).toContainText('Nothing queued');
+    await expect(guest.getByTestId('room-code')).toHaveText(roomId);
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
+  }
+});
+
 test('rapid host Next commands consume distinct lineup entries', async ({ browser }) => {
   const hostContext = await browser.newContext();
   try {
@@ -509,15 +570,40 @@ async function blockFirstRemoteStreamAutoplay(context: BrowserContext) {
 async function installRecoveryPeer(context: BrowserContext, servers: RTCIceServer[], listener: boolean) {
   await context.addInitScript(
     ({ servers, listener }) => {
-      const attempts: { candidates: number; transport: string[]; ice: string[]; signaling: string[] }[] = [];
+      const attempts: {
+        pool: number;
+        relayOnly: boolean;
+        servers: number;
+        gathering: string[];
+        errors: number;
+        candidates: number;
+        transport: string[];
+        ice: string[];
+        signaling: string[];
+      }[] = [];
       Reflect.set(window, '__recoveryAttempts', attempts);
       const Peer = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Peer {
         constructor(config?: RTCConfiguration) {
           const blocked = listener && attempts.length === 0;
-          super(blocked ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : { ...config, iceServers: servers });
-          const attempt = { candidates: 0, transport: [this.connectionState], ice: [this.iceConnectionState], signaling: [this.signalingState] };
+          // Gather on each attempt. The first listener has no usable route.
+          // Its replacement and the host can use only this test's local server.
+          super({ ...config, iceCandidatePoolSize: 0, iceTransportPolicy: blocked ? 'relay' : 'all', iceServers: blocked ? [] : servers });
+          const effective = this.getConfiguration();
+          const attempt = {
+            pool: effective.iceCandidatePoolSize ?? 0,
+            relayOnly: effective.iceTransportPolicy === 'relay',
+            servers: effective.iceServers?.length ?? 0,
+            gathering: [this.iceGatheringState],
+            errors: 0,
+            candidates: 0,
+            transport: [this.connectionState],
+            ice: [this.iceConnectionState],
+            signaling: [this.signalingState]
+          };
           attempts.push(attempt);
+          this.addEventListener('icegatheringstatechange', () => attempt.gathering.push(this.iceGatheringState));
+          this.addEventListener('icecandidateerror', () => attempt.errors++);
           this.addEventListener('icecandidate', event => {
             if (event.candidate) attempt.candidates++;
           });
@@ -579,6 +665,17 @@ recoveryTest('a guest with a track but no network route stays connecting and rec
     expect(phases.filter(phase => phase === 'retry-requested' || negotiation.includes(phase))).toEqual([...negotiation, 'retry-requested', ...negotiation]);
     expect((await readRoomJoinState(host))?.offers).toBe(2);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+    const route = await guest.evaluate(() =>
+      (Reflect.get(window, '__recoveryAttempts') as Array<{ pool: number; relayOnly: boolean; servers: number }>).map(({ pool, relayOnly, servers }) => ({
+        pool,
+        relayOnly,
+        servers
+      }))
+    );
+    expect(route).toEqual([
+      { pool: 0, relayOnly: true, servers: 0 },
+      { pool: 0, relayOnly: false, servers: 1 }
+    ]);
   } catch (error) {
     const [host, guest] = await Promise.all([recoveryEvidence(hostContext), recoveryEvidence(listenerContext)]);
     await testInfo.attach('connection-attempts', { contentType: 'application/json', body: JSON.stringify({ host, guest }) });

@@ -66,7 +66,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     // Both paths still run the very same access and source checks in selectTrack.
     const choose = source === 'catalog' ? catalog.openTrack : catalog.selectTrack;
     void choose(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, showAccessGateOnDenied, {
-      forRoomCapture: Boolean(session.roomId)
+      forRoomCapture: showAccessGateOnDenied,
+      currentAudience: () => session.modeRef.current === 'host' && session.roomIdRef.current === session.roomId
     });
   }
 
@@ -92,7 +93,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     lineup: session.roomLineup,
     onLineupChange: session.updateRoomLineup,
     onOpenTrack: handleOpenTrack,
-    onPrepareKeys: catalog.prepareQueuedContentKeys,
+    onPrepareKeys: (tracks, signal) => catalog.prepareQueuedContentKeys(tracks, signal, session.roomId ? 'room_host' : 'individual'),
     onPrepareNext: catalog.prepareNextPlayback,
     onEmitPlayerState: session.emitPlayerState
   });

@@ -32,7 +32,10 @@ The [disposable-block candidate](../operations/artist-renewals.md#verify-the-art
 
 The [full recording rehearsal](../operations/artist-funded-recordings.md)
 exercises two isolated artist writers, interruption, a shared cover and
-partial withdrawal. Check the [whole period](../operations/artist-funded-recordings.md#read-the-budget)
+partial withdrawal. [Compare six months and a year](../operations/artist-funded-recordings.md#compare-terms-before-a-store)
+on the exact final files in custody, with or without uploaded artwork.
+The live service writer still needs its own pre-upload preparation boundary.
+Check the [whole period](../operations/artist-funded-recordings.md#read-the-budget)
 before any signature. [Review the portfolio](../operations/artist-funded-recordings.md#check-the-portfolio-between-visits)
 between visits and get a new decision before extending the planning period.
 An open draft with an unknown receipt prevents a complete funding estimate.

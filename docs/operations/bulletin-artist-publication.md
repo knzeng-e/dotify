@@ -37,7 +37,10 @@ unavailable, Studio reports the Bulletin shortfall. After a refill, resume the
 same release with the same files. The queue reuses its prepared ciphertext and
 checks current artist authority again. A legacy registered-artist job with a
 persisted publication-admission refusal can offer this explicit retry under the
-matched client and custody version. Keep that draft to retain its reservation.
+matched client and custody version. The candidate API offers that retry only
+while an attempt remains. At the third counted failure, preserve the draft and
+request operator recovery. A measured capacity shortfall leaves the attempt
+count unchanged. Keep the same files to retain the reservation.
 The [profile reference](bulletin-fresh-development.md#select-artist-admission)
 explains the durable graph binding and compatibility requirements.
 

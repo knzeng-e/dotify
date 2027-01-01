@@ -331,6 +331,14 @@ For [first-sound qualification](../how-to/measure-first-sound.md), the existing
 The tester arms each sample explicitly. Keep the panel off for normal users.
 The marker adds no hosted setting, remote endpoint or automatic report upload.
 
+The same opt-in gates the [Product checks](product-devnet-deployment.md).
+Before accepting the candidate, verify that the controlled executable can
+collect the required observations, including Host system information. A
+different debug CID cannot qualify the published client. If a necessary
+panel or Host capability is absent, keep the matching check open. Treat
+tab storage, guest links and exported records as private. The comparison
+runs locally with [one pair per surface and version](pilot-release-plan.md#gono-go-record).
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
@@ -518,8 +526,14 @@ service, renewal or scheduler is added.
 
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
-It adds no production setting. Keep the existing music writer until the
-real Host, approval count, recovery and independent payer checks pass.
+The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
+has no public route or production setting. On an earlier rehearsal volume,
+[reopen the originals](artist-funded-recordings.md#reopen-an-earlier-inventory)
+before quoting, watching or resuming. Keep the existing music writer until
+the real Host, approval count, recovery and independent payer checks pass.
+Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwork)
+with its monitor and Studio reader. Older readers can reject a two-file
+report. Preserve the journal and receipts on rollback.
 
 ### Artist renewal worker
 
@@ -795,6 +809,24 @@ stays on **Connecting audio** until a connection and stream are available.
 Restore the network and check actual sound, one guest entry and no extra
 approval. If both attempts time out, check **Retry audio**.
 
+### Signaling log check
+
+The [diagnostic change](../reference/socket-events.md#bounded-room-diagnostics)
+requires no new variables. Update the signaling service first. Verify both
+browser and Product clients before relying on the smaller payload. Older
+clients can transmit exception text, and a previous server can still write
+invitation codes and socket identifiers. A rollback restores that exposure.
+Review log collectors, access restrictions and existing retention separately.
+This change cannot erase earlier records or control reverse-proxy logs.
+
+Before a release, run `npm run test:signal` from `web`. Use the isolated
+`e2e/room-diagnostics.spec.ts` with tracing off for polling and WebSocket.
+Confirm an injected ICE error keeps its phase and code, drops the synthetic
+address and private text, and leaves incoming audio audible. Review
+`peer:route` dashboards for the separate `peerEvent` field. Correlate a
+single synthetic test by its short time window. Never collect a private
+invitation to identify a failure.
+
 ## Validation checklist
 
 For a pilot decision, use [the two W13 checks](pilot-release-plan.md#gono-go-record)
@@ -1007,6 +1039,16 @@ service namespace, key profile or publication setting.
 ## Studio support agreements and Room privacy
 
 Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
+
+Deploy the matching signaling service before clients that recheck the payout
+account at wallet handoff. No new key, grant, origin or schema is required.
+Rehearse a host account change, a disconnect during review and a late
+confirmation after a track change with disposable identities. Verify the
+old account unlinks, the guest sees the revised split before approval and
+the saved receipt reopens only on the original work. Keep live transfers
+and artist policy activation subject to their own approval. A server restart
+drops Room state and pending chat permissions. It cannot revoke a signed
+proof or a submitted payment.
 
 Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.
 
