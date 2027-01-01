@@ -35,7 +35,10 @@ export const catalogSourceSchema = z.object({
     .transform(Number)
 });
 
-export async function readArtistCatalog(source: z.infer<typeof catalogSourceSchema>, monitor: Monitor): Promise<CatalogObservation> {
+export async function readArtistCatalog(
+  source: z.infer<typeof catalogSourceSchema>,
+  monitor: Pick<Monitor, 'chainId' | 'directoryAddress'>
+): Promise<CatalogObservation> {
   const store = new PostgresState(source.STATE_NAMESPACE, source.CATALOG_DATABASE_URL);
   try {
     const client = await store.pool.connect();

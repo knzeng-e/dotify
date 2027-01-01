@@ -273,6 +273,9 @@ jobs:
       - name: Rehearse artist recovery on an independent reader
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 
+      - name: Match each completed recording against the registry and catalog
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-catalog
+
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
 
