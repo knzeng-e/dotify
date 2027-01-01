@@ -4,12 +4,12 @@ import { readFile, writeFile, access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { blake2b } from '@noble/hashes/blake2';
 import sharp from 'sharp';
+import { serializeStoreAdmission } from './bulletinStoreAdmission.js';
 import { assetFixture } from './bulletinPublicAssets.fixture.js';
 import { createResponsiveCover } from './coverVariants.js';
 import { createStreamingPublicationStore, retainedPublicationReserve } from './streamingPublicationStore.js';
 import { StreamingJobs } from './streamingJobs.js';
-import { PublicationAdmissionError, PublicationCapacityError } from './publicationAdmission.js';
-import { serializeStoreAdmission } from './bulletinStoreAdmission.js';
+import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
 import { CoverReservationConflictError, releaseJob, createReleaseAdmission, admissionDigest } from './bulletinReleaseAdmission.js';
 import { measurePublicAssetGraph } from './bulletinPublicAssets.js';
 import { publicationBinding } from './bulletinPublisherProfile.js';
@@ -350,107 +350,113 @@ it('reserves live writer quota before encoding, isolates concurrent drafts and a
   }
 });
 
-it('lets a second registered artist finish after a pre-sign quota refusal and resumes the original graph past seven days', async t => {
-  const c = await assetFixture(t, 'registered', undefined, 1);
-  const other = { ...c.owner, address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}` };
-  const options = {
-    ...c.options,
-    assetAuthority: async ({ address, runtimeAddress, chainId }: typeof c.owner) =>
-      [c.owner, other].some(artist => artist.address === address && artist.runtimeAddress === runtimeAddress && artist.chainId === chainId)
-  };
-  const a = Buffer.alloc(64, 61),
-    b = Buffer.alloc(64, 62);
-  const first = { owner: c.owner.address, scope: scopeFor(a, c), master: a };
-  const second = { owner: other.address, scope: { ...scopeFor(b, c), runtimeAddress: other.runtimeAddress }, master: b };
-  const { account, genesis, directory } = c.profile;
-  const shortfall = { kind: 'bulletin-quota', account, genesis, transactions: 1, storageBytes: '0', renewalBytes: '0' } as const;
-  const original = c.transport.store;
-  const initialNonce = (await c.transport.nextNonce(signal())).nonce;
-  const signed: number[] = [];
-  const signAndStore: typeof original = async (block, intent, s) => {
-    signed.push(intent.nonce);
-    return original(block, intent, s);
-  };
-  // Admission and wave checks pass. Only the final reservation refuses.
-  const admit = serializeStoreAdmission();
-  c.transport.store = async (block, intent, s) => {
-    await admit(intent, async () => {
-      throw new PublicationCapacityError(shortfall);
-    });
-    return signAndStore(block, intent, s);
-  };
-  let encodes = 0;
-  const transcode = async () => {
-    encodes++;
-    return encoded;
-  };
-  let store = await createStreamingPublicationStore(options, c.deps);
-  let queue = queueFor(c, store, transcode);
-  await queue.start(false);
-  try {
-    const [job, next] = await Promise.all([queue.enqueue(first), queue.enqueue(second)]);
-    const inventory = async () => jobSchema.parse(await load(join(directory, `stream-${job.id}.json`)));
-    const owner = async () => ownerSchema.parse(await load(join(directory, 'owner.json')));
-    const manifest = join(c.queue, 'jobs', job.id, 'output', 'manifest.json');
-    await queue.runNext();
-    const stopped = queue.get(job.id, first.owner, first.scope.chainId)!;
-    assert.equal(stopped.state, 'failed');
-    assert.deepEqual(stopped.failure?.capacity, shortfall);
-    assert.equal(stopped.attempts, 0);
-    assert.equal(encodes, 1);
-    assert.equal(signed.length, 0);
-    assert.equal(c.writes, 0);
-    const prepared = await readFile(manifest);
-    const saved = await inventory();
-    assert.deepEqual(saved.pending, {});
-    assert.deepEqual(saved.receipts, {});
-    assert.equal(saved.attemptedStores, 0);
-    assert.equal(saved.attemptedBytes, 0);
-    assert.equal(saved.nextNonce, initialNonce);
-    const released = await owner();
-    assert.equal(released.nextNonce, initialNonce);
-    assert.equal(released.activeJob, null);
-    await assert.rejects(queue.discard(job.id, first.owner, first.scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
-    await queue.stop();
-    await store.close();
-
-    c.transport.store = signAndStore;
-    store = await createStreamingPublicationStore(options, c.deps);
-    queue = queueFor(c, store, transcode, () => stopped.updatedAt + 8 * 24 * 60 * 60_000);
+for (const refusal of ['quota', 'authorization'] as const) {
+  it(`lets a second registered artist finish after a pre-sign ${refusal} refusal and resumes the original graph past seven days`, async t => {
+    const c = await assetFixture(t, 'registered', undefined, 1);
+    const other = { ...c.owner, address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}` };
+    const options = {
+      ...c.options,
+      assetAuthority: async ({ address, runtimeAddress, chainId }: typeof c.owner) =>
+        [c.owner, other].some(artist => artist.address === address && artist.runtimeAddress === runtimeAddress && artist.chainId === chainId)
+    };
+    const a = Buffer.alloc(64, 61),
+      b = Buffer.alloc(64, 62);
+    const first = { owner: c.owner.address, scope: scopeFor(a, c), master: a };
+    const second = { owner: other.address, scope: { ...scopeFor(b, c), runtimeAddress: other.runtimeAddress }, master: b };
+    const { account, genesis, directory } = c.profile;
+    const shortfall =
+      refusal === 'quota'
+        ? ({ kind: 'bulletin-quota', account, genesis, transactions: 1, storageBytes: '0', renewalBytes: '0' } as const)
+        : ({ kind: 'bulletin-authorization', account, genesis, minimumExpiryBlock: 501 } as const);
+    const original = c.transport.store;
+    const initialNonce = (await c.transport.nextNonce(signal())).nonce;
+    const signed: number[] = [];
+    const signAndStore: typeof original = async (block, intent, s) => {
+      signed.push(intent.nonce);
+      return original(block, intent, s);
+    };
+    // Admission and wave checks pass. Only the final reservation refuses.
+    const admit = serializeStoreAdmission();
+    c.transport.store = async (block, intent, s) => {
+      await admit(intent, async () => {
+        if (shortfall.kind === 'bulletin-quota') throw new PublicationCapacityError(shortfall);
+        requireBulletinAuthorization({ account, genesis }, 500, shortfall.minimumExpiryBlock);
+      });
+      return signAndStore(block, intent, s);
+    };
+    let encodes = 0;
+    const transcode = async () => {
+      encodes++;
+      return encoded;
+    };
+    let store = await createStreamingPublicationStore(options, c.deps);
+    let queue = queueFor(c, store, transcode);
     await queue.start(false);
-    await queue.runNext(); // Runs expiry cleanup before selecting the second artist.
-    const published = queue.get(next.id, second.owner, second.scope.chainId)!;
-    assert.equal(published.state, 'ready');
-    const { contentHash, keyVersion } = second.scope;
-    const cover = await store.pinAsset!(c.cover.files, 'cover', { ...other, contentHash, keyVersion }, signal());
-    await store.pinAsset!(filesFor(metadataFor(c, contentHash, published.result!.ref, `${cover}/cover/640.webp`)), 'metadata', other, signal());
-    assert.equal(queue.get(job.id, first.owner, first.scope.chainId)?.state, 'failed');
-    assert.deepEqual(await readFile(manifest), prepared);
-    assert.deepEqual(await inventory(), saved);
-    await assert.rejects(queue.retry(job.id, second.owner, second.scope.chainId), { code: 'STREAMING_JOB_NOT_FOUND' });
-    assert.equal((await queue.retry(job.id, first.owner, first.scope.chainId)).id, job.id);
-    await queue.runNext();
-    const ready = queue.get(job.id, first.owner, first.scope.chainId)!;
-    assert.equal(ready.state, 'ready');
-    assert.equal(ready.attempts, 1);
-    assert.ok(ready.result?.ref.endsWith(saved.root));
-    assert.equal(encodes, 2);
-    const completed = await inventory();
-    for (const key of ['generation', 'root', 'blocks'] as const) assert.deepEqual(completed[key], saved[key]);
-    assert.equal(completed.attemptedStores, saved.blocks.length);
-    assert.equal(c.writes, c.stored.size);
-    assert.deepEqual(
-      signed,
-      Array.from({ length: c.writes }, (_, index) => initialNonce + index)
-    );
-    const settled = await owner();
-    assert.equal(settled.nextNonce, initialNonce + c.writes);
-    assert.equal(settled.activeJob, null);
-  } finally {
-    await queue.stop();
-    await store.close();
-  }
-});
+    try {
+      const [job, next] = await Promise.all([queue.enqueue(first), queue.enqueue(second)]);
+      const inventory = async () => jobSchema.parse(await load(join(directory, `stream-${job.id}.json`)));
+      const owner = async () => ownerSchema.parse(await load(join(directory, 'owner.json')));
+      const manifest = join(c.queue, 'jobs', job.id, 'output', 'manifest.json');
+      await queue.runNext();
+      const stopped = queue.get(job.id, first.owner, first.scope.chainId)!;
+      assert.equal(stopped.state, 'failed');
+      assert.deepEqual(stopped.failure?.capacity, shortfall);
+      assert.equal(stopped.attempts, 0);
+      assert.equal(encodes, 1);
+      assert.equal(signed.length, 0);
+      assert.equal(c.writes, 0);
+      const prepared = await readFile(manifest);
+      const saved = await inventory();
+      assert.deepEqual(saved.pending, {});
+      assert.deepEqual(saved.receipts, {});
+      assert.equal(saved.attemptedStores, 0);
+      assert.equal(saved.attemptedBytes, 0);
+      assert.equal(saved.nextNonce, initialNonce);
+      const released = await owner();
+      assert.equal(released.nextNonce, initialNonce);
+      assert.equal(released.activeJob, null);
+      await assert.rejects(queue.discard(job.id, first.owner, first.scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
+      await queue.stop();
+      await store.close();
+
+      c.transport.store = signAndStore;
+      store = await createStreamingPublicationStore(options, c.deps);
+      queue = queueFor(c, store, transcode, () => stopped.updatedAt + 8 * 24 * 60 * 60_000);
+      await queue.start(false);
+      await queue.runNext(); // Runs expiry cleanup before selecting the second artist.
+      const published = queue.get(next.id, second.owner, second.scope.chainId)!;
+      assert.equal(published.state, 'ready');
+      const { contentHash, keyVersion } = second.scope;
+      const cover = await store.pinAsset!(c.cover.files, 'cover', { ...other, contentHash, keyVersion }, signal());
+      await store.pinAsset!(filesFor(metadataFor(c, contentHash, published.result!.ref, `${cover}/cover/640.webp`)), 'metadata', other, signal());
+      assert.equal(queue.get(job.id, first.owner, first.scope.chainId)?.state, 'failed');
+      assert.deepEqual(await readFile(manifest), prepared);
+      assert.deepEqual(await inventory(), saved);
+      await assert.rejects(queue.retry(job.id, second.owner, second.scope.chainId), { code: 'STREAMING_JOB_NOT_FOUND' });
+      assert.equal((await queue.retry(job.id, first.owner, first.scope.chainId)).id, job.id);
+      await queue.runNext();
+      const ready = queue.get(job.id, first.owner, first.scope.chainId)!;
+      assert.equal(ready.state, 'ready');
+      assert.equal(ready.attempts, 1);
+      assert.ok(ready.result?.ref.endsWith(saved.root));
+      assert.equal(encodes, 2);
+      const completed = await inventory();
+      for (const key of ['generation', 'root', 'blocks'] as const) assert.deepEqual(completed[key], saved[key]);
+      assert.equal(completed.attemptedStores, saved.blocks.length);
+      assert.equal(c.writes, c.stored.size);
+      assert.deepEqual(
+        signed,
+        Array.from({ length: c.writes }, (_, index) => initialNonce + index)
+      );
+      const settled = await owner();
+      assert.equal(settled.nextNonce, initialNonce + c.writes);
+      assert.equal(settled.activeJob, null);
+    } finally {
+      await queue.stop();
+      await store.close();
+    }
+  });
+}
 
 it('uses an exact extension window for audio, cover and metadata, retains it on restart and refuses a retrospective edit', async t => {
   const c = await assetFixture(t, true),
