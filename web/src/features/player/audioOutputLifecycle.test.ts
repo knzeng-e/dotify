@@ -44,6 +44,20 @@ function setup() {
   disposers.push(lifecycle.release);
   return { audio, context, silence, lifecycle };
 }
+function deferResume(context: OutputContext) {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const pending = new Promise<void>((ready, fail) => {
+    resolve = ready;
+    reject = fail;
+  });
+  context.resume.mockReturnValueOnce(pending);
+  return { resolve, reject };
+}
+const resumeEvents = () =>
+  audioOutputObservations()
+    .map(item => item.event)
+    .filter(event => event.startsWith('resume-'));
 it('requests playback policy and restores it only after the last output retires', () => {
   const one = setup(),
     two = setup();
@@ -75,9 +89,102 @@ it('never converts a voluntary pause into playback or a new interruption', () =>
   const interrupted = vi.fn();
   audio.addEventListener('dotify:output-interrupted', interrupted);
   context.change('suspended');
+  window.dispatchEvent(new Event('pageshow'));
   context.change('running');
   expect(interrupted).not.toHaveBeenCalled();
   expect(context.resume).not.toHaveBeenCalled();
+});
+it('detects an unannounced suspension on visible pageshow exactly once and never restarts audio', () => {
+  const { audio, context, silence } = setup();
+  const interrupted = vi.fn();
+  audio.addEventListener('dotify:output-interrupted', interrupted);
+  context.state = 'suspended';
+  Object.assign(document, { visibilityState: 'hidden' });
+  window.dispatchEvent(new Event('pageshow'));
+  expect(silence).not.toHaveBeenCalled();
+  Object.assign(document, { visibilityState: 'visible' });
+  window.dispatchEvent(new Event('pageshow'));
+  expect(audio.paused).toBe(true);
+  expect(audio.currentTime).toBe(9);
+  window.dispatchEvent(new Event('pageshow'));
+  document.dispatchEvent(new Event('visibilitychange'));
+  context.change('suspended');
+  expect(silence).toHaveBeenCalledOnce();
+  expect(interrupted).toHaveBeenCalledOnce();
+  expect(audio.pause).toHaveBeenCalledOnce();
+  expect(context.resume).not.toHaveBeenCalled();
+});
+it.each(['before', 'after'])('ignores a superseded rejection queued %s a new resume on the same output', async timing => {
+  vi.useFakeTimers();
+  const { audio, context, lifecycle, silence } = setup();
+  context.state = 'suspended';
+  const late = deferResume(context);
+  const first = lifecycle.resume();
+  if (timing === 'before') late.reject(new Error('older resume rejected'));
+  await lifecycle.resume();
+  if (timing === 'after') late.reject(new Error('older resume rejected'));
+  await expect(first).resolves.toBeUndefined();
+  expect(audio.pause).not.toHaveBeenCalled();
+  expect(silence).not.toHaveBeenCalled();
+  expect(resumeEvents()).toEqual(['resume-requested', 'resume-requested', 'resume-ready']);
+  expect(vi.getTimerCount()).toBe(0);
+});
+it('propagates the latest failure and ignores an older success', async () => {
+  const { audio, context, lifecycle, silence } = setup();
+  const late = deferResume(context);
+  const first = lifecycle.resume();
+  context.resume.mockRejectedValueOnce(new Error('current resume rejected'));
+  await expect(lifecycle.resume()).rejects.toThrow('current resume rejected');
+  late.resolve();
+  await first;
+  expect(audio.pause).toHaveBeenCalledOnce();
+  expect(silence).toHaveBeenCalledOnce();
+  expect(resumeEvents()).toEqual(['resume-requested', 'resume-requested', 'resume-failed']);
+});
+it('only the latest request can time out when two native resumes stall', async () => {
+  vi.useFakeTimers();
+  const { audio, context, lifecycle } = setup();
+  context.state = 'suspended';
+  context.resume.mockImplementation(() => new Promise(() => {}));
+  const first = lifecycle.resume();
+  await vi.advanceTimersByTimeAsync(1000);
+  const last = lifecycle.resume();
+  expect(vi.getTimerCount()).toBe(1);
+  await expect(first).resolves.toBeUndefined();
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(audio.pause).not.toHaveBeenCalled();
+  const timeout = expect(last).rejects.toThrow('did not resume');
+  await vi.advanceTimersByTimeAsync(1000);
+  await timeout;
+  expect(audio.pause).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+it.each(['Pause', 'release'])('silently retires a pending resume on %s', async action => {
+  vi.useFakeTimers();
+  const { audio, context, lifecycle, silence } = setup();
+  const late = deferResume(context);
+  const first = lifecycle.resume();
+  if (action === 'Pause') audio.pause();
+  else lifecycle.release();
+  expect(vi.getTimerCount()).toBe(0);
+  late.reject(new Error('cancelled by native host'));
+  await expect(first).resolves.toBeUndefined();
+  expect(resumeEvents()).toEqual(['resume-requested']);
+  expect(silence).not.toHaveBeenCalled();
+  expect(audio.pause).toHaveBeenCalledTimes(action === 'Pause' ? 1 : 0);
+});
+it('keeps an explicit Play current when an older pause event arrives late', async () => {
+  const { audio, context, lifecycle, silence } = setup();
+  audio.paused = true;
+  const pending = deferResume(context);
+  const play = lifecycle.resume();
+  audio.paused = false;
+  audio.dispatchEvent(new Event('pause'));
+  pending.resolve();
+  await play;
+  expect(resumeEvents()).toEqual(['resume-requested', 'resume-ready']);
+  expect(silence).not.toHaveBeenCalled();
+  expect(audio.paused).toBe(false);
 });
 it('bounds a stalled native resume and leaves no advancing silent source', async () => {
   vi.useFakeTimers();
@@ -97,6 +204,7 @@ it('late state changes and visibility events cannot revive a retired source', ()
   context.change('interrupted');
   audio.dispatchEvent(new Event('playing'));
   document.dispatchEvent(new Event('visibilitychange'));
+  window.dispatchEvent(new Event('pageshow'));
   expect(silence).not.toHaveBeenCalled();
   expect(audioOutputObservations()).toHaveLength(count);
 });
@@ -119,17 +227,11 @@ it('does not overwrite a newer native session owner during cleanup', () => {
 
 it('late native resume completion cannot resume or observe a retired media generation', async () => {
   const { audio, context, lifecycle } = setup();
-  let finish!: () => void;
-  context.resume.mockImplementation(
-    () =>
-      new Promise<void>(resolve => {
-        finish = resolve;
-      })
-  );
+  const late = deferResume(context);
   const resume = lifecycle.resume();
   lifecycle.release();
   const count = audioOutputObservations().length;
-  finish();
+  late.resolve();
   await resume;
   expect(audio.pause).not.toHaveBeenCalled();
   expect(audioOutputObservations()).toHaveLength(count);

@@ -1,3 +1,6 @@
+import { CoverReservationConflictError } from '../services/bulletinReleaseAdmission.js';
+import { request as httpRequest } from 'node:http';
+import { once } from 'node:events';
 import { PreparedReleaseConflictError } from '../services/bulletinMetadataRepair.js';
 import { StreamingJobs, StreamingJobError, initializeStreamingJobs } from '../services/streamingJobs.js';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -8,7 +11,9 @@ import { afterEach, describe, it } from 'node:test';
 import Fastify, { type FastifyInstance } from 'fastify';
 import multipart from '@fastify/multipart';
 import { blake2b } from '@noble/hashes/blake2';
-import { createUploadRoutes, type UploadRouteDeps } from './uploads.js';
+import sharp from 'sharp';
+import { COVER_MAX_BYTES, createUploadRoutes, type UploadRouteDeps } from './uploads.js';
+import { createResponsiveCover } from '../services/coverVariants.js';
 import { createUploadAuthorizationService } from '../services/uploadAuthorizations.js';
 import { RELEASE_BOUND_CONTENT_KEY_VERSION } from '../services/keyVault.js';
 import { PublicationCapacityError } from '../services/publicationAdmission.js';
@@ -28,15 +33,11 @@ const audioBytes = Buffer.concat([mpegFrame(), mpegFrame()]);
 const audioHash = `0x${Buffer.from(blake2b(audioBytes, { dkLen: 32 })).toString('hex')}`;
 const truncatedMpegBytes = mpegFrame();
 const truncatedMpegHash = `0x${Buffer.from(blake2b(truncatedMpegBytes, { dkLen: 32 })).toString('hex')}`;
-const pngBytes = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  Buffer.from([0x00, 0x00, 0x00, 0x0d]),
-  Buffer.from('IHDR'),
-  Buffer.alloc(17),
-  Buffer.from([0x00, 0x00, 0x00, 0x00]),
-  Buffer.from('IEND'),
-  Buffer.alloc(4)
-]);
+const privateMarker = 'synthetic-camera-serial';
+const pngBytes = await sharp({ create: { width: 96, height: 64, channels: 3, background: '#332211' } })
+  .withExif({ IFD0: { Model: privateMarker } })
+  .png()
+  .toBuffer();
 
 let app: FastifyInstance | null = null;
 
@@ -69,17 +70,7 @@ async function buildApp(options: BuildOptions = {}): Promise<FastifyInstance> {
     authorizations,
     getActiveContentKeyVersion: () => RELEASE_BOUND_CONTENT_KEY_VERSION,
     deriveContentKeyBytes: () => Buffer.alloc(32, 7),
-    createCover: async (bytes, originalExtension) => ({
-      files: [
-        { path: 'cover/placeholder.webp', bytes: new Uint8Array([1]), mime: 'image/webp' },
-        { path: 'cover/640.webp', bytes, mime: 'image/webp' },
-        { path: `cover/original.${originalExtension}`, bytes, mime: `image/${originalExtension}` }
-      ],
-      primaryPath: 'cover/640.webp',
-      placeholderPath: 'cover/placeholder.webp',
-      width: 640,
-      height: 640
-    }),
+    createCover: createResponsiveCover,
     pinFiles: async () => 'cover-directory-cid',
     pinJson: async () => 'json-cid',
     ...options.routeDeps
@@ -117,7 +108,9 @@ function multipartHeaders(authorization?: string) {
 
 function multipartFile(fieldName: string, filename: string, contentType: string, content: Buffer, contentHash?: string) {
   return Buffer.concat([
-    Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`),
+    Buffer.from(
+      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`
+    ),
     content,
     Buffer.from(
       contentHash === undefined
@@ -319,12 +312,17 @@ describe('authorized upload routes', () => {
     assert.match(response.json().error, /contentHash does not match/i);
   });
 
-  it('pins one responsive cover directory while preserving the archival original', async () => {
+  it('pins only sanitized cover files, including the full-size rendition', async () => {
+    assert.ok(pngBytes.includes(privateMarker));
     let pinnedPaths: string[] = [];
     let pinMetadata: Record<string, string> | undefined;
+    const logs: string[] = [];
     const server = await buildApp({
+      logs,
       routeDeps: {
-        pinFiles: async (files, _name, keyvalues) => {
+        pinFiles: async (files, name, keyvalues) => {
+          assert.equal(name, 'dotify-cover');
+          assert.ok(files.every(file => !Buffer.from(file.bytes).includes(privateMarker)));
           pinnedPaths = files.map(file => file.path);
           pinMetadata = keyvalues;
           return 'responsive-cover-cid';
@@ -336,32 +334,172 @@ describe('authorized upload routes', () => {
       method: 'POST',
       url: '/api/uploads/cover',
       headers: multipartHeaders(grant),
-      payload: multipartFile('cover', 'album.png', 'image/png', pngBytes)
+      payload: multipartFile('cover', `${privateMarker}.jpg`, 'image/jpeg', pngBytes)
     });
 
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().ref, 'ipfs://responsive-cover-cid/cover/640.webp');
     assert.equal(response.json().responsive.placeholder, 'ipfs://responsive-cover-cid/cover/placeholder.webp');
-    assert.deepEqual(pinnedPaths, ['cover/placeholder.webp', 'cover/640.webp', 'cover/original.png']);
-    assert.equal(pinMetadata?.type, 'responsive-cover');
-    assert.equal(pinMetadata?.original, 'preserved');
+    assert.deepEqual(pinnedPaths, [
+      'cover/placeholder.webp',
+      'cover/64.webp',
+      'cover/160.webp',
+      'cover/320.webp',
+      'cover/640.webp',
+      'cover/original.png'
+    ]);
+    assert.deepEqual(pinMetadata, { app: 'dotify', type: 'responsive-cover', variants: '64,160,320,640', original: 'metadata-stripped' });
+    assert.ok(!JSON.stringify(pinMetadata).includes(privateMarker));
+    assert.ok(!logs.join('').includes(privateMarker) && !response.body.includes(privateMarker));
   });
 
-  it('fails clearly and releases quota when image decoding fails', async () => {
+  it('refuses invalid, animated and oversized processed covers without storage or quota use', async () => {
+    const broken = Buffer.concat([pngBytes.subarray(0, 33), pngBytes.subarray(-12)]);
+    const animated = await sharp(Buffer.from([255, 0, 0, 0, 0, 255]), { raw: { width: 1, height: 2, channels: 3, pageHeight: 1 } })
+      .gif({ delay: [100, 100] })
+      .toBuffer();
+    // Filtering compresses this gradient below the input limit, but the
+    // full-size canonical PNG exceeds the public original's byte limit.
+    const pixels = Buffer.alloc(1800 * 1024 * 3);
+    for (let i = 0; i < pixels.length / 3; i++) pixels.writeUIntBE((i * 0x1234ab) & 0xffffff, i * 3, 3);
+    const smallInput = await sharp(pixels, { raw: { width: 1800, height: 1024, channels: 3 } })
+      .png({ adaptiveFiltering: true })
+      .toBuffer();
+    assert.ok(smallInput.length < COVER_MAX_BYTES);
+    let stores = 0;
+    const store = async () => {
+      stores++;
+      return 'unexpected';
+    };
     const server = await buildApp({
-      authorizationOptions: { principalByteLimit: pngBytes.length, globalByteLimit: pngBytes.length },
-      routeDeps: { createCover: async () => Promise.reject(new Error('decode failed')) }
+      authorizationOptions: { principalByteLimit: smallInput.length, principalConcurrencyLimit: 1 },
+      routeDeps: { pinFiles: store },
+      publicAssets: store
+    });
+    for (const [bytes, status, message] of [
+      [broken, 400, /valid still/],
+      [animated, 400, /Animated covers/],
+      [smallInput, 413, /prepared cover exceeds 5 MiB/]
+    ] as const) {
+      const grant = (await authorize(server, 'cover', bytes.length)).json().uploadAuthorization;
+      const response = await server.inject({
+        method: 'POST',
+        url: '/api/uploads/cover',
+        headers: multipartHeaders(grant),
+        payload: multipartFile('cover', 'album.png', 'image/png', bytes)
+      });
+      assert.equal(response.statusCode, status);
+      assert.equal(response.json().code, status === 413 ? 'UPLOAD_TOO_LARGE' : 'UPLOAD_MEDIA_INVALID');
+      assert.match(response.json().error, message);
+      assert.equal(response.json().ref, undefined);
+    }
+    assert.equal(stores, 0);
+    assert.equal((await authorize(server, 'cover', smallInput.length)).statusCode, 200);
+  });
+
+  it('discards a late cover after disconnect while a fresh request can finish', async () => {
+    let disconnect!: () => void, entered!: () => void, release!: () => void;
+    const ready = new Promise<void>(resolve => (entered = resolve));
+    const gate = new Promise<void>(resolve => (release = resolve));
+    let attempts = 0,
+      stores = 0;
+    const server = await buildApp({
+      authorizationOptions: { principalByteLimit: pngBytes.length * 2 },
+      routeDeps: {
+        createCover: async (bytes, extension) => {
+          const cover = await createResponsiveCover(bytes, extension);
+          if (++attempts === 1) {
+            entered();
+            await gate;
+          }
+          return cover;
+        },
+        pinFiles: async () => `stored-${++stores}`
+      }
+    });
+    server.addHook('onRequest', async request => {
+      if (request.url === '/api/uploads/cover') disconnect = () => request.raw.emit('aborted');
+    });
+    const send = async () => {
+      const grant = (await authorize(server, 'cover', pngBytes.length)).json().uploadAuthorization;
+      return server.inject({
+        method: 'POST',
+        url: '/api/uploads/cover',
+        headers: multipartHeaders(grant),
+        payload: multipartFile('cover', 'cover.png', 'image/png', pngBytes)
+      });
+    };
+    const stale = send();
+    await ready;
+    disconnect();
+    const fresh = await send();
+    release();
+    assert.equal(fresh.statusCode, 200);
+    assert.equal((await stale).statusCode, 499);
+    assert.equal(stores, 1);
+    assert.equal((await authorize(server, 'cover', pngBytes.length)).statusCode, 200);
+  });
+
+  it('stops a queued cover when the client closes after the entire request arrived', { timeout: 12_000 }, async () => {
+    let entered!: () => void;
+    let released!: () => void;
+    let reservationAttempts = 0;
+    const queued = new Promise<void>(resolve => (entered = resolve));
+    const finished = new Promise<void>(resolve => (released = resolve));
+    const server = await buildApp({
+      authorizationOptions: { principalByteLimit: pngBytes.length },
+      publicAssets: async (_, kind, _owner, signal) => {
+        assert.equal(kind, 'cover');
+        entered();
+        try {
+          // Model waiting behind the single Bulletin writer. A real connection
+          // closes here, with a completed body and no incoming abort event.
+          await once(signal, 'abort', { signal: AbortSignal.timeout(5000) }).catch(() => {});
+          signal.throwIfAborted();
+          reservationAttempts++;
+          return 'unexpected';
+        } finally {
+          released();
+        }
+      }
+    });
+    const address = await server.listen({ host: '127.0.0.1', port: 0 });
+    const grant = (await authorize(server, 'cover', pngBytes.length)).json().uploadAuthorization;
+    const client = httpRequest(address + '/api/uploads/cover', { method: 'POST', headers: multipartHeaders(grant) });
+    client.on('error', () => {});
+    try {
+      client.end(multipartFile('cover', 'cover.png', 'image/png', pngBytes, audioHash));
+      await queued;
+      client.destroy();
+      await finished;
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(reservationAttempts, 0);
+      assert.equal((await authorize(server, 'cover', pngBytes.length)).statusCode, 200);
+    } finally {
+      client.destroy();
+    }
+  });
+
+  it('identifies an earlier public cover reservation without leaking the job or advising a new upload', async () => {
+    const server = await buildApp({
+      authorizationOptions: { principalByteLimit: pngBytes.length },
+      publicAssets: async () => {
+        throw new CoverReservationConflictError();
+      }
     });
     const grant = (await authorize(server, 'cover', pngBytes.length)).json().uploadAuthorization;
-    const response = await server.inject({
+    const result = await server.inject({
       method: 'POST',
       url: '/api/uploads/cover',
       headers: multipartHeaders(grant),
-      payload: multipartFile('cover', 'album.png', 'image/png', pngBytes)
+      payload: multipartFile('cover', 'cover.png', 'image/png', pngBytes, audioHash)
     });
-
-    assert.equal(response.statusCode, 400);
-    assert.equal(response.json().code, 'UPLOAD_MEDIA_INVALID');
+    assert.equal(result.statusCode, 409);
+    assert.equal(result.headers['cache-control'], 'no-store');
+    assert.deepEqual(result.json(), {
+      code: 'UPLOAD_COVER_RESERVATION_CONFLICT',
+      error: 'This cover doesn’t match the one already reserved for this track. Keep your draft and contact Dotify before trying again.'
+    });
     assert.equal((await authorize(server, 'cover', pngBytes.length)).statusCode, 200);
   });
 
@@ -624,10 +762,17 @@ describe('asynchronous streaming upload boundary', () => {
       assert.equal(job.result, undefined);
       assert(!response.body.includes('contentKey'));
       assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}` })).statusCode, 401);
-      assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } })).statusCode, 200);
-      assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: 'Bearer other-artist' } })).statusCode, 404);
       assert.equal(
-        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${job.id}/retry`, headers: { authorization: 'Bearer other-artist' } })).statusCode,
+        (await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } })).statusCode,
+        200
+      );
+      assert.equal(
+        (await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: 'Bearer other-artist' } })).statusCode,
+        404
+      );
+      assert.equal(
+        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${job.id}/retry`, headers: { authorization: 'Bearer other-artist' } }))
+          .statusCode,
         404
       );
       assert.equal(
@@ -643,8 +788,13 @@ describe('asynchronous streaming upload boundary', () => {
       );
       const owned = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(directory, 'jobs.json'), 'utf8')).jobs[0];
       assert.equal(
-        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${owned.id}/discard`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } }))
-          .statusCode,
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
+            headers: { authorization: `Bearer ${SESSION_TOKEN}` }
+          })
+        ).statusCode,
         409
       );
       await jobs.runNext();
@@ -659,13 +809,23 @@ describe('asynchronous streaming upload boundary', () => {
       assert.match(protectedRemoval.json().error, /music is saved/);
       removalAllowed = true;
       assert.equal(
-        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${owned.id}/discard`, headers: { authorization: 'Bearer other-artist' } }))
-          .statusCode,
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
+            headers: { authorization: 'Bearer other-artist' }
+          })
+        ).statusCode,
         404
       );
       assert.equal(
-        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${owned.id}/discard`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } }))
-          .statusCode,
+        (
+          await server.inject({
+            method: 'POST',
+            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
+            headers: { authorization: `Bearer ${SESSION_TOKEN}` }
+          })
+        ).statusCode,
         204
       );
       assert.equal(jobs.get(owned.id, ADDRESS, CHAIN_ID), null);
@@ -729,6 +889,10 @@ it('routes authorized public assets to Bulletin without touching Pinata and retu
       }
     },
     publicAssets: async (files, kind, owner) => {
+      if (kind === 'cover') {
+        assert.equal(files.length, 6);
+        assert.ok(files.every(file => !Buffer.from(file.bytes).includes(privateMarker)));
+      }
       calls.push({ kind, owner, paths: files.map(file => file.path) });
       return 'bulletin-root';
     }
@@ -747,7 +911,12 @@ it('routes authorized public assets to Bulletin without touching Pinata and retu
   assert.equal((calls[0].owner as { contentHash: string }).contentHash, audioHash);
   assert.equal((calls[0].owner as { keyVersion: string }).keyVersion, RELEASE_BOUND_CONTENT_KEY_VERSION);
   grant = (await authorize(server, 'metadata', Buffer.byteLength(JSON.stringify(validManifest)))).json().uploadAuthorization;
-  const metadata = await server.inject({ method: 'POST', url: '/api/uploads/metadata', headers: { authorization: `Bearer ${grant}` }, payload: validManifest });
+  const metadata = await server.inject({
+    method: 'POST',
+    url: '/api/uploads/metadata',
+    headers: { authorization: `Bearer ${grant}` },
+    payload: validManifest
+  });
   assert.equal(metadata.statusCode, 200);
   assert.equal(metadata.json().ref, 'ipfs://bulletin-root/release.json');
   assert.deepEqual(
@@ -773,7 +942,12 @@ it('returns a non-cacheable recovery offer only after metadata authorization and
     }
   });
   const request = (grant?: string) =>
-    server.inject({ method: 'POST', url: '/api/uploads/metadata', headers: grant ? { authorization: `Bearer ${grant}` } : {}, payload: validManifest });
+    server.inject({
+      method: 'POST',
+      url: '/api/uploads/metadata',
+      headers: grant ? { authorization: `Bearer ${grant}` } : {},
+      payload: validManifest
+    });
   const denied = await request();
   assert.equal(denied.statusCode, 401);
   assert.equal(calls, 0);

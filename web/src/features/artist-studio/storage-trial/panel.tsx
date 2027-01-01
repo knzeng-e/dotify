@@ -33,7 +33,7 @@ const useCopy = createCopy({
   'A previous signature needs review. No automatic retry.': 'Une signature précédente reste à vérifier. Aucun renvoi automatique.',
   'These blocks need operator review.': 'Ces blocs doivent être vérifiés avec l’équipe.',
   'Your wallet declined. No request was sent.': 'Ton portefeuille a refusé. Rien n’a été envoyé.',
-  'Nothing was submitted. Check the account and Host version.': 'Rien n’a été envoyé. Vérifie le compte et la version du Host.',
+  'Nothing was sent. Check your account and allowance again.': 'Rien n’a été envoyé. Vérifie à nouveau ton compte et ton quota.',
   'Read all five blocks from the Host': 'Relire les cinq blocs via le Host',
   'Five blocks retrieved and verified.': 'Cinq blocs relus et vérifiés.',
   'Private inspection record': 'Relevé privé de vérification',
@@ -142,7 +142,7 @@ function Panel({ scope: s }: { scope: Scope }) {
     uncertain: t('A previous signature needs review. No automatic retry.'),
     review: t('These blocks need operator review.'),
     declined: t('Your wallet declined. No request was sent.'),
-    'not-sent': t('Nothing was submitted. Check the account and Host version.')
+    'not-sent': t('Nothing was sent. Check your account and allowance again.')
   };
   const blocks = trialGraph(s.id);
   return (
@@ -166,7 +166,7 @@ function Panel({ scope: s }: { scope: Scope }) {
       <p>{t('Keep this device and its local records until you have stopped every renewal.')}</p>
       {button(t('Inspect without signing'), 'read')}
       <p role='status'>{busy ? t('Checking this device…') : message || (step && step.kind !== 'ask' && step.kind !== 'advance' ? notices[step.kind] : '')}</p>
-      {record && (
+      {record?.read && record.book && (
         <>
           <p>
             {t('Account {address} · {count} of 5 scheduled', {

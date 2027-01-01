@@ -1,7 +1,45 @@
+import { readFirstSoundEvidenceDraft, type FirstSoundEvidenceDraft } from '../catalog/firstSoundEvidence';
 import type { RoomQualityMetric } from '../rooms/roomQualityTelemetry';
 
 export type RoomSoundPhase = 'armed' | 'joining' | 'playing' | 'interrupted';
-export const roomSoundRequests = new EventTarget();
+
+// Keep the guest marker in this document across navigation, including while
+// the tester is copying the result. Never persist it in the solo sample set.
+type RoomSoundRequest = Pick<FirstSoundEvidenceDraft, 'candidate' | 'profile'>;
+let request: RoomSoundRequest | null = null;
+const listeners = new Set<() => void>();
+
+function matchesDraft(binding: RoomSoundRequest) {
+  const live = readFirstSoundEvidenceDraft();
+  return Boolean(
+    live?.profile &&
+    !live.activeAttempt &&
+    JSON.stringify(live.candidate) === JSON.stringify(binding.candidate) &&
+    JSON.stringify(live.profile) === JSON.stringify(binding.profile)
+  );
+}
+
+export const roomSoundRequests = {
+  snapshot: () => request,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  arm(draft: FirstSoundEvidenceDraft | null) {
+    if (request || !draft?.profile || draft.activeAttempt || !matchesDraft(draft)) return false;
+    request = { candidate: draft.candidate, profile: draft.profile };
+    listeners.forEach(listener => listener());
+    return true;
+  },
+  isCurrent(binding: RoomSoundRequest) {
+    return request === binding && matchesDraft(binding);
+  },
+  cancel() {
+    if (!request) return;
+    request = null;
+    listeners.forEach(listener => listener());
+  }
+};
 
 export function observeNextRoom(audio: HTMLAudioElement, update: (state: RoomSoundPhase) => void, now = () => performance.now(), target: EventTarget = window) {
   // The room code is held only to correlate the incoming stream in this

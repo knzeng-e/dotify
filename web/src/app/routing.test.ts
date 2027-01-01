@@ -44,6 +44,14 @@ describe('viewFromHistoryState', () => {
 });
 
 describe('withoutRoomInvitation', () => {
+  it('clears every room destination on dismissal, including malformed and ambiguous ones', () => {
+    const base = 'https://example.test/ipfs/site/';
+    expect(withoutRoomInvitation(base + '?app=dotify-test01.dot#/?room=ABC234&room=XYZ789')).toBe(base + '?app=dotify-test01.dot');
+    expect(withoutRoomInvitation(base + 'rooms/ABC234?theme=night&room=XYZ789#/rooms/XYZ789')).toBe(base + '?theme=night');
+    expect(withoutRoomInvitation(base + '#/rooms/ABC234!')).toBe(base);
+    expect(withoutRoomInvitation(base + '?room=ABC234&room=XYZ789#main-content')).toBe(base + '#main-content');
+  });
+
   it('clears current and legacy room invitations while preserving deployment paths and query values', () => {
     expect(withoutRoomInvitation('https://example.test/ipfs/build/index.html?theme=night#/rooms/ABC123')).toBe(
       'https://example.test/ipfs/build/index.html?theme=night'

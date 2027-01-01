@@ -1,0 +1,43 @@
+.first-sound-marker {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 4.75rem);
+  right: max(0.75rem, env(safe-area-inset-right, 0px));
+  z-index: 80;
+  display: grid;
+  grid-template-columns: auto 2.75rem;
+  align-items: center;
+  max-width: min(19rem, calc(100vw - 1.5rem));
+  padding: 0.18rem;
+  color: #effbfb;
+  background: #101c29;
+  border: 1px solid #6be6d6;
+  border-radius: 1.6rem;
+  box-shadow: 0 0.25rem 1rem #0005;
+}
+.first-sound-marker button {
+  min-height: 2.75rem;
+  border-radius: 1.5rem;
+  background: transparent;
+  border: none;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  cursor: pointer;
+}
+.first-sound-marker button:first-child {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: #07262b;
+  background: #6be6d6;
+  padding-inline: 0.85rem;
+}
+.first-sound-marker button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.first-sound-marker small {
+  grid-column: 1 / -1;
+  padding: 0.5rem 0.85rem;
+}

@@ -26,11 +26,13 @@ export function assertRenewalAccount(account: string) {
 
 // Evaluate the proposed payer in isolation. Keep the saved inventory and its
 // existing reserve intact. This check grants no authority to use that account.
-export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal) {
+// The wallet path pins its reviewed v16 runtime before inspecting storage.
+type ReviewedMetadata = { version: 16; verify: (bytes: Uint8Array) => void };
+export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
   const inventory = conservationPlanSchema.parse(input);
   assertRenewalAccount(account);
   const plan = { ...inventory, identity: { ...inventory.identity, account } };
-  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal);
+  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal, reviewed);
   return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
 }
 
@@ -53,7 +55,12 @@ export async function readArtistGrant(account: string, request: BulletinRpc, sig
   };
 }
 
-async function inspectInventory(plan: Pick<z.infer<typeof conservationPlanSchema>, 'identity' | 'sources'>, request: BulletinRpc, signal: AbortSignal) {
+async function inspectInventory(
+  plan: Pick<z.infer<typeof conservationPlanSchema>, 'identity' | 'sources'>,
+  request: BulletinRpc,
+  signal: AbortSignal,
+  reviewed?: ReviewedMetadata
+) {
   const rpc = async (method: string, params: unknown[]) => {
     assert.ok(methods.has(method), 'Conservation RPC method is not read-only');
     signal.throwIfAborted();
@@ -79,10 +86,11 @@ async function inspectInventory(plan: Pick<z.infer<typeof conservationPlanSchema
   const at = hash.parse(await rpc('chain_getFinalizedHead', []));
   const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await rpc('chain_getHeader', [at]));
   const head = integer.parse(Number(BigInt(header.number)));
-  const encoded = bulletinBytes(await rpc('state_call', ['Metadata_metadata_at_version', bulletinHex(u32.enc(15)), at]), 1024 * 1024 + 8);
+  const encoded = bulletinBytes(await rpc('state_call', ['Metadata_metadata_at_version', bulletinHex(u32.enc(reviewed?.version ?? 15)), at]), 1024 * 1024 + 8);
   const metadata = opaque.dec(encoded);
-  assert.ok(metadata, 'Conservation requires metadata v15');
+  assert.ok(metadata, 'Conservation requires metadata v' + (reviewed?.version ?? 15));
   assert.deepEqual(opaque.enc(metadata), encoded, 'Malformed metadata envelope');
+  reviewed?.verify(Uint8Array.from(metadata));
   const codecs = createBulletinCodecs(metadata);
   const { builder } = codecs;
   const storage = async (name: string, args: unknown[]) => {

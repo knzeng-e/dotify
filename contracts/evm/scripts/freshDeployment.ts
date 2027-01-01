@@ -34,6 +34,20 @@ export async function inspectFreshSystem(
   blockNumber: bigint,
   expectedDeployer: Address
 ) {
+  const result = await inspectInstalledSystem(hre, client, record, blockNumber, expectedDeployer);
+  if (result.artistCount !== '0') throw new Error('Fresh directory must be empty before cutover');
+  return result;
+}
+
+/** Reuse the exact immutable and code checks after artists have registered.
+ * The deployment path above still requires a vacant directory. */
+export async function inspectInstalledSystem(
+  hre: HardhatRuntimeEnvironment,
+  client: PublicClient,
+  record: SmartRuntimeDeploymentRecord,
+  blockNumber: bigint,
+  expectedDeployer: Address
+) {
   if (record.nativeTokenDecimals === undefined || !record.initializer || !PALLET_CONTRACTS.every(([key]) => record.pallets[key]))
     throw new Error('Incomplete fresh deployment manifest; metadata and native precision are required');
   const deployments = record as SmartRuntimeDeployments;
@@ -53,7 +67,7 @@ export async function inspectFreshSystem(
   const deployer = await client.readContract({ address: deployments.directory, abi: directoryAbi, functionName: 'deployer', blockNumber });
   if (String(deployer).toLowerCase() !== expectedDeployer.toLowerCase()) throw new Error('Directory deployer does not match the explicit plan account');
   const artists = await client.readContract({ address: deployments.directory, abi: directoryAbi, functionName: 'artistCount', blockNumber });
-  if (artists !== 0n) throw new Error('Fresh directory must be empty before cutover');
+  if (typeof artists !== 'bigint' || artists < 0n) throw new Error('Invalid directory count');
   const implementations = [
     ...PALLET_CONTRACTS.map(([key, name]) => [deployments.pallets[key], name] as const),
     [deployments.initializer, 'DotifyRuntimeInitializer'],
@@ -77,7 +91,7 @@ export async function inspectFreshSystem(
   }
   return {
     nativeTokenDecimals: deployments.nativeTokenDecimals,
-    artistCount: '0',
+    artistCount: artists.toString(),
     deployer,
     verifiedImplementations: implementations.map(([, name]) => name),
     implementationCodeHashes

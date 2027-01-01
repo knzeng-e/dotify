@@ -1,0 +1,31 @@
+.artist-console .studio-tools {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.artist-console .studio-tools ul {
+  padding: 0;
+  display: grid;
+  gap: .55rem;
+  list-style: none;
+}
+.artist-console .studio-tools li {
+  display: flex;
+  align-items: baseline;
+  gap: .65rem;
+}
+.artist-console .studio-tools li svg {
+  color: var(--action);
+  flex-shrink: 0;
+  align-self: center;
+}
+.artist-console .studio-tools small {
+  display: block;
+  margin-bottom: .9rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.artist-console .studio-tools code {
+  display: block;
+  font-size: .82rem;
+  user-select: all;
+}
