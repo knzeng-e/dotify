@@ -8,6 +8,7 @@ import { BULLETIN_FINALITY_MS } from './bulletinLimits.js';
 import { watchFinalized } from './bulletinFinality.js';
 import { timedBulletinTransport, type PublicationTimings } from './bulletinTiming.js';
 import { requireBulletinAuthorization, requireBulletinQuota } from './publicationAdmission.js';
+import { serializeStoreAdmission, StaleStoreAuthorization } from './bulletinStoreAdmission.js';
 import { createBulletinReadLane } from './bulletinReadLane.js';
 
 import type { PolkadotClient } from 'polkadot-api';
@@ -52,8 +53,8 @@ export function createPapiMediaTransport({
   const rpcReads = createBulletinReadLane(4);
   let closed = false,
     attempts = 0,
-    bytes = 0,
-    reservation = Promise.resolve();
+    bytes = 0;
+  const reserve = serializeStoreAdmission();
   const close = () => {
     if (!closed) {
       closed = true;
@@ -88,29 +89,38 @@ export function createPapiMediaTransport({
   };
   const submit: Parameters<typeof createBulletinRpcTransport>[0]['submit'] = signer
     ? async (block, intent, signal) => {
-        const reserve = reservation.then(async () => {
+        const held = { transactions: 0, storageBytes: 0, renewalBytes: 0, ...intent.reserve };
+        assert.ok(
+          Object.values(held).every(n => Number.isSafeInteger(n) && n >= 0),
+          'Invalid job reserve'
+        );
+        await reserve(intent, async () => {
           signal.throwIfAborted();
           assert.ok(!closed && !issued.has(intent.nonce), 'Closed transport or already issued nonce');
           assert.ok(attempts < allowance.maxTransactions && bytes + block.bytes.length <= allowance.maxBytes, 'Bulletin live session allowance exhausted');
           const status = await transport.status(signal);
+          signal.throwIfAborted();
+          assert.ok(!closed, 'Closed transport');
+          if (status.head < Math.max(intent.afterBlock, base.latestFinalizedHead())) throw new StaleStoreAuthorization();
           const outstanding = [...issued.values()].filter(entry => entry.block === null || entry.block > status.head);
-          requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + 101);
+          requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + minimumLifetimeBlocks + 1);
           requireBulletinQuota(
             identity,
-            outstanding.length + 1 - status.authorization.remainingTransactions,
-            BigInt(block.bytes.length + outstanding.reduce((sum, entry) => sum + entry.bytes, 0)) - BigInt(status.authorization.remainingBytes),
-            0n
+            outstanding.length + 1 + held.transactions - status.authorization.remainingTransactions,
+            BigInt(block.bytes.length + outstanding.reduce((sum, entry) => sum + entry.bytes, 0)) +
+              BigInt(held.storageBytes) -
+              BigInt(status.authorization.remainingBytes),
+            BigInt(held.renewalBytes) - BigInt(status.authorization.remainingRenewBytes)
           );
           issued.set(intent.nonce, { bytes: block.bytes.length, block: null });
           attempts++;
           bytes += block.bytes.length;
         });
-        reservation = reserve.catch(() => {});
-        await reserve;
         const abort = () => close();
         signal.addEventListener('abort', abort, { once: true });
         try {
           signal.throwIfAborted();
+          assert.ok(!closed, 'Closed transport');
           const cid = verifyBulletinBlock(block.cid, block.bytes);
           const tx = client.getUnsafeApi().tx.TransactionStorage.store_with_cid_config({
             data: block.bytes,
@@ -135,7 +145,7 @@ export function createPapiMediaTransport({
         }
       }
     : undefined;
-  const minimumLifetimeBlocks = budget.minimumLifetimeBlocks ?? 100;
+  const minimumLifetimeBlocks = Math.max(100, budget.minimumLifetimeBlocks ?? 100);
   const base = createBulletinRpcTransport({ identity, request, minimumLifetimeBlocks, ...(submit ? { submit } : {}) });
   const raw = timings ? timedBulletinTransport(base, timings) : base;
   const floor = { ...reserved };

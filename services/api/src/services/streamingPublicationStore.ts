@@ -486,6 +486,13 @@ export async function createStreamingPublicationStore(
       assert.ok(!closed, 'Publisher is closed');
       const { owner, jobs } = await inventories(profile);
       const job = jobs.find(job => job.job === name);
+      // A release inventory or an enlarged reservation already fixes the
+      // encrypted root. Pruning that graph would make the claim impossible to resume.
+      if (releases && !job?.ready) {
+        if (job) return false;
+        const claims = await releases.admissionState();
+        if (claims.releases.some(entry => entry.audio === name && 'audioReservation' in entry && entry.audioReservation)) return false;
+      }
       return (
         owner.activeJob !== name &&
         (!job ||

@@ -63,15 +63,27 @@ archive outside the playback reader.
 | API memory                  | Activation plan **1024 MiB**, one CPU/writer | Existing relay/catalog/request buffers need headroom beyond encoding control     |
 | Encoder                     | Private one warm Machine, 512 MiB, one CPU   | No public HTTP/TCP service or volume; one encode at a time                       |
 
-Queue: four retained unfinished jobs (including failed), at most 200 MiB of
-original masters and 64 status records. Inputs remain limited to 50 MiB and
-15 minutes; output/objects/counts are bounded. Three attempts per job prevent
-unbounded automatic retries. A storage request is cancelled after five minutes;
-retry reuses its authenticated ciphertext. Retry failures from the studio, or explicitly
-**Discard failed preparation** to release their capacity. Active jobs cannot be
-discarded. Failed/ready status records expire after seven days; the background
-queue and admission paths prune them. Ready local files are removed after durable
-success. **Nonce reservations never expire with jobs.**
+### Queue retention
+
+The queue holds up to four unfinished jobs including failures, 200 MiB of
+original masters and 64 status records. Each input is limited to 50 MiB and
+15 minutes. A job allows three counted attempts. A confirmed quota stop
+preserves the remaining attempts. Retry uses the same encrypted files.
+
+Ready local files are removed after durable success. The background queue and
+admission paths normally prune failed and ready records after seven days.
+**Discard failed preparation** can remove an unbound failed draft earlier,
+including a declined resize that left no inventory or enlarged reservation.
+Active jobs cannot be discarded. Nonce reservations never expire with jobs.
+
+In the shared Bulletin release candidate, an incomplete inventory or an
+enlarged audio reservation can bind the artist to the exact encrypted graph
+before the first signature. Automatic pruning and manual discard both keep
+that failed preparation beyond seven days, including the encrypted source
+and output, on the same private volume. It still occupies a queue slot and
+counts toward the byte limit. Resume the original job after a refill or seek
+operator review. The [writer recovery procedure](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+covers unresolved submissions.
 
 Status polling is no-store, account/chain scoped, every 2.5 seconds with bounded
 transport retries and a 15-minute UI wait. Browser storage retains only an

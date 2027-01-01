@@ -76,6 +76,30 @@ existing preparation when available. Keep the browser draft and the source files
 until the catalogue confirms the release. Only the operator can change the
 server-managed grant or admission ledger.
 
+### When the shared writer runs out mid-publication
+
+The custody candidate checks the remaining stores and one renewal of the
+whole graph before requesting each signature. It includes earlier stores still
+waiting for finality and the reserve for other titles. These are checks on a
+shared allowance. They do not schedule renewals or charge an artist's wallet.
+
+- If quota or authorization runs out at that last check, later stores in the
+  session stop too. Only the unused tail of the request sequence can be
+  released. A clean stop preserves the prepared graph and its unspent budget.
+  Another artist can proceed after a refill when the durable records agree,
+  no sends remain unresolved and the finalized account nonce matches.
+- If a request may already have reached the signer, keep its recorded attempt
+  and reconcile the exact submission before any retry. A missing file, a quota
+  error during readback or a missing reply cannot establish that nothing was
+  sent. An older unresolved intent stays blocked across an upgrade.
+- After an interrupted update, leave both journals and the queue intact.
+  A stale nonce, inconsistent cursors or an outstanding transaction requires
+  reconciliation. If another title has partial receipts, the maintenance-only
+  recovery command may refuse to continue. Preserve both preparations for
+  operator review. Never edit counters or remove a lock to force progress.
+
+For the private storage impact, see [queue retention](streaming-publication.md#queue-retention).
+
 ## Collect publisher timings offline
 
 The operator-only `services/api/scripts/summarize-bulletin-timings.mjs` reads

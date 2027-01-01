@@ -1005,7 +1005,12 @@ custody and verify that an expired or insufficient grant leaves the API
 available to report the refill and blocks signing until the finalized grant
 is sufficient. Validate the
 [ordinary artist flow and retry](bulletin-artist-publication.md#resume-after-a-capacity-stop)
-before recording hosted acceptance.
+before recording hosted acceptance. For the shared writer candidate, include
+a [mid-publication quota stop](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+and a restart with two consenting artists. Verify the second can finish once
+the cursor is settled, the first resumes the same draft, and their retained
+files fit the [private queue](streaming-publication.md#queue-retention).
+Preserve the existing volume and all unresolved records across the upgrade.
 
 ## Dedicated Product artist setup build
 

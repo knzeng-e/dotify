@@ -20,9 +20,14 @@ import {
   createBulletinMediaStore,
   initializeBulletinMediaStore,
   type BulletinMediaTransport,
+  type BulletinWriteIntent,
   type BulletinReceipt,
   type BulletinSubmissionReceipt
 } from './bulletinMedia.js';
+import { getTxCreator } from 'polkadot-api/tx-creator';
+import { serializeStoreAdmission } from './bulletinStoreAdmission.js';
+import { PublicationCapacityError } from './publicationAdmission.js';
+import { createPapiMediaTransport } from './bulletinPapiTransport.js';
 import { createBulletinMediaReader } from './bulletinReader.js';
 import { createMediaRoutes } from '../routes/media.js';
 import type { CatalogSnapshot } from './catalog/types.js';
@@ -60,7 +65,7 @@ class Storage implements BulletinMediaTransport {
     assert.ok(block && block.receipt.expiresAt > this.head, 'Unavailable block');
     return Buffer.from(block.block.bytes);
   }
-  async store(block: BulletinBlock, intent: { nonce: number }): Promise<BulletinSubmissionReceipt> {
+  async store(block: BulletinBlock, intent: BulletinWriteIntent): Promise<BulletinSubmissionReceipt> {
     verifyBulletinBlock(block.cid, block.bytes);
     this.head++;
     const receipt: BulletinReceipt = {
@@ -143,7 +148,7 @@ test('custody waits past its short read deadline for one exact signed store', as
   let waiting: AbortSignal | undefined;
   const actualStore = c.transport.store.bind(c.transport);
   const transport: BulletinMediaTransport = Object.assign(Object.create(c.transport), {
-    async store(block: BulletinBlock, intent: { nonce: number }, bounded: AbortSignal) {
+    async store(block: BulletinBlock, intent: BulletinWriteIntent, bounded: AbortSignal) {
       if (!waiting) {
         waiting = bounded;
         await gate;
@@ -1121,6 +1126,343 @@ test('store allowance and live renewal quota each refuse admission before a writ
   }
 });
 
+const shortage = () => new PublicationCapacityError({ kind: 'bulletin-quota', ...identity, transactions: 1, storageBytes: '0', renewalBytes: '0' });
+
+const ownerOf = async (directory: string) => JSON.parse(await readFile(join(directory, 'owner.json'), 'utf8'));
+
+function unsignedSession(t: TestContext, getUnsafeApi?: Parameters<typeof createPapiMediaTransport>[0]['client']['getUnsafeApi']) {
+  let prompts = 0;
+  const session = createPapiMediaTransport({
+    client: {
+      _request: async () => {
+        throw Error('Offline test');
+      },
+      destroy() {},
+      getUnsafeApi: () => {
+        prompts++;
+        if (getUnsafeApi) return getUnsafeApi();
+        throw Error('Refused before transaction creation');
+      }
+    },
+    identity,
+    budget,
+    signer: {
+      account: identity.account,
+      createTransaction: getTxCreator(new Uint8Array(32), 'Sr25519', () => {
+        throw Error('No signature expected');
+      })
+    }
+  });
+  t.after(() => session.close());
+  return { session, prompts: () => prompts };
+}
+
+test('final storage admission counts each outstanding sibling once at exact graph capacity', async t => {
+  const c = await fixture(t);
+  const original = c.transport.store.bind(c.transport);
+  const ordered = new Map<number, () => Promise<BulletinSubmissionReceipt>>();
+  const both = deferred();
+  c.transport.authorization.remainingTransactions = c.graph.blocks.length * 2;
+  c.transport.authorization.remainingBytes = c.graph.bytes;
+  c.transport.authorization.remainingRenewBytes = c.graph.bytes;
+  // Feed the real reservation queue and finality observer from the offline
+  // ledger. Neither of the first two stores finalizes until both are admitted.
+  const fakeApi = () => ({
+    tx: {
+      TransactionStorage: {
+        store_with_cid_config: () => ({
+          createSubmitAndWatch: (_signer: unknown, { nonce }: { nonce: number }) => ({
+            subscribe(observer: { next(event: unknown): void; error(error: unknown): void }) {
+              if (nonce === 11) both.resolve();
+              const gate = nonce === 10 ? both.promise : Promise.resolve();
+              void gate
+                .then(() => ordered.get(nonce)!())
+                .then(
+                  receipt =>
+                    observer.next({
+                      type: 'finalized',
+                      ok: true,
+                      block: { number: receipt.block },
+                      events: [{ type: 'TransactionStorage', value: { type: 'Stored', value: { index: receipt.index } } }]
+                    }),
+                  error => observer.error(error)
+                );
+              return { unsubscribe() {} };
+            }
+          })
+        })
+      }
+    }
+  });
+  const { session } = unsignedSession(t, fakeApi as unknown as Parameters<typeof createPapiMediaTransport>[0]['client']['getUnsafeApi']);
+  session.transport.status = async () => c.transport.status();
+  session.transport.lookup = async cid => c.transport.lookup(cid);
+  c.transport.store = async (block, intent) => {
+    ordered.set(intent.nonce, () => original(block, intent));
+    try {
+      return await session.transport.store(block, intent, signal());
+    } finally {
+      if (intent.nonce === 11) both.resolve();
+    }
+  };
+  assert.equal(await c.store.pin(c.files, c.job, signal()), c.graph.root);
+  assert.equal(session.attemptedTransactions, c.graph.blocks.length);
+  assert.equal(c.transport.authorization.remainingTransactions, c.graph.blocks.length);
+  assert.equal(c.transport.authorization.remainingBytes, 0);
+  assert.equal(c.transport.authorization.remainingRenewBytes, c.graph.bytes);
+});
+
+test('progress reporting cannot strand a clean refusal between the two cursor saves', async t => {
+  const c = await fixture(t);
+  const admit = serializeStoreAdmission();
+  let refused = false,
+    observed = false;
+  c.transport.store = async (_block, intent) => {
+    await admit(intent, async () => {
+      refused = true;
+      throw shortage();
+    });
+    return assert.fail('quota was withdrawn');
+  };
+  const writer = createBulletinMediaStore({
+    ...c.options,
+    onProgress: () => {
+      if (refused) {
+        observed = true;
+        throw Error('Progress unavailable');
+      }
+    }
+  });
+  await assert.rejects(writer.pin(c.files, c.job, signal()), PublicationCapacityError);
+  assert.equal(observed, true);
+  const owner = await ownerOf(c.directory);
+  assert.equal(owner.activeJob, null);
+  assert.equal(owner.nextNonce, 10);
+  assert.deepEqual((await writer.inventory(c.job)).pending, {});
+});
+
+test('a late quota refusal cannot be replayed against a second call at the same nonce', async t => {
+  const c = await fixture(t);
+  const error = await serializeStoreAdmission()({ nonce: 10, afterBlock: c.transport.head }, async () => {
+    throw shortage();
+  }).catch(reason => reason);
+  c.transport.store = async () => {
+    throw error;
+  };
+  await assert.rejects(c.store.pin(c.files, c.job, signal()), PublicationCapacityError);
+  const saved = await c.store.inventory(c.job);
+  assert.deepEqual(
+    Object.values(saved.pending).map(p => p.nonce),
+    [10]
+  );
+  assert.equal((await ownerOf(c.directory)).activeJob, c.job);
+  await assert.rejects(createBulletinMediaStore(c.options).pin(c.files, c.job, signal()), /Submission unresolved/);
+});
+
+test('a late quota refusal cannot release a writer interrupted between the two cursor saves', async t => {
+  const c = await fixture(t);
+  const original = fsPromises.rename;
+  const admit = serializeStoreAdmission();
+  c.transport.store = async (_block, intent) => {
+    await admit(intent, async () => {
+      throw shortage();
+    });
+    return assert.fail('quota was withdrawn');
+  };
+  let interrupted = false;
+  const mock = t.mock.method(fsPromises, 'rename', async (...args: Parameters<typeof fsPromises.rename>) => {
+    const [from, to] = args;
+    if (!interrupted && String(to) === join(c.directory, 'owner.json')) {
+      const state = JSON.parse(await readFile(from, 'utf8'));
+      if (state.activeJob === c.job && state.nextNonce === 10) {
+        interrupted = true;
+        throw Error('Could not commit the account cursor');
+      }
+    }
+    return original(from, to);
+  });
+  syncBuiltinESMExports();
+  try {
+    await assert.rejects(c.store.pin(c.files, c.job, signal()), /Could not commit/);
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+  assert.equal(interrupted, true);
+  const restart = createBulletinMediaStore(c.options);
+  const owner = await ownerOf(c.directory);
+  assert.equal(owner.activeJob, c.job);
+  assert.ok(owner.nextNonce > 10, 'owner must retain its old barrier');
+  assert.equal((await restart.inventory(c.job)).nextNonce, 10);
+  await assert.rejects(restart.pin(c.files, c.job, signal()), /cursors differ/);
+  await assert.rejects(restart.pin(c.files, `stream-${randomUUID()}`, signal()), /reconciliation/);
+  assert.equal(c.transport.writes.length, 0);
+});
+
+test('a late quota refusal beside a timeout preserves exactly the outstanding submission through restart', async t => {
+  const c = await fixture(t);
+  mockDeadlineClock(t);
+  const admit = serializeStoreAdmission();
+  const original = c.transport.store.bind(c.transport);
+  const rejected = deferred(),
+    complete = deferred(),
+    late = deferred();
+  c.transport.store = async (block, intent) => {
+    await admit(intent, async () => {
+      if (intent.nonce === 11) {
+        rejected.resolve();
+        throw shortage();
+      }
+    });
+    await complete.promise;
+    const answer = await original(block, intent);
+    late.resolve();
+    return answer;
+  };
+  const writing = assert.rejects(c.store.pin(c.files, c.job, signal()), PublicationCapacityError);
+  await rejected.promise;
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(120_000);
+  await writing;
+  const saved = await c.store.inventory(c.job);
+  assert.deepEqual(
+    Object.values(saved.pending).map(p => p.nonce),
+    [10]
+  );
+  assert.equal(saved.attemptedStores, 1);
+  assert.equal(saved.nextNonce, 11);
+  assert.equal((await ownerOf(c.directory)).activeJob, c.job);
+  complete.resolve();
+  await late.promise;
+  assert.deepEqual(await c.store.inventory(c.job), saved);
+  c.transport.store = original;
+  assert.equal(await createBulletinMediaStore(c.options).pin(c.files, c.job, signal()), c.graph.root);
+  assert.equal(c.transport.writes.length, c.graph.blocks.length);
+});
+
+for (const mode of ['renewals', 'storage', 'only one store', 'closed'] as const) {
+  test(`rechecks final storage admission for the whole graph before signing: ${mode}`, async t => {
+    const c = await fixture(t);
+    const { session, prompts } = unsignedSession(t);
+    session.transport.status = async () => {
+      const status = await c.transport.status();
+      if (mode === 'renewals') status.authorization.remainingRenewBytes = c.graph.bytes - 1;
+      if (mode === 'storage') status.authorization.remainingBytes = c.graph.bytes - 1;
+      if (mode === 'only one store') status.authorization.remainingTransactions = 1;
+      if (mode === 'closed') session.close();
+      return status;
+    };
+    c.transport.store = async (block, intent) => session.transport.store(block, intent, signal());
+    const rejected =
+      mode === 'closed'
+        ? /closed/i
+        : {
+            capacity: {
+              ...identity,
+              kind: 'bulletin-quota',
+              transactions: mode === 'only one store' ? 2 * c.graph.blocks.length - 1 : 0,
+              storageBytes: mode === 'storage' ? '1' : '0',
+              renewalBytes: mode === 'renewals' ? '1' : '0'
+            }
+          };
+    await assert.rejects(c.store.pin(c.files, c.job, signal()), rejected);
+    assert.equal(prompts(), 0);
+    assert.equal(session.attemptedTransactions, 0);
+    const job = await c.store.inventory(c.job);
+    if (mode === 'closed') assert.ok(Object.keys(job.pending).length > 0, 'An interrupted call cannot prove why its receipt is absent');
+    else {
+      assert.equal(job.attemptedStores, 0);
+      assert.equal(job.attemptedBytes, 0);
+      assert.equal((await ownerOf(c.directory)).activeJob, null);
+    }
+  });
+}
+
+test('a late quota refusal holds all queued PAPI siblings before signing even when the grant rebounds', async t => {
+  const c = await fixture(t);
+  let reads = 0;
+  const { session, prompts } = unsignedSession(t);
+  let release!: () => void;
+  const paused = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  session.transport.status = async () => {
+    const observed = await c.transport.status();
+    if (++reads === 1) {
+      await paused;
+      observed.authorization.remainingTransactions = 0;
+    }
+    return observed;
+  };
+  const writes = c.graph.blocks.slice(0, 2).map((block, i) => session.transport.store(block, { nonce: 10 + i, afterBlock: 1000 }, signal()));
+  release();
+  const results = await Promise.allSettled(writes);
+  assert.equal(prompts(), 0);
+  assert.equal(session.attemptedTransactions, 0);
+  assert.equal(reads, 1);
+  assert.ok(
+    results.every(x => x.status === 'rejected' && x.reason instanceof PublicationCapacityError),
+    'All already queued siblings must stop at the refused nonce'
+  );
+});
+
+for (const mode of ['first', 'after one', 'lost reply', 'readback', 'cursor change'] as const) {
+  test(`a late quota refusal preserves the exact graph and only releases an unsigned suffix: ${mode}`, async t => {
+    const c = await fixture(t);
+    const original = c.transport.store.bind(c.transport);
+    const options = { ...c.options, budget: { ...budget, maxTransactions: c.graph.blocks.length, maxBytes: c.graph.bytes } };
+    const store = createBulletinMediaStore(options);
+    const accepted = mode === 'first' || mode === 'cursor change' ? 0 : 1;
+    const ambiguous = mode === 'lost reply' || mode === 'readback';
+    const admit = serializeStoreAdmission();
+    let queued!: () => void;
+    const second = new Promise<void>(resolve => {
+      queued = resolve;
+    });
+    c.transport.store = async (block, intent) => {
+      await admit(intent, async () => {
+        if (intent.nonce === 10 + accepted) {
+          queued();
+          if (mode === 'cursor change') c.transport.nonce++;
+          throw shortage();
+        }
+      });
+      const receipt = await original(block, intent);
+      if (ambiguous) await second;
+      if (mode === 'lost reply') throw shortage();
+      return receipt;
+    };
+    const read = c.transport.readBlock.bind(c.transport);
+    if (mode === 'readback')
+      c.transport.readBlock = async () => {
+        throw shortage();
+      };
+    await assert.rejects(store.pin(c.files, c.job, signal()), mode === 'cursor change' ? /nonce/i : PublicationCapacityError);
+    const state = await store.inventory(c.job);
+    const owner = await ownerOf(c.directory);
+    assert.equal(state.ready, false);
+    assert.equal(state.attemptedStores, accepted);
+    assert.equal(state.attemptedBytes, accepted ? c.transport.stored.get(c.transport.writes[0])!.block.bytes.length : 0);
+    assert.deepEqual(
+      Object.values(state.pending).map(p => p.nonce),
+      ambiguous ? [10] : []
+    );
+    assert.equal(owner.nextNonce, 10 + accepted);
+    assert.equal(state.nextNonce, owner.nextNonce);
+    assert.equal(owner.activeJob, ambiguous || mode === 'cursor change' ? c.job : null);
+    assert.equal(c.transport.writes.length, accepted);
+    if (owner.activeJob) await assert.rejects(store.pin(c.files, `stream-${randomUUID()}`, signal()), /reconciliation/);
+    if (mode === 'cursor change') return;
+    c.transport.store = original;
+    c.transport.readBlock = read;
+    assert.equal(await createBulletinMediaStore(options).pin(c.files, c.job, signal()), c.graph.root);
+    assert.equal(c.transport.writes.length, c.graph.blocks.length);
+    assert.equal(new Set(c.transport.writes).size, c.graph.blocks.length);
+    assert.equal((await store.inventory(c.job)).attemptedBytes, c.graph.bytes);
+    assert.equal((await ownerOf(c.directory)).activeJob, null);
+  });
+}
+
 test('exact account quota covers a bounded pipeline; changing quota halts before another wave', async t => {
   const c = await fixture(t);
   c.transport.authorization.remainingTransactions = 2 * c.graph.blocks.length;
@@ -1139,6 +1481,11 @@ test('exact account quota covers a bounded pipeline; changing quota halts before
   await assert.rejects(d.store.pin(d.files, d.job, signal()), /quota/);
   assert.ok(d.transport.writes.length <= 2);
   assert.ok(!d.transport.stored.has(d.graph.root));
+  assert.equal((await ownerOf(d.directory)).activeJob, null, 'a completed wave must not block other artists on a refill');
+  d.transport.store = store;
+  d.transport.authorization.remainingTransactions = 2 * d.graph.blocks.length;
+  assert.equal(await createBulletinMediaStore(d.options).pin(d.files, d.job, signal()), d.graph.root);
+  assert.equal(d.transport.writes.length, d.graph.blocks.length);
 });
 
 test('the last nonce observation cannot advance readiness past child retention expiry', async t => {
@@ -1180,7 +1527,7 @@ test('compact layout is durable before the first intent and a lost acknowledgeme
   const compact = await buildGraph(c.files, signal());
   const originalStore = c.transport.store.bind(c.transport);
   let first = true;
-  t.mock.method(c.transport, 'store', async (block: BulletinBlock, intent: { nonce: number; afterBlock: number }) => {
+  t.mock.method(c.transport, 'store', async (block: BulletinBlock, intent: BulletinWriteIntent) => {
     const saved = jobSchema.parse(JSON.parse(await readFile(join(c.directory, c.job + '.json'), 'utf8')));
     assert.equal(saved.schema, 'dotify.bulletin.media-job.v3');
     assert.equal(bulletinInventoryLayout(saved), 'rendition-pack-v1');
