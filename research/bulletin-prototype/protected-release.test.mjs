@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { randomBytes, createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
@@ -41,6 +41,7 @@ const { blake2b } = await import(apiRequire.resolve('@noble/hashes/blake2'));
 const hex = bytes => `0x${Buffer.from(bytes).toString('hex')}`;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const CHAIN = 420420417;
+const PUBLIC_LISTENER = `0x${'00'.repeat(20)}`;
 const ARTIST = `0x${'11'.repeat(20)}`,
   RUNTIME = `0x${'22'.repeat(20)}`,
   DIRECTORY = `0x${'33'.repeat(20)}`;
@@ -59,6 +60,7 @@ async function ledgerSnapshot(directory) {
 function runtimeModel() {
   let candidate;
   let block = 102;
+  let publicChecks = 0;
   let unavailable = false;
   let active = true;
   let runtimeArtist = ARTIST;
@@ -80,8 +82,17 @@ function runtimeModel() {
       assert.equal(input.address, RUNTIME);
       if (input.functionName === 'runtimeArtist') return runtimeArtist;
       assert.equal(input.args[0], candidate.hash);
-      if (input.functionName === 'musicRegGetTrack') return { artist: ARTIST, audioRef: registeredRef, active };
-      if (input.functionName === 'musicAccCanAccess') return entitled.has(input.args[1].toLowerCase());
+      if (input.functionName === 'musicRegGetTrack')
+        return { artist: ARTIST, audioRef: registeredRef, active, accessMode: candidate.accessMode === 'free' ? 2 : 1 };
+      if (input.functionName === 'musicAccCanAccess') {
+        const listener = input.args[1].toLowerCase();
+        if (candidate.accessMode === 'free') {
+          assert.equal(listener, PUBLIC_LISTENER, 'An open track must support a fresh listener without a wallet');
+          publicChecks++;
+          return active;
+        }
+        return entitled.has(listener);
+      }
       throw new Error('Unexpected RPC read');
     }
   };
@@ -125,7 +136,8 @@ function runtimeModel() {
   return {
     access,
     catalog,
-    register(scope, ref) {
+    register(scope, ref, accessMode = 'classic') {
+      assert.ok(['free', 'classic'].includes(accessMode));
       registeredRef = ref;
       candidate = {
         id: `${RUNTIME}:${scope.contentHash}`,
@@ -136,8 +148,7 @@ function runtimeModel() {
         active: true,
         encrypted: true,
         sourceBlock: block,
-        accessMode: 'classic',
-
+        accessMode,
         title: 'Generated protected chord',
         artist: 'Generated artist model',
         description: 'Offline synthetic rehearsal',
@@ -146,14 +157,20 @@ function runtimeModel() {
         metadataRef: '',
         bulletinRef: '',
         artistContractRef: '',
-        priceWei: '1',
-        priceDot: '0.000000000000000001',
+        priceWei: accessMode === 'free' ? '0' : '1',
+        priceDot: accessMode === 'free' ? '0' : '0.000000000000000001',
         personhoodLevel: 'DIM1',
         royaltyBps: 10000,
         royaltySplits: [{ label: 'Artist', recipient: ARTIST, bps: 10000 }],
         registeredAtBlock: 100
       };
       return { releaseId: candidate.id, runtimeAddress: RUNTIME, artistAddress: ARTIST, audioRef: ref, keyVersion: scope.keyVersion };
+    },
+    advance() {
+      block++;
+    },
+    get publicChecks() {
+      return publicChecks;
     },
     grant(address) {
       entitled.add(address.toLowerCase());
@@ -186,10 +203,17 @@ function runtimeModel() {
   };
 }
 
-async function fixture(t) {
+async function fixture(t, { registered = false } = {}) {
   assert.equal(process.env.DOTIFY_PROTECTED_REHEARSAL, 'isolated-offline', 'Use npm run test:protected for credential isolation');
   for (const name of ['DATABASE_URL', 'MNEMONIC', 'PINATA_JWT', 'CONTENT_KEY_MASTER_SECRET', 'CONTENT_KEY_MASTER_SECRETS', 'NODE_OPTIONS'])
     assert.equal(process.env[name], undefined, `${name} must not enter the rehearsal`);
+  t.mock.method(globalThis, 'fetch', () => {
+    throw new Error('Network fetch forbidden in offline rehearsal');
+  });
+  t.mock.method(Socket.prototype, 'connect', () => {
+    throw new Error('Network socket forbidden in offline rehearsal');
+  });
+  const fixtureDirectory = await mkdtemp(join(process.cwd(), 'release-'));
   const master = generatedWav(8);
   const custodySecret = randomBytes(32);
   const vault = {
@@ -207,7 +231,7 @@ async function fixture(t) {
     custodySecret.fill(0);
     vault.contentKeyMasterSecret = '';
   });
-  const directory = join(process.cwd(), 'custody');
+  const directory = join(fixtureDirectory, 'custody');
   const chain = new SimulatedChain();
   chain.account = '5DnPdzxJWgfFuh1VYzpvz2TzU8BhPzfGKSzsDhGEkhvXEdca'; // Public identity only; storage signatures remain offline models.
   let nextNonce = 10;
@@ -224,23 +248,46 @@ async function fixture(t) {
     return receipt;
   };
   const model = runtimeModel();
-  const storageDirectory = join(process.cwd(), 'bulletin-publications');
+  const storageDirectory = join(fixtureDirectory, 'bulletin-publications');
   const identity = { genesis: chain.genesis, account: chain.account };
   const profile = {
     schema: 'dotify.bulletin.publisher.v1',
     ...identity,
     endpoint: 'wss://offline-bulletin.example',
     directory: storageDirectory,
-    seedFile: join(process.cwd(), 'never-opened-storage.seed'),
+    seedFile: join(fixtureDirectory, 'never-opened-storage.seed'),
     budget: { ...budget, minimumLifetimeBlocks: 100 },
     pipeline: { concurrency: 2, maxInFlightBytes: 512 * 1024 },
     priorRenewalReserve: { transactions: 0, bytes: 0 }
   };
-  const profileFile = join(process.cwd(), 'publisher-profile.json');
+  if (registered) {
+    // Two tracks can fit. Hold a separate budget for artwork and metadata.
+    const part = { maxBytes: 512 * 1024, maxTransactions: 16, minimumLifetimeBlocks: 100 };
+    profile.releasePolicy = {
+      schema: 'dotify.bulletin.release-policy.v1',
+      artists: [],
+      registeredArtists: { chainId: CHAIN, keyVersion: scope.keyVersion, maxReleasesPerArtist: 2 },
+      maxReleases: 2,
+      cover: part,
+      metadata: part,
+      total: { maxBytes: 4 * 1024 * 1024, maxTransactions: 192 }
+    };
+    chain.authorization.remainingTransactions = 512;
+  }
+  const profileFile = join(fixtureDirectory, 'publisher-profile.json');
   await writeFile(profileFile, JSON.stringify(profile), { mode: 0o600 });
   await initializeBulletinPublisher(directory, profile);
+  const authority = async (owner, runtime, chainId) => {
+    const result = await model.access.checkArtistAuthority(owner);
+    return chainId === CHAIN && result.allowed && result.runtime === runtime;
+  };
   const storage = await createStreamingPublicationStore(
-    { provider: 'bulletin', queue: directory, profileFile },
+    {
+      provider: 'bulletin',
+      queue: directory,
+      profileFile,
+      ...(registered ? { releaseAssets: true, assetAuthority: ({ address, runtimeAddress, chainId }) => authority(address, runtimeAddress, chainId) } : {})
+    },
     {
       loadSigner: async () => ({
         account: identity.account,
@@ -249,8 +296,9 @@ async function fixture(t) {
         },
         dispose() {}
       }),
-      openSession: (_profile, _signer, reserve) => {
-        assert.deepEqual(reserve, { transactions: 0, bytes: 0 });
+      openSession: (_profile, signer, reserve) => {
+        if (signer && registered) assert.deepEqual(reserve, { transactions: 64, storageBytes: 1024 * 1024, bytes: 1024 * 1024 });
+        else assert.deepEqual(reserve, { transactions: 0, bytes: 0 });
         return { transport: chain, close() {} };
       }
     }
@@ -263,10 +311,11 @@ async function fixture(t) {
   const deps = {
     directory,
     deriveKey: scope => deriveContentKeyBytes(scope, vault),
-    authority: async (owner, runtime, chainId) => {
-      const result = await model.access.checkArtistAuthority(owner);
-      return chainId === CHAIN && result.allowed && result.runtime === runtime;
-    },
+    authority,
+    assertCanPrepare: storage.assertCanPrepare,
+    admitPreparation: storage.admitPreparation,
+    retryPreparedAdmission: storage.retryPreparedAdmission,
+    audioReference: storage.audioReference,
     transcode: async (bytes, signal) => {
       encodes++;
       return transcodeStreamingAudio({ master: bytes, signal });
@@ -288,6 +337,8 @@ async function fixture(t) {
     master,
     key,
     custodySecret,
+    fixtureDirectory,
+    storageDirectory,
     scope,
     vault,
     chain,
@@ -345,6 +396,13 @@ function productAccount() {
   };
 }
 
+async function retainedBlock(chain, cid) {
+  // A missing model block becomes an ordinary failed lookup at each transport.
+  if (await chain.lookup(cid)) return chain.readBlock(cid);
+  chain.reads.push(cid);
+  return null;
+}
+
 async function keyApi(c, t) {
   const app = Fastify({ logger: false });
   t.after(() => app.close());
@@ -373,7 +431,9 @@ async function keyApi(c, t) {
           assert.equal(init.redirect, 'error');
           const body = JSON.parse(init.body);
           assert.ok(['chain_getBlockHash', 'bitswap_v1_get'].includes(body.method));
-          const result = body.method === 'chain_getBlockHash' ? BULLETIN_MEDIA_GENESIS : hex(await c.chain.readBlock(body.params[0]));
+          if (body.method === 'chain_getBlockHash') return Response.json({ jsonrpc: '2.0', id: 1, result: BULLETIN_MEDIA_GENESIS });
+          const block = await retainedBlock(c.chain, body.params[0]);
+          const result = block === null ? null : hex(block);
           return Response.json({ jsonrpc: '2.0', id: 1, result });
         }
       })
@@ -388,17 +448,22 @@ async function keyApi(c, t) {
   };
 }
 
-async function assertPlayable(c, deliveredKey, api) {
-  c.chain.reads.length = 0;
-  const host = createBulletinHostMediaReader({
+function hostReader(c) {
+  return createBulletinHostMediaReader({
     insideHost: () => true,
     queryBytes: async (cid, options) => {
       assert.deepEqual(options, { noReassemble: true, lookupTimeoutMs: 10_000 });
-      return { ok: true, value: await c.chain.readBlock(cid) };
+      const value = await retainedBlock(c.chain, cid);
+      return value === null ? { ok: false } : { ok: true, value };
     }
   });
-  // Both actual application adapters must deliver identical ciphertext. The
-  // private key comes only from the separately signed canonical access route.
+}
+
+async function assertPlayable(c, deliveredKey, api) {
+  c.chain.reads.length = 0;
+  const host = hostReader(c);
+  // Both adapters must deliver the same ciphertext. Only the canonical access
+  // route can release a key, with a signed request required for Classic.
   const read = async (path, maximum) => {
     const native = await host(c.graph.root, path, maximum, new AbortController().signal);
     const web = await api.app.inject(`/api/media/${c.graph.root}/stream/${path}`);
@@ -424,7 +489,7 @@ async function assertPlayable(c, deliveredKey, api) {
       const bytes = await read(object.path, object.encryptedLength);
       clear.push(decryptStreamingObject(bytes, deliveredKey, manifest, object));
     }
-    const media = join(process.cwd(), `decoded-${rendition.bitrateKbps}.mp4`);
+    const media = join(c.fixtureDirectory, `decoded-${rendition.bitrateKbps}.mp4`);
     await writeFile(media, Buffer.concat(clear), { mode: 0o600 });
     clear.forEach(bytes => bytes.fill(0));
     const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name', '-show_entries', 'format=duration', '-of', 'json', media], {
@@ -436,11 +501,30 @@ async function assertPlayable(c, deliveredKey, api) {
     const info = JSON.parse(probe.stdout);
     assert.equal(info.streams[0].codec_name, 'aac');
     assert.ok(Math.abs(Number(info.format.duration) - 8) < 0.1);
-    const decode = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,pipe', '-i', media, '-f', 'null', '-'], {
-      env: { PATH: process.env.PATH },
-      timeout: 30_000
-    });
-    assert.equal(decode.status, 0, 'Every decrypted AAC frame must decode');
+    const decode = spawnSync(
+      'ffmpeg',
+      ['-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,pipe', '-i', media, '-ar', '8000', '-ac', '1', '-f', 's16le', 'pipe:1'],
+      {
+        env: { PATH: process.env.PATH },
+        timeout: 30_000
+      }
+    );
+    try {
+      assert.equal(decode.status, 0, 'Every decrypted AAC frame must decode');
+      // Check the interior of every second of the generated chord. A single
+      // click or a silent rendition must not look like continuous playback.
+      const rate = 8000;
+      assert.ok(decode.stdout.length >= 7.9 * rate * 2);
+      for (let second = 0; second < 8; second++) {
+        let signal = 0;
+        for (let i = rate * second + 1600; i < rate * second + 6400; i++) {
+          if (Math.abs(decode.stdout.readInt16LE(i * 2)) > 512) signal++;
+        }
+        assert.ok(signal > 480, 'Expected audio throughout the generated track');
+      }
+    } finally {
+      decode.stdout?.fill(0);
+    }
   }
   const masterOnly = c.graph.blocks.filter(b => b.codec === 0x55 && archiveDependencies.has(b.cid));
   assert.ok(masterOnly.length > 0);
@@ -452,12 +536,6 @@ async function assertPlayable(c, deliveredKey, api) {
 }
 
 test('protected release: custody retry, canonical signed access, selective Bulletin decryption and denial', { timeout: 120_000 }, async t => {
-  t.mock.method(globalThis, 'fetch', () => {
-    throw new Error('Network fetch forbidden in offline rehearsal');
-  });
-  t.mock.method(Socket.prototype, 'connect', () => {
-    throw new Error('Network socket forbidden in offline rehearsal');
-  });
   const c = await fixture(t);
   const store = c.chain.store.bind(c.chain);
   c.chain.store = async (block, intent) => {
@@ -476,7 +554,7 @@ test('protected release: custody retry, canonical signed access, selective Bulle
   const before = await ledgerSnapshot(join(c.directory, 'nonces'));
   const firstRoot = c.graph.root;
   const firstFiles = c.files.map(f => [f.path, hash(f.bytes)]);
-  const ledger = await readFile(join(process.cwd(), 'bulletin-publications', `stream-${job.id}.json`), 'utf8');
+  const ledger = await readFile(join(c.storageDirectory, `stream-${job.id}.json`), 'utf8');
   assert.ok(Object.keys(JSON.parse(ledger).pending).length, 'Uncertain submission must remain journalled');
   assert.ok(!ledger.includes(c.key.toString('hex')) && !ledger.includes(c.vault.contentKeyMasterSecret));
   await jobs.stop();
@@ -602,4 +680,138 @@ test('protected release: custody retry, canonical signed access, selective Bulle
     none(inactive, 200);
     assert.equal(inactive.json().reason, 'RELEASE_INACTIVE');
   });
+});
+
+async function assertColdSegmentUnavailable(c, t, segment, cid) {
+  // Start without any adapter cache. A working manifest alone is insufficient.
+  const api = await keyApi(c, t);
+  const host = hostReader(c);
+  const root = c.graph.root;
+  const webPath = `/api/media/${root}/stream/`;
+  const nativeManifest = await host(root, 'manifest.json', 256 * 1024, new AbortController().signal);
+  const webManifest = await api.app.inject(webPath + 'manifest.json');
+  assert.equal(webManifest.statusCode, 200);
+  assert.deepEqual(Buffer.from(nativeManifest), webManifest.rawPayload);
+  verifyStreamingManifest(parseStreamingManifest(nativeManifest), c.key, c.scope);
+  c.chain.reads.length = 0;
+  const web = await api.app.inject(webPath + segment.path);
+  assert.equal(web.statusCode, 502);
+  assert.equal(web.headers['cache-control'], 'no-store');
+  assert.equal(web.json().code, 'MEDIA_UNAVAILABLE');
+  assert.ok(c.chain.reads.includes(cid));
+  c.chain.reads.length = 0;
+  await assert.rejects(host(root, segment.path, segment.encryptedLength, new AbortController().signal), /Invalid Bulletin block response/);
+  assert.ok(c.chain.reads.includes(cid));
+  assert.equal(api.derivations, 0);
+}
+
+test('a stopped writer cannot publish another track while a fresh listener can still hear retained audio', { timeout: 120_000 }, async t => {
+  const c = await fixture(t, { registered: true });
+  const jobs = new StreamingJobs(c.deps);
+  await jobs.start(false);
+  t.after(() => jobs.stop());
+  const first = await jobs.enqueue({ owner: ARTIST, scope: c.scope, master: c.master });
+  await jobs.runNext();
+  const ready = jobs.get(first.id, ARTIST, CHAIN);
+  assert.equal(ready.state, 'ready');
+  assert.equal(c.chain.stores.length, c.graph.blocks.length);
+  const release = c.model.register(c.scope, ready.result.ref, 'free');
+  const publicKeyRequest = { method: 'POST', url: `/api/tracks/${c.scope.contentHash}/free-key`, payload: release };
+  const writes = c.chain.stores.slice();
+  const claims = () => readFile(join(c.storageDirectory, 'release-admission.json')).then(hash);
+  const claimsBefore = await claims();
+  const nonces = () => ledgerSnapshot(join(c.directory, 'nonces'));
+  const noncesBefore = await nonces();
+  const balance = { ...c.chain.authorization };
+  const master = Buffer.from(c.master);
+  t.after(() => master.fill(0));
+  master[master.length - 1] ^= 1;
+  const draft = { owner: ARTIST, scope: { ...c.scope, contentHash: hex(blake2b(master, { dkLen: 32 })) }, master };
+  assert.notEqual(draft.scope.contentHash, c.scope.contentHash);
+  let manifest;
+  for (const [kind, unavailable] of [
+    ['bulletin-quota', { remainingBytes: 0 }],
+    ['bulletin-authorization', { expiresAt: c.chain.head }]
+  ]) {
+    Object.assign(c.chain.authorization, balance, unavailable);
+    await assert.rejects(jobs.enqueue(draft), error => {
+      assert.equal(error.code, 'STREAMING_PUBLICATION_CAPACITY');
+      const identity = { kind, account: c.chain.account, genesis: c.chain.genesis };
+      // The first track's pending artwork and metadata add 1 MiB to the 2 MiB new track.
+      assert.deepEqual(
+        error.capacity,
+        kind === 'bulletin-quota'
+          ? { ...identity, storageBytes: String(3 * 1024 * 1024), transactions: 0, renewalBytes: '0' }
+          : { ...identity, minimumExpiryBlock: c.chain.head + 101 }
+      );
+      return true;
+    });
+    assert.equal(await claims(), claimsBefore);
+    assert.deepEqual(await nonces(), noncesBefore);
+    // Move the runtime head as well, so a warm verdict cannot pass the next check.
+    c.model.advance();
+    const checks = c.model.publicChecks;
+    const api = await keyApi(c, t);
+    const response = await api.app.inject(publicKeyRequest);
+    assert.equal(c.model.publicChecks, checks + 1);
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['cache-control'], 'no-store');
+    assert.equal(response.json().access, 'allowed');
+    assert.equal(response.json().playbackMode, 'full');
+    assert.equal(api.derivations, 1);
+    const key = Buffer.from(response.json().contentKey.slice(2), 'hex');
+    try {
+      manifest = await assertPlayable(c, key, api);
+    } finally {
+      key.fill(0);
+    }
+    assert.equal(c.encodes, 1);
+    assert.deepEqual(c.chain.stores, writes);
+    assert.deepEqual(c.chain.renewals, []);
+    assert.deepEqual(c.chain.authorization, { ...balance, ...unavailable });
+  }
+
+  // A separate media failure. Only this encrypted leaf is missing or past
+  // its deadline in the simulated store. Keep the parent and manifest intact.
+  const segment = manifest.renditions[0].segments[0];
+  const path = new Set();
+  await readPath(
+    async cid => {
+      path.add(cid);
+      return c.chain.readBlock(cid);
+    },
+    c.graph.root,
+    segment.path
+  );
+  const leaf = c.graph.blocks.find(block => block.codec === 0x55 && path.has(block.cid));
+  assert.ok(leaf);
+  const retained = c.chain.blocks.get(leaf.cid);
+  c.chain.blocks.delete(leaf.cid);
+  await assertColdSegmentUnavailable(c, t, segment, leaf.cid);
+  c.chain.blocks.set(leaf.cid, { ...retained, receipt: { ...retained.receipt, expiresAt: c.chain.head + 1 } });
+  assert.ok(await c.chain.lookup(leaf.cid));
+  c.chain.advance(1);
+  assert.equal(await c.chain.lookup(leaf.cid), null);
+  await assertColdSegmentUnavailable(c, t, segment, leaf.cid);
+
+  // Restoring the writer lets the same rejected draft enter the queue.
+  Object.assign(c.chain.authorization, balance);
+  const second = await jobs.enqueue(draft);
+  assert.equal(jobs.get(second.id, ARTIST, CHAIN).state, 'queued');
+
+  // A reappearing copy still cannot override a revoked entitlement.
+  c.chain.blocks.set(leaf.cid, retained);
+  assert.ok(await c.chain.lookup(leaf.cid));
+  c.model.deactivate();
+  const api = await keyApi(c, t);
+  const denied = await api.app.inject(publicKeyRequest);
+  assert.equal(denied.statusCode, 200);
+  assert.equal(denied.headers['cache-control'], 'no-store');
+  assert.equal(denied.json().access, 'denied');
+  assert.equal(denied.json().reason, 'RELEASE_INACTIVE');
+  assert.equal('contentKey' in denied.json(), false);
+  assert.equal(api.derivations, 0);
+  assert.equal(c.encodes, 1);
+  assert.deepEqual(c.chain.stores, writes);
+  assert.deepEqual(c.chain.renewals, []);
 });
