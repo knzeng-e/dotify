@@ -367,11 +367,13 @@ when the artist reserves the work. Neither clock promises retention.
 8. **Retire explicitly.** Expiry stops new offers. It leaves the private
    files in place. `discard(ticket)` requires the same verified artist and
    intact files, even after expiry. Finish or resolve any outstanding
-   publication first. Verify the catalog against the original prepared
-   recording before deleting your only working copy, or confirm that an
-   independent backup can reconstruct the exact files and key. A receipt
-   alone cannot recreate them. Retirement removes the working files and
-   keeps existing tracks, receipts and nonce history intact.
+   publication first. Before discarding a completed recording, rebuild it
+   from the private backup with the working files unavailable to the check
+   and the key recovered separately. If that check fails or the recovery
+   path is unavailable, keep the working files. A catalog entry or storage
+   receipt cannot restore them. The operator owns this check. The rehearsal
+   can still discard a disposable fixture without it. Retirement keeps
+   existing tracks, receipts and nonce history intact.
 
 The ledger keeps the last finalized block number, hash and account nonce
 observed for a reservation or update. Releasing a hold and discarding a
