@@ -85,7 +85,34 @@ This opt-in experiment makes **public DevNet writes**. It is separate from prepa
 5. After registration, read all five blocks from the Host. Save the private inspection record in the protected operations workspace. Include the build, Host version, account mapping, grant counters, finalized head and capture time. Close the app across the first cycle. Inspect with the same account afterwards. Compare the content locations, sender receipts, payer, registration flags, renewal events and allowance counters independently on the chain. Repeat across a subsequent charge. The browser record by itself cannot establish activity while offline.
 6. Retire the first directory. Stop its two exclusive registrations when eligible. Keep the shared block until the second directory retires. End the test, inspect and approve each remaining cancellation, up to five stops in total. Check the absence of all registrations at a later finalized head. Stored data may remain. Disable the experiment only after verifying cleanup for both artists.
 
-The admission deadline stops new uploads and registrations. **It does not stop existing renewals.** An expired or depleted grant can require replenishment before cancellation. The first prepaid cycle must run before cancellation. An interruption after signing may leave a pending attempt. Check the same device first. An already verified receipt can be reconciled on the next read. An unresolved intent blocks further signatures. Preserve the journal and reconcile the original account, nonce and finalized block with the operator. Do not clear the journal, switch payers or recreate the trial to retry. Local storage and locks do not coordinate devices. Treat tampered or lost records as an incident requiring independent inspection.
+The admission deadline stops new uploads and registrations. **It does not stop existing renewals.** An expired or depleted grant can require replenishment before cancellation. The first prepaid cycle must run before cancellation.
+
+### Recover a missing test receipt
+
+1. Keep the same device, trial and dedicated artist account. Choose **Inspect
+   without signing**. This can finish a confirmation that was already saved.
+   A pending attempt blocks further signatures.
+2. If offered, choose **Check receipt without signing**. The app saved the
+   transaction digest and finalized head immediately before attempting to
+   send. That checkpoint alone cannot establish that the Host received it.
+   This action only reads the Host. It never resends the transaction.
+3. After confirmation, check any remaining active renewals. Inspect again
+   before deciding on another operation. The result covers one disposable
+   operation. It grants no listening rights and cannot replace the
+   [independent offline renewal check](artist-trial-receipts.md).
+4. If the check is inconclusive, stop. Keep the private record. With the
+   operator, reconcile the original account, nonce, transaction and finalized
+   block. An older pending record may have no digest. Do not clear storage,
+   switch payers or recreate the trial. Device locks cannot coordinate two
+   devices. Lost or altered records require independent inspection.
+
+The client limits both reads to the first 64 finalized blocks after the
+checkpoint. This is a local search budget. Recovery requires exactly one
+account nonce increment, the same checkpoint and pinned runtime, one matching
+signed operation in the finalized body, success and the expected event at its
+index, and consistent final inventory. If historical reads are unavailable
+in the Host, the attempt stays pending. The app does not contact a fallback
+RPC. Keep all identifiers in the protected operations workspace.
 
 ### When approval takes time
 

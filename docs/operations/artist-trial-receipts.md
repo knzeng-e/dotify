@@ -35,6 +35,14 @@ Two generated directories share one placeholder. The verifier regenerates all fi
 
 Save each export before advancing the Studio. A pending action or an unreconciled confirmation prevents acceptance. If a trial must stop early, follow the Studio cleanup procedure immediately. A missing checkpoint is preferable to an unapproved charge. Previously stored bytes can remain accessible after stopping renewal.
 
+After a [missing reply](artist-renewals.md#recover-a-missing-test-receipt),
+verify the receipt on the original device before exporting. Copy the
+complete private inspection record from a fresh check. The Studio keeps
+the retention period for wallet review. The strict v1 export leaves it out
+because the operator reads it independently. If an older client exported
+an unexpected field, preserve the original and inspect again with a
+compatible build. Never edit an export to make it pass.
+
 ## Run one check
 
 From `services/api` install the locked dependencies and run `npm run build`. The offline command reads only the two local files.
