@@ -17,8 +17,9 @@ scope. It does **not** prove retrievable bytes, complete inventory, recurring
 renewals, an independent backup, key recovery or an artist-facing availability
 commitment. Monitoring activation and those remaining gates are separate work.
 
-See the [0.1.112 check](../backlog/implementation/evidence/bulletin-catalog-conservation-2026-12-28.md)
-for an example of missing storage positions and a separate writer alert.
+See the [0.1.112 inventories](../backlog/implementation/evidence/bulletin-catalog-conservation-2026-12-28.md)
+and the [follow-up checks](../backlog/implementation/evidence/bulletin-conservation-2027-01-01.md)
+for an example of missing storage positions, an inactive grant and a separate operation shortfall.
 
 ## Prepare the inventory
 

@@ -18,13 +18,18 @@ Check [Dotify sprints](https://github.com/users/knzeng-e/projects/5) for their c
 | Can an artist finish a second track without putting the first at risk? | [Studio planning](../../operations/artist-renewals.md#plan-a-track-in-studio) and a [two-artist rehearsal](../../operations/artist-funded-recordings.md) with generated files. The deployed service still pays for uploads. | Validate the [two-term quote](https://github.com/knzeng-e/dotify/pull/601) and [same-draft recovery](https://github.com/knzeng-e/dotify/pull/605) together. Prove an informed choice, independent accounts, a usable Host approval, exact charges, catalog readback and a real renewal with the artist offline. Use the [layout comparison](https://github.com/knzeng-e/dotify/pull/604) for sizing only. |
 | Did the same people complete the listening journey? | [Pilot entry checks](../../operations/pilot-release-plan.md#gono-go-record), including an explicit hold when evidence is missing. | On matching Web and Product builds, follow one verified payment through access, first sound and a [shared visit](https://github.com/knzeng-e/dotify/pull/599). Confirm the guest hears the right recording after an interruption. Verify credits, recipient, consent, relay and rollback on separate devices. |
 
-**First operational decision.** The [30 December observation](evidence/artist-renewals-2026-12-30.md)
-found 0 of 257 dependencies retained for *Adang Fobe*. An earlier listen or
-a cached response cannot establish present retention. Recheck deadlines for
-the other two recordings before spending any allowance. If the recording
-and key cannot be recovered, ask whether the artist wants to publish
-again. Respect a decision to leave it offline. Preserve the old catalog
-identity and reconcile access separately before making any replacement visible.
+**First operational decision.** The [1 January check](evidence/bulletin-conservation-2027-01-01.md)
+found no registered renewal for the 348 retained music blocks. Recover
+renewal capacity for *street scriptures* first, then *Wakanda Anthem*.
+Check the separate Product grant before it lapses. Verify fresh evidence
+and explicit authority before spending any allowance.
+
+*Adang Fobe* still had 0 of 257 dependencies retained. A cached listen
+cannot establish retention. If the recording and key cannot be recovered,
+ask whether the artist wants to publish again. Respect a decision to
+leave it offline. Preserve the old catalog identity and reconcile access
+separately before making any replacement visible. The [Studio receipt check](https://github.com/knzeng-e/dotify/pull/608)
+addresses an uncertain disposable test operation only.
 
 **Outside pilot entry.** A subscription gives listening access. A copy
 carries four downloads per included track across all transfers. An included
