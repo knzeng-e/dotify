@@ -133,9 +133,11 @@ checks. Store no real descriptor, key, catalog or archive in the repository.
 
 Use this private custody check when the working directory is gone and you
 need the exact recording reviewed by an artist. Start with one artist-funded
-recording, standard UnixFS audio and uploaded artwork. The inventory command
-above also understands generated artwork and compact archives. Stop at
-inventory for those combinations in this procedure.
+recording. Recovery supports standard audio files and compact rendition
+packs. The approved `release.json` determines how to read the audio. A bare
+audio root means standard files. A complete reference must name the same
+root, key version and layout as the archive. A disagreement stops recovery.
+Never rewrite the reference to try a different layout.
 
 1. Independently recover the original enrollment and limits, including the
    directory, runtime, native account and owner. Keep the approved journal
@@ -143,8 +145,12 @@ inventory for those combinations in this procedure.
    together from the same trusted checkpoint. A recording ID alone does not
    identify the artist’s account. Never derive these pins from the recovery
    disk or from a new copy of the metadata.
-2. Use the same artist’s original portfolio plan, the three immutable
-   archives and the v1 descriptor above. Preserve source and block order.
+2. Use the same artist’s original portfolio plan. Preserve source and block
+   order. Uploaded artwork needs a v1 descriptor and three immutable
+   archives. For generated artwork, use v2 and the audio and metadata
+   archives. The approved inventory must carry `metadata-no-cover` and the
+   original metadata must have an empty `coverCID`. A missing uploaded
+   cover still requires restoration.
    Recover the original key version and one scoped release key independently
    in private custody. Never pass the key as a command argument or log it.
 3. In the isolated custody process, call
@@ -170,6 +176,8 @@ independent key provenance, renewal, historical finality or audibility.
 For a disposable rehearsal, run
 `DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-archive`
 in `services/api` with a reviewed FFmpeg binary. The fixture uses synthetic
-audio and an in-process network simulator. It decodes the reconstructed
+audio and an in-process network simulator. It covers both layouts with
+uploaded and generated artwork and rejects a modified final fragment
+even when all replacement inventory counts match. It decodes the reconstructed
 96, 160 and 320 kb/s renditions and checks for a signal in the first and
 last seconds. This does not test a browser, a physical device or a live chain.

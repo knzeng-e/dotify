@@ -8,13 +8,18 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { artistHost, cap, makeDraft } from './recordingFixture.mjs';
-import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { compactBulletinFiles } from '../../src/services/bulletinCompactGraph.ts';
+import { recordingSourceId } from '../../src/services/recordingSourceId.ts';
+import { prepareStudioRecording, recordingIdentity } from '../../src/services/artistPublication/recording.ts';
+import { readAuthenticatedCompactObject } from '../../src/services/bulletinCompactReader.ts';
+import { COMPACT_BULLETIN_LAYOUT, STANDARD_BULLETIN_LAYOUT } from '../../src/services/bulletinStorageLayout.ts';
+import { configuration, inventory } from '../../src/services/artistPublication/ledger.ts';
 import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
 import { checkpointHash } from '../../src/services/bulletinCheckpointFiles.ts';
 import { capturePublishedBulletinArchive } from '../../src/services/bulletinPublishedArchive.ts';
 import { checkBulletinTrackBackup, withVerifiedBulletinTrackBackup } from '../../src/services/bulletinTrackBackup.ts';
 import { readPublicAsset, measurePublicAssetGraph } from '../../src/services/bulletinPublicAssets.ts';
-import { readBulletinMediaPath, verifyBulletinBlock } from '../../src/services/bulletinGraph.ts';
+import { readBulletinMediaPath, verifyBulletinBlock, buildBulletinDirectoryGraph } from '../../src/services/bulletinGraph.ts';
 
 const signal = new AbortController().signal;
 const save = async (file, value) => {
@@ -25,7 +30,7 @@ const save = async (file, value) => {
 
 // Decode only the nine-second synthetic fixture. The reader has to follow
 // the reconstructed graph for every fragment, including the final seconds.
-async function decodeRenditions(get, root, manifestBytes, scope, key) {
+async function decodeRenditions(get, root, manifestBytes, scope, key, compact = false) {
   const manifest = parseStreamingManifest(manifestBytes);
   verifyStreamingManifest(manifest, key, scope);
   assert.deepEqual(
@@ -36,8 +41,20 @@ async function decodeRenditions(get, root, manifestBytes, scope, key) {
     const clear = [];
     let input, pcm;
     try {
+      assert.ok(rendition.segments.length > 1);
       for (const part of [rendition.init, ...rendition.segments]) {
-        const bytes = await readBulletinMediaPath(get, root, part.path, part.encryptedLength, signal);
+        const bytes = compact
+          ? await readAuthenticatedCompactObject({
+              readBlock: get,
+              root,
+              manifestBytes,
+              key,
+              scope,
+              objectPath: part.path,
+              maxBytes: part.encryptedLength,
+              signal
+            })
+          : await readBulletinMediaPath(get, root, part.path, part.encryptedLength, signal);
         clear.push(decryptStreamingObject(bytes, key, manifest, part));
       }
       input = Buffer.concat(clear);
@@ -81,12 +98,29 @@ async function decodeRenditions(get, root, manifestBytes, scope, key) {
   }
 }
 
-async function publish(dir) {
+async function publish(dir, studio) {
   const host = artistHost(dir);
   await host.init();
   const work = join(dir, 'encoder');
   await mkdir(work, { mode: 0o700 });
-  const { draft, key, files, release, scope } = await makeDraft(work, host.who);
+  const source = await makeDraft(work, host.who);
+  const { key, files, scope } = source;
+  source.master.fill(0);
+  let { draft, release } = source;
+  if (studio) {
+    draft = await prepareStudioRecording(
+      scope,
+      { audio: files.audio, cover: studio.generated ? [] : files.cover },
+      key,
+      signal,
+      assets => ({ ...release, assets }),
+      studio.layout
+    );
+    const metadata = draft.sources().find(s => s.kind === 'metadata');
+    const { bytes } = await readPublicAsset(async cid => draft.block(cid).bytes, metadata.root, 'release.json', signal);
+    release = JSON.parse(bytes);
+    files.metadata[0].bytes = bytes;
+  }
   const writer = host.writer();
   const choice = { kind: 'publish', months: 6 };
   const consent = (await writer.review(draft, choice)).consent;
@@ -108,7 +142,7 @@ async function publish(dir) {
   }
   const descriptorFile = join(dir, 'recovery.json');
   const descriptor = {
-    schema: 'dotify.bulletin.track-backup.v1',
+    ...(studio?.generated ? { schema: 'dotify.bulletin.track-backup.v2', cover: 'generated' } : { schema: 'dotify.bulletin.track-backup.v1' }),
     runtimeAddress: host.who.runtime,
     hash: scope.contentHash,
     planFile,
@@ -297,4 +331,143 @@ test('reopen the exact completed recording from private archives without the pub
     await assert.rejects(checkBulletinTrackBackup(descriptorFile, signal));
   });
   assert.ok(original.equals(await readFile(journal)));
+});
+
+for (const layout of [STANDARD_BULLETIN_LAYOUT, COMPACT_BULLETIN_LAYOUT])
+  for (const generated of [false, true])
+    test(`rebuild the Studio ${layout} recording with ${generated ? 'generated' : 'uploaded'} artwork after losing the encoder`, async t => {
+      const dir = await mkdtemp(join(await realpath(tmpdir()), 'dotify-studio-archive-'));
+      t.after(() => rm(dir, { recursive: true, force: true }));
+      const { pins, descriptor, journal, original, metadataHash, manifestHash, release, scope } = await publish(dir, { layout, generated });
+      t.after(() => pins.releaseKey.fill(0));
+      const { approved, descriptorFile } = pins;
+      const root = kind => approved.sources.find(s => s.kind === kind)?.root;
+      const compact = layout === COMPACT_BULLETIN_LAYOUT;
+      assert.equal(descriptor.archives.length, generated ? 2 : 3);
+      assert.equal(release.assets.coverCID, generated ? '' : root('cover') + '/cover/640.webp');
+      assert.equal(release.assets.audioCID, compact ? 'dotify:enc:v3:key-v3:bulletin-pack-v1://' + root('audio') : root('audio'));
+      assert.equal((await checkBulletinTrackBackup(descriptorFile, signal)).coverBlocks === 0, generated);
+      if (!generated) {
+        const lost = join(dir, 'lost-picture.json');
+        await save(lost, {
+          ...descriptor,
+          schema: 'dotify.bulletin.track-backup.v2',
+          cover: 'generated',
+          archives: descriptor.archives.filter(a => a.kind !== 'cover')
+        });
+        await assert.rejects(recoverArchivedRecording({ ...pins, descriptorFile: lost }), { message: 'Could not verify the archived recording' });
+      }
+      const before = (await readdir(dir, { recursive: true })).sort();
+      const draft = await recoverArchivedRecording(pins);
+      assert.deepEqual(draft.sources(), approved.sources);
+      assert.equal(draft.id, approved.id);
+      assert.equal(draft.refs.cover, generated ? 'dotify:cover:' + scope.contentHash : 'ipfs://' + release.assets.coverCID);
+      assert.equal(draft.refs.audio, 'dotify:enc:v3:key-v3:' + (compact ? 'bulletin-pack-v1' : 'ipfs') + '://' + root('audio'));
+      const get = async cid => draft.block(cid).bytes;
+      const manifestBytes = await readBulletinMediaPath(get, root('audio'), 'manifest.json', 256 * 1024, signal);
+      assert.equal(checkpointHash(manifestBytes), manifestHash);
+      const { bytes } = await readPublicAsset(get, root('metadata'), 'release.json', signal);
+      assert.equal(checkpointHash(bytes), metadataHash);
+      assert.deepEqual(JSON.parse(bytes), release);
+      await decodeRenditions(get, root('audio'), manifestBytes, scope, pins.releaseKey, compact);
+      assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
+      assert.ok(original.equals(await readFile(journal)));
+    });
+
+// Give every altered byte a matching new CID, plan, descriptor and ID.
+// This tests the archive's internal consistency even if all the readable
+// inventories agree. In practice the approval always comes from elsewhere.
+test('a readdressed archive still has to describe one complete encrypted recording', async t => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'dotify-recording-alternate-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { who } = artistHost(dir);
+  const config = configuration(dir, who, cap);
+  const { key, release, files, scope, master } = await makeDraft(dir, who);
+  master.fill(0);
+  t.after(() => key.fill(0));
+  const keyDigest = checkpointHash(key);
+  const packed = compactBulletinFiles(files.audio).files;
+  const last = parts => parts.find(f => f.path === '320/pack.bin');
+  const reference = root => 'dotify:enc:v3:key-v3:bulletin-pack-v1://' + root;
+  const variants = [
+    { name: 'unchanged control' },
+    { name: 'standard label on packed data', assets: root => ({ audioCID: root }) },
+    { name: 'wrong root', assets: () => ({ audioCID: release.assets.audioCID.replace('ipfs://', 'bulletin-pack-v1://') }) },
+    { name: 'wrong key version in reference', assets: root => ({ audioCID: reference(root).replace('key-v3:', 'key-v2:') }) },
+    { name: 'artwork without a cover archive', assets: () => ({ coverCID: release.assets.coverCID.slice('ipfs://'.length) }) },
+    {
+      name: 'missing final byte',
+      media: parts => {
+        last(parts).bytes = last(parts).bytes.slice(0, -1);
+      }
+    },
+    { name: 'undeclared extra file', media: parts => parts.push({ path: '320/second.bin', bytes: Buffer.of(1) }) },
+    {
+      name: 'wrong marker with same length',
+      media: parts => {
+        const marker = parts.find(f => f.path === 'layout.json');
+        marker.bytes = Buffer.from(Buffer.from(marker.bytes).toString().replace('262144', '262145'));
+      }
+    },
+    {
+      name: 'different last segment with unchanged sizes',
+      media: parts => {
+        const bytes = last(parts).bytes;
+        bytes[bytes.length - 1] ^= 1;
+      }
+    }
+  ];
+  for (const variant of variants)
+    await t.test(variant.name, async () => {
+      const work = await mkdtemp(join(dir, 'case-'));
+      const parts = structuredClone(packed);
+      variant.media?.(parts);
+      const audio = await buildBulletinDirectoryGraph(parts, signal);
+      const assets = { encrypted: true, coverCID: '', keyVersion: scope.keyVersion, audioCID: reference(audio.root), ...variant.assets?.(audio.root) };
+      const metadata = await measurePublicAssetGraph(
+        [{ path: 'release.json', bytes: Buffer.from(JSON.stringify({ ...release, assets })) }],
+        'metadata',
+        scope,
+        signal
+      );
+      const sources = [],
+        archives = [];
+      for (const [kind, graph] of Object.entries({ audio, metadata })) {
+        sources.push({
+          kind,
+          id: recordingSourceId(kind, who.runtime, scope.contentHash, false),
+          root: graph.root,
+          blocks: graph.blocks.map(b => ({ cid: b.cid, bytes: b.bytes.length }))
+        });
+        const directory = join(work, kind);
+        const { manifestSha256 } = await capturePublishedBulletinArchive({
+          root: graph.root,
+          destination: directory,
+          readBlock: async cid => graph.blocks.find(b => b.cid === cid).bytes,
+          signal
+        });
+        archives.push({ kind, directory, manifestSha256 });
+      }
+      const planFile = join(work, 'plan.json');
+      const expectedPlanSha256 = await save(planFile, inventory(config, sources));
+      const descriptorFile = join(work, 'recovery.json');
+      await save(descriptorFile, {
+        schema: 'dotify.bulletin.track-backup.v2',
+        cover: 'generated',
+        planFile,
+        expectedPlanSha256,
+        runtimeAddress: who.runtime,
+        hash: scope.contentHash,
+        archives
+      });
+      const approved = { binding: config.binding, content: scope.contentHash, sources, id: recordingIdentity(scope, sources) };
+      const summary = await checkBulletinTrackBackup(descriptorFile, signal);
+      assert.ok(summary.audioBlocks > 0 && summary.metadataBlocks > 0);
+      const before = (await readdir(work, { recursive: true })).sort();
+      const request = recoverArchivedRecording({ descriptorFile, artist: who, bounds: cap, approved, keyVersion: scope.keyVersion, releaseKey: key, signal });
+      if (variant.media || variant.assets) await assert.rejects(request, { message: 'Could not verify the archived recording' });
+      else assert.equal((await request).id, approved.id);
+      assert.equal(checkpointHash(key), keyDigest);
+      assert.deepEqual((await readdir(work, { recursive: true })).sort(), before);
+    });
 });

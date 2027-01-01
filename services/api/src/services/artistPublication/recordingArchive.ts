@@ -2,14 +2,17 @@
 // recording key. No current draft, writer, signer or network client required.
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { readArchivedBulletinMaster } from '../bulletinArchivedMaster.js';
-import { readBulletinMediaPath } from '../bulletinGraph.js';
+import { CID } from 'multiformats/cid';
+import { openArchivedAudio } from '../bulletinArchivedAudio.js';
+import { compactObjectRanges } from '../bulletinCompactRange.js';
+import { COMPACT_BULLETIN_LAYOUT, STANDARD_BULLETIN_LAYOUT, compactLayoutMarker, type BulletinStorageLayout } from '../bulletinStorageLayout.js';
+import { parseStreamingReference } from '../streamingReference.js';
 import { publicAssetPath, readPublicAsset } from '../bulletinPublicAssets.js';
 import { withVerifiedBulletinTrackBackup, type VerifiedTrackGraph } from '../bulletinTrackBackup.js';
 import type { PinataFile } from '../pinata.js';
-import { parseStreamingManifest, validateStreamingScope, verifyStreamingManifest, type StreamingScope } from '../streamingFormat.js';
+import { validateStreamingScope, type StreamingScope } from '../streamingFormat.js';
 import { recordingBinding, type Identity, type Limits, type Track } from './ledger.js';
-import { prepareRecording, type Prepared } from './recording.js';
+import { prepareRecording, readRecordingManifest, recordingIdentity, type Prepared } from './recording.js';
 
 type Recovery = {
   descriptorFile: string;
@@ -21,22 +24,38 @@ type Recovery = {
   signal: AbortSignal;
 };
 
-async function audioFiles(graph: VerifiedTrackGraph, scope: StreamingScope, key: Buffer, signal: AbortSignal) {
-  const { root, files, readBlock } = graph;
-  const bytes = await readBulletinMediaPath(readBlock, root, 'manifest.json', 256 * 1024, signal);
-  const manifest = parseStreamingManifest(bytes);
-  verifyStreamingManifest(manifest, key, scope);
-  const parts = manifest.renditions.flatMap(r => [r.init, ...r.segments]);
-  assert.equal(files.size, parts.length + 2);
-  assert.equal(files.get(manifest.master.path), manifest.master.encryptedLength);
-  const audio: PinataFile[] = [
-    { path: 'manifest.json', bytes },
-    { path: manifest.master.path, bytes: await readArchivedBulletinMaster({ root, readBlock, encryptedLength: manifest.master.encryptedLength, signal }) }
-  ];
-  for (const { path, encryptedLength } of parts) {
-    assert.equal(files.get(path), encryptedLength);
-    audio.push({ path, bytes: await readBulletinMediaPath(readBlock, root, path, encryptedLength, signal) });
+function audioLayout(metadata: PinataFile, root: string, scope: StreamingScope) {
+  const { assets, track } = readRecordingManifest(metadata.bytes);
+  assert.ok(assets.encrypted && assets.keyVersion === scope.keyVersion && track.contentHash.toLowerCase() === scope.contentHash);
+  if (assets.audioCID === root) return STANDARD_BULLETIN_LAYOUT;
+  const reference = parseStreamingReference(assets.audioCID, value => CID.parse(value));
+  assert.ok(reference && reference.root === root && reference.keyVersion === scope.keyVersion);
+  return reference.layout;
+}
+
+async function audioFiles(graph: VerifiedTrackGraph, scope: StreamingScope, key: Buffer, signal: AbortSignal, layout: BulletinStorageLayout) {
+  const { manifest, manifestBytes, master, renditions } = await openArchivedAudio(graph, layout, scope, key, signal);
+  // Calculate the complete physical set before materializing any pack.
+  // Later segments of one quality share the same file. Each contributes
+  // its length once, including the final (possibly shorter) segment.
+  const expected = new Map([
+    ['manifest.json', manifestBytes.length],
+    [manifest.master.path, manifest.master.encryptedLength]
+  ]);
+  if (layout === COMPACT_BULLETIN_LAYOUT) {
+    expected.set('layout.json', Buffer.byteLength(JSON.stringify(compactLayoutMarker())));
+    for (const range of compactObjectRanges(manifest).values()) expected.set(range.path, range.total);
+  } else {
+    for (const rendition of manifest.renditions)
+      for (const object of [rendition.init, ...rendition.segments]) expected.set(object.path, object.encryptedLength);
   }
+  assert.equal(graph.files.size, expected.size);
+  for (const [path, size] of expected) assert.equal(graph.files.get(path), size);
+  const audio: PinataFile[] = [
+    { path: 'manifest.json', bytes: manifestBytes },
+    { path: manifest.master.path, bytes: await master() }
+  ];
+  for await (const { object, encrypted } of renditions()) audio.push({ path: object.path, bytes: encrypted });
   return audio;
 }
 
@@ -72,20 +91,25 @@ export async function recoverArchivedRecording(input: Recovery): Promise<Prepare
     const { value } = await withVerifiedBulletinTrackBackup(descriptorFile, signal, async backup => {
       assert.ok(backup.account === artist.account && backup.runtimeAddress === artist.runtime && backup.hash === content);
       assert.ok(isDeepStrictEqual(backup.sources, sources));
+      assert.equal(recordingIdentity(scope, sources), id);
       const audio = backup.graphs.get('audio'),
         cover = backup.graphs.get('cover'),
         metadata = backup.graphs.get('metadata');
-      assert.ok(audio && cover && metadata);
+      assert.ok(audio && metadata);
       const sizes = Array.from(backup.graphs.values()).flatMap(graph => [...graph.files.values()]);
       assert.ok(sizes.reduce((n, bytes) => n + bytes, 0) <= 142 * 1024 * 1024);
       // Preserve the exact bytes, including dates, formatting and ordering.
       // Rebuilding through custody authenticates every object and the original.
+      const details = await publicFiles(metadata, 'metadata', backup.signal);
+      const layout = audioLayout(details[0], audio.root, scope);
       const files = {
-        metadata: await publicFiles(metadata, 'metadata', backup.signal),
-        cover: await publicFiles(cover, 'cover', backup.signal),
-        audio: await audioFiles(audio, scope, key, backup.signal)
+        metadata: details,
+        // The v2 descriptor and the independent metadata-no-cover pin
+        // have already agreed. Missing v1 artwork fails before this point.
+        cover: cover ? await publicFiles(cover, 'cover', backup.signal) : [],
+        audio: await audioFiles(audio, scope, key, backup.signal, layout)
       };
-      const restored = await prepareRecording(scope, files, key, backup.signal);
+      const restored = await prepareRecording(scope, files, key, backup.signal, layout);
       assert.ok(restored.id === id && isDeepStrictEqual(restored.sources(), sources));
       return restored;
     });
