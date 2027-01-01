@@ -4,9 +4,14 @@ import assert from 'node:assert/strict';
 import { termEnd, type Term } from '../artistConservation.js';
 import { extensionQuote, checkDecisionTime, type ExtensionDecision } from './termReview.js';
 import { BULLETIN_RPC_READ_MS } from '../bulletinLimits.js';
-import { save } from '../bulletinMediaState.js';
+import { canonicalCheckpointDirectory } from '../bulletinCheckpointFiles.js';
+import { interruptible } from './interruptible.js';
+import { recordPoint, reserve, restoreDraft, signingWindow as day } from './draftHandoff.js';
+import type { Recovery } from './draftEncoding.js';
+import { heldRecording, mismatch, privateAction, reconcileFirst, unavailable } from './heldRecording.js';
+import { observeRecordingPlan } from './observation.js';
+import { integer, save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
-import { withDeadline } from '../deadline.js';
 import { accepts, active, allowance, checkPositions, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
 import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
@@ -21,15 +26,14 @@ export type Port = {
   // Resolve from the current wallet session AND a finalized registered
   // artist read. The account is never chosen from the draft itself.
   registered(signal: AbortSignal): Promise<Identity>;
-  observe(plan: ConservationPlan): Promise<Reading>;
-  observeAt(plan: ConservationPlan, location: Pick<Inclusion, 'at' | 'height'>): Promise<Reading>;
+  observe(plan: ConservationPlan, signal?: AbortSignal): Promise<Reading>;
+  observeAt(plan: ConservationPlan, location: Pick<Inclusion, 'at' | 'height'>, signal: AbortSignal): Promise<Reading>;
   finalizedHead(signal: AbortSignal): Promise<string>;
   wallet(request: WalletRequest): Promise<Uint8Array | 'declined' | 'unavailable'>;
   broadcast(signed: Uint8Array): Promise<void>;
-  finalized(tx: string, after: number): Promise<Inclusion | null>;
-  read(cid: string): Promise<Uint8Array>;
+  finalized(tx: string, after: number, signal: AbortSignal): Promise<Inclusion | null>;
+  read(cid: string, signal: AbortSignal): Promise<Uint8Array>;
 };
-const day = 24 * 60 * 60 * 1000;
 const selection = (open: Outbox): Choice => (open.kind === 'stop' ? { kind: 'stop' } : { kind: 'publish', months: open.months });
 const sameDraft = (state: State, draft: Prepared) => {
   assertPrepared(draft);
@@ -40,42 +44,75 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   const config = configuration(root, artist, bounds);
   const { who, directory } = config;
   const { session } = port;
-  async function current(signal = session) {
+  async function current(signal: AbortSignal) {
     signal.throwIfAborted();
     const registered = await port.registered(signal);
     signal.throwIfAborted();
     assert.deepEqual(identity.parse(registered), who, 'Artist account or runtime changed');
   }
+  // Stop waiting for read-only evidence on disconnect. The write journal,
+  // wallet prompt and broadcast must always settle on their own.
+  const read = <T>(run: (signal: AbortSignal) => Promise<T>) => interruptible(session, BULLETIN_RPC_READ_MS, run);
+  const checkArtist = () => read(current);
   // A renewal can spend quota without changing the nonce while the journal
   // or directory is slow. Reuse the pinned reading only at the same tip.
   function settledHead() {
-    return withDeadline(session, BULLETIN_RPC_READ_MS, async signal => {
-      let abort!: () => void;
-      const interrupted = new Promise<never>((_, reject) => {
-        abort = () => reject(signal.reason);
-        signal.addEventListener('abort', abort, { once: true });
-      });
-      try {
-        // Even an adapter ignoring cancellation must release the account lock.
-        await Promise.race([current(signal), interrupted]);
-        signal.throwIfAborted();
-        const head = await Promise.race([port.finalizedHead(signal), interrupted]);
-        signal.throwIfAborted();
-        return head;
-      } finally {
-        signal.removeEventListener('abort', abort);
-      }
+    return read(async signal => {
+      await current(signal);
+      return port.finalizedHead(signal);
     });
   }
   async function inspect(state: State, plan: ConservationPlan) {
-    await current();
-    const view = await port.observe(structuredClone(plan));
+    if (state.open?.handoff) {
+      const started = integer.min(state.lastSeen).parse(clock());
+      const view = await observeRecordingPlan(port, config, state, plan, session, signal => port.registered(signal));
+      const { head, blockHash, nonce } = view;
+      state.lastSeen = integer.min(started).parse(clock());
+      assert.ok(state.lastSeen - started < BULLETIN_RPC_READ_MS);
+      return { view, point: { head, blockHash, nonce } };
+    }
+    await checkArtist();
+    const view = await read(signal => port.observe(structuredClone(plan), signal));
     const point = validateReading(view, state, config, plan);
-    await current();
+    await checkArtist();
     const observed = clock();
     assert.ok(Number.isSafeInteger(observed) && observed >= state.lastSeen, 'Invalid observation time');
     state.lastSeen = observed;
     return { view, point };
+  }
+  // A re-opened preparation is a view of one exact journal step. Only
+  // its own successful requests can advance the state shown in this view.
+  const handles = new WeakMap<Prepared, ReturnType<typeof heldRecording>>();
+  type Recheck = (intent: string, eligible: boolean, view: Reading, consent?: string) => Promise<string | undefined>;
+  function workOn<T>(draft: Prepared, run: (state: State, persist: () => Promise<void>, job: Outbox, verify: Recheck) => Promise<T>) {
+    const handle = handles.get(draft);
+    const step = handle?.begin();
+    return exclusive(config, clock, async (state, persist) => {
+      const job = sameDraft(state, draft);
+      assert.ok(step ? step.matches(job) : !job.handoff, mismatch);
+      const verify: Recheck = async (intent, eligible, reading, consent) => {
+        if (!step) {
+          if (consent !== undefined) assert.ok(eligible && consent === intent, 'Reconcile or review the remaining plan');
+          return intent;
+        }
+        const tip = await settledHead();
+        session.throwIfAborted();
+        assert.equal(tip, reading.blockHash);
+        return step.check(intent, eligible, reading, state.lastSeen, clock(), consent);
+      };
+      const result = await run(state, persist, job, verify);
+      if (step && state.open) {
+        // An expired review remains expired across restart and clock
+        // rollback, even when no signed call was ready to journal.
+        const now = integer.min(state.lastSeen).parse(clock());
+        if (now >= state.open.expires) {
+          state.lastSeen = now;
+          await persist();
+        }
+        step.refresh(state.open);
+      }
+      return result;
+    });
   }
   function review(draft: Prepared, choice: Choice, consent?: string) {
     const selected = structuredClone(choice);
@@ -83,23 +120,11 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       assert.ok(!state.open, 'A recording is waiting for this account');
       const scope = membership(state, draft, selected, config);
       const { view } = await inspect(state, scope.plan);
-      const { program, projection, summary } = quote(view, config, scope, selected, draft, state);
+      const reviewed = quote(view, config, scope, selected, draft, state);
+      const { summary } = reviewed;
       if (!consent || summary.alreadyEnrolled || summary.reasons.length) return { ...summary, held: false };
       assert.equal(consent, summary.consent, 'Recording or required signatures changed');
-      state.lastHead = view.head;
-      state.open = {
-        kind: selected.kind,
-        id: draft.id,
-        content: draft.scope.contentHash,
-        months: summary.months,
-        budget: projection,
-        retention: summary.retention,
-        expires: state.lastSeen + day,
-        program,
-        cursor: 0,
-        chain: summary.consent,
-        pending: null
-      };
+      reserve(state, draft, selected, view, reviewed);
       await persist();
       return { ...summary, held: true };
     });
@@ -112,7 +137,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     if (job.kind === 'publish')
       for (const { cid } of parts(draft)) {
         const expected = draft.block(cid).bytes;
-        assert.ok(Buffer.from(expected).equals(await port.read(cid)), 'Cold storage read differs');
+        assert.ok(Buffer.from(expected).equals(await read(signal => port.read(cid, signal))), 'Cold storage read differs');
       }
     const { view } = await inspect(state, plan);
     const items = parts(draft);
@@ -148,8 +173,8 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     };
     if (job.kind === 'publish') state.tracks.push(record);
     else state.tracks = state.tracks.filter(t => t.id !== draft.id);
+    recordPoint(state, view);
     state.open = null;
-    state.lastHead = view.head;
     state.lastSeen = start;
     await persist();
     return {
@@ -174,9 +199,9 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     // Once the tip advances, only the inclusion state proves prepayment.
     const { at, height } = proof;
     const same = observed.head === height && observed.blockHash === at;
-    const inclusion = same ? observed : await port.observeAt(structuredClone(plan), { at, height });
+    const inclusion = same ? observed : await read(signal => port.observeAt(structuredClone(plan), { at, height }, signal));
     if (!same) {
-      await current();
+      await checkArtist();
       validateReading(inclusion, state, config, plan);
       assert.ok(
         inclusion.head === height && inclusion.blockHash === at && inclusion.nonce > nonce && inclusion.nonce <= observed.nonce,
@@ -216,9 +241,8 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   }
 
   async function next(draft: Prepared) {
-    return exclusive(config, clock, async (state, persist) => {
-      const job = sameDraft(state, draft);
-      await current();
+    return workOn(draft, async (state, persist, job) => {
+      await checkArtist();
       const items = parts(draft);
       const { shared, plan: all } = membership(state, draft, selection(job), config);
       if (job.cursor === job.program.length) return finish(state, job, draft, persist);
@@ -271,7 +295,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         )
           return { status: 'review-changed' } as const;
         job.pending = { point, tx };
-        state.lastHead = head;
+        recordPoint(state, again.point);
         await persist();
         // A final local refusal is distinguishable from a lost network
         // acknowledgement. Only this pre-broadcast path may clear the marker.
@@ -301,7 +325,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       // Recovery follows only the recorded transaction. A timeout, active
       // CID, wallet success message or newer nonce can never stand in for it.
       const { tx, point } = job.pending;
-      const proof = await port.finalized(tx, point.head);
+      const proof = await read(signal => port.finalized(tx, point.head, signal));
       if (!proof) return { status: 'reconcile' } as const;
       const original = wire.request(who.account, point, step, block);
       wire.inclusion(original, tx, proof);
@@ -317,22 +341,21 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       if (op === 'store') {
         assert.equal(position.state, 'retained');
         assert.ok(!position.registration, 'Another payer intervened');
-        assert.ok(Buffer.from(block.bytes).equals(await port.read(b.cid)), 'Stored bytes differ');
+        assert.ok(Buffer.from(block.bytes).equals(await read(signal => port.read(b.cid, signal))), 'Stored bytes differ');
       }
       const receipt = { previous: job.chain, action: step, point, tx, at, height, index: receiptIndex };
       await save(directory, tx + '.json', receipt);
       job.chain = fingerprint(receipt);
       job.pending = null;
       job.cursor++;
-      state.lastHead = view.head;
+      recordPoint(state, view);
       state.lastNonce = point.nonce;
       await persist();
       return { status: 'confirmed', completed: job.cursor, total: job.program.length } as const;
     });
   }
   async function resume(draft: Prepared, consent?: string) {
-    return exclusive(config, clock, async (state, persist) => {
-      const job = sameDraft(state, draft);
+    return workOn(draft, async (state, persist, job, verify) => {
       const scope = membership(state, draft, selection(job), config, job.kind !== 'publish');
       const { view } = await inspect(state, scope.plan);
       // An unknown receipt may already have consumed its allowance.
@@ -363,25 +386,25 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         reviewedBudget(budget, state.tracks, job.months, state.lastSeen, remaining.length)
       ];
       const intent = fingerprint(approval);
+      const offered = await verify(intent, !cost.reasons.length, view, consent);
       if (consent) {
-        assert.ok(consent === intent && !cost.reasons.length, 'Reconcile or review the remaining plan');
         job.expires = state.lastSeen + day;
         job.retention = view.retention;
         job.budget = budget;
         job.program = [...job.program.slice(0, job.cursor), ...remaining];
         await save(directory, intent + '.json', approval);
+        if (job.handoff) await verify(intent, true, view, consent);
         job.chain = intent;
-        state.lastHead = view.head;
+        recordPoint(state, view);
         await persist();
       }
-      return { ...cost, kind: job.kind, consent: intent, completed: job.cursor, expires: job.expires, retention: view.retention, reconciling: false as const };
+      return { ...cost, kind: job.kind, consent: offered, completed: job.cursor, expires: job.expires, retention: view.retention, reconciling: false as const };
     });
   }
   // Partial publication may already own prepaid registrations. Withdraw
   // only registrations confirmed in this draft. Keep every other obligation.
   async function withdraw(draft: Prepared, consent?: string) {
-    return exclusive(config, clock, async (state, persist) => {
-      const job = sameDraft(state, draft);
+    return workOn(draft, async (state, persist, job, verify) => {
       assert.ok(!job.pending && job.kind === 'publish' && job.cursor > 0, 'Reconcile before withdrawal');
       const { plan, shared } = membership(state, draft, selection(job), config, true);
       const { view } = await inspect(state, plan);
@@ -402,20 +425,20 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         program.push({ op: 'disable', index });
       }
       const intent = fingerprint(['dotify.recording-withdraw.v1', config.binding, draft.id, job.chain, program]);
+      if (!job.handoff && consent) assert.ok(!waiting && intent === consent, 'Wait for prepaid renewals and review again');
+      const offered = await verify(intent, !waiting, view, consent);
       if (consent) {
-        assert.ok(!waiting && intent === consent, 'Wait for prepaid renewals and review again');
         state.open = { ...job, kind: 'withdraw', expires: state.lastSeen + day, cursor: 0, program, retiring, chain: intent };
-        state.lastHead = view.head;
+        recordPoint(state, view);
         await persist();
       }
-      return { stops: program.length, waiting, consent: intent };
+      return { stops: program.length, waiting, consent: offered };
     });
   }
   async function release(draft: Prepared) {
-    return exclusive(config, clock, async (state, persist) => {
-      const job = sameDraft(state, draft);
-      await current();
-      assert.ok(!job.pending && !job.cursor && job.kind !== 'withdraw', 'Reconcile incomplete publication first');
+    return workOn(draft, async (state, persist, job) => {
+      await checkArtist();
+      assert.ok(!job.pending && !job.cursor && job.kind !== 'withdraw', reconcileFirst);
       state.open = null;
       await persist();
     });
@@ -446,7 +469,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       track.months = months;
       track.until = summary.until;
       track.lastReview = summary.consent;
-      state.lastHead = view.head;
+      recordPoint(state, view);
       state.lastSeen = now;
       await persist();
       return { ...summary, updated: true };
@@ -454,7 +477,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   }
   async function portfolio() {
     return exclusive(config, clock, async state => {
-      await current();
+      await checkArtist();
       assert.ok(!state.open, 'Finish or withdraw the held recording before exporting coverage');
       if (!state.tracks.length) return null;
       const plan = inventory(
@@ -472,5 +495,56 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       };
     });
   }
-  return { review, next, resume, withdraw, release, portfolio, extend };
+  // Reopen one exact local hold with the original session's artist.
+  // Never hand the caller a raw recording, key, ticket or sendable bytes.
+  // Each operation reacquires the lock and verifies the same reservation.
+  async function reopenPreparation(custody: Recovery) {
+    try {
+      session.throwIfAborted();
+      await canonicalCheckpointDirectory(root);
+      await canonicalCheckpointDirectory(directory);
+      const held = await exclusive(config, clock, async (state, persist) => {
+        await checkArtist();
+        const job = state.open;
+        if (!job) return null;
+        assert.ok(job.handoff);
+        const { draft } = await restoreDraft(config, state, job.handoff.ticket, custody, session);
+        assert.ok(job.id === draft.id && job.content === draft.scope.contentHash, mismatch);
+        await checkArtist();
+        state.lastSeen = integer.min(state.lastSeen).parse(clock());
+        if (state.lastSeen >= job.expires) await persist();
+        const active = heldRecording(job);
+        handles.set(draft, active);
+        return Object.freeze({
+          get kind() {
+            return active.visible.kind;
+          },
+          get months() {
+            return active.visible.months;
+          },
+          get completed() {
+            return active.visible.completed;
+          },
+          get total() {
+            return active.visible.total;
+          },
+          get pending() {
+            return active.visible.pending;
+          },
+          get expires() {
+            return active.visible.expires;
+          },
+          next: () => privateAction(() => next(draft)),
+          resume: (consent?: string) => privateAction(() => resume(draft, consent)),
+          withdraw: (consent?: string) => privateAction(() => withdraw(draft, consent)),
+          release: () => privateAction(() => release(draft))
+        });
+      });
+      session.throwIfAborted();
+      return held;
+    } catch {
+      throw unavailable();
+    }
+  }
+  return { review, next, resume, withdraw, release, portfolio, extend, reopenPreparation };
 }
