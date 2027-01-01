@@ -1,3 +1,4 @@
+import { memoryFixture } from '../ledgerCustody';
 import type { Address } from 'viem';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -8,7 +9,7 @@ import { privateDelivery } from '../privateDelivery';
 
 describe('Private proof of possession', () => {
   it('passes a standing price to a new holder even at zero, with one admission per event for the whole copy', async () => {
-    const db = new DatabaseSync(':memory:');
+    const db = memoryFixture();
     try {
       const f = await artistFixture(db);
       await f.shop.fund(f.deposit('received'));
@@ -16,8 +17,7 @@ describe('Private proof of possession', () => {
       const copy = await f.issue((await f.shop.accept(order)).issue);
       await f.shop.reconcile(order.purchase.id);
       const claim = privateDelivery(db, f.contract, f.sources.readCopy, f.now);
-      for (let i = 0; i < 4; i++)
-        assert.equal((await claim({ holder: f.listener, copy, track: f.single }, reference('download' + i))).remaining, 3 - i);
+      for (let i = 0; i < 4; i++) assert.equal((await claim({ holder: f.listener, copy, track: f.single }, reference('download' + i))).remaining, 3 - i);
       const base = { artist: f.issuer, contract: f.contract, runtime: f.runtime, edition: f.edition, venue: f.publisher };
       const standing: Benefit = { ...base, kind: 'standing', until: null, campaign: reference('discount') };
       const ticket: Benefit = { ...base, kind: 'event', until: f.now() + 180000, campaign: reference('concert') };

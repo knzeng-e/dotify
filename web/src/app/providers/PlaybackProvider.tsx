@@ -179,7 +179,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     if (!leftPlayer || session.roomId || session.sessionAction === 'idle') return;
     // Leaving an uncompleted join/create must cancel the operation, not open
     // a room in the background when its acknowledgement arrives later.
-    stopPlayback();
+    // Until admission the listener still owns the original solo source.
+    if (session.sessionAction !== 'joining') stopPlayback();
     session.leaveSession();
     clearRoomLink();
     // Navigation owns cancellation; facade changes alone must not leave rooms.

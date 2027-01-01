@@ -11,6 +11,7 @@ tracks what remains before a pilot. See the [two-browser listening demonstration
 and the [Studio, wallet and live rooms review](backlog/implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
 for the latest local checks and outstanding device work.
 
+[Rehearse the storage choice](how-to/rehearse-artist-funding.md) before selecting a file.
 Use the [publication comparison](operations/publication-comparison.md) to follow
 one track from Studio to cold solo playback and a guest’s first sound.
 
@@ -64,6 +65,8 @@ puts payment/contract corrections before further CASH work. The merged
 followed by merged [finalized key authority](reference/finalized-key-authority.md).
 Merged [artist authority](reference/runtime-artist-authority.md)
 keeps artist identity separate from delegated technical administration.
+The optional [Studio inventory](operations/artist-runtime-inventory.md)
+shows installed tools and the current technical administrator to the artist.
 Merged [NFT-free prices](reference/native-price-without-nft.md) provide exact
 EVM/native prices, without token minting or holder-based access.
 Merged [supported personhood handling](reference/personhood-status-policy.md)

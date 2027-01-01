@@ -1,17 +1,97 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { artworkCacheKey, loadPublicArtwork } from './publicArtworkCache';
+import { resolveObjectURL } from 'node:buffer';
+import { PNG } from 'pngjs';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import * as bulletin from './bulletinPublicAssets';
+import { getGatewayUrlsForAssetRef } from './pinata';
+import { artworkCacheKey, discardPublicArtwork, loadPublicArtwork, matchingArtworkSources } from './publicArtworkCache';
 
+vi.hoisted(() => {
+  vi.stubEnv('VITE_PINATA_GATEWAY', 'https://one.example/');
+  vi.stubEnv('VITE_IPFS_READ_GATEWAYS', 'https://two.example,https://slow.example,https://fast.example,https://native.example');
+  vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.example/');
+});
+afterAll(() => vi.unstubAllEnvs());
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
 describe('public artwork cache', () => {
-  it('shares one immutable path across gateways and excludes keys/audio/non-IPFS refs', () => {
+  it('shares one immutable path across configured gateways and excludes keys/audio/non-IPFS refs', () => {
     const cid = `bafy${'a'.repeat(50)}`;
     expect(artworkCacheKey(`https://one.example/ipfs/${cid}/cover/160.webp`)).toBe(artworkCacheKey(`https://two.example/ipfs/${cid}/cover/160.webp`));
     for (const ref of ['blob:secret', 'https://api.example/keys', `https://one.example/ipfs/${cid}/audio.bin`, `https://one.example/ipfs/${cid}/metadata.json`])
       expect(artworkCacheKey(ref)).toBeNull();
+  });
+  it('isolates same-path colors during competing reads and ignores old disk entries from arbitrary origins', async () => {
+    const path = '/ipfs/QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu/cover/640.webp';
+    const custom = `https://artist.example${path}`;
+    const supplied = matchingArtworkSources(getGatewayUrlsForAssetRef(custom));
+    const registered = matchingArtworkSources(getGatewayUrlsForAssetRef(`ipfs://${path.slice('/ipfs/'.length)}`));
+    expect(supplied).toEqual([custom]);
+    expect(registered[0]).toBe(`https://one.example${path}`);
+    expect(registered).toContain(`https://two.example${path}`);
+    const red = [255, 0, 0, 255];
+    const blue = [0, 0, 255, 255];
+    const cover = (color: number[]) => {
+      const png = new PNG({ width: 1, height: 1 });
+      png.data.set(color);
+      return new Response(new Uint8Array(PNG.sync.write(png)), { headers: { 'content-type': 'image/png' } });
+    };
+    const pixel = async (url: string) => [...PNG.sync.read(Buffer.from(await resolveObjectURL(url)!.arrayBuffer())).data];
+    const oldKey = `https://dotify.artwork.invalid${path}`;
+    const match = vi.fn(async (key: string) => (key === oldKey ? cover(red) : undefined));
+    vi.stubGlobal('caches', { open: vi.fn(async () => ({ match, put: vi.fn(), keys: async () => [] })) });
+    const fetch = vi.fn(async (url: string) => cover(url === custom ? red : blue));
+    vi.stubGlobal('fetch', fetch);
+    const [external, canonical] = await Promise.all([loadPublicArtwork(supplied), loadPublicArtwork(registered)]);
+    expect(await pixel(external)).toEqual(red);
+    expect(await pixel(canonical)).toEqual(blue);
+    expect(await loadPublicArtwork([`https://two.example${path}`])).toBe(canonical);
+    expect(await loadPublicArtwork([`https://ARTIST.example:443${path}`])).toBe(external);
+    expect(artworkCacheKey(`https://other.example${path}`)).not.toBe(artworkCacheKey(custom));
+    expect(artworkCacheKey(`http://artist.example${path}`)).not.toBe(artworkCacheKey(custom));
+    await expect(loadPublicArtwork([custom, ...registered])).rejects.toThrow('public immutable artwork');
+    await expect(loadPublicArtwork([...registered, custom])).rejects.toThrow('public immutable artwork');
+    expect(match).not.toHaveBeenCalledWith(oldKey);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('only admits canonical public artwork paths without credentials, tokens or encoded private paths', () => {
+    const root = `https://gateway.example/ipfs/bafy${'p'.repeat(50)}`;
+    const cover = `${root}/cover/160.webp`;
+    for (const ref of [root, cover, `${root}/640.webp`, `${root}/cover/original.png`]) expect(artworkCacheKey(ref)).not.toBeNull();
+    for (const ref of [
+      cover.replace('https://', 'https://reader:password@'),
+      cover.replace('https:', 'file:'),
+      cover + '?token=read',
+      cover + '#session',
+      `${root}/audio/160.webp`,
+      `${root}/%61udio/160.webp`,
+      `${root}/cover/%252e%252e%252faudio.bin`,
+      `${root}/private/../cover/160.webp`,
+      `${root}/cover/token.png`,
+      `${root}/keys/cover/160.webp`,
+      `${root.replace('/ipfs/', '/api/assets/ipfs/')}/160.webp`
+    ])
+      expect(artworkCacheKey(ref)).toBeNull();
+  });
+  it('checks every alias before cache sharing and keeps the validated request independent of caller mutations', async () => {
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1]), { headers: { 'content-type': 'image/webp' } }));
+    vi.stubGlobal('fetch', fetch);
+    const first = `https://one.example/ipfs/bafy${'q'.repeat(50)}/cover/160.webp`;
+    const privateUrl = 'https://two.example/api/keys';
+    const differentCID = first.replace('bafyq', 'bafyr');
+    await expect(loadPublicArtwork([first, privateUrl])).rejects.toThrow('public immutable artwork');
+    expect(fetch).not.toHaveBeenCalled();
+    const urls = [first];
+    const request = loadPublicArtwork(urls);
+    urls[0] = privateUrl;
+    await expect(loadPublicArtwork([first, differentCID])).rejects.toThrow('public immutable artwork');
+    const result = await request;
+    expect(fetch).toHaveBeenCalledWith(first, expect.objectContaining({ credentials: 'omit', redirect: 'error' }));
+    await expect(loadPublicArtwork([first, first.replace('160.webp', '640.webp')])).rejects.toThrow('public immutable artwork');
+    expect(await loadPublicArtwork([first.replace('one.example', 'two.example')])).toBe(result);
+    expect(fetch).toHaveBeenCalledOnce();
   });
   it('deduplicates concurrent reads and reuses an image without downloading it again', async () => {
     const fetch = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/webp' } }));
@@ -33,6 +113,25 @@ describe('public artwork cache', () => {
       vi.fn(async () => new Response(new Uint8Array(8 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/webp' } }))
     );
     await expect(loadPublicArtwork([`https://one.example/ipfs/bafy${'d'.repeat(50)}/cover/640.webp`])).rejects.toThrow('budget');
+  });
+  it('discards partial disk entries and never caches failed or empty relay images', async () => {
+    const url = `https://api.example/api/assets/ipfs/bafy${'o'.repeat(50)}/cover/160.webp`;
+    const headers = { 'content-type': 'image/webp' };
+    const match = vi.fn().mockResolvedValueOnce(new Response('partial', { status: 206, headers }));
+    const put = vi.fn();
+    vi.stubGlobal('caches', { open: vi.fn(async () => ({ match, put, keys: async () => [] })) });
+    const read = vi
+      .spyOn(bulletin, 'fetchBulletinPublicAsset')
+      .mockResolvedValueOnce(new Response('busy', { status: 503, headers }))
+      .mockResolvedValueOnce(new Response('', { headers }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([1]), { headers }));
+    await expect(loadPublicArtwork([url])).rejects.toThrow('bounded image');
+    await expect(loadPublicArtwork([url])).rejects.toThrow('empty');
+    expect(put).not.toHaveBeenCalled();
+    const cover = await loadPublicArtwork([url]);
+    expect(await loadPublicArtwork([url])).toBe(cover);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(put).toHaveBeenCalledOnce();
   });
   it('switches gateways even when the first returns headers but stalls its body', async () => {
     vi.useFakeTimers();
@@ -64,12 +163,65 @@ describe('public artwork cache', () => {
     const first = [`https://one.example/ipfs/bafy${'f'.repeat(50)}/cover/160.webp`];
     await loadPublicArtwork(first);
     for (let index = 0; index < 49; index++) {
-      await loadPublicArtwork([`https://one.example/ipfs/bafy${'f'.repeat(50)}/cover/${index}.webp`]);
+      const cid = `bafy${'x'.repeat(index)}${'y'.repeat(50 - index)}`;
+      await loadPublicArtwork([`https://one.example/ipfs/${cid}/cover/160.webp`]);
     }
     const count = fetch.mock.calls.length;
     await loadPublicArtwork(first);
     expect(fetch).toHaveBeenCalledTimes(count + 1);
     expect(revoke).toHaveBeenCalled();
+  });
+  it('drops only the exact undecodable blob and disk entry, preserving a replacement and another size', async () => {
+    const source = `https://one.example/ipfs/bafy${'s'.repeat(50)}/cover/160.webp`;
+    const other = source.replace('160.webp', '320.webp');
+    const headers = { 'content-type': 'image/webp' };
+    const match = vi.fn().mockResolvedValueOnce(new Response('bad', { headers }));
+    const remove = vi.fn(async () => true);
+    vi.stubGlobal('caches', { open: vi.fn(async () => ({ match, delete: remove, put: vi.fn(), keys: async () => [] })) });
+    const fetch = vi.fn(async () => new Response(new Uint8Array([1]), { headers }));
+    vi.stubGlobal('fetch', fetch);
+    const revoke = vi.spyOn(URL, 'revokeObjectURL');
+    const broken = await loadPublicArtwork([source]);
+    discardPublicArtwork(broken);
+    expect(remove).toHaveBeenCalledWith(artworkCacheKey(source));
+    const replacement = await loadPublicArtwork([source]);
+    const sibling = await loadPublicArtwork([other]);
+    discardPublicArtwork(broken);
+    expect(await loadPublicArtwork([source])).toBe(replacement);
+    expect(await loadPublicArtwork([other])).toBe(sibling);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenCalledOnce();
+    expect(revoke).toHaveBeenCalledWith(broken);
+    expect(revoke).not.toHaveBeenCalledWith(replacement);
+    expect(revoke).not.toHaveBeenCalledWith(sibling);
+  });
+  it('skips a rejected disk entry during a stalled put and removes it when the single writer finishes', async () => {
+    const source = `https://one.example/ipfs/bafy${'t'.repeat(50)}/cover/640.webp`;
+    let finish!: () => void;
+    const put = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    const match = vi.fn(async () => undefined);
+    const remove = vi.fn(async () => true);
+    vi.stubGlobal('caches', { open: vi.fn(async () => ({ match, delete: remove, put, keys: async () => [] })) });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('body', { headers: { 'content-type': 'image/webp' } }))
+    );
+    try {
+      const first = await loadPublicArtwork([source]);
+      discardPublicArtwork(first);
+      expect(await loadPublicArtwork([source])).not.toBe(first);
+      expect(match).toHaveBeenCalledOnce();
+      expect(put).toHaveBeenCalledOnce();
+      expect(remove).not.toHaveBeenCalled();
+    } finally {
+      finish?.();
+    }
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(artworkCacheKey(source)));
   });
 });
 
@@ -96,12 +248,15 @@ it('accepts a progressing original cover above 1 MiB without the headers timer c
   await expect(result).resolves.toMatch(/^blob:/);
 });
 
-it('shares immutable Bulletin relay image paths and excludes release metadata', () => {
+it('shares only the configured Bulletin relay with approved aliases and excludes metadata and relay impersonators', () => {
   const root = `bafy${'e'.repeat(50)}`;
   expect(artworkCacheKey(`https://api.example/api/assets/ipfs/${root}/cover/160.webp`)).toBe(
     artworkCacheKey(`https://native.example/ipfs/${root}/cover/160.webp`)
   );
   expect(artworkCacheKey(`https://api.example/api/assets/ipfs/${root}/release.json`)).toBeNull();
+  for (const host of ['one.example', 'api.example.untrusted', 'api.example:444']) {
+    expect(artworkCacheKey(`https://${host}/api/assets/ipfs/${root}/cover/160.webp`)).toBeNull();
+  }
 });
 
 it('returns downloaded covers while one optional disk write is stalled, without accumulating writers', async () => {

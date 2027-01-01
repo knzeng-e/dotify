@@ -1,5 +1,6 @@
 ---
 name: polkadot-utilities
+disable-model-invocation: true
 description: >
   Use when working with Polkadot address encoding, SS58, H160, EVM address conversion,
   cryptographic encryption (AES, ChaCha, NaCl, HKDF), byte encoding/decoding, token
