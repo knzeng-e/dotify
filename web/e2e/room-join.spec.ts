@@ -1,8 +1,11 @@
+import type { RoomJoinE2eState } from '../src/e2e/roomJoinMock';
+import { installRoomCreditFixture } from './fixtures/roomCredits';
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { installMediaSessionProbe, readMediaSessionProbe } from './fixtures/mediaSessionProbe';
 import { test as localIce } from './fixtures/loopback-ice';
 import { dragTrack } from './fixtures/dragTrack';
+import { withLocalRelay } from './fixtures/isolatedRelay';
 
 // Room-join and host-access playback e2e (Sprint 1, Ticket 07).
 //
@@ -12,20 +15,6 @@ import { dragTrack } from './fixtures/dragTrack';
 //
 // Doctrine under test: only the host satisfies the track access policy; guests
 // join via a link with no wallet, no signature, and never receive a content key.
-
-type RoomJoinE2eState = {
-  scenario: string;
-  keyRequests: number;
-  deniedKeyRequests: number;
-  offers: number;
-  replaceTrackSwaps: number;
-  captureTrackStops: number;
-  webAudioCaptures: number;
-  webAudioCaptureCloses: number;
-  webAudioMonitorGain: number;
-  streamReadySignals: number;
-  remotePlaybackCues: number;
-};
 
 type RoomQualitySnapshot = {
   events: {
@@ -41,7 +30,6 @@ type RoomQualitySnapshot = {
 
 declare global {
   interface Window {
-    __DOTIFY_E2E_ROOM_JOIN__?: RoomJoinE2eState;
     __DOTIFY_ROOM_QUALITY__?: { snapshot: () => RoomQualitySnapshot };
   }
 }
@@ -84,7 +72,7 @@ test('room release discovery follows the live track without leaving or requestin
     await host.getByRole('button', { name: 'Close track details' }).click();
     await guest.getByRole('button', { name: 'Track info', exact: true }).click();
     await expect(guest.getByRole('dialog')).toContainText(PUBLIC_TITLE);
-    await expect(guest.getByRole('dialog')).toContainText('You’re still listening in the room');
+    await expect(guest.getByRole('dialog')).toContainText('You’re still in the room');
     await expect.poll(async () => (await readMediaSessionProbe(guest)).actions).not.toContain('nexttrack');
     expect((await readMediaSessionProbe(guest)).actions).not.toContain('previoustrack');
     expect((await readMediaSessionProbe(guest)).actions).not.toContain('seekto');
@@ -100,7 +88,11 @@ test('room release discovery follows the live track without leaving or requestin
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
     await expectRemoteAudioPlaying(guest);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
-    await expect(guest.getByRole('dialog').getByRole('button', { name: /pay|unlock|leave/i })).toHaveCount(0);
+    await expect(guest.getByRole('dialog').getByRole('button', { name: /pay|unlock|leave|Explore this artist/i })).toHaveCount(0);
+    // Resolve the original local selection again before visiting its artist.
+    await host.evaluate(() => Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.previoustrack({ action: 'previoustrack' }));
+    await expect(guest.getByRole('dialog').locator('h2')).toHaveText(PUBLIC_TITLE);
+    await expect(favorite).toHaveAttribute('aria-pressed', 'true');
     await guest.getByRole('button', { name: 'Close track details' }).click();
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
     await guest.getByRole('button', { name: 'Track info', exact: true }).click();
@@ -125,10 +117,85 @@ test('room release discovery follows the live track without leaving or requestin
   }
 });
 
+// A stage name and a hash can both be shared. An explicit publisher id
+// identifies the work. Neither artist is claiming to be present in the Room.
+for (const language of ['fr', 'en'] as const) {
+  test('the guest sees only the resolved artist’s credits without restarting the Room · ' + language, async ({ browser }, info) => {
+    test.setTimeout(60_000);
+    const hostContext = await browser.newContext();
+    const guestContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const { manifests, identifyPublication, checkMediaHistory } = await installRoomCreditFixture(hostContext, guestContext);
+      const host = await hostContext.newPage();
+      const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { captureMode: 'web-audio', autoplay: true, sync: true });
+      const guest = await guestContext.newPage();
+      await guest.addInitScript(locale => {
+        localStorage.setItem('dotify:display-name:guest', 'Ari');
+        localStorage.setItem('dotify.language', locale);
+      }, language);
+      await guest.goto('/?e2eCatalog=room-credits#/rooms/' + roomId);
+      const french = language === 'fr';
+      await expect(guest.getByTestId('room-listener-sync')).toHaveText(french ? 'En phase' : 'In sync', { timeout: 20_000 });
+      await expectRemoteAudioPlaying(guest, { requireOutput: true });
+      const clock = await guest.evaluate(() => {
+        const audio = document.querySelectorAll<HTMLAudioElement>('audio.native-player-source')[1];
+        return { time: audio.currentTime, stream: (audio.srcObject as MediaStream).id };
+      });
+      await expect(guest.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
+      await expect(guest.locator('button.player-artist-link')).toHaveCount(0);
+      await expect(guest.locator('[data-kind=tip]')).toBeDisabled();
+      await expect.poll(async () => (await readMediaSessionProbe(guest)).title).toBe(PUBLIC_TITLE);
+      await guest.getByRole('button', { name: french ? 'Fiche du titre' : 'Track info', exact: true }).click();
+      const sheet = guest.getByRole('dialog');
+      const artist = sheet.getByRole('button', { name: french ? 'Découvrir l’artiste' : 'Explore this artist' });
+      await expect(sheet.locator('h2')).toHaveText(PUBLIC_TITLE);
+      await expect(sheet).toContainText(french ? 'Les crédits de l’artiste restent à confirmer' : 'couldn’t confirm the artist’s credits');
+      await expect(artist).toHaveCount(0);
+      await expect(sheet.locator('.release-credits-list')).toHaveCount(0);
+      expect(manifests).toEqual([]);
+      await guest.screenshot({ path: info.outputPath('pending-' + language + '.png'), animations: 'disabled' });
+      // Only a new snapshot on the connected host socket carries B's
+      // publisher. A single visible publication must never fill this in.
+      await identifyPublication(PUBLIC_TITLE);
+      await expect(sheet.locator('h2')).toHaveText('Le port des brumes');
+      await expect(sheet.locator('.release-credits-list')).toContainText('Nora Rivage');
+      await expect(sheet).toContainText(french ? 'Fournis par l’artiste' : 'Provided by the artist');
+      await expect(sheet).not.toContainText(/Le premier port|Wrong credit/);
+      await expect(sheet).toContainText(french ? 'Les conditions d’écoute en solo restent à confirmer.' : 'Solo listening terms are unconfirmed.');
+      await expect(guest.locator('.track-copy h2')).toHaveText('Le port des brumes');
+      await expect.poll(async () => (await readMediaSessionProbe(guest)).title).toBe('Le port des brumes');
+      await checkMediaHistory(guest);
+      await guest.screenshot({ path: info.outputPath('resolved-' + language + '.png'), animations: 'disabled' });
+      await artist.click();
+      await expect(guest.locator('#artist-featured-release strong')).toHaveText('Le port des brumes');
+      await expect(guest.locator('main')).not.toContainText('Le premier port');
+      await guest.getByRole('button', { name: french ? 'Retour à la salle' : 'Return to your room', exact: true }).click();
+      await expect(guest.getByTestId('room-code')).toHaveText(roomId);
+      await expect(guest.locator('[data-kind=tip]')).toBeEnabled();
+      await guest.getByRole('button', { name: french ? 'Parcourir sans interrompre l’écoute' : 'Keep listening and browse', exact: true }).click();
+      await expect(guest.locator('.lagon-hero .lagon-now')).toContainText('Le port des brumes');
+      await expect(guest.locator('.player-dock-title')).toHaveText('Le port des brumes');
+      await expectRemoteAudioPlaying(guest, { requireOutput: true });
+      const end = await guest.evaluate(() => {
+        const audio = document.querySelectorAll<HTMLAudioElement>('audio.native-player-source')[1];
+        return { time: audio.currentTime, stream: (audio.srcObject as MediaStream).id };
+      });
+      expect(end.stream).toEqual(clock.stream);
+      expect(end.time).toBeGreaterThan(clock.time);
+      expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+      expect(manifests).toContain('/__dotify_e2e__/credit-b.json');
+      expect(manifests).not.toContain('/__dotify_e2e__/credit-a.json');
+    } finally {
+      await guestContext.close();
+      await hostContext.close();
+    }
+  });
+}
+
 type HostScenario = 'public' | 'protected-authorized' | 'protected-unauthorized';
 type HostCaptureMode = 'synthetic' | 'web-audio';
 
-async function readRoomJoinState(page: Page) {
+async function readRoomJoinState(page: Page): Promise<RoomJoinE2eState | undefined> {
   return page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__);
 }
 
@@ -547,6 +614,19 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
         return Boolean(quality?.events.some(event => event.phase === 'offer-sent'));
       })
       .toBe(true);
+    // Both contexts use the real connection with host-only ICE. The QA
+    // export must identify this direct route without exposing either ID.
+    for (const page of [listener, host]) {
+      await expect
+        .poll(async () => {
+          const quality = await readRoomQuality(page);
+          return quality?.events.find(event => event.phase === 'peer-connected')?.stats?.relay;
+        })
+        .toBe(false);
+      const quality = await readRoomQuality(page);
+      expect(quality?.relayConnectionCount).toBe(0);
+      expect(quality?.events.every(event => !('roomId' in event) && !('peerId' in event))).toBe(true);
+    }
     await expect(listener.getByTestId('room-playback-mode')).toHaveAttribute('data-mode', 'full');
     await expectRoomGuestAccessBoundary(listener);
     await expect(host.locator('.listener-list')).toContainText('Nomad', { timeout: 20_000 });
@@ -576,6 +656,52 @@ test('public room: listener joins via link, hears full playback, no wallet, no c
     await secondListenerContext.close();
   }
 });
+
+if (process.env.DOTIFY_E2E_LOOPBACK_TURN === 'true') {
+  for (const iceOnly of [false, true]) {
+    test(`a relay-only guest receives audio and both peers identify the selected route (${iceOnly ? 'ICE-only' : 'peer state'})`, async ({ browser }, info) => {
+      if (
+        info.project.use.trace !== 'off' ||
+        (info.project.use.video && info.project.use.video !== 'off') ||
+        (info.project.use.screenshot && info.project.use.screenshot !== 'off')
+      )
+        throw Error('Run the local relay check with --trace off and recording disabled.');
+      test.setTimeout(60_000);
+      await withLocalRelay(async install => {
+        const sender = await browser.newContext();
+        const receiver = await browser.newContext();
+        try {
+          for (const context of [sender, receiver]) {
+            if (iceOnly)
+              await context.addInitScript(() => {
+                if (window.RTCPeerConnection) Object.defineProperty(RTCPeerConnection.prototype, 'connectionState', { get: () => undefined });
+              });
+            await install(context);
+          }
+          const host = await sender.newPage();
+          receiver.setDefaultTimeout(10_000);
+          sender.setDefaultTimeout(10_000);
+          const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { autoplay: true, sync: true });
+          const guest = await joinAsListener(receiver, roomId, { displayName: 'Nomad' });
+          await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+          await expectRemoteAudioPlaying(guest, { requireOutput: true });
+          await expect.poll(() => guest.evaluate(() => Reflect.get(window, '__testDecodedAudio')?.())).toBe(true);
+          await expectRoomGuestAccessBoundary(guest);
+          expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+          for (const page of [guest, host]) {
+            await expect.poll(async () => (await readRoomQuality(page))?.events.find(event => event.phase === 'peer-connected')?.stats?.relay).toBe(true);
+            const quality = await readRoomQuality(page);
+            expect(quality?.relayConnectionCount).toBeGreaterThan(0);
+            expect(quality?.events.every(event => !('roomId' in event) && !('peerId' in event))).toBe(true);
+            expect(JSON.stringify(quality).includes('127.0.0.1')).toBe(false);
+          }
+        } finally {
+          await Promise.all([receiver.close(), sender.close()]);
+        }
+      });
+    });
+  }
+}
 
 test('embedded Product Web guest can join a private room by link before media permission', async ({ browser }) => {
   const hostContext = await browser.newContext();

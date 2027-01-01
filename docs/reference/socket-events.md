@@ -329,6 +329,13 @@ The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
 
+For registered tracks include `runtimeAddress` and `hash` together. The
+server accepts nonzero hex identifiers of 20 and 32 bytes respectively
+and normalizes case. Missing attribution leaves the public description
+available. The server never fills in a publisher from a hash-only lookup.
+A later host update can identify the release. See
+[Room credits](../explanation/listening-rooms.md#whose-credits-are-these).
+
 ```typescript
 // Host emits
 socket.emit('room:track', track /* TrackInfo | null */);

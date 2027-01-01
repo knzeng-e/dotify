@@ -829,6 +829,47 @@ it('ignores stale local descriptions and callbacks without touching the replacem
   expect(session).toMatchObject({ error: null, listeners: [{ id: listener.listenerId, status: 'connecting' }] });
 });
 
+it('keeps the replacement listener connected when an ICE-only peer reports late statistics and callbacks', async () => {
+  await hostRoom();
+  class IceOnlyPeer extends TestPeer {
+    constructor() {
+      super();
+      Reflect.deleteProperty(this, 'connectionState');
+    }
+  }
+  window.RTCPeerConnection = IceOnlyPeer as unknown as typeof RTCPeerConnection;
+  const previous = await pair();
+  const report = deferred<RTCStatsReport>();
+  const getStats = vi.fn(() => report.promise);
+  Object.assign(previous, { iceConnectionState: 'completed', getStats });
+  const connected = vi.fn();
+  window.addEventListener('dotify:room-quality', event => {
+    if ((event as CustomEvent).detail.phase === 'peer-connected') connected();
+  });
+  await act(async () => previous.oniceconnectionstatechange?.(new Event('iceconnectionstatechange')));
+  expect(getStats).toHaveBeenCalledOnce();
+  const current = await pair('listener:ready');
+  Object.assign(current, { iceConnectionState: 'completed' });
+  await act(async () => current.oniceconnectionstatechange?.(new Event('iceconnectionstatechange')));
+  expect(connected).toHaveBeenCalledOnce();
+  // An empty report can trigger a second read after 250 ms. Drain that
+  // window before checking that only the replacement reported a connection.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => report.resolve(new Map() as RTCStatsReport));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(getStats).toHaveBeenCalledOnce();
+  expect(connected).toHaveBeenCalledOnce();
+  await act(async () => {
+    Object.assign(previous, { iceConnectionState: 'failed' });
+    previous.oniceconnectionstatechange?.(new Event('iceconnectionstatechange'));
+  });
+  expect(session).toMatchObject({ sessionStatus: 'Live', error: null, listeners: [{ id: listener.listenerId, status: 'connected' }] });
+});
+
 it.each(['resolved', 'rejected'])('protects the new listener’s queued ICE from a %s previous answer', async outcome => {
   await hostRoom();
   const previous = await pair();

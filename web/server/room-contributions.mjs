@@ -12,6 +12,7 @@ import {
   ContractFunctionRevertedError
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
+import { roomReleaseKey } from './room-track.mjs';
 
 const abi = parseAbi([
   'function musicGiftPolicy(bytes32) view returns ((uint64 version,uint64 startsAt,uint64 endsAt,uint16 hostBps,address roomAttestor,bytes32 campaign,string description,address[] recipients,uint16[] shares))',
@@ -44,7 +45,7 @@ export function createRoomContributions(config, dependencies = {}) {
     return client;
   }
   async function knownTrack(runtime, hash) {
-    if (!isAddress(runtime) || !hashPattern.test(hash) || !isAddress(config.directory ?? ''))
+    if (!roomReleaseKey(runtime, hash) || !isAddress(runtime) || !isAddress(config.directory ?? ''))
       throw Object.assign(new Error('Unknown release.'), { code: 'INVALID_RELEASE' });
     const rpc = await chain();
     const track = await rpc.readContract({ address: runtime, abi, functionName: 'musicRegGetTrack', args: [hash] });
@@ -61,8 +62,8 @@ export function createRoomContributions(config, dependencies = {}) {
   async function publicTrackStatus(track) {
     const runtime = track?.runtimeAddress;
     const hash = track?.hash;
-    if (!isAddress(runtime ?? '') || !hashPattern.test(hash ?? '')) return { status: 'invalid' };
-    const key = `${runtime}:${hash}`.toLowerCase();
+    const key = roomReleaseKey(runtime, hash);
+    if (!key || !isAddress(runtime)) return { status: 'invalid' };
     const cached = publicTracks.get(key);
     if (cached?.until > Date.now()) return cached.promise;
     for (const [id, value] of publicTracks) if (value.until <= Date.now()) publicTracks.delete(id);
@@ -124,49 +125,23 @@ export function createRoomContributions(config, dependencies = {}) {
     return verified;
   }
 
-  async function uniqueCatalogRelease(hash) {
-    if (!config.api || !hashPattern.test(hash)) throw new Error('The room release could not be verified.');
-    const response = await request(`${config.api.replace(/\/$/, '')}/catalog/releases/${hash.toLowerCase()}`, {
-      signal: globalThis.AbortSignal.timeout(10000)
-    });
-    const body = response.ok ? await response.json() : null;
-    const release = body?.release;
-    if (
-      !response.ok ||
-      body?.meta?.state !== 'fresh' ||
-      !release?.active ||
-      release.hash?.toLowerCase() !== hash.toLowerCase() ||
-      !isAddress(release.runtimeAddress ?? '')
-    ) {
-      throw new Error('The room release could not be verified. Try again in a moment.');
-    }
-    return release;
-  }
-
-  async function recoverTrack(room, expectedTrack = room.track) {
-    if (!expectedTrack || room.track !== expectedTrack || expectedTrack.runtimeAddress || !hashPattern.test(expectedTrack.hash ?? '')) return null;
-    const release = await uniqueCatalogRelease(expectedTrack.hash);
-    await knownTrack(release.runtimeAddress, expectedTrack.hash);
-    if (room.track !== expectedTrack || room.track?.runtimeAddress || room.track?.hash?.toLowerCase() !== expectedTrack.hash.toLowerCase()) return null;
-    room.track = { ...expectedTrack, runtimeAddress: release.runtimeAddress.toLowerCase() };
-    return room.track;
-  }
-
   return {
     configuration: () => ({
       chainId: config.chainId,
       attestor: signer?.address ?? null
     }),
-    recoverTrack,
     publicTrack,
     publicTrackStatus,
     verifyArtistRuntime,
     async verifyArtist(room, token) {
       if (!config.api || typeof token !== 'string' || !token || token.length > 4096) throw new Error('Connect to Dotify before announcing your artist visit.');
-      const expectedTrack = room.track;
-      if (!expectedTrack?.hash) throw new Error('This room has no release to verify.');
-      const track = expectedTrack.runtimeAddress ? expectedTrack : await recoverTrack(room, expectedTrack);
-      if (!track || room.track !== track) throw new Error('The room changed tracks. Review your visit and try again.');
+      const { track, hostId } = room;
+      const key = roomReleaseKey(track?.runtimeAddress, track?.hash);
+      if (!key) throw new Error('This room has no release to verify.');
+      function ensureCurrent() {
+        if (room.track !== track || room.hostId !== hostId || roomReleaseKey(track.runtimeAddress, track.hash) !== key)
+          throw new Error('The room changed tracks. Review your visit and try again.');
+      }
       const response = await request(`${config.api.replace(/\/$/, '')}/auth/identity`, {
         headers: { Authorization: `Bearer ${token}` },
         signal: globalThis.AbortSignal.timeout(10000)
@@ -174,10 +149,11 @@ export function createRoomContributions(config, dependencies = {}) {
       const identity = response.ok ? await response.json() : null;
       if (!identity || !isAddress(identity.address ?? '') || identity.chainId !== config.chainId)
         throw new Error('Your connection could not be verified. Reconnect to Dotify.');
-      const release = await knownTrack(track?.runtimeAddress ?? '', track?.hash ?? '');
+      ensureCurrent();
+      const release = await knownTrack(track.runtimeAddress, track.hash);
+      ensureCurrent();
       if (release.artist.toLowerCase() !== identity.address.toLowerCase())
         throw new Error('Only the registered artist of this release can announce this visit.');
-      if (room.track !== track) throw new Error('The room changed tracks. Review your visit and try again.');
       // These public labels come from the registry, never the submitted alias.
       return { name: release.artistName.slice(0, 100), title: release.title.slice(0, 200), runtime: track.runtimeAddress, hash: track.hash };
     },
@@ -204,14 +180,28 @@ export function createRoomContributions(config, dependencies = {}) {
         (!isAddress(input.sender ?? '') || !hashPattern.test(input.intentId ?? '') || !/^[1-9]\d{0,76}$/.test(input.amount ?? ''))
       )
         throw new Error('Invalid contribution.');
-      if (room.track?.hash?.toLowerCase() !== input.contentHash?.toLowerCase()) throw new Error('The room track changed. Review the current track.');
-      if (!room.track?.runtimeAddress) await recoverTrack(room, room.track);
-      if (room.track?.runtimeAddress?.toLowerCase() !== input.runtime?.toLowerCase())
-        throw new Error('The room release could not be identified. Reopen this track.');
       const originalHost = room.hostId;
       const originalAccount = room.tipHost;
       const originalTrack = room.track;
+      const key = roomReleaseKey(originalTrack?.runtimeAddress, originalTrack?.hash);
+      if (
+        typeof input.contentHash !== 'string' ||
+        typeof originalTrack?.hash !== 'string' ||
+        originalTrack.hash.toLowerCase() !== input.contentHash.toLowerCase()
+      )
+        throw new Error('The room track changed. Review the current track.');
+      if (!key || roomReleaseKey(input.runtime, input.contentHash) !== key) throw new Error('The room release could not be identified. Reopen this track.');
+      function ensureCurrent() {
+        if (
+          room.hostId !== originalHost ||
+          room.tipHost !== originalAccount ||
+          room.track !== originalTrack ||
+          roomReleaseKey(originalTrack.runtimeAddress, originalTrack.hash) !== key
+        )
+          throw new Error('The room changed. Review the current track.');
+      }
       await knownTrack(input.runtime, input.contentHash);
+      ensureCurrent();
       let shared = false;
       if (originalAccount) {
         const rpc = await chain();
@@ -229,15 +219,7 @@ export function createRoomContributions(config, dependencies = {}) {
             throw new Error("This room cannot verify the artist's host share. The artist can review room verification in their contribution settings.");
         }
       }
-      if (
-        !room.hostId ||
-        room.hostId !== originalHost ||
-        room.tipHost !== originalAccount ||
-        room.track !== originalTrack ||
-        room.track?.hash?.toLowerCase() !== input.contentHash.toLowerCase() ||
-        room.track?.runtimeAddress?.toLowerCase() !== input.runtime.toLowerCase()
-      )
-        throw new Error('The room changed. Review the current track.');
+      ensureCurrent();
       const bound = Boolean(room.tipHost) && shared;
       if (input.trackOnly === true) {
         if (bound) throw new Error('The artist now shares tips with this host. Review the updated payment settings.');
@@ -258,6 +240,7 @@ export function createRoomContributions(config, dependencies = {}) {
         )
       );
       const proof = bound ? await signer.signMessage({ message: { raw: digest } }) : '0x';
+      ensureCurrent();
       // No active host allocation: use a direct tip without requiring a room
       // authority, and retain a bounded intent link for verified chat receipts.
       if (!bound && input.shareInChat === true) {

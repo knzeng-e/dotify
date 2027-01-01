@@ -12,7 +12,7 @@ import {
 } from '../shared/nearby-v2.mjs';
 import { publicCoverRef } from '../shared/public-cover.mjs';
 import { clientKey } from './signaling-utils.mjs';
-import { sameRoomTrack } from './room-track.mjs';
+import { roomReleaseKey } from './room-track.mjs';
 import { announcedArtistPresent, currentRoomArtist } from './room-profile.mjs';
 
 // No payloads go to logs, publicRoom, /status, analytics or durable stores.
@@ -230,19 +230,25 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
       if (results.length === NEARBY_MAX_RESULTS) break;
     }
     if (payload.schemaVersion >= 4) {
-      return Promise.all(
-        results.map(async result => {
-          const room = rooms.get(result.roomId);
-          const track = room?.track;
-          const release = await artwork(track);
-          prune();
+      const snapshots = results.map(result => {
+        const room = rooms.get(result.roomId);
+        const track = room?.track;
+        const key = roomReleaseKey(track?.runtimeAddress, track?.hash);
+        return { room, track, key, lookup: key ? artwork(track) : null };
+      });
+      return Promise.all(snapshots.map(snapshot => snapshot.lookup)).then(releases => {
+        // Check the whole batch after the slowest read. An earlier lookup may
+        // have finished before its host withdrew the runtime or invitation.
+        prune();
+        const hydrated = results.map((result, index) => {
+          const { room, track, key } = snapshots[index];
+          const release = releases[index];
           const lease = presence.get(result.roomId);
-          // Do not finish an asynchronous read after revocation/track change.
           if (
             !room ||
             (!room.hostId && payload.schemaVersion < 5) ||
             rooms.get(result.roomId) !== room ||
-            (room.track !== track && !sameRoomTrack(room.track, track)) ||
+            (key ? roomReleaseKey(room.track?.runtimeAddress, room.track?.hash) !== key : room.track !== track) ||
             lease?.discoveryId !== result.discoveryId
           )
             return null;
@@ -266,14 +272,15 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
                 }
               : {})
           };
-        })
-      ).then(hydrated => ({
-        ok: true,
-        schemaVersion: payload.schemaVersion,
-        expiresInMs: Math.max(0, Math.min(WATCH_MS, (watch?.expiresAt ?? Infinity) - now())),
-        results: hydrated.filter(item => item && item.expiresInMs > 0),
-        ...(watch ? { sequence } : {})
-      }));
+        });
+        return {
+          ok: true,
+          schemaVersion: payload.schemaVersion,
+          expiresInMs: Math.max(0, Math.min(WATCH_MS, (watch?.expiresAt ?? Infinity) - now())),
+          results: hydrated.filter(item => item && item.expiresInMs > 0),
+          ...(watch ? { sequence } : {})
+        };
+      });
     }
     return { ok: true, schemaVersion: payload.schemaVersion, expiresInMs: 45_000, results };
   }
@@ -356,7 +363,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         presence.set(roomId, record);
         // Warm the canonical cover while the host opens visibility, without
         // putting registry latency on the publication acknowledgement.
-        void getPublicTrack(rooms.get(roomId)?.track).catch(() => null);
+        const track = rooms.get(roomId)?.track;
+        if (roomReleaseKey(track?.runtimeAddress, track?.hash)) void getPublicTrack(track).catch(() => null);
         totals.publications++;
         changed(roomId);
         return { ok: true, expiresInMs: NEARBY_TTL_MS };

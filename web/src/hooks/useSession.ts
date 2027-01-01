@@ -22,7 +22,7 @@ import {
 import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
-  summarizeRoomPeerStats,
+  publishCurrentPeerQuality,
   type RoomQualityMetric,
   type RoomQualityPhase,
   type RoomQualityRole
@@ -353,24 +353,19 @@ export function useSession(deps: UseSessionDeps) {
     });
   }
 
-  async function publishPeerRoomQuality(
+  function publishPeerRoomQuality(
     phase: RoomQualityPhase,
     role: RoomQualityRole,
-    peer: RTCPeerConnection | null,
-    details: Partial<Omit<RoomQualityMetric, 'phase' | 'role' | 'timestamp' | 'stats'>> = {}
+    peer: RTCPeerConnection,
+    details: Pick<RoomQualityMetric, 'elapsedMs' | 'listenerCount'> & { peerId: string }
   ) {
-    let stats: RoomQualityMetric['stats'];
-    try {
-      stats = peer && peer.connectionState !== 'closed' ? summarizeRoomPeerStats(await peer.getStats(), role) : undefined;
-    } catch {
-      stats = undefined;
-    }
-    publishRoomQuality(phase, role, {
-      connectionState: peer?.connectionState,
-      iceConnectionState: peer?.iceConnectionState,
-      stats,
-      ...details
-    });
+    const roomId = roomIdRef.current;
+    const { peerId, ...timing } = details;
+    return publishCurrentPeerQuality(
+      { phase, role, roomId, timestamp: Date.now(), socketTransport: socketTransportName(), ...timing },
+      peer,
+      () => Boolean(roomId) && roomIdRef.current === roomId && (role === 'host' ? ownsHostPeer(peerId, peer) : listenerPeerRef.current === peer)
+    );
   }
 
   function upsertListener(listener: ListenerRecord) {
@@ -1306,14 +1301,14 @@ export function useSession(deps: UseSessionDeps) {
       listeners.map(async ([id, listener]) => {
         const peer = hostPeersRef.current.get(id);
         const sender = peer?.getSenders().find(candidate => candidate.track?.kind === 'audio');
-        if (peer && sender && peer.connectionState !== 'closed') {
+        if (peer && sender && listenerPeerState(peer) !== 'closed') {
           try {
             if (sender.track !== audioTrack) {
               await sender.replaceTrack(audioTrack);
               if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
               if (isRoomJoinE2e) recordRoomJoinE2eReplaceTrack();
             }
-            upsertListenerStatus(id, getPeerStatus(peer.connectionState));
+            upsertListenerStatus(id, getPeerStatus(listenerPeerState(peer)));
             return;
           } catch (replaceError) {
             if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
@@ -1384,7 +1379,8 @@ export function useSession(deps: UseSessionDeps) {
     const timer = window.setTimeout(() => {
       if (hostConnectionTimersRef.current.get(listenerId) !== timer || !ownsHostPeer(listenerId, peer)) return;
       hostConnectionTimersRef.current.delete(listenerId);
-      if (peer.connectionState === 'connected' || peer.connectionState === 'closed') return;
+      const state = listenerPeerState(peer);
+      if (state === 'connected' || state === 'closed') return;
       upsertListenerStatus(listenerId, 'disconnected');
       setSessionStatus('Listener audio blocked');
       setError(webRtcConnectionFailureMessage(turnRelayAvailableRef.current));
@@ -1468,7 +1464,7 @@ export function useSession(deps: UseSessionDeps) {
         });
         return;
       }
-      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && peer.connectionState !== 'closed') {
+      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && listenerPeerState(peer) !== 'closed') {
         setSessionStatus('WebRTC permission blocked');
         setError('The Product host did not expose a WebRTC network route. Confirm that WebRTC permission is allowed for Dotify.');
       }
@@ -1480,9 +1476,10 @@ export function useSession(deps: UseSessionDeps) {
         peer
       });
     };
-    peer.onconnectionstatechange = () => {
+    const onHostConnectionChange = () => {
       if (!ownsHostPeer(listenerId, peer)) return;
-      const status = getPeerStatus(peer.connectionState);
+      const state = listenerPeerState(peer);
+      const status = getPeerStatus(state);
       upsertListenerStatus(listenerId, status);
       if (status === 'connected') {
         clearHostConnectionTimer(listenerId);
@@ -1493,13 +1490,13 @@ export function useSession(deps: UseSessionDeps) {
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'failed') {
+      } else if (state === 'failed') {
         void publishPeerRoomQuality('peer-failed', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'disconnected') {
+      } else if (state === 'disconnected') {
         void publishPeerRoomQuality('peer-disconnected', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
@@ -1508,6 +1505,8 @@ export function useSession(deps: UseSessionDeps) {
       }
     };
 
+    if (peer.connectionState) peer.onconnectionstatechange = onHostConnectionChange;
+    else peer.oniceconnectionstatechange = onHostConnectionChange;
     return peer;
   }
 

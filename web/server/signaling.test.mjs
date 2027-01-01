@@ -1551,6 +1551,29 @@ describe('clientKey', () => {
 });
 
 describe('sanitizeTrack', () => {
+  it('only broadcasts a runtime for an explicit, full nonzero pair, before sanitizing display text', () => {
+    const runtimeAddress = `0x${'ab'.repeat(20)}`;
+    const hash = `0x${'cd'.repeat(32)}`;
+    const exact = sanitizeTrack({ runtimeAddress: runtimeAddress.toUpperCase(), hash: hash.toUpperCase() });
+    assert.equal(exact.runtimeAddress, runtimeAddress);
+    assert.equal(exact.hash, hash);
+    for (const invalid of [
+      { runtimeAddress: undefined },
+      { runtimeAddress: `0x${'0'.repeat(40)}` },
+      { runtimeAddress: runtimeAddress + ' ' },
+      { runtimeAddress: [runtimeAddress] },
+      { hash: undefined },
+      { hash: `0x${'0'.repeat(64)}` },
+      { hash: hash.slice(0, -1) },
+      { hash: ' ' + hash },
+      { hash: [hash] }
+    ]) {
+      const result = sanitizeTrack({ runtimeAddress, hash, title: 'Still playing', ...invalid });
+      assert.equal(result.title, 'Still playing');
+      assert.equal(Object.hasOwn(result, 'runtimeAddress'), false);
+    }
+  });
+
   it('preserves every supported access mode and strips source-bearing references', () => {
     for (const accessMode of ['free', 'classic', 'human-free', 'subscription']) {
       const track = sanitizeTrack({

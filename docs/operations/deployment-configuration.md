@@ -42,6 +42,23 @@ on a fresh browser profile. Check Rooms with location declined, then follow
 a direct link and test Worldwide. Use the [two-listener checks](../backlog/lagon.md#review-the-listening-journey)
 on matching Web and Product clients. No new environment setting is required.
 
+### Room credits and tips (#229, #532)
+
+Plan a matched delivery of signaling, Web and Product for the
+[Room attribution change](../explanation/listening-rooms.md#whose-credits-are-these).
+Earlier servers or host builds can choose a runtime from a hash alone.
+That inferred pair looks like an explicit selection on the wire. Replace
+both sides and start a fresh test Room. The event names, protocol version
+and environment settings stay the same.
+
+Check two publications of one recording. Without a publishing runtime,
+keep playing and confirm no artist announcement, new tip, artist link
+or remote bookmark. Send the second publication from the host, check
+the open sheet and both player views against that artist, then switch
+during a pending lookup. A late reply must not restore the former
+artist. Inspect the recipient before any approval. This check needs
+no payment. Roll back the matched set together if needed.
+
 ## Native price and NFT removal (#493)
 
 The [#493 candidate model](../reference/native-price-without-nft.md) changes
@@ -432,6 +449,11 @@ than copying an old release table.
 
 Every `VITE_*` value is public. Keep wallet secrets, upload credentials,
 content-key secrets and private worker tokens out of frontend builds and logs.
+For pilot room checks, distinguish a credential grant from the
+[path actually selected](../explanation/listening-rooms.md#quality-telemetry).
+The local relay rehearsal needs no deployment variables. Keep its process,
+test switch and one-run credentials off shared and deployed hosts.
+
 Use the [key-delivery threat model](../security/content-key-delivery-threat-model.md)
 for authority and revocation, and the [environment reference](../reference/environment-variables.md)
 for variable names and ownership. Preserve retained content-key versions needed
