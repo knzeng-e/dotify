@@ -1415,6 +1415,59 @@ for (const mode of ['renewals', 'storage', 'only one store', 'closed'] as const)
   });
 }
 
+test('a finalized watcher advances the grant floor before its CID lookup completes', async t => {
+  const c = await fixture(t);
+  const [first, second] = c.graph.blocks;
+  const wave = c.transport.head;
+  const reading = deferred(),
+    release = deferred();
+  const api = () => ({
+    tx: {
+      TransactionStorage: {
+        store_with_cid_config: () => ({
+          createSubmitAndWatch: (_: unknown, { nonce }: { nonce: number }) => ({
+            subscribe(observer: { next(event: unknown): void }) {
+              assert.equal(nonce, 10, 'older grant reached transaction creation');
+              observer.next({
+                type: 'finalized',
+                ok: true,
+                block: { number: wave + 5 },
+                events: [{ type: 'TransactionStorage', value: { type: 'Stored', value: { index: 0 } } }]
+              });
+              return { unsubscribe() {} };
+            }
+          })
+        })
+      }
+    }
+  });
+  const { session, prompts } = unsignedSession(t, api as unknown as Parameters<typeof createPapiMediaTransport>[0]['client']['getUnsafeApi']);
+  session.transport.lookup = async cid => {
+    reading.resolve();
+    await release.promise;
+    return { cid, block: wave + 5, index: 0, bytes: first.bytes.length, expiresAt: wave + 50000, finalized: true };
+  };
+  let reads = 0;
+  session.transport.status = async () => {
+    const status = await c.transport.status();
+    if (++reads === 2) {
+      await reading.promise;
+      status.head = wave + 1;
+      status.authorization.expiresAt = wave + budget.minimumLifetimeBlocks + 2;
+    }
+    return status;
+  };
+  const sent = session.transport.store(first, { nonce: 10, afterBlock: wave }, signal());
+  try {
+    await assert.rejects(session.transport.store(second, { nonce: 11, afterBlock: wave }, signal()), /stale store authorization/i);
+    assert.equal(prompts(), 1);
+    assert.equal(session.attemptedTransactions, 1);
+  } finally {
+    release.resolve();
+    assert.equal((await sent).block, wave + 5);
+  }
+});
+
 test('a late quota refusal holds all queued PAPI siblings before signing even when the grant rebounds', async t => {
   const c = await fixture(t);
   let reads = 0;

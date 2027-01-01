@@ -427,7 +427,31 @@ for (const refusal of ['quota', 'authorization'] as const) {
       const published = queue.get(next.id, second.owner, second.scope.chainId)!;
       assert.equal(published.state, 'ready');
       const { contentHash, keyVersion } = second.scope;
+      const status = c.transport.status.bind(c.transport);
+      const beforeCover = (await owner()).jobs;
+      let pruned = false;
+      c.transport.status = async s => {
+        const name = (await owner()).jobs.find(id => !beforeCover.includes(id));
+        if (name && !pruned) {
+          pruned = true;
+          // Recreate the first two disk writes for B's cover. A's retained
+          // preparation is already old enough to trigger background pruning.
+          await c.beforeFirstJobSave(name, () => queue.runNext());
+        }
+        return status(s);
+      };
       const cover = await store.pinAsset!(c.cover.files, 'cover', { ...other, contentHash, keyVersion }, signal());
+      c.transport.status = status;
+      assert.equal(pruned, true);
+      // The same missing inventory while idle is a storage error, not
+      // an excuse to drop the draft or silently skip a corrupt journal.
+      const coverJob = (await owner()).jobs.find(id => !beforeCover.includes(id))!;
+      await assert.rejects(
+        c.beforeFirstJobSave(coverJob, async () => {
+          await store.canDiscard(`stream-${job.id}`);
+        }),
+        { code: 'ENOENT' }
+      );
       await store.pinAsset!(filesFor(metadataFor(c, contentHash, published.result!.ref, `${cover}/cover/640.webp`)), 'metadata', other, signal());
       assert.equal(queue.get(job.id, first.owner, first.scope.chainId)?.state, 'failed');
       assert.deepEqual(await readFile(manifest), prepared);

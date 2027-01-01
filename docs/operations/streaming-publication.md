@@ -75,6 +75,9 @@ admission paths normally prune failed and ready records after seven days.
 **Discard failed preparation** can remove an unbound failed draft earlier,
 including a declined resize that left no inventory or enlarged reservation.
 Active jobs cannot be discarded. Nonce reservations never expire with jobs.
+Cleanup waits for the Bulletin writer to finish updating the owner and
+recording files. A missing inventory while the writer is idle still needs
+operator review.
 
 In the shared Bulletin release candidate, an incomplete inventory or an
 enlarged audio reservation can bind the artist to the exact encrypted graph

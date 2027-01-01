@@ -47,13 +47,16 @@ export function createBulletinRpcTransport(options: {
   request: BulletinRpc;
   minimumLifetimeBlocks?: number;
   submit?: (block: BulletinBlock, intent: BulletinWriteIntent, signal: AbortSignal) => Promise<BulletinSubmissionReceipt>;
-}): BulletinMediaTransport & { latestFinalizedHead(): number } {
+}): BulletinMediaTransport & { latestFinalizedHead(): number; observeFinalizedHead(head: number): void } {
   const identity = identitySchema.parse(options.identity);
   const codecs = new Map<string, Promise<BulletinCodecs>>();
   const proofs = createBulletinProofCache();
   // A grant refusal can occur after a newer finalized snapshot was observed.
   // Never authorize a write or release its cursor against an older nonce.
   let finalizedHead = 0;
+  const observeFinalizedHead = (head: number) => {
+    finalizedHead = Math.max(finalizedHead, head);
+  };
   // Only cold proof loads queue here. Each loader owns its signal; peers wait
   // for a completed, query-verified cache entry, never its in-flight promise.
   const coldProofReads = createBulletinProofLoads();
@@ -91,7 +94,7 @@ export function createBulletinRpcTransport(options: {
       () => atCodecs(at, signal)
     );
     const head = blockNumber(header.number);
-    finalizedHead = Math.max(finalizedHead, head);
+    observeFinalizedHead(head);
     return { at, head, codecs: selectedCodecs };
   };
   const storage = async (context: Awaited<ReturnType<typeof snapshot>>, pallet: string, name: string, args: unknown[], signal: AbortSignal) => {
@@ -161,6 +164,7 @@ export function createBulletinRpcTransport(options: {
     ...identity,
     writable: Boolean(options.submit),
     latestFinalizedHead: () => finalizedHead,
+    observeFinalizedHead,
     status: signal =>
       within(signal, async s => {
         const context = await snapshot(s);

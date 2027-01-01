@@ -131,6 +131,7 @@ export function createPapiMediaTransport({
             watchFinalized(tx, signer.createTransaction, intent.nonce, {
               timeoutMs: BULLETIN_FINALITY_MS,
               signal,
+              onFinalizedHead: base.observeFinalizedHead,
               ...(milestone
                 ? { onMilestone: (stage: 'created' | 'broadcasted' | 'inBestBlock') => milestone(stage === 'inBestBlock' ? 'firstInclusion' : stage) }
                 : {})

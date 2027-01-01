@@ -137,19 +137,22 @@ export async function createStreamingPublicationStore(
   let closed = false;
   let activeSession: ReturnType<PublisherDependencies['openSession']> | undefined;
   let activeSessionJob: string | undefined;
+  let writerRevision = 0;
   let lastStableJobs: Awaited<ReturnType<typeof inventories>>['jobs'] = [];
   const idleInventories = async () => {
     // A live local writer saves owner/job files in separate durable steps.
     // Admission can use its atomic allowance ledger while those files change;
     // final publication validates the complete history under the writer tail.
     if (activeSession) return undefined;
+    // A writer may start and finish while a read spans several files.
+    const observed = writerRevision;
     try {
       const snapshot = await inventories(profile);
-      if (activeSession) return undefined;
+      if (activeSession || observed !== writerRevision) return undefined;
       lastStableJobs = snapshot.jobs;
       return snapshot;
     } catch (error) {
-      if (activeSession && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      if ((activeSession || observed !== writerRevision) && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       throw error;
     }
   };
@@ -314,6 +317,7 @@ export async function createStreamingPublicationStore(
             await loadSigner();
           }
           const session = selected.openSession({ ...profile, budget }, signer!, reserve, timings);
+          writerRevision++;
           activeSession = session;
           await verifyReleaseDependencies(session.transport, dependencies, signal);
           return await createBulletinMediaStore({
@@ -380,6 +384,7 @@ export async function createStreamingPublicationStore(
       finishPrepare?.();
       finishPrepare = undefined;
       const session = selected.openSession(selectedProfile, signer!, reserved, timings);
+      writerRevision++;
       activeSession = session;
       try {
         return await createBulletinMediaStore({
@@ -484,7 +489,9 @@ export async function createStreamingPublicationStore(
       : {}),
     async canDiscard(name) {
       assert.ok(!closed, 'Publisher is closed');
-      const { owner, jobs } = await inventories(profile);
+      const snapshot = await idleInventories();
+      if (!snapshot) return false;
+      const { owner, jobs } = snapshot;
       const job = jobs.find(job => job.job === name);
       // A release inventory or an enlarged reservation already fixes the
       // encrypted root. Pruning that graph would make the claim impossible to resume.
