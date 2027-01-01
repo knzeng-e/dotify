@@ -3,15 +3,16 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { CID } from 'multiformats/cid';
-import { formatEther, parseEther, isAddress, zeroAddress } from 'viem';
+import { formatEther } from 'viem';
 import { readPublicAsset } from '../bulletinPublicAssets.js';
-import { dotifyManifestSchema } from '../releaseManifest.js';
+import { registrationTerms } from './registrationTerms.js';
 import { parseStreamingReference } from '../streamingReference.js';
 import type { CatalogRelease } from '../catalog/types.js';
 import { exclusive, type Configuration } from './ledger.js';
-import type { Prepared } from './recording.js';
+import { assertPrepared, type Prepared } from './recording.js';
 
 export function committedRecording(config: Configuration, draft: Prepared, clock: () => number) {
+  assertPrepared(draft);
   return exclusive(config, clock, async state => {
     const { scope } = draft;
     assert.ok(scope.chainId === config.who.chainId && scope.runtimeAddress === config.who.runtime && !state.open, 'Check the active recording session');
@@ -46,40 +47,11 @@ export async function approvedRecording(config: Configuration, draft: Prepared, 
     'release.json',
     signal
   );
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  const data = JSON.parse(text);
-  // Studio serializes once. Reject ambiguous duplicate JSON members.
-  assert.equal(JSON.stringify(data), text, 'Check the original Studio serialization');
-  const { assets, track, settlement, royalties, evm } = dotifyManifestSchema.parse(data);
+  const { assets, track, settlement, royalties, level, amount, total } = registrationTerms(bytes, draft.scope);
+  const { accessMode } = track;
   const legacy = !!cover && media.layout === 'unixfs-files-v1' && assets.audioCID === refs.audio && assets.coverCID === refs.cover;
   const studio = assets.audioCID === (media.layout === 'unixfs-files-v1' ? media.root : refs.audio) && assets.coverCID === artwork;
-  assert.ok(
-    (legacy || studio) && !evm && !assets.previewCID && assets.encrypted && assets.keyVersion === media.keyVersion && track.contentHash === hash,
-    'Check the approved files'
-  );
-  const { accessMode, requiredPersonhood, priceDot } = track;
-  const level = requiredPersonhood === 'DIM2' ? 2 : requiredPersonhood === 'DIM1' ? 1 : 0;
-  assert.ok(track.zone === 'Studio' && (accessMode === 'human-free' ? level !== 0 : requiredPersonhood === 'None'), 'Check the access requirement');
-  // Match parseExactEvmAmount in Studio, including ".5" and "1.".
-  // Reject excess precision before viem can round it to a different amount.
-  const textPrice = (priceDot.trim() || '0').replace(/^0+(?=\d)/, '');
-  assert.ok(/^(?:\d{1,39}(?:\.\d{0,18})?|\.\d{1,18})$/.test(textPrice), 'Invalid Studio price');
-  const amount = parseEther(textPrice);
-  // This ledger is restricted to Paseo Asset Hub. Prices use 18 decimal
-  // EVM units and the current native token has 10 decimals.
-  assert.ok(amount % 100_000_000n === 0n && (accessMode !== 'classic' || amount > 0n), 'Check the native price precision');
-  assert.ok(
-    amount < 2n ** 128n && amount.toString() === settlement.pricePlanck && (accessMode === 'classic' || accessMode === 'subscription' || amount === 0n),
-    'Check the native amount'
-  );
-  const total = royalties.reduce((sum, r) => sum + r.bps, 0);
-  assert.ok(
-    royalties.length >= 1 &&
-      royalties.length <= 16 &&
-      total === settlement.royaltyBps &&
-      royalties.every(r => isAddress(r.recipient) && ![zeroAddress, who.runtime].includes(r.recipient.toLowerCase()) && r.bps > 0),
-    'Check the payout recipients'
-  );
+  assert.ok((legacy || studio) && !assets.previewCID && assets.encrypted && assets.keyVersion === media.keyVersion, 'Check the approved files');
   const expected: Omit<CatalogRelease, 'registeredAtBlock' | 'sourceBlock'> = {
     id: who.runtime + ':' + hash,
     hash,

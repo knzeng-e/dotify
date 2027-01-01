@@ -1,6 +1,7 @@
 // The custody worker prepares ciphertext and authenticates it before any
 // artist signature. Its key and plaintext never enter the writer's journal.
 import assert from 'node:assert/strict';
+import { canRegister } from './registrationTerms.js';
 import { createHash } from 'node:crypto';
 import { blake2b } from '@noble/hashes/blake2';
 import { CID } from 'multiformats/cid';
@@ -18,6 +19,13 @@ export const digestOf = (cid: string) => bulletinHex(CID.parse(cid).multihash.di
 export const kinds = ['audio', 'cover', 'metadata'] as const;
 type Sources = Array<ConservationPlan['sources'][number] & { kind: (typeof kinds)[number] }>;
 export type Prepared = Awaited<ReturnType<typeof prepareRecording>>;
+
+// Keep the custody boundary in process. Plain data, even an exact copy of a
+// previous approval, must go through preparation again after a restart.
+const authenticated = new WeakSet<object>();
+export function assertPrepared(draft: Prepared) {
+  assert.ok(authenticated.has(draft), 'Expected a prepared recording');
+}
 
 export async function prepareRecording(
   expected: StreamingScope,
@@ -77,15 +85,18 @@ export async function prepareRecording(
     return { kind, id: kind + ':' + scope.runtimeAddress + ':' + scope.contentHash, root: graph.root, blocks: parts };
   });
   const description = JSON.stringify(sources);
-  return Object.freeze({
+  const draft = Object.freeze({
     scope,
     refs: Object.freeze(refs),
     id: fingerprint([scope.chainId, scope.runtimeAddress, scope.contentHash, scope.keyVersion, description]),
     sources: (): Sources => JSON.parse(description),
+    canRegister: canRegister(metadata[0].bytes, scope),
     block(cid: string): BulletinBlock {
       const block = blocks.get(cid);
       assert.ok(block, 'Block outside approved recording');
       return { ...block, bytes: Uint8Array.from(block.bytes) };
     }
   });
+  authenticated.add(draft);
+  return draft;
 }

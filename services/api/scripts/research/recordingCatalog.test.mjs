@@ -11,8 +11,9 @@ import { musicRegistryAbi } from '../../src/generated/musicRegistry.ts';
 import { runtimeArtistAbi } from '../../src/generated/runtimeArtist.ts';
 import { musicRoyaltiesAbi } from '../../../../web/src/generated/contracts/musicRoyalties.ts';
 import { artistHost, at, cap, makeDraft, start } from './recordingFixture.mjs';
-import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { configuration, exclusive } from '../../src/services/artistPublication/ledger.ts';
 import { prepareRecording } from '../../src/services/artistPublication/recording.ts';
+import { committedRecording } from '../../src/services/artistPublication/catalogApproval.ts';
 import { confirmRecordingCatalog } from '../../src/services/artistPublication/catalog.ts';
 import { catalogSnapshotSchema } from '../../src/services/catalog/types.ts';
 import { progressFor } from '../../src/services/catalog/progress.ts';
@@ -23,13 +24,12 @@ const stamp = ms => new Date(ms).toISOString();
 const peer = '0x' + '99'.repeat(20);
 const block = n => ({ number: BigInt(n), hash: at(n), timestamp: BigInt(start / 1000 - (210 - n) * 6) });
 
-async function recording(dir, runtime, human = false, mode = human ? 'human-free' : 'classic', price = human ? '0' : '1') {
+async function recording(dir, runtime, human = false, mode = human ? 'human-free' : 'classic', price = human ? '0' : '1', withEarlier = false) {
   const host = artistHost(dir, runtime);
   const { who, port, state } = host;
   await host.init();
   const { scope, files, key, release } = await makeDraft(dir, who);
-  // Replace the storage-only fixture's placeholder price with the exact
-  // native amount, credit and ordered payouts used in Studio.
+  // Keep the accepted form spelling and compare both ordered payouts.
   Object.assign(release.track, {
     description: 'For the neighborhood',
     zone: 'Studio',
@@ -44,6 +44,14 @@ async function recording(dir, runtime, human = false, mode = human ? 'human-free
   release.settlement = { target: 'evm', pricePlanck: parseEther(price.trim()).toString(), royaltyBps: 10000 };
   files.metadata[0].bytes = Buffer.from(JSON.stringify(release));
   const draft = await prepareRecording(scope, files, key, signal());
+  let earlier;
+  if (withEarlier) {
+    const old = structuredClone(release);
+    old.track.priceDot = '0.00000000001';
+    old.settlement.pricePlanck = parseEther(old.track.priceDot).toString();
+    const metadata = [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(old)) }];
+    earlier = await prepareRecording(scope, { ...files, metadata }, key, signal());
+  }
   key.fill(0);
   const hash = scope.contentHash;
   const artist = { artistAddress: who.owner, runtimeAddress: who.runtime, name: 'Synthetic', releaseCount: 1, activeReleaseCount: 1, latestReleaseBlock: 195 };
@@ -102,7 +110,7 @@ async function recording(dir, runtime, human = false, mode = human ? 'human-free
     }
     assert.fail('Fixture did not finish');
   }
-  return { who, port, state, draft, track, artist, entry, hold, finish, bytes, hash, dir, cycle: host.cycle };
+  return { who, port, state, draft, earlier, track, artist, entry, hold, finish, bytes, hash, dir, cycle: host.cycle };
 }
 
 function context(a, others = []) {
@@ -508,6 +516,7 @@ for (const [runtime, access, price, expected] of [
   ['aa', 'classic', '0.5000000000000000000', 'unconfirmed'],
   ['33', 'classic', '0', 'unconfirmed'],
   ['44', 'classic', '0.00000000001', 'unconfirmed'],
+  ['56', 'subscription', '0.5', 'listed'],
   ['55', 'subscription', '0', 'listed'],
   ['66', 'free', '0', 'listed']
 ])
@@ -515,8 +524,16 @@ for (const [runtime, access, price, expected] of [
     const dir = await mkdtemp(join(tmpdir(), 'dotify-recording-price-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const a = await recording(dir, runtime, false, access, price);
-    await a.hold();
-    await a.finish();
+    if (expected === 'unconfirmed') {
+      const before = await a.bytes();
+      await assert.rejects(a.hold(), /registration terms/);
+      assert.equal(a.state.signed, 0);
+      assert.equal(a.state.receipts.size, 0);
+      assert.equal(await a.bytes(), before);
+    } else {
+      await a.hold();
+      await a.finish();
+    }
     const c = context(a);
     assert.equal((await c.check()).status, expected);
     if (expected === 'unconfirmed') assert.equal(c.reads.length + c.view.catalogReads, 0);
@@ -540,4 +557,151 @@ test('a concurrent stop invalidates an otherwise matching catalog reply', async 
   };
   assert.deepEqual(await c.check(), { status: 'unconfirmed' });
   assert.equal(held, true);
+});
+
+test('rejects unusable Studio terms before the first reservation, grant observation or signature', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-recording-terms-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const host = artistHost(dir, 'ab');
+  await host.init();
+  const { scope, files, key, release, master } = await makeDraft(dir, host.who);
+  t.after(() => {
+    key.fill(0);
+    master.fill(0);
+  });
+  const original = structuredClone(release);
+  const observe = t.mock.fn(host.port.observe);
+  const w = host.writer({ ...host.port, observe });
+  const file = join(configuration(dir, host.who, cap).directory, 'recordings.json');
+  const before = await readFile(file);
+  const invalid = [
+    m => (m.track.description = '  '),
+    m => (m.track.artistName = '  '),
+    m => (m.track.title = '  '),
+    m => (m.track.title = 'Lost\ud800'),
+    m => (m.track.title = 'First\u0000second'),
+    m => (m.track.title = '\ufeffTitle'),
+    m => (m.track.artistName = ' Artist '),
+    m => (m.track.description = 'Note\n'),
+    m => (m.track.zone = 'Unknown'),
+    m => (m.track.requiredPersonhood = 'DIM1'),
+    m => {
+      m.track.accessMode = 'human-free';
+      m.track.priceDot = '0';
+      m.settlement.pricePlanck = '0';
+    },
+    m => (m.track.accessMode = 'free'),
+    m => (m.track.priceDot = '1.1'),
+    m => (m.settlement.pricePlanck = '0' + m.settlement.pricePlanck),
+    m => {
+      m.track.priceDot = '4' + '0'.repeat(20);
+      m.settlement.pricePlanck = parseEther(m.track.priceDot).toString();
+    },
+    m => (m.royalties = []),
+    m => (m.royalties[0].recipient = host.who.runtime),
+    m => (m.royalties[0].recipient = '0x' + '00'.repeat(20)),
+    m => (m.settlement.royaltyBps = 9000),
+    m => {
+      m.royalties[0].bps = 0;
+      m.settlement.royaltyBps = 0;
+    },
+    m => {
+      m.royalties = Array.from({ length: 17 }, () => ({ recipient: peer, bps: 1 }));
+      m.settlement.royaltyBps = 17;
+    }
+  ];
+  for (const change of invalid) {
+    const bad = structuredClone(original);
+    change(bad);
+    const metadata = [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(bad)) }];
+    const draft = await prepareRecording(scope, { ...files, metadata }, key, signal());
+    await assert.rejects(w.review(draft, choice), /registration terms/);
+    await assert.rejects(w.review({ ...draft, canRegister: true }, choice), /prepared recording/);
+    await assert.rejects(w.review(draft, { kind: 'other', months: 6 }), /recording action/);
+    await assert.rejects(w.review(draft, { ...choice, months: 12 }, '00'.repeat(32)), /registration terms/);
+  }
+  assert.equal(observe.mock.callCount(), 0);
+  assert.equal(host.state.signed, 0);
+  assert.equal(host.state.receipts.size, 0);
+  assert.deepEqual(await readFile(file), before);
+});
+
+test('an earlier draft with invalid terms can reconcile an existing store and withdraw without another upload', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-recording-earlier-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const host = artistHost(dir, 'bc');
+  await host.init();
+  const { scope, files, key, master, draft, release } = await makeDraft(dir, host.who);
+  t.after(() => {
+    key.fill(0);
+    master.fill(0);
+  });
+  const w = host.writer();
+  const preview = await w.review(draft, choice);
+  await w.review(draft, choice, preview.consent);
+  host.state.disconnect = true;
+  assert.equal((await w.next(draft)).status, 'reconcile');
+  host.state.disconnect = false;
+
+  // Model an older journal that accepted a mismatch in the still-unsent
+  // metadata. Keep the actual first audio store and its receipt unchanged.
+  release.track.priceDot = '2';
+  const earlier = await prepareRecording(scope, { ...files, metadata: [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(release)) }] }, key, signal());
+  assert.equal(earlier.refs.audio, draft.refs.audio);
+  assert.notEqual(earlier.refs.metadata, draft.refs.metadata);
+  assert.equal(host.state.actions.length, 1);
+  assert.equal(host.state.actions[0].op, 'store');
+  assert.ok(
+    earlier
+      .sources()
+      .find(s => s.kind === 'audio')
+      .blocks.some(b => b.cid === host.state.actions[0].cid)
+  );
+  await exclusive(
+    configuration(dir, host.who, cap),
+    () => host.state.clock,
+    async (state, persist) => {
+      assert.ok(state.open.pending);
+      state.open.id = earlier.id;
+      await persist();
+    }
+  );
+
+  const resumed = host.writer();
+  assert.equal((await resumed.resume(earlier)).reconciling, true);
+  assert.equal((await resumed.next(earlier)).completed, 1);
+  await assert.rejects(resumed.next(earlier), /registration terms/);
+  await assert.rejects(resumed.resume(earlier), /registration terms/);
+  const cancel = await resumed.withdraw(earlier);
+  await resumed.withdraw(earlier, cancel.consent);
+  assert.equal((await resumed.next(earlier)).status, 'withdrawn');
+  assert.equal(host.state.signed, 1);
+  assert.equal(host.state.actions.length, 1);
+});
+
+test('a completed legacy reservation cannot confirm altered terms or a copied preparation', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dotify-recording-legacy-terms-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const a = await recording(dir, 'de', false, 'classic', '1', true);
+  const config = configuration(dir, a.who, cap);
+  const clock = () => a.state.clock;
+  await a.hold();
+  await a.finish();
+  const c = context(a);
+  assert.deepEqual(await c.check({ ...a.draft }), { status: 'unconfirmed' });
+  assert.equal(c.reads.length, 0);
+
+  // Simulate the receipt an older writer could commit for the same audio
+  // with an unrepresentable price. Verify the journal really matches it.
+  await exclusive(config, clock, async (state, persist) => {
+    Object.assign(state.tracks[0], { id: a.earlier.id, sources: a.earlier.sources() });
+    await persist();
+  });
+  const receipt = await committedRecording(config, a.earlier, clock);
+  assert.equal(receipt.id, a.earlier.id);
+  const before = await a.bytes();
+  assert.deepEqual(await c.check(a.earlier), { status: 'unconfirmed' });
+  assert.equal(c.reads.length, 0);
+  assert.equal(c.view.catalogReads, 0);
+  assert.equal(await a.bytes(), before);
 });

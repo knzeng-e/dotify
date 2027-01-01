@@ -5,7 +5,7 @@ import type { ConservationPlan } from '../bulletinConservation.js';
 import { integer } from '../bulletinMediaState.js';
 import { inventory, type Configuration, type Outbox, type State } from './ledger.js';
 import { anchor, type Action } from './protocol.js';
-import { fingerprint, type Prepared } from './recording.js';
+import { assertPrepared, fingerprint, type Prepared } from './recording.js';
 import type { Position, Reading } from './read.js';
 import { projectTerm, reviewedBudget, remainingTerm, type Projection } from './termBudget.js';
 
@@ -13,13 +13,22 @@ export type Choice = { kind: 'publish'; months: Term } | { kind: 'stop' };
 export const parts = (draft: Prepared) => Array.from(new Map(draft.sources().flatMap(s => s.blocks.map(b => [b.cid, b] as const))).values());
 export const active = (p: Position) => p.state === 'retained' && p.renewal === 'registered' && !!p.registration?.own && p.registration.recurring;
 export function membership(state: State, draft: Prepared, choice: Choice, config: Configuration, retiring = choice.kind === 'stop') {
+  assertPrepared(draft);
   assert.ok(draft.scope.runtimeAddress === config.who.runtime && draft.scope.chainId === config.who.chainId, 'Recording belongs to another space');
   const existing = state.tracks.find(t => t.content === draft.scope.contentHash);
   assert.ok(!existing || existing.id === draft.id, 'A different edition of this track is enrolled');
   if (choice.kind === 'stop') assert.ok(existing, 'Track is not enrolled');
   else {
+    assert.ok(choice.kind === 'publish', 'Unknown recording action');
     assert.ok(choice.months === 6 || choice.months === 12);
     assert.ok(existing || state.tracks.length < config.cap.maxTracks, 'Artist track limit reached');
+  }
+  // A new reservation or a fresh signature spends the artist's allowance.
+  // Leave pending receipts, final readback and cancellation available to
+  // older drafts, even if they can no longer be published.
+  const job = state.open;
+  if (!retiring && choice.kind === 'publish' && (!job || (job.kind === 'publish' && !job.pending && job.cursor < job.program.length))) {
+    assert.ok(draft.canRegister, 'Check the recording registration terms before approving storage');
   }
   const others = state.tracks.filter(t => t.id !== draft.id).flatMap(t => t.sources);
   const shared = new Set(others.flatMap(o => o.blocks.map(b => b.cid)));

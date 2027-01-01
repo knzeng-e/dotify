@@ -10,7 +10,7 @@ import { withDeadline } from '../deadline.js';
 import { accepts, active, allowance, checkPositions, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
 import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
-import { fingerprint, type Prepared } from './recording.js';
+import { assertPrepared, fingerprint, type Prepared } from './recording.js';
 import type { Reading } from './read.js';
 import { fitsReview, projectTerm, reviewedBudget } from './termBudget.js';
 
@@ -32,6 +32,7 @@ export type Port = {
 const day = 24 * 60 * 60 * 1000;
 const selection = (open: Outbox): Choice => (open.kind === 'stop' ? { kind: 'stop' } : { kind: 'publish', months: open.months });
 const sameDraft = (state: State, draft: Prepared) => {
+  assertPrepared(draft);
   assert.ok(state.open && state.open.id === draft.id && state.open.content === draft.scope.contentHash, 'Resume the exact held recording');
   return state.open;
 };

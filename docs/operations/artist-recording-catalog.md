@@ -4,6 +4,20 @@ Use this private check after [storage is covered](artist-funded-recordings.md#fo
 and the artist has submitted the recording to their runtime. A receipt for storing
 audio cannot tell the artist that listeners can find it.
 
+## Before reserving the artist’s allowance
+
+The private writer checks the original Studio metadata before it reads the
+allowance for a new reservation. Preparation can already have encoded files
+locally. Check the title, artist credit and description for missing or
+unreadable text. Confirm the listening policy, price and ordered recipients.
+For this Paseo ledger a paid price must convert exactly to ten native decimal
+places. The writer never rounds an amount or edits a prepared file.
+
+If an older draft fails these checks, keep the originals. Reconcile any pending
+receipt before withdrawing. Previously accepted work can still be checked or
+stopped. A fresh publication signature requires valid terms. Passing the local
+check cannot confirm a runtime registration.
+
 ## Interpret the result
 
 | Result | What to tell the artist | Next action |

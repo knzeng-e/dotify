@@ -92,12 +92,12 @@ export async function makeDraft(dir, artist, seed = 1) {
       contentHash: scope.contentHash,
       title: 'Test noise ' + seed,
       artistName: 'Synthetic',
-      description: '',
+      description: 'Generated test audio',
       durationSeconds: 9,
       accessMode: 'classic',
       priceDot: '1',
-      requiredPersonhood: '',
-      zone: ''
+      requiredPersonhood: 'None',
+      zone: 'Studio'
     },
     editorial: {
       releaseKind: 'single',
@@ -114,8 +114,8 @@ export async function makeDraft(dir, artist, seed = 1) {
       copyrightNotice: '',
       masterNotice: ''
     },
-    royalties: [],
-    settlement: { target: 'evm', royaltyBps: 0, pricePlanck: '1' }
+    royalties: [{ recipient: artist.owner ?? '0x' + '22'.repeat(20), bps: 10000 }],
+    settlement: { target: 'evm', royaltyBps: 10000, pricePlanck: '1000000000000000000' }
   };
   const files = { audio, cover, metadata: [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(release)) }] };
   const draft = await prepareRecording(scope, files, key, signal);
