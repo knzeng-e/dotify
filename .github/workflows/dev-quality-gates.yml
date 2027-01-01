@@ -254,6 +254,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Check offline track recovery with three disposable archives
+        run: npm run test:track-backup
+
       - name: Replay artist storage receipts against a disposable archive
         run: npm run test:trial-receipts
 
