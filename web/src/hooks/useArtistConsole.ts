@@ -1200,15 +1200,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const metadataCID = await uploadJsonToPinata(manifest, `${manifest.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, uploadIdentity);
       if (!preparation.ready()) return;
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
+      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
       timing.mark('details');
 
       // The exact values sent to the writer stay with the approval. Never
       // reconstruct an approved registration from a later draft or catalog row.
-      const registration: RuntimeTrackRegistration = {
+      const registrationFor = (audioRef: string, imageRef = ipfsCoverRef): RuntimeTrackRegistration => ({
         contentHash: fileHash,
         ...details,
-        imageRef: isArtistPublishE2e ? E2E_ARTIST_COVER_DATA_URL : resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`,
-        audioRef: resolvedAudioRef || localAudioRef(fileHash),
+        imageRef,
+        audioRef,
         metadataRef: ipfsMetadataRef,
         artistContractRef: `dotify:self-certified:${fileHash}`,
         accessMode: encodeAccessMode(accessMode),
@@ -1216,9 +1217,14 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         requiredPersonhood: encodeRequiredPersonhood(accessMode, personhoodLevel),
         royaltyRecipients,
         royaltyShares
-      };
+      });
 
-      const observe = (runtime: `0x${string}`, proofKind: TransactionFeedback['proofKind'], recovery?: PublicationRecovery) => {
+      const observe = (
+        registration: RuntimeTrackRegistration,
+        runtime: `0x${string}`,
+        proofKind: TransactionFeedback['proofKind'],
+        recovery?: PublicationRecovery
+      ) => {
         publication.confirm({
           timing,
           account: activeEvmAddress,
@@ -1243,6 +1249,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           throw new Error('Artist space missing');
         }
         const targetRuntimeAddress = runtimeAddress;
+        const registration = registrationFor(resolvedAudioRef, resolvedCoverCID ? E2E_ARTIST_COVER_DATA_URL : ipfsCoverRef);
         const e2eScenario = getArtistPublishE2eScenario();
         if (e2eScenario === 'transaction-failure') {
           recordArtistPublishTransactionFailure();
@@ -1255,7 +1262,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         if (e2eScenario === 'transaction-timeout') {
           recordArtistPublishTrackRegistration();
           recordArtistPublishTransactionFailure();
-          observe(targetRuntimeAddress, 'evm-transaction', {});
+          observe(registration, targetRuntimeAddress, 'evm-transaction', {});
           return;
         }
 
@@ -1269,7 +1276,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           personhoodLevel,
           royaltyBps: totalRoyaltyBps,
           audioCID: resolvedAudioCID,
-          coverCID: resolvedCoverCID,
+          imageRef: ipfsCoverRef,
           metadataCID
         });
         track.active = true;
@@ -1293,7 +1300,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
               personhoodLevel,
               royaltyBps: totalRoyaltyBps,
               audioCID: resolvedAudioCID,
-              coverCID: resolvedCoverCID,
+              imageRef: ipfsCoverRef,
               metadataCID
             })
           );
@@ -1302,7 +1309,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         }
         registrationTransactionConfirmed = true;
         timing.mark('confirmed');
-        observe(targetRuntimeAddress, 'evm-transaction');
+        observe(registration, targetRuntimeAddress, 'evm-transaction');
         return;
       }
 
@@ -1354,6 +1361,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
       const targetRuntimeAddress = runtimeAddress;
       const runtimeWriter = getRuntimeWriter();
+      const ipfsAudioRef = resolvedAudioRef || localAudioRef(fileHash);
 
       setRightsStatus('Waiting for publication approval');
       publicationStage = 'registry';
@@ -1365,6 +1373,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
 
+      const registration = registrationFor(ipfsAudioRef);
       preparation.finish(operationId);
       requestedApproval = true;
       timing.mark('approval');
@@ -1398,12 +1407,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         if (!submissionUncertain(error, sending, Boolean(hash))) throw error;
         // Keep only a public read for this exact Web reference. A lost
         // Product reply has no Web receipt and can only check the catalog.
-        observe(targetRuntimeAddress, proofKind, hash && proofKind === 'evm-transaction' ? { receipt: () => readPublicationReceipt(ethRpcUrl, hash) } : {});
+        observe(
+          registration,
+          targetRuntimeAddress,
+          proofKind,
+          hash && proofKind === 'evm-transaction' ? { receipt: () => readPublicationReceipt(ethRpcUrl, hash) } : {}
+        );
         return;
       }
       timing.mark('confirmed');
       registrationTransactionConfirmed = true;
-      observe(targetRuntimeAddress, proofKind);
+      observe(registration, targetRuntimeAddress, proofKind);
     } catch (registrationError) {
       preparingAssets = false;
       if (!preparation.ready() && !requestedApproval) return;

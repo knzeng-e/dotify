@@ -395,30 +395,26 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
       // visit at the prompt and again before handing a signature to the SDK.
       const approval = signer ? createProductPaymentApproval(signer, check) : null;
       try {
-        return await txContract(
-          deps.contracts.getRuntimeContract(runtimeAddress),
-          'musicRegRegister',
-          [
-            {
-              contentHash: registration.contentHash,
-              title: registration.title,
-              artistName: registration.artistName,
-              description: registration.description,
-              imageRef: registration.imageRef,
-              audioRef: registration.audioRef,
-              metadataRef: registration.metadataRef,
-              artistContractRef: registration.artistContractRef,
-              accessMode: registration.accessMode,
-              pricePlanck: registration.pricePlanck,
-              requiredPersonhood: registration.requiredPersonhood
-            },
-            registration.royaltyRecipients,
-            registration.royaltyShares,
-            { waitFor: 'finalized', ...(approval ? { signer: approval.signer, onStatus: approval.observe } : {}) }
-          ],
-          undefined,
-          check
-        );
+        const contract = deps.contracts.getRuntimeContract(runtimeAddress);
+        check();
+        return await txContract(contract, 'musicRegRegister', [
+          {
+            contentHash: registration.contentHash,
+            title: registration.title,
+            artistName: registration.artistName,
+            description: registration.description,
+            imageRef: registration.imageRef,
+            audioRef: registration.audioRef,
+            metadataRef: registration.metadataRef,
+            artistContractRef: registration.artistContractRef,
+            accessMode: registration.accessMode,
+            pricePlanck: registration.pricePlanck,
+            requiredPersonhood: registration.requiredPersonhood
+          },
+          registration.royaltyRecipients,
+          registration.royaltyShares,
+          { waitFor: 'finalized', ...(approval ? { signer: approval.signer, onStatus: approval.observe } : {}) }
+        ]);
       } catch (error) {
         approval?.close();
         if (error instanceof RuntimeTransactionReverted) throw error;
@@ -574,15 +570,13 @@ async function txContract(
   contract: ProductCdmContractHandle,
   methodName: string,
   args: unknown[] = [],
-  onFinalized?: (block: NativeContributionBlock) => void,
-  onSubmitting?: () => void
+  onFinalized?: (block: NativeContributionBlock) => void
 ): Promise<Hash> {
   const method = getMethod(contract, methodName);
   if (!method.tx) {
     throw new ProductCdmRuntimeError(`Product CDM contract method "${methodName}" does not support transactions.`);
   }
 
-  onSubmitting?.();
   const result = await method.tx(...args);
   if (!result.ok) {
     if ((methodName === 'createRuntime' || methodName === 'installRuntimeStep') && isStorageFundsDryRun(result.error, methodName)) {

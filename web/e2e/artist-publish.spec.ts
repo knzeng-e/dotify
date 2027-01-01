@@ -5,7 +5,6 @@ import { acceptAgreement, proposeAgreement } from '../src/features/agreements/su
 import { artistDirectoryAbi, musicRegistryAbi } from '../src/generated/contracts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-
 import type { ArtistPublishE2eState } from '../src/e2e/artistPublishMock';
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');

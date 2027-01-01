@@ -8,18 +8,18 @@ import type { CatalogTrack, TransactionFeedback } from '../shared/types';
 import { useCatalog, type UseCatalogDeps } from './useCatalog';
 
 const ports = vi.hoisted(() => ({
+  apiConfigured: vi.fn(() => true),
+  fetchCatalog: vi.fn(),
+  getArtistCount: vi.fn(async () => 1n),
+  listArtistRuntimes: vi.fn(),
+  listRuntimeTracks: vi.fn(),
   canAccess: vi.fn(),
   hasPaid: vi.fn(),
   readTrack: vi.fn(),
   requestKey: vi.fn(),
   createSource: vi.fn(),
   pay: vi.fn(),
-  cache: vi.fn(),
-  apiConfigured: vi.fn(() => true),
-  fetchCatalog: vi.fn(),
-  getArtistCount: vi.fn(async () => 1n),
-  listArtistRuntimes: vi.fn(),
-  listRuntimeTracks: vi.fn()
+  cache: vi.fn()
 }));
 
 vi.mock('../services/catalog', async importOriginal => ({
