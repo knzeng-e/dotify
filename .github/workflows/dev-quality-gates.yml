@@ -463,17 +463,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browser
+      # A slow Ubuntu archive can keep transferring without tripping APT's
+      # idle timeout. Budget that transfer separately from the engines.
+      - name: Install Ubuntu dependencies for browsers and audio
+        timeout-minutes: 30
+        run: |
+          ./node_modules/.bin/playwright install-deps chromium webkit firefox
+          sudo apt-get install --no-install-recommends -y pulseaudio
+
+      - name: Install three browser engines
         timeout-minutes: 7
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: ./node_modules/.bin/playwright install chromium webkit firefox
 
       # Nearby verifies decoded WebRTC energy through a real AudioContext, just
       # like the three-engine streaming gate. Give both jobs an audio clock.
       - name: Start a real audio service with a headless output
         timeout-minutes: 7
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=dotify_ci_audio
           pactl set-default-sink dotify_ci_audio
@@ -556,15 +562,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A slow Ubuntu archive can keep transferring without tripping APT's
+      # idle timeout. Budget that transfer separately from the engines.
+      - name: Install Ubuntu dependencies for browsers and audio
+        timeout-minutes: 30
+        run: |
+          ./node_modules/.bin/playwright install-deps chromium webkit firefox
+          sudo apt-get install --no-install-recommends -y pulseaudio
+
       - name: Install three browser engines
         timeout-minutes: 7
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: ./node_modules/.bin/playwright install chromium webkit firefox
 
       - name: Start a real audio service with a headless output
         timeout-minutes: 7
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=dotify_ci_audio
           pactl set-default-sink dotify_ci_audio
