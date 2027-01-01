@@ -61,7 +61,12 @@ function attachMeasuredOutput() {
   const observe = (node: GainNode) => {
     sourceGain = node;
     sourceMeter = node.context.createAnalyser();
+    // Give the diagnostic branch a rendering path without a second audible
+    // output. The normalization context owns and closes these nodes.
+    const silent = node.context.createGain();
+    silent.gain.value = 0;
     Reflect.apply(connect, node, [sourceMeter]);
+    sourceMeter.connect(silent).connect(node.context.destination);
   };
   AudioNode.prototype.connect = function (this: AudioNode, ...args: [AudioNode | AudioParam, ...number[]]) {
     if (this instanceof GainNode && args[0] instanceof MediaStreamAudioDestinationNode) observe(this);
@@ -127,7 +132,9 @@ async function stop() {
   url = undefined;
 }
 async function start(layout: Layout, compatibility = false, ahead = 4) {
-  await stop();
+  // PersistentAudio starts a fresh element with its actual source. Only an
+  // earlier selection needs to be unloaded and its probe closed.
+  if (owner) await stop();
   metrics.length = 0;
   errors.length = 0;
   firstSignalMs = null;
@@ -274,6 +281,13 @@ export const harness = {
     ),
   signalEvidence,
   sourceEvidence,
+  sampleCapture: () => ({
+    output: signalEvidence(),
+    source: sourceEvidence(),
+    mediaSeconds: audio.currentTime,
+    probeState: probe?.state,
+    probeSeconds: probe?.currentTime
+  }),
   enableProbeInput: (enabled: boolean) => {
     const track = probeSource?.mediaStream.getAudioTracks()[0];
     if (!track) throw new Error('Missing capture track');

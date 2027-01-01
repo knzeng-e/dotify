@@ -136,6 +136,17 @@ machine can discover a route when host candidates fail. Audio still passes
 through the browsers. The test measures the received signal and closes the
 socket at teardown. Other platforms use the original host candidates alone.
 
+Before interpreting a compact signal failure, inspect `sampleCapture()` in the
+Playwright trace. Each poll pairs the normalized source, capture track, media
+position and downstream probe in one browser call. A tone at the source with a
+silent probe directs attention to capture. Silence at both points leaves the
+cause open. A positive check requires the downstream probe to be running and
+to detect the tone.
+The control disables the live capture track, requires the source tone to
+continue while the running probe loses it, then restores capture and requires
+the tone again. The cold start also checks for a single explicit load with a
+source before Play. These observations use the generated tone only.
+
 The WebKit compatibility Room case first requires measured source PCM after an
 explicit Play gesture and pauses the source before connecting the loopback
 guest. This avoids starting every WebKit audio/RTC consumer against an unprimed

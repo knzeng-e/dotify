@@ -18,8 +18,10 @@ const start = (page: Page, layout: 'standard' | 'compact', compatibility = false
     compatibility,
     ahead
   });
-const expectSignal = (page: Page) =>
-  expect.poll(() => page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).signalEvidence())).toMatchObject({ detected: true });
+// Keep the pair in each Playwright trace event. A healthy normalized source
+// can help locate silence, but only the downstream tone can pass this gate.
+const sample = (page: Page) => page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).sampleCapture());
+const expectSignal = (page: Page) => expect.poll(() => sample(page)).toMatchObject({ probeState: 'running', output: { detected: true } });
 async function hear(page: Page) {
   await page.getByRole('button', { name: 'Play synthetic audio' }).click();
   await expect.poll(async () => (await snapshot(page)).currentTime).toBeGreaterThan(0.15);
@@ -111,7 +113,22 @@ test('standard and compact selections share the real audio element without reint
 
 test('a cold transport restart reopens the same compact graph with measurable output', async ({ page, request, browserName }) => {
   const compatibility = browserName === 'webkit';
-  await start(page, 'compact', compatibility);
+  const explicitLoads = await page.evaluate(async compatibility => {
+    const audio = document.querySelector('audio')!;
+    const original = audio.load;
+    const loads: boolean[] = [];
+    audio.load = function () {
+      loads.push(this.hasAttribute('src'));
+      return original.call(this);
+    };
+    try {
+      await (Reflect.get(window, '__compactAudio') as Harness).start('compact', compatibility);
+      return loads;
+    } finally {
+      Reflect.deleteProperty(audio, 'load');
+    }
+  }, compatibility);
+  expect(explicitLoads).toEqual([true]);
   await hear(page);
   const before = await snapshot(page);
   expect(before.normalized?.tracks).toMatchObject([{ enabled: true, state: 'live' }]);
@@ -130,13 +147,12 @@ test('a healthy source cannot pass the downstream signal check when capture goes
   await hear(page);
   await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).enableProbeInput(false));
   await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const reader = Reflect.get(window, '__compactAudio') as Harness;
-        return { source: reader.sourceEvidence()?.tone.detected, output: reader.signalEvidence().detected };
-      })
-    )
-    .toEqual({ source: true, output: false });
+    .poll(() => sample(page))
+    .toMatchObject({
+      source: { tone: { detected: true }, tracks: [{ enabled: false, state: 'live' }] },
+      probeState: 'running',
+      output: { detected: false }
+    });
   await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).enableProbeInput(true));
   await expectSignal(page);
 });
