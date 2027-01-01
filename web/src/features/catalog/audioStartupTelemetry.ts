@@ -58,6 +58,8 @@ export type StreamingStartupMetric = {
 };
 
 export type HostAudioStartupMetric = {
+  /** Local QA context for the solo selection only. Never part of exported diagnostics. */
+  accessClass?: 'free' | 'protected';
   forRoomCapture?: boolean;
   phase: 'playback-intent' | 'source-selected' | 'metadata-ready' | 'media-playing' | 'error';
   attemptId: string;
@@ -206,7 +208,13 @@ export function recordStreamingStartupMetric(metric: StreamingStartupMetric): vo
 }
 
 export function recordHostAudioStartupMetric(metric: HostAudioStartupMetric): void {
-  hostMetrics = pushBounded(hostMetrics, metric);
+  // Keep an unclassified intent in sequence so a later valid one cannot replace it.
+  const { accessClass, ...event } = metric;
+  if (event.phase === 'playback-intent' && (accessClass === 'free' || accessClass === 'protected')) {
+    hostMetrics = pushBounded(hostMetrics, { ...event, accessClass });
+  } else {
+    hostMetrics = pushBounded(hostMetrics, event);
+  }
 }
 
 export function publishStreamingStartupMetric(detail: StreamingStartupMetric): void {
@@ -217,7 +225,8 @@ export function publishHostAudioStartupMetric(detail: HostAudioStartupMetric): v
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('dotify:host-audio-startup', { detail }));
   if (import.meta.env.DEV) {
-    console.info('[dotify.audio.startup]', detail);
+    const { accessClass: _accessClass, ...logged } = detail;
+    console.info('[dotify.audio.startup]', logged);
   }
 }
 
@@ -229,7 +238,7 @@ export function getAudioStartupTelemetrySnapshot(): AudioStartupTelemetrySnapsho
     output: audioOutputObservations(),
     commands: mediaSessionObservations(),
     streaming: [...streamingMetrics],
-    host: [...hostMetrics],
+    host: hostMetrics.map(metric => ({ ...metric })),
     latestMediaPlayingMs: latestMediaPlaying?.elapsedMs ?? null
   };
 }

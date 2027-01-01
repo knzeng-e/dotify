@@ -83,11 +83,13 @@ export function sampleGates(evidence) {
     !count(n) ||
     n === 0 ||
     n > 42 ||
-    !roles.every(value => count(value) && value <= n) ||
+    !roles.every(value => count(value) && value > 0 && value <= n) ||
     roles.reduce((a, b) => a + b, 0) < n ||
     total(p.regions, continents) !== n
   )
-    gates.push(sample('fail', 'Expected 1–42 distinct people. Roles may overlap. Continent totals must match the sample.'));
+    gates.push(
+      sample('fail', 'Expected 1–42 distinct people. Include an artist, a host and a listener. Roles may overlap. Continent totals must match the sample.')
+    );
   else if (Object.values(p.regions).filter(v => v > 0).length < 2)
     gates.push(sample('not-run', 'The multi-continent pilot needs observations from another region.'));
   else gates.push(sample('pass', `${n} participants. Overlapping roles include ${p.artists} artists, ${p.hosts} hosts and ${p.listeners} listeners.`));

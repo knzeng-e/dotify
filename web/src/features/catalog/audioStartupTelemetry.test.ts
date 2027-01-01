@@ -81,6 +81,25 @@ describe('audio startup telemetry', () => {
     expect(target.__DOTIFY_AUDIO_STARTUP__).toBeUndefined();
   });
 
+  it('keeps only the selected access class in memory and preserves unclassified intent boundaries', () => {
+    const target = new EventTarget();
+    const remove = installAudioStartupTelemetry(target);
+    try {
+      const intent = { ...hostMetric, phase: 'playback-intent', accessClass: 'protected' };
+      for (const detail of [{ ...intent, accessClass: 'PRIVATE' }, intent, { ...hostMetric, accessClass: 'free' }]) {
+        target.dispatchEvent(new CustomEvent('dotify:host-audio-startup', { detail }));
+      }
+      intent.accessClass = 'free';
+      const snapshot = getAudioStartupTelemetrySnapshot();
+      expect(snapshot.host.map(metric => metric.accessClass)).toEqual([undefined, 'protected', undefined]);
+      expect(serializeAudioDiagnostics(snapshot)).not.toMatch(/accessClass|protected|PRIVATE/);
+      snapshot.host[1].accessClass = 'free';
+      expect(getAudioStartupTelemetrySnapshot().host[1].accessClass).toBe('protected');
+    } finally {
+      remove();
+    }
+  });
+
   it('keeps only the most recent telemetry records', () => {
     for (let index = 0; index < 170; index += 1) {
       recordStreamingStartupMetric({ ...streamingMetric, elapsedMs: index });

@@ -1,5 +1,12 @@
 # Native gifts, work tips and direct allocations
 
+## Room credit candidate
+
+An [explicit publishing runtime and recording hash](../explanation/listening-rooms.md#whose-credits-are-these)
+replace earlier automatic recovery by hash. Keep #229 open for
+[matched delivery checks](../operations/deployment-configuration.md#room-credits-and-tips-229-532)
+and live acceptance of the approved policy and receipts.
+
 ## Execution alignment, 2026-11-09
 
 Issue #229 stays open in **Next** as supporting acceptance. The [selected execution order](implementation/listening-and-publication-readiness.md) gives #407 publication latency, #395 Room startup and #388 artwork priority. Native PAS contribution implementation and its remaining activation/receipt/policy acceptance are retained. CASH tips are separate research in #406, followed by access settlement #408; no payment or artist-policy action follows from scheduling.

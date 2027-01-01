@@ -431,6 +431,7 @@ export function beginFirstSoundAttempt(
     !current.profile ||
     current.profile.surface !== surface ||
     !isScenario(scenario) ||
+    (scenario === 'denied-protected' && flow === 'free') ||
     (flow === 'warm-next-track' && cacheState !== 'warm') ||
     (surfaceNeedsProductCandidate(surface) && !productCandidateComplete(current.candidate))
   )
@@ -460,7 +461,14 @@ export function finishFirstSoundAttempt(snapshot: AudioStartupTelemetrySnapshot,
   const hostEvents = snapshot.host.filter(metric => metric.timestamp >= attempt.startedAt && metric.timestamp <= now);
   const playbackIntentIndex = hostEvents.findIndex(metric => metric.phase === 'playback-intent');
   const playbackIntent = hostEvents[playbackIntentIndex];
-  if (!playbackIntent) return null;
+  if (!playbackIntent || playbackIntent.forRoomCapture) return null;
+
+  // Match the first selection even for failures. A later selection, a granted
+  // key or a human confirmation cannot supply missing access context.
+  const { accessClass } = playbackIntent;
+  if (accessClass !== 'free' && accessClass !== 'protected') return null;
+  if (attempt.flow === 'free' && accessClass !== 'free') return null;
+  if ((attempt.flow === 'authorized-protected' || attempt.scenario === 'denied-protected') && accessClass !== 'protected') return null;
 
   const attemptId = playbackIntent.attemptId;
   const nextIntentOffset = hostEvents.slice(playbackIntentIndex + 1).findIndex(metric => metric.phase === 'playback-intent');

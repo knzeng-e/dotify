@@ -155,7 +155,7 @@ Collect aggregate facts only:
 
 Collect one aggregate per exact candidate. Keep one count of distinct
 consenting participants in `participants.unique`. A person can fill several
-roles. Count every person once by continent. Keep no roster here. Exclude
+roles. Include at least one artist, one host and one listener. Count every person once by continent. Keep no roster here. Exclude
 contact data, raw feedback, wallet IDs, device identifiers, precise locations
 and any cross-tabulation that singles out a person. Keep this file private.
 Record only the maximum number of people affected at the same time by key
@@ -235,23 +235,38 @@ network calls and cannot authenticate an operator's claims.
 ## Go/No-Go Record
 
 Run the entry check with a fresh export from each supported profile.
-Repeat `--first-sound-json` as needed. Keep the private reports outside
-the repository. Supply a separate schema 1 rollback record with the
+Use a private directory containing only the first-sound JSON files for this
+run. Check that the environment seen at capture agrees with the selected
+device and that the actual track matches the Free or protected profile.
+Guest playback measures a different path. Keep the reports outside the
+repository. Only `--first-sound-json` can repeat.
+
+The [Product journey](product-devnet-deployment.md) needs the payment/key
+and single-guest Room checks from one executable on the same supported Host
+surface and version. Run a second complete pair separately if testing both.
+Supply a separate schema 1 rollback record with the
 original and restored CID read-backs, four distinct finalized transactions,
 catalogue, key, playback and zero-new-payment checks. The
 [example in the tests](../../web/scripts/pilot-release-readiness.test.mjs)
-names every field. A participant flag cannot substitute for that record.
+names every field. The restored track count must match the pre-rollback
+count and cover at least the larger of the startup and active catalogues.
+A smaller rehearsal cannot validate recovery of the whole candidate.
 
 ```bash
+(
+set --
+for report in "$REVIEW"/sound/*.json; do
+  set -- "$@" --first-sound-json "$report"
+done
 npm run smoke:pilot-release -- \
   --pilot-release-cid "$RELEASE_CID" \
   --product-smoke-json "$REVIEW/host.json" \
   --room-json "$REVIEW/room.json" \
   --rollback-json "$REVIEW/rollback.json" \
   --entry-json "$REVIEW/entry.json" \
-  --first-sound-json "$REVIEW/browser.json" \
-  --first-sound-json "$REVIEW/product.json" \
+  "$@" \
   --require-entry
+)
 ```
 
 1. **Before invitations**, `--require-entry` checks the candidate, rollback,
