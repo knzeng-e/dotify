@@ -19,6 +19,33 @@ export async function readBulletinConservation(input: unknown, request: Bulletin
   return (await inspectInventory(conservationPlanSchema.parse(input), request, signal)).snapshot;
 }
 
+// The operator's two terms begin at the finalized observation. A long
+// scan, or a workstation clock on the next day, must not move that date.
+async function finalizedTime({ snapshot, codecs, rpc }: Awaited<ReturnType<typeof inspectInventory>>) {
+  const clock = codecs.builder.buildStorage('Timestamp', 'Now');
+  const bytes = bulletinBytes(await rpc('state_getStorage', [clock.keys.enc(), snapshot.blockHash]), 8);
+  assert.equal(bytes.length, 8, 'Expected a Bulletin millisecond timestamp');
+  const value = clock.value.dec(bytes);
+  assert.ok(typeof value === 'bigint' && value > 0n && value <= BigInt(Number.MAX_SAFE_INTEGER), 'Invalid Bulletin block time');
+  assert.deepEqual(clock.value.enc(value), bytes, 'Malformed Bulletin block time');
+  return Number(value);
+}
+
+async function inspectPayer(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
+  const inventory = conservationPlanSchema.parse(input);
+  assertRenewalAccount(account);
+  const plan = { ...inventory, identity: { ...inventory.identity, account } };
+  return { inventory, plan, ...(await inspectInventory(plan, request, signal, reviewed)) };
+}
+
+export async function readTimedRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal) {
+  const sample = await inspectPayer(input, account, request, signal);
+  const blockTime = await finalizedTime(sample);
+  const { inventory, plan, snapshot, codecs, rpc, retention } = sample;
+  const read = { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
+  return { read, blockTime };
+}
+
 export function assertRenewalAccount(account: string) {
   const ss58 = AccountId(42);
   assert.ok(account.length <= 64 && ss58.dec(ss58.enc(account)) === account, 'Expected a public SS58 address (prefix 42)');
@@ -29,10 +56,7 @@ export function assertRenewalAccount(account: string) {
 // The wallet path pins its reviewed v16 runtime before inspecting storage.
 type ReviewedMetadata = { version: 16; verify: (bytes: Uint8Array) => void };
 export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
-  const inventory = conservationPlanSchema.parse(input);
-  assertRenewalAccount(account);
-  const plan = { ...inventory, identity: { ...inventory.identity, account } };
-  const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal, reviewed);
+  const { inventory, plan, snapshot, codecs, rpc, retention } = await inspectPayer(input, account, request, signal, reviewed);
   return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
 }
 
