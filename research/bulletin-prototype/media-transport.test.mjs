@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPapiMediaTransport } from './media-transport.mjs';
 import { rpcFixture, fixture } from '../../services/api/src/services/bulletinTransport.fixture.ts';
+import { refusedBeforeSigning } from '../../services/api/src/services/bulletinStoreAdmission.ts';
 import { bulletinBytes } from '../../services/api/src/services/bulletinReceipt.ts';
 const creator = () => {
   throw new Error('Offline transaction observer must not request a real signature');
@@ -210,6 +211,28 @@ test('concurrent reservations cannot bypass the immutable session budget or subm
   assert.equal(c.session.attemptedTransactions, 1);
   await assert.rejects(c.session.transport.store(block, intent, signal()), /issued nonce/);
   c.session.close();
+});
+
+test('an overlapping duplicate cannot inherit proof of a later quota refusal', async t => {
+  const c = context();
+  t.after(() => c.session.close());
+  const store = request => c.session.transport.store(block, request, signal());
+  const next = { nonce: intent.nonce + 1, afterBlock: intent.afterBlock, reserve: { transactions: 300 } };
+  const duplicate = { ...intent };
+  const first = assert.rejects(store(intent), /Lost acknowledgement/);
+  const queued = Promise.allSettled([store(next), store(duplicate)]);
+  await started(c);
+  c.observer.error(new Error('Lost acknowledgement'));
+  await first;
+  const [refusal, overlap] = await queued;
+  assert.equal(refusal.status, 'rejected');
+  assert.equal(refusedBeforeSigning(refusal.reason, next), true);
+  assert.equal(overlap.status, 'rejected');
+  assert.equal(refusedBeforeSigning(overlap.reason, duplicate), false);
+  assert.match(overlap.reason.message, /issued nonce/);
+  await assert.rejects(store(intent), /issued nonce/);
+  assert.equal(c.subscriptions, 1);
+  assert.equal(c.session.attemptedTransactions, 1);
 });
 
 test('mismatched signer, absent budget and pre-cancelled requests fail before signing or RPC', async () => {

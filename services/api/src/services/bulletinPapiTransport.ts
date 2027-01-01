@@ -72,6 +72,7 @@ export function createPapiMediaTransport({
   let closed = false,
     attempts = 0,
     bytes = 0;
+  const checking = new Set<number>();
   const reserve = serializeStoreAdmission();
   const close = () => {
     if (!closed) {
@@ -107,33 +108,42 @@ export function createPapiMediaTransport({
   };
   const submit: Parameters<typeof createBulletinRpcTransport>[0]['submit'] = signer
     ? async (block, intent, signal) => {
+        const { nonce, afterBlock } = intent;
         const held = { transactions: 0, storageBytes: 0, renewalBytes: 0, ...intent.reserve };
         assert.ok(
           Object.values(held).every(n => Number.isSafeInteger(n) && n >= 0),
           'Invalid job reserve'
         );
-        await reserve(intent, async () => {
-          signal.throwIfAborted();
-          assert.ok(!closed && !issued.has(intent.nonce), 'Closed transport or already issued nonce');
-          assert.ok(attempts < allowance.maxTransactions && bytes + block.bytes.length <= allowance.maxBytes, 'Bulletin live session allowance exhausted');
-          const status = await transport.status(signal);
-          signal.throwIfAborted();
-          assert.ok(!closed, 'Closed transport');
-          if (status.head < Math.max(intent.afterBlock, base.latestFinalizedHead())) throw new StaleStoreAuthorization();
-          const outstanding = [...issued.values()].filter(entry => entry.block === null || entry.block > status.head);
-          requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + minimumLifetimeBlocks + 1);
-          requireBulletinQuota(
-            identity,
-            outstanding.length + 1 + held.transactions - status.authorization.remainingTransactions,
-            BigInt(block.bytes.length + outstanding.reduce((sum, entry) => sum + entry.bytes, 0)) +
-              BigInt(held.storageBytes) -
-              BigInt(status.authorization.remainingBytes),
-            BigInt(held.renewalBytes) - BigInt(status.authorization.remainingRenewBytes)
-          );
-          issued.set(intent.nonce, { bytes: block.bytes.length, block: null });
-          attempts++;
-          bytes += block.bytes.length;
-        });
+        // Check before joining the lane. A latched refusal skips the check
+        // inside it and must never certify a duplicate nonce as unsent.
+        assert.ok(!checking.has(nonce) && !issued.has(nonce), 'Duplicate reservation or already issued nonce');
+        checking.add(nonce);
+        try {
+          await reserve(intent, async () => {
+            signal.throwIfAborted();
+            assert.ok(!closed, 'Closed transport');
+            assert.ok(attempts < allowance.maxTransactions && bytes + block.bytes.length <= allowance.maxBytes, 'Bulletin live session allowance exhausted');
+            const status = await transport.status(signal);
+            signal.throwIfAborted();
+            assert.ok(!closed, 'Closed transport');
+            if (status.head < Math.max(afterBlock, base.latestFinalizedHead())) throw new StaleStoreAuthorization();
+            const outstanding = [...issued.values()].filter(entry => entry.block === null || entry.block > status.head);
+            requireBulletinAuthorization(identity, status.authorization.expiresAt, status.head + minimumLifetimeBlocks + 1);
+            requireBulletinQuota(
+              identity,
+              outstanding.length + 1 + held.transactions - status.authorization.remainingTransactions,
+              BigInt(block.bytes.length + outstanding.reduce((sum, entry) => sum + entry.bytes, 0)) +
+                BigInt(held.storageBytes) -
+                BigInt(status.authorization.remainingBytes),
+              BigInt(held.renewalBytes) - BigInt(status.authorization.remainingRenewBytes)
+            );
+            issued.set(nonce, { bytes: block.bytes.length, block: null });
+            attempts++;
+            bytes += block.bytes.length;
+          });
+        } finally {
+          checking.delete(nonce);
+        }
         const abort = () => close();
         signal.addEventListener('abort', abort, { once: true });
         try {
@@ -146,7 +156,7 @@ export function createPapiMediaTransport({
           });
           const milestone = timings?.transaction();
           const wait = () =>
-            watchFinalized(tx, signer.createTransaction, intent.nonce, {
+            watchFinalized(tx, signer.createTransaction, nonce, {
               timeoutMs: BULLETIN_FINALITY_MS,
               signal,
               onFinalizedHead: base.observeFinalizedHead,
@@ -155,10 +165,10 @@ export function createPapiMediaTransport({
                 : {})
             });
           const position = await (timings ? timings.measure('submitAndFinalize', wait) : wait());
-          issued.get(intent.nonce)!.block = position.block;
+          issued.get(nonce)!.block = position.block;
           const receipt = await transport.lookup(block.cid, signal);
           assert.ok(receipt && receipt.block === position.block && receipt.index === position.index, 'Finalized store differs from CID readback');
-          return { ...receipt, account: identity.account, nonce: intent.nonce };
+          return { ...receipt, account: identity.account, nonce };
         } finally {
           signal.removeEventListener('abort', abort);
         }
