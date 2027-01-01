@@ -6,7 +6,7 @@ import { getWsProvider } from 'polkadot-api/ws';
 import { WebSocket } from 'ws';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { conservationPlanSchema, assessBulletinConservation } from '../services/bulletinConservation.js';
-import { assertRenewalAccount, checkBulletinRenewal, readBulletinConservation } from '../services/bulletinConservationRpc.js';
+import { readTimedRenewal, assertRenewalAccount, checkBulletinRenewal, readBulletinConservation } from '../services/bulletinConservationRpc.js';
 import type { BulletinRpc } from '../services/bulletinTransport.js';
 
 const args = process.argv.slice(2);
@@ -41,10 +41,11 @@ try {
     const selected = client;
     const request: BulletinRpc = (method, params) => selected._request(method, params);
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(budget ? 300_000 : renewal ? 120_000 : 60_000)]);
-    if (renewal) {
-      const read = await checkBulletinRenewal(plan, args[1], request, signal);
-      report = budget ? artistBudget(plan, read, Date.now()) : read;
-    } else report = assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
+    if (budget) {
+      const { read, blockTime } = await readTimedRenewal(plan, args[1], request, signal);
+      report = artistBudget(plan, read, blockTime);
+    } else if (renewal) report = await checkBulletinRenewal(plan, args[1], request, signal);
+    else report = assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
   }
   console.log(JSON.stringify(report, null, 2));
   process.exitCode = report.severity === 'ok' ? 0 : report.severity === 'warning' ? 2 : 3;
