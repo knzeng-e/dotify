@@ -27,6 +27,21 @@ export function assertPrepared(draft: Prepared) {
   assert.ok(authenticated.has(draft), 'Expected a prepared recording');
 }
 
+// The journal schema reorders source fields when it validates a file.
+// Preserve the original approval's exact serialization across reopen.
+export function recordingIdentity(scope: Pick<StreamingScope, 'chainId' | 'runtimeAddress' | 'contentHash' | 'keyVersion'>, sources: Sources) {
+  const description = JSON.stringify(
+    sources.map(({ kind, id, root, blocks }) => ({
+      kind,
+      id,
+      root,
+      blocks: blocks.map(({ cid, bytes }) => ({ cid, bytes }))
+    }))
+  );
+  return fingerprint([scope.chainId, scope.runtimeAddress, scope.contentHash, scope.keyVersion, description]);
+}
+
+/** Reopen the exact final files, including the original release.json bytes. */
 export async function prepareRecording(
   expected: StreamingScope,
   files: { audio: PinataFile[]; cover: PinataFile[]; metadata: PinataFile[] },
@@ -88,7 +103,7 @@ export async function prepareRecording(
   const draft = Object.freeze({
     scope,
     refs: Object.freeze(refs),
-    id: fingerprint([scope.chainId, scope.runtimeAddress, scope.contentHash, scope.keyVersion, description]),
+    id: recordingIdentity(scope, sources),
     sources: (): Sources => JSON.parse(description),
     canRegister: canRegister(metadata[0].bytes, scope),
     block(cid: string): BulletinBlock {
