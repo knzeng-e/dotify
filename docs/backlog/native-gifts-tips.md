@@ -13,6 +13,14 @@ Issue #229 stays open in **Next** as supporting acceptance. The [selected execut
 
 Project 5 owns workflow status. Partial delivery remains In Progress; this phase change neither closes acceptance nor starts a parallel implementation.
 
+## Room payment continuity
+
+The [Room review](../design/native-contributions.md#reviewing-a-room-tip)
+candidate tests a change of host share before wallet handoff, the recovery
+of an earlier track's tip and a separate, optional chat post. Verify the
+actual split on both Web and Product with the approved runtime before
+closing #229. Simulated receipts leave that acceptance open.
+
 ## Current reconciliation, 2026-10-23
 
 The #230 implementation and receipt/continuity corrections are merged.

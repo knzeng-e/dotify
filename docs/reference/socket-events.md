@@ -325,6 +325,18 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
+The host sends only public credits and an empty `bulletinRef` on room creation,
+track changes and recovery. A host can skip while the creation reply is in
+flight. The player keeps the new capture's credits with that opening attempt
+and sends them after admission, before publishing the clock. A cancelled
+attempt cannot carry its credits into another room.
+
+Each accepted reconnect sends the latest playable
+capture's credits once, before the clock and before pairing listeners. The last
+packet may have been lost before disconnect. An explicit clear sends `null`.
+Neither a failed capture nor a callback from another visit can supply the
+resumed room's audio.
+
 The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
@@ -355,6 +367,12 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
+The host keeps its latest chosen order in memory for that visit,
+including an empty queue. No edits leave the device while rejoining.
+After the server accepts the same visit, the host resends the order only
+if it differs from the returned queue. Echoes carry normalized display
+fields but no edit ID. An earlier echo cannot put a consumed or removed
+song back in the queue, even when two edits had the same order.
 
 ```typescript
 type RoomLineupItem = {
@@ -816,6 +834,23 @@ Nearby never enters ordinary public room snapshots.
 See [privacy contract](../design/dotify-nearby-discovery-privacy.md) for retention,
 coarse-boundary uncertainty, residual inference and Product permission limits.
 Nearby foreground reads run every 15 seconds, Worldwide every 30; channels render independently. Listener reconnect/foreground resume is automatic unless paused or denied. The host selection persists for the room lifetime: transient suspension does not select Link only. Publication resumes in the foreground only after the required permission/location checks; denial requires explicit recovery. No city-exploration UI remains.
+
+### Room tip consent
+
+All three requests below are limited to the current connection. The client
+does not replay a queued quote, account link or chat key after reconnecting.
+See [review and recovery](../design/native-contributions.md#reviewing-a-room-tip).
+
+| Request | Action |
+| --- | --- |
+| `room:tip-bind` | Only the current host can bind a verified account. The exact payload `{token: ""}` unlinks it and cancels earlier pending binds, even when the quote budget is exhausted. |
+| `room:tip-quote` | Check the track and runtime. A direct, private tip uses `trackOnly: true`. Host allocations or a chat request also require the sender, amount and intent ID. A final check keeps the original expiry and uses no new chat opt-in. |
+| `room:tip-notify` | With explicit permission, check the per-tip disclosure key, final receipt and current membership. Deduplicate by chain, runtime and contribution ID in this Room, including receipts with both native and EVM references. Post the track title only. |
+
+A failed membership check consumes no notification slot. A direct opted-in
+intent lasts up to 30 minutes. The Room keeps at most 1,000 such pending
+intents and 1,000 announced IDs in memory. A repeated quote does not renew
+that permission. Restarting signaling loses Room state.
 
 `room:tip-bind` may return `code: "SESSION_INVALID"` when the API rejects the
 listener session with HTTP 401. The host may discard only the rejected token

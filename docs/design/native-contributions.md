@@ -59,6 +59,28 @@ room attribution authority, not decentralized proof of audible listening.
 Compromise could misattribute host allocations; artists can revoke/rotate the
 authority. Do not describe connected accounts as verified unique humans.
 
+### Reviewing a Room tip
+
+Review the artists, beneficiaries and any eligible host before submitting.
+The payer approves a particular distribution for a particular track.
+After wallet setup and gas estimation, the client asks signaling to check the
+same Room visit, host and recording again. It checks the original deadline,
+keeps the original digest and proof and makes no second announcement request.
+A different recipient calls for a fresh review. An unanswered check also
+stops before handoff. A change after handoff cannot recall a wallet request
+or invalidate a signed allocation already issued for that visit.
+
+The client reserves the contribution in local storage immediately before
+handoff while holding the existing account, network, runtime and work lock.
+Reloading during review leaves no unsent payment to reconcile. The first
+reservation contains the contribution ID and amount. A returned transaction
+reference and any usable native block are saved before checking finality.
+One live observer for the original payer can collect the result. A late
+confirmation with no such observer leaves the receipt for the payer's return.
+Losing the local journal or using another device defeats this local safeguard.
+When Web Locks are unavailable, a last concurrent-record check narrows the
+race between tabs without making several browser processes atomic.
+
 Room chat sharing is off for each new tip. Opting in while preparing a tip
 keeps the random preimage of that intent in memory on the paying client.
 The client releases it to the Room service only to announce its matching
@@ -71,6 +93,12 @@ reconciliation. When the work has no configured host share and chat sharing
 is off, the client asks the service to verify only the work and runtime.
 Earlier servers reject this track-only request. The client preserves the
 listener's choice and leaves the payment unsubmitted.
+
+Before disclosing the announcement key the client checks the original
+account, work and Room connection. Switching tracks, leaving or reconnecting
+ends the pending request. Closing only the contribution sheet after handoff
+keeps it for that visit. A lost acknowledgement leaves the post unconfirmed.
+Payment recovery never recreates consent.
 
 Notifications check a successful finalized receipt from a registered artist
 runtime, canonical block and matching room reference. IDs are deduplicated and

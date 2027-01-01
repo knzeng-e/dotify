@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { expect, test, type Page } from '@playwright/test';
+import { safeRoomDiagnostic } from '../shared/room-diagnostic.mjs';
 
 type Transport = 'polling' | 'websocket';
 type Role = 'host' | 'listener';
@@ -8,17 +9,22 @@ const sentinel = 'private-ice-fixture';
 // Keep raw signaling frames out of reports even if a future regression leaks data.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
-function matchesDiagnostic(packet: string, role: Role) {
-  if (!packet.startsWith('42[')) return false; // Engine.IO message, Socket.IO event
+type Result = 'invalid' | 'background' | 438 | 701;
+function inspectDiagnostic(packet: string, role: Role): Result {
+  if (!packet.startsWith('42[')) return 'invalid'; // Engine.IO message, Socket.IO event
   try {
     const event = JSON.parse(packet.slice(2));
-    const iceConnectionState = event[1]?.iceConnectionState;
-    if (iceConnectionState !== 'connected' && iceConnectionState !== 'completed') return false;
+    // Check every frame, including a real failure before a peer recovers.
+    // Keep only the verdict, never the received fields, in failure reports.
+    const safe = safeRoomDiagnostic(role, event[1]);
+    if (!safe.phase || !isDeepStrictEqual(event, ['webrtc:diagnostic', safe])) return 'invalid';
+    const { errorCode, iceConnectionState } = safe;
+    if ((errorCode !== 701 && errorCode !== 438) || (iceConnectionState !== 'connected' && iceConnectionState !== 'completed')) return 'background';
     return isDeepStrictEqual(event, [
       'webrtc:diagnostic',
       {
         phase: `${role}:ice-candidate-error`,
-        errorCode: 701,
+        errorCode,
         peerConnectionAvailable: true,
         turnRelayAvailable: false,
         embedded: false,
@@ -27,19 +33,31 @@ function matchesDiagnostic(packet: string, role: Role) {
         iceGatheringState: 'complete',
         signalingState: 'stable'
       }
-    ]);
+    ])
+      ? errorCode
+      : 'background';
   } catch {
-    return false;
+    return 'invalid';
   }
 }
 
+test('earlier Room diagnostics must have the right role and no extra data', () => {
+  const send = (fields: object) => inspectDiagnostic('42' + JSON.stringify(['webrtc:diagnostic', fields]), 'host');
+  const timeout = { phase: 'host:connection-timeout', connectionState: 'connecting' };
+  expect(send(timeout)).toBe('background');
+  expect(send({ ...timeout, phase: 'listener:connection-timeout' })).toBe('invalid');
+  expect(send({ ...timeout, connectionState: 'unknown' })).toBe('invalid');
+  expect(send({ ...timeout, errorText: sentinel })).toBe('invalid');
+  expect(send({})).toBe('invalid');
+});
+
 async function observePeer(page: Page, role: Role, transport: Transport) {
-  const wire = { upgraded: false, leaked: false, diagnostics: [] as { via: Transport; valid: boolean }[] };
+  const wire = { upgraded: false, leaked: false, diagnostics: [] as { via: Transport; result: Result }[] };
   function sent(body: string, via: Transport) {
-    wire.leaked ||= body.includes(sentinel);
+    wire.leaked ||= body.includes(sentinel) || body.includes('192.0.2.17');
     // Engine.IO separates batched polling packets with a record separator.
     for (const packet of body.split('\x1e')) {
-      if (packet.includes('webrtc:diagnostic')) wire.diagnostics.push({ via, valid: matchesDiagnostic(packet, role) });
+      if (packet.includes('webrtc:diagnostic')) wire.diagnostics.push({ via, result: inspectDiagnostic(packet, role) });
     }
   }
   page.on('request', request => {
@@ -53,7 +71,7 @@ async function observePeer(page: Page, role: Role, transport: Transport) {
     });
   });
   page.on('console', message => {
-    wire.leaked ||= message.text().includes(sentinel);
+    wire.leaked ||= message.text().includes(sentinel) || message.text().includes('192.0.2.17');
   });
   await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, route => route.abort());
   await page.routeWebSocket(/^wss?:\/\/(?!127\.0\.0\.1[:/])/, socket => socket.close());
@@ -72,20 +90,26 @@ async function observePeer(page: Page, role: Role, transport: Transport) {
   return wire;
 }
 
-async function injectIceError(page: Page) {
+async function waitForIce(page: Page) {
   await expect.poll(() => page.evaluate(() => Reflect.get(window, '__diagnosticPeer')?.iceGatheringState)).toBe('complete');
-  await page.evaluate(marker => {
-    const peer = Reflect.get(window, '__diagnosticPeer') as RTCPeerConnection;
-    peer.dispatchEvent(
-      Object.assign(new Event('icecandidateerror'), {
-        address: '192.0.2.17',
-        port: 3478,
-        url: `turn:${marker}.invalid:3478`,
-        errorCode: 701,
-        errorText: `${marker} credential at 192.0.2.17`
-      })
-    );
-  }, sentinel);
+}
+
+async function injectIceError(page: Page, code: 438 | 701 = 701) {
+  await page.evaluate(
+    ({ marker, code }) => {
+      const peer = Reflect.get(window, '__diagnosticPeer') as RTCPeerConnection;
+      peer.dispatchEvent(
+        Object.assign(new Event('icecandidateerror'), {
+          address: '192.0.2.17',
+          port: 3478,
+          url: `turn:${marker}.invalid:3478`,
+          errorCode: code,
+          errorText: `${marker} credential at 192.0.2.17`
+        })
+      );
+    },
+    { marker: sentinel, code }
+  );
 }
 
 function receivedEnergy(page: Page) {
@@ -119,15 +143,28 @@ for (const transport of ['polling', 'websocket'] as const) {
       await expect.poll(() => receivedEnergy(guest)).toBeGreaterThan(0);
       if (transport === 'websocket') await expect.poll(() => hostWire.upgraded && guestWire.upgraded).toBe(true);
 
+      await Promise.all([waitForIce(host), waitForIce(guest)]);
+      // Inspect everything, but count the exact sequence from the start of
+      // the probes, after the room has recovered and both peers are ready.
+      const hostStart = hostWire.diagnostics.length;
+      const guestStart = guestWire.diagnostics.length;
+      const paired = () => [hostWire.diagnostics.slice(hostStart), guestWire.diagnostics.slice(guestStart)];
+      const prior = transport === 'websocket' ? [{ via: transport, result: 438 }] : [];
+      if (transport === 'websocket') {
+        await injectIceError(host, 438);
+        await expect.poll(paired).toEqual([prior, []]);
+      }
+      const expected = [[...prior, { via: transport, result: 701 }], [{ via: transport, result: 701 }]];
       await Promise.all([injectIceError(host), injectIceError(guest)]);
-      await expect.poll(() => [hostWire.diagnostics.length, guestWire.diagnostics.length]).toEqual([1, 1]);
+      await expect.poll(paired).toEqual(expected);
       const energy = await receivedEnergy(guest);
       await expect.poll(() => receivedEnergy(guest)).toBeGreaterThan(energy);
       await expect(host.locator('audio.native-player-source').first()).toHaveJSProperty('paused', false);
       await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync');
+      expect(paired()).toEqual(expected);
       for (const wire of [hostWire, guestWire]) {
         expect(wire.leaked).toBe(false);
-        expect(wire.diagnostics).toEqual([{ via: transport, valid: true }]);
+        expect(wire.diagnostics.map(({ result }) => result)).not.toContain('invalid');
       }
     } finally {
       await guest.close();

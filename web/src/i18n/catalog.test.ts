@@ -93,6 +93,12 @@ describe('catalog language', () => {
   });
 
   it('translates only recognized internal diagnostics on channels shared with external wallets', () => {
+    const changed = 'The split changed. No payment was sent. Check the recipients and amounts before confirming.';
+    expect(localizedCatalogDiagnostic(fr, changed)).toBe(
+      'La répartition a changé. Aucun paiement envoyé. Vérifie les bénéficiaires et les montants avant de confirmer.'
+    );
+    expect(localizedCatalogDiagnostic(en, changed)).toBe(changed);
+    expect(localizedCatalogDiagnostic(fr, changed + ' (wallet)')).toBe(changed + ' (wallet)');
     expect(localizedCatalogDiagnostic(fr, 'The network changed.')).toBe('Le réseau a changé.');
     expect(localizedCatalogDiagnostic(en, 'The network changed.')).toBe('The network changed.');
     for (const external of ['Free', 'Your track', 'The network changed. 0x10', 'constructor', '__proto__']) {
