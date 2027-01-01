@@ -31,6 +31,7 @@ let session: ReturnType<typeof useSession>;
 const permission = vi.mocked(ensureProductHostRoomPermissions);
 const local = {
   paused: false,
+  readyState: 0,
   pause: vi.fn(),
   getAttribute: () => 'blob:host',
   captureStream: () => ({ getAudioTracks: () => [{ kind: 'audio', readyState: 'live' }] })
@@ -178,6 +179,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   port.connected = true;
   port.id = 'guest-id';
+  local.readyState = 0;
+  deps.resolvedAudioSourcesRef.current.clear();
+  deps.objectUrlsRef.current.clear();
 });
 
 afterAll(() => {
@@ -717,6 +721,157 @@ it.each([false, true])('observes only the current connected guest while the QA p
   expect(current?.connection.active ?? false).toBe(false);
   connected(fresh);
   expect(session.liveGuest).toBeNull();
+});
+
+const delayedSource = '/__dotify_e2e__/room-sequence.wav';
+
+async function openWithPendingSource() {
+  const response = deferred<Response>();
+  const fetchAudio = vi.fn(() => response.promise);
+  vi.stubGlobal('fetch', fetchAudio);
+  const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:prepared');
+  await selectHostTrack(delayedSource);
+  let signal!: AbortSignal;
+  act(() => {
+    signal = session.beginRoomCreation();
+  });
+  const preparation = session.prepareLocalStream(delayedSource, nextTrack);
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { creationSignal: signal, audioSourceHint: delayedSource }));
+  const accept = port.request.mock.lastCall![3];
+  const finish = async () => {
+    await act(async () => {
+      response.resolve(new Response('test audio'));
+      await preparation;
+    });
+  };
+  return { accept, finish, fetchAudio, objectUrl };
+}
+
+it('keeps one pending audio read through admission even when every media event precedes the reply', async () => {
+  const opening = await openWithPendingSource();
+  await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  local.readyState = 4;
+  act(() => opening.accept(null, hosted));
+  expect(session.localStreamReady).toBe(false);
+  await opening.finish();
+  await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  expect(opening.fetchAudio).toHaveBeenCalledOnce();
+  expect(deps.setAudioSource).toHaveBeenCalledExactlyOnceWith('blob:prepared');
+  await selectHostTrack('blob:prepared');
+  await act(async () => session.prepareLocalStream('blob:prepared', nextTrack));
+  expect(session.localStreamReady).toBe(true);
+  expect(session.sessionStatus).toBe('Live');
+  await pair();
+  expect(createOffer).toHaveBeenCalledOnce();
+});
+
+it.each(['refused', 'cancelled', 'left', 'denied', 'replaced'])('drops the pending URL read if its room was %s', async reason => {
+  const opening = await openWithPendingSource();
+  if (reason === 'refused') act(() => opening.accept(null, { ok: false, error: 'Unavailable' }));
+  else if (reason === 'cancelled') act(() => session.cancelRoomCreation());
+  else {
+    act(() => opening.accept(null, hosted));
+    if (reason === 'denied') act(() => session.closeHostPeers());
+    else act(() => session.leaveSession());
+    if (reason === 'replaced') {
+      await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: delayedSource }));
+      act(() => port.request.mock.lastCall![3](null, hosted));
+    }
+  }
+  port.emit.mockClear();
+  await opening.finish();
+  expect(opening.objectUrl).not.toHaveBeenCalled();
+  expect(deps.setAudioSource).not.toHaveBeenCalled();
+  expect(session.localStreamReady).toBe(false);
+  expect(port.emit).not.toHaveBeenCalled();
+});
+
+it('captures when audio becomes ready between the create reply and React committing the visit', async () => {
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  const prepare = session.prepareLocalStream;
+  await act(async () => {
+    port.request.mock.lastCall![3](null, hosted);
+    local.readyState = 4;
+    await prepare('blob:host', nextTrack);
+  });
+  expect(session.localStreamReady).toBe(true);
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toHaveLength(1);
+});
+
+it('captures a ready source on admission without depending on another play event', async () => {
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  local.readyState = 4;
+  await act(async () => port.request.mock.lastCall![3](null, hosted));
+  expect(session.localStreamReady).toBe(true);
+  expect(port.emit).toHaveBeenCalledWith('room:track', expect.objectContaining({ title: nextTrack.title }));
+});
+
+it('does not give a new selection the opening track’s credits when the reply is late', async () => {
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  await selectHostTrack('blob:next');
+  local.readyState = 4;
+  await act(async () => port.request.mock.lastCall![3](null, hosted));
+  expect(session.localStreamReady).toBe(false);
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toEqual([]);
+});
+
+it('a later visit can read the same URL while a cancelled response is still in flight', async () => {
+  const opening = await openWithPendingSource();
+  act(() => session.cancelRoomCreation());
+  const current = deferred<Response>();
+  opening.fetchAudio.mockReturnValueOnce(current.promise);
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: delayedSource }));
+  act(() => port.request.mock.lastCall![3](null, hosted));
+  const pending = session.prepareLocalStream(delayedSource, nextTrack);
+  await opening.finish();
+  expect(deps.setAudioSource).not.toHaveBeenCalled();
+  await act(async () => {
+    current.resolve(new Response('current'));
+    await pending;
+  });
+  expect(opening.fetchAudio).toHaveBeenCalledTimes(2);
+  expect(opening.objectUrl).toHaveBeenCalledOnce();
+  expect(deps.setAudioSource).toHaveBeenCalledExactlyOnceWith('blob:prepared');
+});
+
+it('publishes the new credits before playback when the selection finishes before admission', async () => {
+  const opening = { ...nextTrack, hash: `0x${'01'.repeat(32)}` as const, title: 'The Shore' };
+  const skippedTo = { ...nextTrack, audioRef: 'private-audio', metadataRef: 'private-manifest', bulletinRef: 'private-publication' };
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(opening, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  const accept = port.request.mock.lastCall![3];
+  port.emit.mockClear();
+  vi.mocked(publishPlayerState).mockClear();
+  await selectHostTrack('blob:next');
+  await act(async () => session.prepareLocalStream('blob:next', skippedTo));
+  const stream = session.localStreamRef.current;
+  expect(port.emit).not.toHaveBeenCalled();
+  expect(publishPlayerState).not.toHaveBeenCalled();
+  act(() => accept(null, hosted));
+  const credits = expect.objectContaining({ title: nextTrack.title, hash: nextTrack.hash, bulletinRef: '' });
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toEqual([['room:track', credits]]);
+  expect(JSON.stringify(port.emit.mock.calls)).not.toContain('private-');
+  expect(port.emit.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(publishPlayerState).mock.invocationCallOrder[0]);
+  const peer = await pair('listener:ready');
+  expect(peer.addTrack).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'audio' }), stream);
+  const resume = reconnectHost();
+  act(() => resume(null, resumed));
+  expect(port.emit).toHaveBeenCalledWith('room:track', credits);
+});
+
+it('does not publish the captured credits from a cancelled opening on the next visit', async () => {
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  await selectHostTrack('blob:next');
+  await act(async () => session.prepareLocalStream('blob:next', nextTrack));
+  act(() => session.cancelRoomCreation());
+  await act(async () => session.createSession(null, 'full', undefined, { audioSourceHint: 'blob:next' }));
+  port.emit.mockClear();
+  act(() => port.request.mock.lastCall![3](null, hosted));
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toEqual([]);
 });
 
 it('keeps playback private until resume, then sends the latest capture’s credits before player state and guest audio', async () => {

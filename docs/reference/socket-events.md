@@ -304,7 +304,12 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
 The host sends only public credits and an empty `bulletinRef` on room creation,
-track changes and recovery. Each accepted reconnect sends the latest playable
+track changes and recovery. A host can skip while the creation reply is in
+flight. The player keeps the new capture's credits with that opening attempt
+and sends them after admission, before publishing the clock. A cancelled
+attempt cannot carry its credits into another room.
+
+Each accepted reconnect sends the latest playable
 capture's credits once, before the clock and before pairing listeners. The last
 packet may have been lost before disconnect. An explicit clear sends `null`.
 Neither a failed capture nor a callback from another visit can supply the

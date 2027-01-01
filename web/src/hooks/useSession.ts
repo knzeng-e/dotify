@@ -120,6 +120,8 @@ type WebRtcDiagnosticDetails = {
 type HostListener = { offer?: symbol };
 type HostVisit = {
   id: symbol;
+  creationSignal: AbortSignal;
+  onAdmissionCommit?: () => void;
   credits?: TrackInfo | null;
   // Echoes have no edit ID. After A → A+B → A the first echo can equal
   // the latest choice, even though the last packet never arrived.
@@ -313,6 +315,8 @@ export function useSession(deps: UseSessionDeps) {
   // Audio belongs to one creation, even across a transport interruption.
   // Never reuse it for a new visit that happens to have the same room code.
   const hostVisitRef = useRef<HostVisit | null>(null);
+  // The host can skip while the server is admitting this particular visit.
+  const openingCredits = useRef(new WeakMap<AbortSignal, TrackInfo>());
   const hostPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const listenerConnectionTimerRef = useRef<number | null>(null);
@@ -335,7 +339,7 @@ export function useSession(deps: UseSessionDeps) {
   // fallback.
   const capturedAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const capturedSourceRef = useRef<string | null>(null);
-  const captureReads = useRef(new WeakSet<HTMLAudioElement>());
+  const captureReads = useRef(new WeakMap<HTMLAudioElement, { source: string; owner: AbortSignal | undefined }>());
   const captureStartedPausedRef = useRef(false);
   // Counts consecutive capture attempts that produced no live track for a
   // source, so a genuinely trackless asset (unsupported codec, silent file)
@@ -349,6 +353,16 @@ export function useSession(deps: UseSessionDeps) {
     audioSourceRef.current = audioSource;
     trackInfoRef.current = trackInfo;
   }, [audioSource, trackInfo]);
+
+  // The old render declines callbacks as soon as the server admits us.
+  // Reconcile once after the new handlers and audio refs have committed.
+  useLayoutEffect(() => {
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit) return;
+    const reconcile = visit.onAdmissionCommit;
+    delete visit.onAdmissionCommit;
+    reconcile?.();
+  }, [hostVisit]);
 
   function monotonicNow() {
     return typeof performance === 'undefined' ? Date.now() : performance.now();
@@ -1220,7 +1234,13 @@ export function useSession(deps: UseSessionDeps) {
     return modeRef.current === 'host' && localAudioRef.current === audio && audio.getAttribute('src') === source;
   }
 
-  async function ensureCapturableAudioSource(audio: HTMLAudioElement, source: string) {
+  // The intent spans permission, preparation and admission. A new room with
+  // the same code, song and DOM element still has a different owner.
+  function captureOwner() {
+    return hostVisitRef.current?.creationSignal ?? roomCreationRef.current.pendingSignal;
+  }
+
+  async function ensureCapturableAudioSource(audio: HTMLAudioElement, source: string, owner: AbortSignal | undefined, stillCurrent: () => boolean) {
     if (!shouldMaterializeRemoteSource(source)) {
       return source;
     }
@@ -1228,27 +1248,26 @@ export function useSession(deps: UseSessionDeps) {
     // loadedmetadata, play and playing can all arrive before the first
     // download finishes. Only the first call may replace this element.
     // A replay of the same URL on a new element owns a separate attempt.
-    if (captureReads.current.has(audio)) return null;
-    captureReads.current.add(audio);
+    const previous = captureReads.current.get(audio);
+    if (previous?.source === source && previous.owner === owner) return null;
+    const read = { source, owner };
+    captureReads.current.set(audio, read);
     const cachedSource = resolvedAudioSourcesRef.current?.get(source);
-    if (cachedSource) {
-      return cachedSource;
+    if (cachedSource) return cachedSource;
+    let replaced = false;
+    try {
+      const response = await fetch(source);
+      if (!response.ok) throw new Error(`Unable to load audio source (${response.status})`);
+      const blob = await response.blob();
+      if (captureReads.current.get(audio) !== read || !stillCurrent()) return null;
+      const objectUrl = URL.createObjectURL(blob);
+      objectUrlsRef.current?.add(objectUrl);
+      resolvedAudioSourcesRef.current?.set(source, objectUrl);
+      replaced = true;
+      return objectUrl;
+    } finally {
+      if (!replaced && captureReads.current.get(audio) === read) captureReads.current.delete(audio);
     }
-
-    const response = await fetch(source);
-    if (!response.ok) {
-      throw new Error(`Unable to load audio source (${response.status})`);
-    }
-
-    const blob = await response.blob();
-    if (!ownsCaptureSource(audio, source)) {
-      captureReads.current.delete(audio);
-      return null;
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    objectUrlsRef.current?.add(objectUrl);
-    resolvedAudioSourcesRef.current?.set(source, objectUrl);
-    return objectUrl;
   }
 
   const socketEmit: RoomTrackEmitter = (event, ...args) => {
@@ -1287,17 +1306,14 @@ export function useSession(deps: UseSessionDeps) {
     }
     if (!currentAudioSource || !ownsCaptureSource(audio, currentAudioSource)) return;
 
-    const visit = hostVisitRef.current;
+    const owner = captureOwner();
     const stillCurrent = () =>
-      visit === hostVisitRef.current && (!visit || audioSourceRef.current === currentAudioSource) && ownsCaptureSource(audio, currentAudioSource);
+      owner === captureOwner() && (!owner || audioSourceRef.current === currentAudioSource) && ownsCaptureSource(audio, currentAudioSource);
+    if (!stillCurrent()) return;
     try {
-      const capturableSource = await ensureCapturableAudioSource(audio, currentAudioSource);
+      const capturableSource = await ensureCapturableAudioSource(audio, currentAudioSource, owner, stillCurrent);
       // A slow fetch must never publish a source superseded by another Next.
-      if (!capturableSource) return;
-      if (!stillCurrent()) {
-        captureReads.current.delete(audio);
-        return;
-      }
+      if (!capturableSource || !stillCurrent()) return;
       if (capturableSource !== currentAudioSource) {
         setSessionStatus('Preparing source');
         setAudioSource(capturableSource);
@@ -1352,7 +1368,9 @@ export function useSession(deps: UseSessionDeps) {
       setLocalStreamReady(true);
       setTrackInfo(track);
       const credits = roomCredits(track);
+      const visit = hostVisitRef.current;
       if (visit) visit.credits = credits;
+      else if (owner) openingCredits.current.set(owner, credits);
       const host = currentHost();
       if (host) {
         setSessionStatus('Live');
@@ -1371,7 +1389,6 @@ export function useSession(deps: UseSessionDeps) {
       // generations may already be retired by PersistentAudio; this cleanup
       // also covers captures that outlive a mode transition.
     } catch (streamError) {
-      captureReads.current.delete(audio);
       if (!stillCurrent()) return;
       setError(streamError instanceof Error ? streamError.message : 'Audio capture unavailable in this browser');
       setSessionStatus('Capture unavailable');
@@ -1956,13 +1973,28 @@ export function useSession(deps: UseSessionDeps) {
         roomIdRef.current = response.roomId;
         hostResumeTokenRef.current = response.hostResumeToken;
         hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
-        hostVisitRef.current = { id: request };
+        const selected = options.audioSourceHint;
+        const retainedCaptureReady = hasReusableLocalCapture();
+        const credits = retainedCaptureReady ? openingCredits.current.get(creationSignal) : undefined;
+        openingCredits.current.delete(creationSignal);
+        hostVisitRef.current = {
+          id: request,
+          creationSignal,
+          credits,
+          onAdmissionCommit() {
+            const source = audioSourceRef.current;
+            if (!selected || !source || (localAudioRef.current?.readyState ?? 0) < 1 || hasReusableLocalCapture()) return;
+            if (source !== selected && source !== resolvedAudioSourcesRef.current?.get(selected)) return;
+            void prepareCurrentStream(source, currentTrackInfo);
+          }
+        };
         publishRoomQuality('room-created', 'host', {
           roomId: response.roomId,
           elapsedMs: elapsedSince(hostRoomStartedAtRef.current),
           listenerCount: 0
         });
         setRoomId(response.roomId);
+        if (credits) socket.emit('room:track', credits);
         options.onCreated?.(response.roomId);
         emitPlayerState(true);
         setHostName(response.hostName);
@@ -1977,7 +2009,6 @@ export function useSession(deps: UseSessionDeps) {
         setReactionFeed([]);
         setRequestQueue([]);
         setRoomLineup([]);
-        const retainedCaptureReady = hasReusableLocalCapture();
         setLocalStreamReady(retainedCaptureReady);
         setSessionStatus(retainedCaptureReady ? 'Live' : 'Room open');
         requestOpenRooms();
