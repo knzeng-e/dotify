@@ -1,5 +1,15 @@
 # Listening controls and room discovery — next iteration
 
+## Current candidate for #388 and #395
+
+[Compare the system controls and the heard result](../how-to/measure-room-startup.md#check-lock-screen-and-headset-actions)
+on the same build. A retired control binding cannot act again. Returning to a
+visible page checks a suspended audio graph even if the Host missed its state
+event. An earlier resume cannot interrupt a later one. Keep the physical review
+open for queue order, artwork, immediate lock after signing and sound on both
+sides of a Room. A support report contains the recent delivered command names
+and times without command arguments.
+
 ## Bounded Bulletin track-change artwork accepted, 2026-11-17
 
 The owner confirms **solo changes OK, Room change OK, guest sound OK** on

@@ -465,6 +465,17 @@ older binaries cannot interpret the new ledger/reference. The
 [loopback AAC gate](dev-quality-gates.md#compact-aac-acceptance) uses test-only
 ports 5293–5295 and injected synthetic data, not hosted settings. Physical-device,
 coherent off-volume restore/rollback and memory gates remain before activation.
+Before changing the hosted cover encoder, [inspect every existing cover
+reservation](bulletin-public-assets.md#check-cover-reservations-before-changing-the-encoder).
+Hold writes during the change. Reconcile unfinished work before resuming.
+Re-encoding can change the root for the same file. A conflict must stop the
+retry before any second spend. Keep a recoverable copy of the complete queue.
+Verify the [image bounds](../reference/request-limits.md#public-covers) under
+the target memory limit, including concurrent listening and an interrupted
+request. Check the new public files for source metadata with a disposable,
+approved test image. On rollback, disable cover writes until the older encoder
+can meet the same privacy boundary. Old public files remain addressable.
+
 The [prepared-job recovery extension](bulletin-prepared-job-recovery.md) adds no
 CLI flag or setting, but requires a reviewed compatible custody binary and a
 fresh inspect/execute plan during separately arranged maintenance. Existing
@@ -488,7 +499,23 @@ the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
 
+The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
+uses generated audio, isolated wallets and a private temporary directory.
+It adds no production setting. Keep the existing music writer until the
+real Host, approval count, recovery and independent payer checks pass.
+
 ### Artist renewal worker
+
+For a shared database, provision the [private W36 catalog export](artist-renewals.md#export-the-committed-w36-catalog).
+Use a separate reader for the fixed namespace view, check denial for an unrelated
+role and mount a dedicated persistent directory for the committed catalog.
+Only the exporter gets `CATALOG_DATABASE_URL`. Match `STATE_NAMESPACE`,
+`CATALOG_CONFIRMATIONS` and `CATALOG_POLL_INTERVAL_MS` to the indexer.
+Require a successful export before a monitor pass. Test rejection of a
+missing checkpoint, conflicting content at the same block, a stalled
+height past the freshness limit and a lost track. Test rollback and loss
+of the reader's grant before enabling the service. Provisioning and
+invocation remain separate operator actions.
 
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable
@@ -515,6 +542,18 @@ Preserve bearer authorization, disable caching and redact tokens and responses.
 Set `VITE_DOTIFY_ARTIST_RENEWALS=true` and the existing `VITE_DOTIFY_API_URL`
 when building each enabled client. Verify account switches, expired sessions,
 freshness, cross-artist isolation and Web and Product access before rollout.
+For [published recording details](artist-renewals.md#check-a-published-recording),
+roll out the API reader before the artist monitor. The optional `coverage`
+field in the private projection is unknown to older strict readers. On rollback
+stop the new monitor first and rebuild a fresh compatible projection with
+the previous monitor. Never overwrite the terms or planning journals during
+rollback. No additional client flag is required.
+
+Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
+in each mode during qualification. A monitor without a planning directory
+must still report a shared reserve shortfall. No private planning offers
+should appear in its status file.
+
 For the artist-funded path only, `VITE_DOTIFY_ARTIST_ALLOWANCE=true` adds the draft estimate in Review and
 enables a separate user-initiated `BulletinAllowance` request for a confirmed
 missing grant on a supported Product Host. Verify the actual Product slot separately from the artist’s account. Verify refusal, account changes and
@@ -523,11 +562,45 @@ Host response. No artist upload or renewal signature is requested here.
 Unset both client flags and the API setting to remove status. Keep managing existing
 on-chain registrations until explicitly retired.
 
+The [local storage-choice rehearsal](../how-to/rehearse-artist-funding.md)
+uses `VITE_DOTIFY_ARTIST_FUNDING_REHEARSAL=true` only with the Vite
+development server on loopback. Its Playwright configuration supplies
+the flag. Leave it unset in normal sessions. Neither a Web nor a Product
+release build includes the exercise. Removing the flag and restarting
+Vite restores the ordinary editor without changing any registration.
+
 On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STORAGE_TRIAL=true` additionally enables the [disposable storage test](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks). It requires both client flags above, a signed-in Product owner on chain 420420417, an explicitly enrolled monitor policy and fresh owner-scoped status. Host network, metadata, signer and quota checks also apply. Leave the flag unset on shared builds. Never publish the private trial record in diagnostics. Preserve the account, policy and device until the operator verifies cancellation. Disabling the UI alone leaves recurring registrations active.
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
+Upgrade the planning API and monitor together while requests are paused.
+Keep the original private journal. A version 1 journal without a projection
+digest needs one successful `--observe` pass from the updated monitor before
+reopening decisions. Verify an existing choice and a fresh estimate. After
+an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
+An older reader cannot validate the new digest. Keep planning offline during
+rollback and use the matching writer to continue observing existing terms.
+
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
+
+### Artist runtime inventory
+
+Follow the [read-only inventory](artist-runtime-inventory.md) for a matched
+deployment. The operator uses the public `DOTIFY_DEPLOYER_ADDRESS` and an
+optional absolute `ARTIST_INVENTORY_DIRECTORY`. Use a separate owned directory
+(0700, files 0600) on persistent local storage, with one serialized writer.
+Keep this path separate from keys, listening data, monitoring and artist plans.
+The exported reports are disposable and can be rebuilt.
+
+Mount that directory read-only under the same UID on the combined or edge
+API. Enable `ARTIST_INVENTORY_DIRECTORY` there only with the matching
+`DOTIFY_FACTORY_ADDRESS` and a fresh catalog. Route authenticated
+`GET /api/artist/modules` with no caching and no header or response logging.
+Set `VITE_DOTIFY_ARTIST_INVENTORY=true` and the approved
+`VITE_DOTIFY_API_URL` in the matching Web or Product build. Check a current
+owner response and rejected missing, wrongly paired and expired views.
+Disable the interface flag and remove the API setting to withdraw the feature.
+No on-chain rollback or secret in a frontend variable is involved.
 
 ### Custody recovery and local checks
 
@@ -548,6 +621,10 @@ The planned second-Mac rehearsal still needs reviewed data/key destinations,
 transfer method and stopped-writer scope.
 The [published-graph archive CLI](bulletin-published-archive.md) captures one explicit root with an explicit read-only HTTPS source, then verifies offline. It adds private local artifacts, not hosted settings, credentials, a public archive route or a scheduled backup. Custody checkpoints, recovered keys and canonical-history validation remain distinct.
 Source availability is not a deployment or permission to apply an extension.
+
+The [offline track check](bulletin-track-backup.md) compares a separately
+reviewed plan with the private snapshots of the audio, metadata and any uploaded
+cover. Run it on the recovery machine. It requires no API endpoint, deployment setting, signer or grant.
 
 The [artist handoff rehearsal](artist-key-portability.md) runs only with
 isolated test inputs and disposable operator keys. There is no hosted route,
@@ -574,9 +651,14 @@ For a client change involving covers, verify the
 stalled Cache Storage must retain public-image delivery and must not restore
 metadata after disconnect. Reopening a prepared cover must supply its PNG on the
 first metadata registration without recomposition; another track using the same
-cover must retain its own title/artist. This source candidate adds no hosted
-setting or cache schema change. Native repeated lock/unlock acceptance is still
-a device check.
+cover must retain its own title/artist. Check the configured gateway origins
+and exact API origin before rollout. Only those trusted origins can share
+versioned artwork keys. Run `npm run test:artwork` from `web` with API and Web
+dependencies installed and Chromium and WebKit available. Repeat with a new,
+authorized public cover on the target device. Verify actual variant widths,
+bytes, attribution after changing tracks, storage denial and repeated lock/unlock.
+Keep the [controlled samples](../backlog/implementation/evidence/artwork-delivery-2026-12-30.md)
+separate from that device record. No new hosted setting is required.
 
 ### Product DevNet frontend
 
@@ -670,6 +752,10 @@ approval. If both attempts time out, check **Retry audio**.
 
 ## Validation checklist
 
+For a pilot decision, use [the two W13 checks](pilot-release-plan.md#gono-go-record)
+on one exact client revision. Keep service commits, rollback, physical measurements
+and consented aggregates separate. The read-only review needs no hosted setting.
+
 1. Verify the candidate's required checks. Use the
    [quality-gate guide](dev-quality-gates.md) and the workflow at the reviewed
    commit; distinguish failed, skipped, pending and passing checks.
@@ -696,6 +782,10 @@ are in scope. Browser automation does not establish physical-device audibility
 or acoustic synchronization. For slow starts, collect successful and failed
 [correlated support reports](../how-to/measure-room-startup.md) from the same
 reviewed client build before changing timeouts or transport behavior.
+For mobile lifecycle changes, check [system actions](../how-to/measure-room-startup.md#check-lock-screen-and-headset-actions)
+on the target Host. Capture one report per journey before reloading and
+record listener observations separately. Keep the build on hold if a retired
+command changes playback, Pause is lost or a silent graph consumes the track.
 
 ## Rollback and uncertain state
 

@@ -32,7 +32,7 @@ Build the production spine first:
 
 ## Source of truth
 
-For the September 2026 staged delivery plan, start with
+For the staged delivery plan, start with
 `docs/backlog/implementation/README.md` and the selected sequence. Product DevNet
 is a first-class acceptance target alongside ordinary web. Responsive design
 and a bounded galaxy prototype may progress alongside reliability work; the
@@ -101,8 +101,14 @@ npm run compile
 
 ## Parallel work
 
+For Polkadot Product work, use the [capability guide](docs/context/product-agent-workflow.md)
+to select the relevant project skill and verify examples against the installed
+SDK and target Host. Identify which code runs on ordinary Web, inside the Host,
+on a server or in an operator tool before changing a trust boundary.
+
 When asked to orchestrate agents, follow the [parallel delivery protocol](docs/context/dotify-agent-working-protocol.md#parallel-delivery).
 Keep one integration owner and assign disjoint paths before parallel edits.
+Involve `dotify_poet` at design and review for artist or listener choices.
 
 ## Implementation discipline
 

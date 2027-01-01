@@ -56,6 +56,7 @@ export function bindAudioOutputLifecycle(audio: HTMLMediaElement, context: Audio
   const generation = ++nextGeneration;
   let released = false;
   let hasRun = context.state === 'running';
+  let cancelResume: (() => void) | undefined;
   const observe = (event: string) => {
     if (released) return;
     let sessionInfo = {};
@@ -94,53 +95,64 @@ export function bindAudioOutputLifecycle(audio: HTMLMediaElement, context: Audio
     if (context.state === 'running') hasRun = true;
     else if (hasRun) interrupted();
   };
-  const visible = () => {
-    observe('visibility');
+  const checkOnReturn = (event: Event) => {
+    observe(event.type === 'pageshow' ? 'pageshow' : 'visibility');
     if (document.visibilityState === 'visible') stateChanged();
   };
-  const pageshow = () => observe('pageshow');
   const mediaEvents = ['loadedmetadata', 'canplay', 'playing', 'pause', 'waiting', 'ended'];
-  const media = (event: Event) => observe(event.type);
+  const media = (event: Event) => {
+    if (event.type === 'pause' && audio.paused) cancelResume?.();
+    observe(event.type);
+  };
   context.addEventListener('statechange', stateChanged);
-  document.addEventListener('visibilitychange', visible);
-  window.addEventListener('pageshow', pageshow);
+  document.addEventListener('visibilitychange', checkOnReturn);
+  window.addEventListener('pageshow', checkOnReturn);
   mediaEvents.forEach(event => audio.addEventListener(event, media));
   observe('attached');
   return {
     async resume() {
       if (released) throw new Error('Audio output has retired.');
+      // Capture and Play can both request this graph. Native promises cannot
+      // be cancelled, so settle the earlier wait and retire its authority.
+      cancelResume?.();
       observe('resume-requested');
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<void>((resolve, reject) => {
+        cancelResume = () => {
+          cancelResume = undefined;
+          clearTimeout(timer);
+          resolve();
+        };
+        timer = setTimeout(() => {
+          if (context.state === 'running') resolve();
+          else reject(new Error('Audio output did not resume. Tap Play to try again.'));
+        }, 3000);
+      });
+      const attempt = cancelResume;
       try {
-        await Promise.race([
-          context.resume(),
-          new Promise<void>((resolve, reject) => {
-            timer = setTimeout(() => {
-              if (context.state === 'running') resolve();
-              else reject(new Error('Audio output did not resume. Tap Play to try again.'));
-            }, 3000);
-          })
-        ]);
-        if (released) return;
+        await Promise.race([context.resume(), deadline]);
+        if (attempt !== cancelResume) return;
         if (context.state !== 'running') throw new Error('Audio output is interrupted. Tap Play to try again.');
         hasRun = true;
         observe('resume-ready');
       } catch (error) {
-        if (!released) {
-          observe('resume-failed');
-          interrupted();
-        }
+        if (attempt !== cancelResume) return;
+        observe('resume-failed');
+        interrupted();
         throw error;
       } finally {
+        if (attempt === cancelResume) cancelResume = undefined;
         clearTimeout(timer);
       }
     },
     release() {
+      if (released) return;
       observe('retired');
       released = true;
+      cancelResume?.();
       context.removeEventListener('statechange', stateChanged);
-      document.removeEventListener('visibilitychange', visible);
-      window.removeEventListener('pageshow', pageshow);
+      document.removeEventListener('visibilitychange', checkOnReturn);
+      window.removeEventListener('pageshow', checkOnReturn);
       mediaEvents.forEach(event => audio.removeEventListener(event, media));
       releaseSession();
     }

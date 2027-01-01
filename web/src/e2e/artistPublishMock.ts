@@ -17,6 +17,7 @@ export type ArtistPublishE2eScenario =
   | 'missing-wallet'
   | 'network-mismatch'
   | 'upload-failure'
+  | 'animated-cover'
   | 'transaction-failure'
   | 'transaction-timeout'
   | 'catalog-long-delay'
@@ -110,6 +111,7 @@ export function getArtistPublishE2eScenario(): ArtistPublishE2eScenario {
     requested === 'missing-wallet' ||
     requested === 'network-mismatch' ||
     requested === 'upload-failure' ||
+    requested === 'animated-cover' ||
     requested === 'transaction-failure' ||
     requested === 'transaction-timeout' ||
     requested === 'catalog-long-delay' ||
@@ -186,8 +188,12 @@ export function recordArtistPublishUploadFailure() {
   persistArtistPublishE2eState(state);
 }
 
-export function getArtistPublishE2eCid(kind: keyof ArtistPublishE2eState['uploadRequests']) {
+export function getArtistPublishE2eCid(kind: keyof ArtistPublishE2eState['uploadRequests'], file?: File) {
   recordArtistPublishUpload(kind);
+  if (kind === 'cover' && getArtistPublishE2eScenario() === 'animated-cover' && file?.name === 'two-frames.gif') {
+    recordArtistPublishUploadFailure();
+    throw new Error('Animated covers are not supported. Save the frame you want to share as a still image.');
+  }
   return `e2e-artist-${kind}-cid`;
 }
 

@@ -3,7 +3,7 @@
 // and transfer version, pinned to the same block. Production requires finality,
 // an authenticated holder, a verified source and a shared durable ledger.
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
+import { atomic, balance, copyFence, digest, itemKey, limit, observe, setupLedger } from './copyLedger';
 import assert from 'node:assert/strict';
 import type { Address, Hex } from 'viem';
 
@@ -37,29 +37,16 @@ export type Check = {
   version: bigint;
 };
 export type Reader = (selection: Selection, extension?: Hex) => Promise<Check>;
-const digest = (items: string[]) => createHash('sha256').update(JSON.stringify(items)).digest('hex');
+
 const address = /^0x[0-9a-f]{40}$/i;
 const hash = /^0x[0-9a-f]{64}$/i;
-export const limit = 4;
+export { limit };
 const lifetime = 15 * 60 * 1000;
 export const chunkBytes = 256 * 1024;
 
 export function privateDelivery(db: DatabaseSync, contract: Address, read: Reader, now = Date.now) {
   assert.match(contract, address);
-  db.exec(`
- PRAGMA busy_timeout=2000;
- CREATE TABLE IF NOT EXISTS deliveries (
-   request TEXT PRIMARY KEY, holder TEXT NOT NULL, item TEXT NOT NULL,
-   started INTEGER NOT NULL, next_byte INTEGER NOT NULL, bytes INTEGER NOT NULL
- );
- CREATE INDEX IF NOT EXISTS by_item ON deliveries(item);
- CREATE TABLE IF NOT EXISTS extensions (
-   receipt TEXT PRIMARY KEY, item TEXT NOT NULL, owner TEXT NOT NULL,
-   cycle INTEGER NOT NULL, UNIQUE(item,cycle)
- );
- CREATE TABLE IF NOT EXISTS observation (
-   scope TEXT PRIMARY KEY, height INTEGER NOT NULL, block_hash TEXT NOT NULL, clock INTEGER NOT NULL
- );`);
+  setupLedger(db);
   const scope = contract.toLowerCase();
   type Snapshot = {
     scope: string;
@@ -80,7 +67,6 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
     assert.ok(address.test(holder) && hash.test(track) && hash.test(request) && copy > 0n && copy < 1n << 256n);
     const check = await read({ holder, copy, track }, extension);
     assert.ok(check.network === 31337 && check.contract.toLowerCase() === scope && check.available === true && check.covered === true, 'Unavailable');
-    const height = Number(check.height);
     const { bytes, version, minimum, proof } = check;
     // Proof is an independent, live read for this wallet, never an attribute
     // of the token. Do not retain the evidence or its alias in the ledger.
@@ -94,31 +80,17 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
         'Proof required'
       );
     }
-    assert.ok(Number.isSafeInteger(height) && height > 0 && hash.test(check.blockHash) && typeof version === 'bigint' && version >= 0n);
+    assert.ok(typeof version === 'bigint' && version >= 0n);
     assert.ok(Number.isSafeInteger(bytes) && bytes > 0, 'Invalid length');
-    const item = digest(['31337', scope, copy.toString(), track.toLowerCase()]);
+    const item = itemKey(scope, copy, track);
     const user = digest([item, holder.toLowerCase(), version.toString()]);
-    db.exec('BEGIN IMMEDIATE');
-    try {
+    return atomic(db, () => {
       const time = now();
-      assert.ok(Number.isSafeInteger(time) && time >= 0);
-      const seen = db.prepare('SELECT * FROM observation WHERE scope=?').get(scope);
-      if (seen)
-        assert.ok(
-          Number(seen.clock) <= time && (height > Number(seen.height) || (height === Number(seen.height) && check.blockHash === seen.block_hash)),
-          'Stale observation'
-        );
-      db.prepare('INSERT OR REPLACE INTO observation VALUES (?,?,?,?)').run(scope, height, check.blockHash, time);
-      const used = Number(db.prepare('SELECT count(*) AS n FROM deliveries WHERE item=?').get(item)!.n);
-      const cycle = Number(db.prepare('SELECT count(*) AS n FROM extensions WHERE item=?').get(item)!.n) + 1;
-      assert.ok(used <= cycle * limit && used >= (cycle - 1) * limit, 'Inconsistent ledger');
-      const result = action({ scope, item, user, time, used, cycle, bytes, version, check });
-      db.exec('COMMIT');
-      return result;
-    } catch (e) {
-      db.exec('ROLLBACK');
-      throw e;
-    }
+      observe(db, scope, check, time);
+      copyFence(db, { contract: scope, copy, version }, time, 'spend');
+      const { used, cycle } = balance(db, item);
+      return action({ scope, item, user, time, used, cycle, bytes, version, check });
+    });
   }
 
   function claim(selection: Selection, request: string, offset = 0, guard?: (check: Check, time: number) => void) {
@@ -199,10 +171,7 @@ export function privateDelivery(db: DatabaseSync, contract: Address, read: Reade
             'Different extension'
           );
         }
-        assert.ok(
-          quote.units === settlement.units && quote.recipient.toLowerCase() === settlement.recipient.toLowerCase(),
-          'Different price or recipient'
-        );
+        assert.ok(quote.units === settlement.units && quote.recipient.toLowerCase() === settlement.recipient.toLowerCase(), 'Different price or recipient');
         return replenish(snapshot, receipt);
       },
       receipt

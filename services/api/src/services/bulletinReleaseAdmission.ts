@@ -58,6 +58,17 @@ export type ReleasePolicy = z.infer<typeof releasePolicySchema>;
 export const releasePolicyKeyVersions = (policy: ReleasePolicy) =>
   policy.registeredArtists ? [policy.registeredArtists.keyVersion] : policy.artists.map(artist => artist.keyVersion);
 export type ReleasePart = 'audio' | 'cover' | 'metadata';
+
+// The job binds the entire directory, including the full-size image. A new
+// encoder can change it even when the artist selects the same source file.
+export class CoverReservationConflictError extends PublicationAdmissionError {
+  constructor() {
+    super();
+    this.name = 'CoverReservationConflictError';
+    this.message = 'This cover doesn’t match the one already reserved for this track. Keep your draft and contact Dotify before trying again.';
+  }
+}
+
 const entrySchema = z
   .object({
     scope: releaseScopeSchema,
@@ -158,6 +169,12 @@ export function releaseAudioLayout(state: ReleaseAdmissionLedger, scope: Streami
 // exact block set remain immutable across all attempts.
 const PREPARED_RETRY_OPERATIONS = 2;
 type ReleaseEntry = ReleaseAdmissionLedger['releases'][number];
+function assertSameClaim(entry: ReleaseEntry, part: ReleasePart, name: string, owner?: string) {
+  if (!entry[part] || entry[part] === name) return;
+  if (part === 'cover' && owner) throw new CoverReservationConflictError();
+  throw new PublicationAdmissionError();
+}
+
 const reservationField = { audio: 'audioReservation', cover: 'coverReservation', metadata: 'metadataReservation' } as const;
 function partReservation(entry: ReleaseEntry | undefined, part: ReleasePart): z.infer<typeof preparedReservationSchema> | undefined {
   if (!entry) return undefined;
@@ -476,7 +493,7 @@ export function createReleaseAdmission(input: {
           state.releases.push(entry);
         }
         const name = releaseJob(scope, part, graph.root);
-        if (entry[part] && entry[part] !== name) throw new PublicationAdmissionError();
+        assertSameClaim(entry, part, name, owner);
         const newPart = !entry[part];
         entry[part] = name;
         const prepared = await prepareReservation(state, entry, part, graph);
@@ -505,7 +522,7 @@ export function createReleaseAdmission(input: {
           state.releases.push(entry);
         }
         const name = releaseJob(scope, part, root);
-        if (entry[part] && entry[part] !== name) throw new PublicationAdmissionError();
+        assertSameClaim(entry, part, name, owner);
         if (entry[part]) return name;
         entry[part] = name;
         // The whole release allowance remains charged, even if nothing is stored

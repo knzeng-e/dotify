@@ -1,5 +1,6 @@
 ---
 name: polkadot-app-builder
+disable-model-invocation: true
 description: >
   End-to-end scaffolding and implementation of Polkadot applications using @polkadot-apps packages.
   Use when: creating a new Polkadot project, building a dApp, scaffolding chain interactions,

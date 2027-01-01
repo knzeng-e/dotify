@@ -9,6 +9,9 @@ async function navigate(page: Page, name: 'Music' | 'Rooms', width: number) {
 
 for (const width of [320, 390, 430, 1440]) {
   test(`room dock follows the host instead of the last solo selection at ${width}px`, async ({ browser }, testInfo) => {
+    // Two page loads, a real WebRTC join and two track changes share this
+    // journey. Keep the 20s sync bound and the ordinary assertion limits.
+    test.setTimeout(60_000);
     const hostContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const guestContext = await browser.newContext({ viewport: { width, height: 844 } });
     try {
@@ -76,7 +79,7 @@ for (const width of [320, 390, 430, 1440]) {
       await expect(host.locator('.player-dock-room')).toContainText('Hosting live');
       await expect(host.locator('.player-dock-count')).toHaveText('2 here');
       await expect(host.locator('.player-dock').getByRole('button', { name: 'Next track', exact: true })).toBeEnabled();
-      await host.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
+      await host.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click({ timeout: 6000 });
       await expect(guest.locator('.track-copy h2')).toHaveText('E2E Public Room Track');
       if (width <= 768) await guest.getByRole('tab', { name: /People/ }).click();
       if (width <= 768) await guest.getByRole('button', { name: 'Room menu', exact: true }).click();
