@@ -119,10 +119,17 @@ async function completeReleaseDraft(page: Page, options: { royaltySharePercent?:
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     await expect(page.locator('.royalty-split-editor')).toContainText('Add at least 0.01%');
     await page.locator('.release-stepper button').last().click();
-  } else await page.getByRole('button', { name: 'Continue' }).click();
+  } else {
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    // Move focus off the edited field before locating the pointer target.
+    // The form keeps the focused field in view while the keyboard settles.
+    await next.focus();
+    await next.click();
+  }
+  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   const reviewPanel = page.locator('.release-review');
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
-  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
   await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
@@ -605,7 +612,8 @@ for (const width of [320, 390, 1280, 1440]) {
     await setStudioLanguage(page, 'fr');
     await expect(price).toHaveValue('0,75');
     await capture('fr-listening');
-    await next.click();
+    if (info.project.use.hasTouch) await next.tap();
+    else await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
     await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
