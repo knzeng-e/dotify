@@ -1190,9 +1190,15 @@ test('generated cover: missing or partial uploads never opt in and an existing u
   }
   assert.equal(h.transcode.mock.callCount(), 0);
   assert.equal(await open().pending(), null);
-  const saved = await open().stage(input);
+  // Older uploaded-cover metadata permits mixed-case hexadecimal. Keep the
+  // exact bytes and full references when reopening that format.
+  const saved = await open().stage({ ...input, details: mismatched });
   const { files } = await readDraft(directory, saved.ticket, port.session);
   assert.equal(files.cover.length, 6);
+  const { assets, ...details } = JSON.parse(files.metadata[0].bytes.toString());
+  const uploaded = await prepareRecording(input.scope, files, key, port.session);
+  assert.deepEqual(details, mismatched);
+  assert.deepEqual(assets, { audioCID: uploaded.refs.audio, coverCID: uploaded.refs.cover, encrypted: true, keyVersion: input.scope.keyVersion });
   await assert.rejects(prepareRecording(input.scope, { ...files, cover: [] }, key, port.session));
   await assert.rejects(open().stage({ ...input, cover: [] }), unavailable);
   assert.deepEqual(await open().pending(), saved);

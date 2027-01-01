@@ -92,7 +92,12 @@ async function complete(artist, months, selected) {
   const release = await readPublicAsset(artist.port.read, stats.plan.sources.at(-1).root, 'release.json', artist.port.session);
   const { assets, ...details } = JSON.parse(release.bytes.toString());
   assert.deepEqual(details, artist.input.details);
-  if (!uploaded) assert.deepEqual(assets, { audioCID: root, coverCID: '', encrypted: true, keyVersion: artist.input.scope.keyVersion });
+  assert.deepEqual(assets, {
+    audioCID: uploaded ? 'dotify:enc:v3:key-v3:ipfs://' + root : root,
+    coverCID: uploaded ? 'ipfs://' + stats.plan.sources[1].root + '/cover/640.webp' : '',
+    encrypted: true,
+    keyVersion: artist.input.scope.keyVersion
+  });
   const get = path => readBulletinMediaPath(artist.port.read, root, path, 1024 * 1024, artist.port.session);
   const manifest = parseStreamingManifest(await get('manifest.json'));
   verifyStreamingManifest(manifest, artist.key, artist.input.scope);
