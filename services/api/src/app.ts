@@ -2,6 +2,7 @@ import { PreparedReleaseConflictError } from './services/bulletinMetadataRepair.
 import { checkUnregisteredRelease } from './services/unregisteredRelease.js';
 import { PublicationCapacityError } from './services/publicationAdmission.js';
 import { PublicAssetStorageError } from './services/bulletinPublicAssets.js';
+import { CoverReservationConflictError } from './services/bulletinReleaseAdmission.js';
 import { createPublicAssetRoutes } from './routes/publicAssets.js';
 import { sharedState, assertSharedState } from './services/sharedState/index.js';
 import { SharedStateUnavailableError } from './services/sharedState/postgres.js';
@@ -267,7 +268,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           try {
             return await publication.pinAsset!(files, kind, owner, signal);
           } catch (error) {
-            if (error instanceof PreparedReleaseConflictError || error instanceof PublicationCapacityError) throw error;
+            if (error instanceof PreparedReleaseConflictError || error instanceof PublicationCapacityError || error instanceof CoverReservationConflictError)
+              throw error;
             throw new PublicAssetStorageError();
           }
         };

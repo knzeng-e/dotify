@@ -53,6 +53,9 @@ jobs:
       - name: Check backlog manifest
         run: node scripts/backlog-sync.mjs --check --offline
 
+      - name: Check Product agent guides against the Web SDK
+        run: node scripts/ci/check-product-skills.mjs
+
       - name: Check whitespace
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -101,6 +104,9 @@ jobs:
 
       - name: Celerity paired capture tests
         run: npm run test:celerity-capture
+
+      - name: Check both pilot decisions with synthetic observations
+        run: npm run test:pilot-release-readiness
 
       - name: CASH work-tip feasibility tests (offline)
         run: npm run test:cash-tip-feasibility
@@ -212,11 +218,13 @@ jobs:
             chmod +x "$tool_dir/$tool"
           done
           echo "$tool_dir" >> "$GITHUB_PATH"
-      - name: Two API processes, outages, migration and backup restore
+      - name: Isolated catalog reader, two API processes, outages, migration and backup restore
         env:
           TEST_DATABASE_URL: postgresql://dotify_test:local-ci-fixture@127.0.0.1:5432/dotify_w36_test
           TMPDIR: ${{ runner.temp }}/dotify-w36
-        run: npm run test:shared-state
+        run: |
+          npm run test:shared-state
+          npm run test:catalog-export
 
   api:
     name: W01 / API tests and typecheck
@@ -245,6 +253,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Check offline track recovery with three disposable archives
+        run: npm run test:track-backup
 
       - name: Replay artist storage receipts against a disposable archive
         run: npm run test:trial-receipts
@@ -477,8 +488,16 @@ jobs:
       - name: Run deterministic core flows
         run: npm run test:e2e
 
+      - name: Check hosted Studio cover replacement and prepared drafts
+        env:
+          VITE_DOTIFY_API_URL: http://127.0.0.1:5329
+        run: npx playwright test e2e/artist-publish.spec.ts e2e/prepared-release.spec.ts --grep 'hosted Studio replaces|prepared release recovery requires' --workers=1 --retries=0
+
       - name: Check the isolated artist and listener rehearsal
         run: npx playwright test --config playwright.artist-month.config.ts --workers=1
+
+      - name: Verify storage choice and recovery in the local Studio
+        run: npm run test:studio-funding
 
       - name: Verify default Web and Product Nearby discovery
         run: npm run test:nearby
@@ -569,6 +588,9 @@ jobs:
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api
 
+      - name: Verify responsive artwork transfer, cache reuse and gateway recovery
+        run: npm run test:artwork
+
       - name: Typecheck compact codec acceptance harness
         run: npx tsc --noEmit -p tsconfig.compact.json
 
@@ -587,6 +609,8 @@ jobs:
             web/.data/streaming-results/
             web/.data/compact-audio-results/
             web/.data/storage-comparison-results/
+            web/.data/artwork-results/
+            web/.data/artwork-report.json
             web/test-results/
           include-hidden-files: true
           if-no-files-found: ignore

@@ -1,7 +1,7 @@
 import { Fetch as EngineFetch, WebSocket as EngineWebSocket } from 'engine.io-client';
 import { io, type Socket } from 'socket.io-client';
 import type { PlayerState } from '../../shared/types';
-import type { RoomRealtimePort, RoomRequests } from './roomRealtimePort';
+import { RoomRequestNotSent, type RoomRealtimePort, type RoomRequests } from './roomRealtimePort';
 
 export type SignalRuntime = {
   protocol: string;
@@ -55,6 +55,16 @@ export function createSignalClient(signalUrl: string, runtime: SignalRuntime = d
   });
 }
 
+// A leave belongs to the connection that may have joined. Let a busy
+// polling transport drain in order but never let Socket.IO queue this
+// packet for a later connection.
+function leaveCurrentRoom(socket: Socket) {
+  if (!socket.connected || socket.io.engine?._hasPingExpired() !== false) return;
+  const index = socket.sendBuffer.length;
+  socket.emit('room:leave');
+  if (socket.sendBuffer[index]?.data?.[0] === 'room:leave') socket.sendBuffer.splice(index, 1);
+}
+
 /** Socket.IO is the sole authoritative adapter; Celerity observation cannot call this port. */
 export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
   return {
@@ -83,6 +93,7 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       socket.off(event as string, handler as (...args: unknown[]) => void);
     },
     emit: (event, ...args) => {
+      if (event === 'room:leave') return leaveCurrentRoom(socket);
       socket.emit(event, ...args);
     },
     emitVolatile: (event, ...args) => {
@@ -90,15 +101,17 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
     },
     request: (event, input, options, reply) => {
       if (options.connectedOnly && (!socket.connected || socket.io.engine?._hasPingExpired() !== false)) {
-        reply(new Error('Room connection interrupted'), undefined);
+        reply(new RoomRequestNotSent(), undefined);
         return;
       }
+      let removed = false;
       const bufferIndex = socket.sendBuffer.length;
       const sender = socket.timeout(options.timeoutMs);
       (options.volatile ? sender.volatile : sender).emit(
         event,
         input,
         (error: Error | null, response: RoomRequests[typeof event]['output'] | null | undefined) => {
+          if (removed) return;
           // Apply ack snapshots in packet order, before a subsequent live event.
           if (error || response == null) reply(error ?? new Error('Room acknowledgement missing'), undefined);
           else reply(null, response);
@@ -106,10 +119,14 @@ export function adaptSocketRealtime(socket: Socket): RoomRealtimePort {
       );
       // Socket.IO rechecks expiry inside emit. If that check crossed the
       // heartbeat deadline, remove just this packet before its deferred close.
-      // The disconnect rejects its ack normally. Connected polling uses the
-      // engine's separate write buffer and must be allowed to drain.
+      // Report refusal now. The deferred disconnect will also reject the
+      // ack. Connected polling has a separate write buffer that must drain.
       const queued = socket.sendBuffer[bufferIndex];
-      if (options.connectedOnly && queued?.data?.[0] === event && queued.data[1] === input) socket.sendBuffer.splice(bufferIndex, 1);
+      if (options.connectedOnly && queued?.data?.[0] === event && queued.data[1] === input) {
+        socket.sendBuffer.splice(bufferIndex, 1);
+        removed = true;
+        reply(new RoomRequestNotSent(), undefined);
+      }
     }
   };
 }

@@ -63,6 +63,13 @@ access/status check. A confirmed transaction does not by itself open the audio:
 the current runtime must confirm paid access and permission to play that release.
 Inactive releases or changed access rules can still prevent playback.
 
+**Payment confirmed** and **Playback unavailable** can appear together.
+The payment went through, but the player could not start the track. Keep the
+amount and proof shown on the receipt. Close it and use **Try again** in the
+player with the same account. This requests playback and checks access again
+without sending a second payment. If you already had access before this
+attempt, Dotify tells you that it sent no payment.
+
 If a new Product confirmation expires before a signed transaction reaches
 Dotify, the receipt says **Confirmation request expired** and offers
 **Try payment again**. A late response to that old request is blocked from
