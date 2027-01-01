@@ -25,6 +25,7 @@ export type Custody = {
   deriveKey(scope: StreamingScope): Buffer | null;
   transcode: NonNullable<Parameters<typeof encodeStreamingRelease>[0]['transcode']>;
 };
+export type Recovery = Pick<Custody, 'nonceDirectory' | 'deriveKey'>;
 const details = dotifyManifestSchema.omit({ assets: true, evm: true }).strict();
 export type DraftInput = { master: Buffer; scope: StreamingScope; cover: PinataFile[]; details: z.infer<typeof details> };
 
@@ -100,12 +101,16 @@ async function encode(input: DraftInput, custody: Custody, key: Buffer, signal: 
 
 // New and resumed preparations go through the same full verification,
 // including every rendition, the master hash and both asset references.
-export async function authenticate(custody: Custody, scope: StreamingScope, source: DraftInput | DraftFiles, signal: AbortSignal) {
+export async function authenticate(custody: Custody | Recovery, scope: StreamingScope, source: DraftInput | DraftFiles, signal: AbortSignal) {
   signal.throwIfAborted();
   const key = custody.deriveKey({ ...scope });
   try {
     assert.ok(Buffer.isBuffer(key) && key.length === 32);
-    const files = 'master' in source ? await encode(source, custody, key, signal) : source;
+    let files: DraftFiles;
+    if ('master' in source) {
+      assert.ok('transcode' in custody);
+      files = await encode(source, custody, key, signal);
+    } else files = source;
     const audio = files.audio.find(f => f.path === 'manifest.json');
     assert.ok(audio);
     const manifest = parseStreamingManifest(audio.bytes);

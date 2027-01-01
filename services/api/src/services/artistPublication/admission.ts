@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { capacity } from '../artistAllowance.js';
 import type { Term } from '../artistConservation.js';
-import type { ConservationPlan } from '../bulletinConservation.js';
+import { conservationSnapshotSchema, conservationTemplateSchema, type ConservationPlan } from '../bulletinConservation.js';
 import { integer } from '../bulletinMediaState.js';
 import { inventory, type Configuration, type Outbox, type State } from './ledger.js';
 import { anchor, type Action } from './protocol.js';
@@ -43,6 +43,11 @@ export function validateReading(read: Reading, state: State, config: Configurati
   assert.equal(read.renewalAccount, config.who.account);
   const point = anchor.parse({ head: read.head, blockHash: read.blockHash, nonce: read.nonce });
   assert.ok(point.head >= state.lastHead && (state.lastNonce === null || point.nonce > state.lastNonce), 'Stale finalized head or nonce');
+  if (state.open?.handoff) {
+    const held = state.preparation?.point;
+    assert.ok(held && point.head >= held.head && point.nonce >= held.nonce, 'Observation predates the held recording');
+    if (point.head === held.head) assert.ok(point.blockHash === held.blockHash && point.nonce === held.nonce, 'Held observation changed');
+  }
   integer.min(1).max(0xffffffff).parse(read.retention);
   const expected = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b.bytes] as const)));
   assert.equal(expected.size, read.blocks.length);
@@ -64,11 +69,24 @@ export function validateReading(read: Reading, state: State, config: Configurati
   }
   return point;
 }
+// A hold cannot weaken the evidence required for the initial quote. Both
+// sides of a signature must see a complete, internally consistent grant.
+function checkFunding(read: Reading) {
+  const grant = conservationSnapshotSchema.shape.authorization.parse(read.authorization);
+  assert.equal(read.grantAbsent, grant === null);
+  if (grant) {
+    integer.max(0xffffffff).parse(grant.expiresAt);
+    assert.ok(grant.remainingStoreBytes !== undefined);
+  }
+  conservationTemplateSchema.shape.retainedReserve.shape.bytes.parse(read.remainingChainRenewBytes);
+}
+
 export function allowance(read: Reading, config: Configuration, items: ReturnType<typeof parts>, program: Outbox['program'], budget?: Projection) {
   const { cap, who } = config;
   const charge = (op: Action['op']) => program.filter(a => a.op === op).map(a => items[a.index].bytes);
   const stores = charge('store'),
     enables = charge('enable');
+  if (budget || stores.length || enables.length) checkFunding(read);
   const cost = capacity(read, { genesis: who.genesis, payer: who.account, maxBlocks: cap.maxBlocks, maxBytes: cap.maxBytes }, enables, stores);
   if (read.authorization && read.authorization.expiresAt - read.head < cap.minimumLifetimeBlocks) cost.reasons.push('grant-ending');
   if (read.retention <= cap.minimumLifetimeBlocks) cost.reasons.push('retention-too-short');

@@ -78,13 +78,14 @@ async function setup(t, runtime = '11', shared) {
   if (!shared) t.mock.method(globalThis, 'fetch', forbidden);
   const deps = { ...port, pin: forbidden, wallet: forbidden, broadcast: forbidden, nonceDirectory, deriveKey, transcode };
   const open = (overrides = {}, limits = cap) => artistPreparation(root, who, limits, { ...deps, ...overrides }, () => state.clock);
+  const reopen = (session = port.session) => host.writer({ ...deps, session }).reopenPreparation({ nonceDirectory, deriveKey });
   const reservations = () => readdir(join(nonceDirectory, streamingKeyFingerprint(key)));
   t.after(() => {
     for (const call of deriveKey.mock.calls) assert.deepEqual(call.arguments[0], input.scope);
     for (const copy of copies) assert.ok(copy.equals(Buffer.alloc(32)), 'Custody key copy not cleared');
     assert.equal(forbidden.mock.callCount(), 0);
   });
-  return { ...host, root, directory, nonceDirectory, key, input, open, reservations, transcode };
+  return { ...host, root, directory, nonceDirectory, key, input, open, reopen, reservations, transcode };
 }
 
 async function noIntent(directory) {
@@ -207,6 +208,375 @@ test('two artists review independently and an exhausted grant can be restored wi
   assert.equal(a.transcode.mock.callCount(), 1);
   await noIntent(a.directory);
   await noIntent(b.directory);
+});
+
+function noCustodyData(result, ticket, key) {
+  const visible = JSON.stringify(result);
+  for (const secret of [ticket, key.toString('hex'), key.toString('base64'), JSON.stringify(key)]) assert.ok(!visible.includes(secret));
+  assert.doesNotMatch(visible, /"(?:consent|authorization|key|files|program|signature)":/);
+}
+
+test('choice: a six-month grant does not offer a year and declining the shorter term keeps the same draft', async t => {
+  const { open, state, input, directory, reservations, transcode, key } = await setup(t);
+  const saved = await open().stage(input);
+  const { ticket } = saved;
+  const original = await reservations();
+  state.grant.remainingTransactions = (await open().review(ticket)).six.term.operations;
+  state.head++;
+  const blocked = await open().select(ticket, 12);
+  assert.equal(blocked.status, 'blocked');
+  assert.equal(blocked.months, 12);
+  assert.deepEqual(blocked.review.year.reasons, ['term-operations']);
+  assert.deepEqual(blocked.review.six.reasons, []);
+  assert.equal('decide' in blocked, false);
+  assert.equal('deadline' in blocked, false);
+  noCustodyData(blocked, ticket, key);
+  assert.deepEqual(await open().pending(), saved);
+  await noIntent(directory);
+  const shorter = await open().select(ticket, 6);
+  assert.equal(shorter.status, 'offered');
+  assert.equal(shorter.months, 6);
+  assert.deepEqual(shorter.review, blocked.review);
+  const [decision] = await Promise.all([shorter.decide('decline'), assert.rejects(shorter.decide('hold'), unavailable)]);
+  assert.deepEqual(decision, { status: 'declined' });
+  await assert.rejects(shorter.decide('hold'), unavailable);
+  assert.deepEqual(await open().pending(), saved);
+  assert.deepEqual(await reservations(), original);
+  assert.equal(transcode.mock.callCount(), 1);
+  assert.equal(state.signed, 0);
+  assert.deepEqual(state.actions, []);
+  await noIntent(directory);
+});
+
+test('choice: only a hold reserves the selected term and the exact recording without starting publication', async t => {
+  const { open, input, directory, port, state, key, reopen, transcode } = await setup(t);
+  const saved = await open().stage(input);
+  const { ticket } = saved;
+  const { header } = await readDraft(directory, ticket, port.session);
+  for (const months of [6, 12]) {
+    const review = await open().review(ticket);
+    const offer = await open().select(ticket, months);
+    assert.equal(offer.status, 'offered');
+    assert.equal(offer.months, months);
+    assert.deepEqual(offer.review, review);
+    assert.equal(offer.deadline, review.checkedAt + 60_000);
+    noCustodyData(offer, ticket, key);
+    await noIntent(directory);
+    if (months === 12) {
+      state.head += 9;
+      state.clock += 59_999;
+    }
+    assert.deepEqual(await offer.decide('hold'), { status: 'held' });
+    const ledger = JSON.parse(await readFile(join(directory, 'recordings.json'), 'utf8'));
+    const job = ledger.open;
+    const chosen = months === 6 ? review.six : review.year;
+    assert.equal(job.kind, 'publish');
+    assert.equal(job.months, months);
+    assert.equal(job.id, header.recording);
+    assert.equal(job.content, input.scope.contentHash);
+    assert.equal(job.program.length, chosen.stores + chosen.prepayments);
+    assert.equal(job.budget.operations, chosen.term.laterOperations);
+    assert.equal(job.cursor, 0);
+    assert.equal(job.pending, null);
+    assert.equal(ledger.lastNonce, null);
+    assert.deepEqual(ledger.tracks, []);
+    await assert.rejects(open().discard(ticket), unavailable);
+    const held = await reopen();
+    noCustodyData(held, ticket, key);
+    await held.release();
+    await assert.rejects(offer.decide('hold'), unavailable);
+    assert.deepEqual(await open().pending(), saved);
+    await noIntent(directory);
+  }
+  assert.equal(transcode.mock.callCount(), 1);
+  assert.equal(state.signed, 0);
+  assert.deepEqual(state.actions, []);
+});
+
+test('choice: neither a reconstructed graph nor an old handle can release a later hold of the same term and recording', async t => {
+  const { open, input, directory, port, key, reopen, writer } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const { files } = await readDraft(directory, ticket, port.session);
+  const draft = await prepareRecording(input.scope, files, key, port.session);
+  const hold = async () => (await open().select(ticket, 6)).decide('hold');
+  await hold();
+  const old = await reopen();
+  await (await reopen()).release();
+  await hold();
+  const journal = join(directory, 'recordings.json');
+  const before = await readFile(journal);
+  await assert.rejects(writer().release(draft), /Resume the exact held recording/);
+  await assert.rejects(old.release(), /Resume the exact held recording/);
+  assert.deepEqual(await readFile(journal), before);
+  await (await reopen()).release();
+  await noIntent(directory);
+});
+
+test('choice: a replacement or a fresh comparison invalidates the previous decision even at the same time and head', async t => {
+  const { open, input, directory } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const first = await open().select(ticket, 6);
+  const replacement = await open().select(ticket, 12);
+  await assert.rejects(first.decide('hold'), unavailable);
+  assert.deepEqual(await open().review(ticket), replacement.review);
+  await assert.rejects(replacement.decide('hold'), unavailable);
+  await assert.rejects(open().select(ticket, 9), unavailable);
+  const invalid = await open().select(ticket, 6);
+  await assert.rejects(invalid.decide('publish'), unavailable);
+  await assert.rejects(invalid.decide('hold'), unavailable);
+  await noIntent(directory);
+});
+
+test('choice: another artist’s ticket, changed owner and reduced grant fail closed and recovery requires a new decision', async t => {
+  const a = await setup(t);
+  const b = await setup(t, '22', a);
+  const saved = await a.open().stage(a.input);
+  const other = await b.open().stage(b.input);
+  await assert.rejects(a.open().select(other.ticket, 6), unavailable);
+  const first = await a.open().select(saved.ticket, 6);
+  a.state.registered = b.who;
+  await assert.rejects(first.decide('hold'), unavailable);
+  a.state.registered = a.who;
+  await assert.rejects(first.decide('hold'), unavailable);
+  const year = await a.open().select(saved.ticket, 12);
+  const grant = a.state.grant;
+  a.state.head++;
+  a.state.grant = { ...grant, remainingTransactions: year.review.six.term.operations };
+  await assert.rejects(year.decide('hold'), unavailable);
+  a.state.head++;
+  a.state.grant = grant;
+  await assert.rejects(year.decide('hold'), unavailable);
+  assert.deepEqual(await a.open().pending(), saved);
+  assert.deepEqual(await b.open().pending(), other);
+  await noIntent(a.directory);
+  await noIntent(b.directory);
+});
+
+test('choice: the first of ten blocks, sixty seconds or draft expiry ends the offer', async t => {
+  const { open, input, state, directory } = await setup(t);
+  const { ticket, expiresAt } = await open().stage(input);
+  const blocks = await open().select(ticket, 12);
+  state.head += 10;
+  await assert.rejects(blocks.decide('hold'), unavailable);
+  const minute = await open().select(ticket, 6);
+  state.clock += 60_000;
+  await assert.rejects(minute.decide('hold'), unavailable);
+  state.clock = expiresAt - 1;
+  const last = await open().select(ticket, 6);
+  assert.equal(last.deadline, expiresAt);
+  state.clock = expiresAt;
+  await assert.rejects(last.decide('hold'), unavailable);
+  assert.deepEqual(await open().pending(), { ticket, expired: true, expiresAt });
+  await noIntent(directory);
+});
+
+test('choice: a late grant reply after disconnect cannot reserve or displace a new session’s decision', async t => {
+  const { open, input, directory, port } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const session = new AbortController();
+  const late = Promise.withResolvers();
+  let deciding = false;
+  const old = await open({
+    session: session.signal,
+    observe: async (...args) => {
+      const read = await port.observe(...args);
+      if (deciding) {
+        session.abort();
+        await late.promise;
+      }
+      return read;
+    }
+  }).select(ticket, 6);
+  deciding = true;
+  await assert.rejects(old.decide('hold'), unavailable);
+  assert.equal(session.signal.aborted, true);
+  const fresh = await open().select(ticket, 12);
+  late.resolve();
+  await assert.rejects(old.decide('hold'), unavailable);
+  assert.deepEqual(await fresh.decide('decline'), { status: 'declined' });
+  await noIntent(directory);
+});
+
+test('choice: a slow finality read during confirmation cannot leave a local reservation', async t => {
+  const { open, state, port, input, directory } = await setup(t);
+  const saved = await open().stage(input);
+  let delay = 0;
+  const offer = await open({
+    finalizedHead: async signal => {
+      state.clock += delay;
+      return port.finalizedHead(signal);
+    }
+  }).select(saved.ticket, 6);
+  delay = BULLETIN_RPC_READ_MS;
+  await assert.rejects(offer.decide('hold'), unavailable);
+  assert.ok(state.clock >= start + delay);
+  assert.deepEqual(await open().pending(), saved);
+  await noIntent(directory);
+});
+
+test('choice: changing a saved file or discarding the draft after selection prevents a hold', async t => {
+  const { open, input, directory } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const first = await open().select(ticket, 6);
+  const path = join(directory, 'recording-draft', '0');
+  const bytes = await readFile(path);
+  bytes[0] ^= 1;
+  await writeFile(path, bytes);
+  await assert.rejects(first.decide('hold'), unavailable);
+  bytes[0] ^= 1;
+  await writeFile(path, bytes);
+  const second = await open().select(ticket, 6);
+  await open().discard(ticket);
+  await assert.rejects(second.decide('hold'), unavailable);
+  assert.equal(await open().pending(), null);
+  await noIntent(directory);
+});
+
+async function heldDraft(t) {
+  const { open, input, directory, reopen, state } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const hold = async () => {
+    const offer = await open().select(ticket, 6);
+    assert.deepEqual(await offer.decide('hold'), { status: 'held' });
+  };
+  const progress = async () => {
+    const { chain, expires, cursor, pending } = JSON.parse(await readFile(join(directory, 'recordings.json'), 'utf8')).open;
+    return { chain, expires, cursor, pending };
+  };
+  await hold();
+  return { hold, reopen, state, progress };
+}
+
+test('continued: observing expiry before the first transaction prevents a clock rollback from reviving the hold', async t => {
+  const { reopen, state, progress } = await heldDraft(t);
+  const held = await reopen();
+  assert.equal(held.pending, false);
+  const before = await progress();
+  state.clock = held.expires;
+  assert.equal((await held.next()).status, 'review-expired');
+  state.clock--;
+  await assert.rejects(reopen());
+  state.clock++;
+  const recovered = await reopen();
+  assert.equal((await recovered.next()).status, 'review-expired');
+  assert.deepEqual(await progress(), before);
+});
+
+test('continued: a resume decision stays with the original session and exact hold even when the song and term are unchanged', async t => {
+  const { hold, reopen, progress } = await heldDraft(t);
+  const session = new AbortController();
+  const first = await reopen(session.signal);
+  const prior = await first.resume();
+  assert.ok(prior.consent);
+  session.abort();
+  const current = await reopen();
+  const before = await progress();
+  await assert.rejects(current.resume(prior.consent));
+  assert.deepEqual(await progress(), before);
+
+  const latest = await current.resume();
+  assert.ok(latest.consent);
+  await current.release();
+  await hold();
+  const replacement = await reopen();
+  const after = await progress();
+  await assert.rejects(current.resume(latest.consent), /Resume the exact held recording/);
+  await assert.rejects(replacement.resume(latest.consent));
+  assert.deepEqual(await progress(), after);
+});
+
+test('continued: a resume preview expires after sixty seconds, ten blocks or a changed account nonce', async t => {
+  const { reopen, state, progress } = await heldDraft(t);
+  const held = await reopen();
+  const refuseAfter = async change => {
+    const { consent } = await held.resume();
+    assert.ok(consent);
+    const before = await progress();
+    change();
+    await assert.rejects(held.resume(consent));
+    assert.deepEqual(await progress(), before);
+  };
+  await refuseAfter(() => (state.clock += 60_000));
+  await refuseAfter(() => (state.head += 10));
+  await refuseAfter(() => {
+    state.head++;
+    state.nonce++;
+  });
+});
+
+test('continued: a blocked grant supplies no approval and a fresh funded review can extend the same hold once', async t => {
+  const { reopen, state, progress } = await heldDraft(t);
+  const held = await reopen();
+  const grant = state.grant;
+  state.grant = null;
+  state.head++;
+  const blocked = await held.resume();
+  assert.ok(blocked.reasons.includes('no-grant'));
+  assert.equal(blocked.consent, undefined);
+  state.grant = grant;
+  state.head++;
+  const fresh = await held.resume();
+  assert.deepEqual(fresh.reasons, []);
+  assert.ok(fresh.consent);
+  state.clock += 59_999;
+  state.head += 9;
+  const before = held.expires;
+  await held.resume(fresh.consent);
+  const updated = await progress();
+  assert.ok(updated.expires > before);
+  assert.equal(held.expires, updated.expires);
+  await assert.rejects(held.resume(fresh.consent));
+  assert.deepEqual(await progress(), updated);
+});
+
+test('continued: the last registration check cannot carry a proposal past the agreed block', async t => {
+  const { open, state, port, input, directory } = await setup(t);
+  const { ticket } = await open().stage(input);
+  let move = false;
+  let read = false;
+  const service = open({
+    finalizedHead: async signal => {
+      if (move) read = true;
+      return port.finalizedHead(signal);
+    },
+    registered: async signal => {
+      if (move && read) {
+        move = false;
+        state.head++;
+        state.grant = null;
+      }
+      return port.registered(signal);
+    }
+  });
+  const selected = await service.select(ticket, 12);
+  move = true;
+  state.head += 9;
+  await assert.rejects(selected.decide('hold'), unavailable);
+  assert.equal(state.head, selected.review.head + 10);
+  await noIntent(directory);
+});
+
+test('continued: a conflicting nonce at the held block is refused before asking the wallet', async t => {
+  const { reopen, state, progress } = await heldDraft(t);
+  const held = await reopen();
+  const before = await progress();
+  state.nonce++;
+  await assert.rejects(held.next());
+  assert.deepEqual(await progress(), before);
+});
+
+test('continued: a new approval pins the latest account and block before another wallet request', async t => {
+  const { reopen, state, progress } = await heldDraft(t);
+  const held = await reopen();
+  state.head++;
+  state.nonce++;
+  const { consent } = await held.resume();
+  await held.resume(consent);
+  const before = await progress();
+  state.nonce--;
+  const fresh = await reopen();
+  await assert.rejects(fresh.next(), /handoff unavailable/);
+  assert.deepEqual(await progress(), before);
 });
 
 test('stage requires the original registered artist, matching unsigned input, explicit key and provisioned nonce ledger', async t => {
