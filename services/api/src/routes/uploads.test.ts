@@ -1,4 +1,5 @@
 import { CoverReservationConflictError } from '../services/bulletinReleaseAdmission.js';
+import { registerCustodyProxy } from '../services/sharedState/custodyProxy.js';
 import { request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { PreparedReleaseConflictError } from '../services/bulletinMetadataRepair.js';
@@ -16,7 +17,7 @@ import { COVER_MAX_BYTES, createUploadRoutes, type UploadRouteDeps } from './upl
 import { createResponsiveCover } from '../services/coverVariants.js';
 import { createUploadAuthorizationService } from '../services/uploadAuthorizations.js';
 import { RELEASE_BOUND_CONTENT_KEY_VERSION } from '../services/keyVault.js';
-import { PublicationCapacityError } from '../services/publicationAdmission.js';
+import { PublicationAdmissionError, PublicationCapacityError } from '../services/publicationAdmission.js';
 import { PinataError } from '../services/pinata.js';
 
 const ADDRESS = '0x1111111111111111111111111111111111111111' as const;
@@ -45,6 +46,7 @@ type BuildOptions = {
   jobs?: StreamingJobs | null;
   routeDeps?: Partial<UploadRouteDeps>;
   publicAssets?: Parameters<typeof createUploadRoutes>[2];
+  previewPreparation?: Parameters<typeof createUploadRoutes>[3];
   authorizationOptions?: Parameters<typeof createUploadAuthorizationService>[0];
   logs?: string[];
 };
@@ -87,7 +89,8 @@ async function buildApp(options: BuildOptions = {}): Promise<FastifyInstance> {
             ({
               enqueue: async () => ({ id: '12345678-1234-4234-8234-123456789abc', state: 'queued', attempts: 0, updatedAt: Date.now() })
             } as unknown as StreamingJobs)),
-      options.publicAssets
+      options.publicAssets,
+      options.previewPreparation
     ),
     { prefix: '/api/uploads' }
   );
@@ -128,16 +131,316 @@ function multipartAudio(content: Buffer, contentHash: string, contentType = 'aud
   ]);
 }
 
-async function authorize(server: FastifyInstance, purpose: 'audio' | 'cover' | 'metadata', bytes: number) {
+async function authorize(server: FastifyInstance, purpose: 'audio' | 'cover' | 'metadata', bytes: number, contentHash?: string) {
   return server.inject({
     method: 'POST',
     url: '/api/uploads/authorize',
     headers: { authorization: `Bearer ${SESSION_TOKEN}` },
-    payload: { purpose, bytes }
+    payload: { purpose, bytes, contentHash }
   });
 }
 
 describe('POST /api/uploads/authorize', () => {
+  it('checks known audio against the current artist and writer without reserving upload bytes on a deficit', async () => {
+    const seen: unknown[] = [];
+    let blocked = true;
+    const capacity = { kind: 'release-slots', scope: 'artist' } as const;
+    const server = await buildApp({
+      authorizationOptions: { principalByteLimit: audioBytes.length, principalConcurrencyLimit: 1 },
+      previewPreparation: async (scope, owner) => {
+        seen.push([scope, owner]);
+        if (blocked) throw new PublicationCapacityError(capacity);
+      }
+    });
+    const check = () =>
+      server.inject({
+        method: 'POST',
+        url: '/api/uploads/authorize',
+        headers: { authorization: `Bearer ${SESSION_TOKEN}` },
+        payload: {
+          purpose: 'audio',
+          bytes: audioBytes.length,
+          contentHash: '0x' + audioHash.slice(2).toUpperCase(),
+          runtimeAddress: ADDRESS,
+          owner: RUNTIME,
+          chainId: 7,
+          keyVersion: 'client-version'
+        }
+      });
+    const initial = await check();
+    assert.equal(initial.statusCode, 409);
+    assert.deepEqual(initial.json().capacity, capacity);
+    assert.equal(initial.json().code, 'STREAMING_PUBLICATION_CAPACITY');
+    assert.equal(initial.headers['cache-control'], 'no-store');
+    assert.ok(!initial.body.includes(audioHash) && !initial.body.includes('uploadAuthorization'));
+    const expected = [{ chainId: CHAIN_ID, runtimeAddress: RUNTIME, contentHash: audioHash, keyVersion: RELEASE_BOUND_CONTENT_KEY_VERSION }, ADDRESS];
+    assert.deepEqual(seen, [expected]);
+    blocked = false;
+    const allowed = await check();
+    assert.equal(allowed.statusCode, 200);
+    assert.equal(allowed.headers['cache-control'], 'no-store');
+    assert.ok(allowed.json().uploadAuthorization);
+    assert.deepEqual(seen, [expected, expected]);
+  });
+
+  it('keeps an unavailable status private and leaves the upload budget untouched', async () => {
+    const logs: string[] = [];
+    let failure = true;
+    const server = await buildApp({
+      logs,
+      authorizationOptions: { principalConcurrencyLimit: 1 },
+      previewPreparation: async () => {
+        if (failure) throw new Error('RPC detail ' + privateMarker + ' ' + audioHash);
+      }
+    });
+    const denied = await authorize(server, 'audio', audioBytes.length, audioHash);
+    assert.equal(denied.statusCode, 503);
+    assert.equal(denied.headers['cache-control'], 'no-store');
+    assert.equal(denied.json().code, 'STREAMING_CAPACITY_UNAVAILABLE');
+    assert.equal(denied.json().capacity, undefined);
+    assert.equal(denied.json().uploadAuthorization, undefined);
+    failure = false;
+    assert.equal((await authorize(server, 'audio', audioBytes.length, audioHash)).statusCode, 200);
+    for (const secret of [privateMarker, audioHash]) assert.ok(!(denied.body + logs.join('')).includes(secret));
+  });
+
+  it('checks only valid audio after authentication, purpose size and artist authority', async () => {
+    let calls = 0;
+    let artist = false;
+    const server = await buildApp({
+      authorizationOptions: { principalConcurrencyLimit: 4 },
+      routeDeps: {
+        checkArtistAuthority: async () =>
+          artist ? { allowed: true, runtime: RUNTIME } : { allowed: false, code: 'ARTIST_RUNTIME_REQUIRED', reason: 'No artist' }
+      },
+      previewPreparation: async () => {
+        calls++;
+      }
+    });
+    const guest = await server.inject({ method: 'POST', url: '/api/uploads/authorize', payload: { purpose: 'audio', bytes: 8, contentHash: audioHash } });
+    assert.equal(guest.statusCode, 401);
+    assert.equal((await authorize(server, 'audio', 8, audioHash)).statusCode, 403);
+    artist = true;
+    assert.equal((await authorize(server, 'audio', 8, 'not-a-hash')).statusCode, 400);
+    assert.equal((await authorize(server, 'audio', 100 * 1024 * 1024, audioHash)).statusCode, 413);
+    assert.equal((await authorize(server, 'audio', 8)).statusCode, 200);
+    assert.equal((await authorize(server, 'cover', 8)).statusCode, 200);
+    assert.equal((await authorize(server, 'metadata', 8)).statusCode, 200);
+    assert.equal(calls, 0);
+    assert.equal((await authorize(server, 'audio', 8, audioHash)).statusCode, 200);
+    assert.equal(calls, 1);
+  });
+
+  it('checks authority and session again after a slow availability read', async () => {
+    type State = 'ready' | 'expired' | 'moved';
+    let mode: State = 'ready';
+    let next: State = 'expired';
+    const server = await buildApp({
+      authorizationOptions: { principalConcurrencyLimit: 1 },
+      routeDeps: {
+        verifySessionToken: () =>
+          mode === 'expired'
+            ? { valid: false, code: 'SESSION_EXPIRED', reason: 'Expired' }
+            : { valid: true, address: ADDRESS, chainId: CHAIN_ID, jti: 'original' },
+        checkArtistAuthority: async () => ({ allowed: true, runtime: mode === 'moved' ? ADDRESS : RUNTIME })
+      },
+      previewPreparation: async () => {
+        mode = next;
+      }
+    });
+    const check = () => authorize(server, 'audio', audioBytes.length, audioHash);
+    assert.equal((await check()).statusCode, 401);
+    mode = 'ready';
+    next = 'moved';
+    const stale = await check();
+    assert.equal(stale.statusCode, 403);
+    assert.equal(stale.json().uploadAuthorization, undefined);
+    mode = 'ready';
+    next = 'ready';
+    assert.equal((await check()).statusCode, 200);
+  });
+
+  it('cancels the check on disconnect and discards a late result without charging the upload budget', async () => {
+    let disconnect!: () => void, entered!: () => void, release!: () => void;
+    const ready = new Promise<void>(resolve => (entered = resolve));
+    const gate = new Promise<void>(resolve => (release = resolve));
+    let cancelled = 0,
+      checks = 0;
+    const server = await buildApp({
+      authorizationOptions: { principalByteLimit: audioBytes.length, principalConcurrencyLimit: 1 },
+      previewPreparation: async (_scope, _owner, signal) => {
+        if (++checks !== 1) return;
+        signal?.addEventListener(
+          'abort',
+          () => {
+            cancelled++;
+          },
+          { once: true }
+        );
+        entered();
+        await gate;
+      }
+    });
+    server.addHook('onRequest', async request => {
+      if (request.url === '/api/uploads/authorize') disconnect = () => request.raw.emit('aborted');
+    });
+    const check = () => authorize(server, 'audio', audioBytes.length, audioHash);
+    const stale = check();
+    await ready;
+    disconnect();
+    release();
+    const response = await stale;
+    assert.equal(cancelled, 1);
+    assert.equal(response.statusCode, 499);
+    assert.equal(response.json().code, 'UPLOAD_CANCELLED');
+    assert.equal(response.json().uploadAuthorization, undefined);
+    assert.equal((await check()).statusCode, 200);
+  });
+
+  it('preserves a closed writer refusal without echoing internal details', async () => {
+    const server = await buildApp({
+      previewPreparation: async () => {
+        const error = new PublicationAdmissionError();
+        error.message = privateMarker;
+        throw error;
+      }
+    });
+    const reply = await authorize(server, 'audio', audioBytes.length, audioHash);
+    assert.equal(reply.statusCode, 503);
+    assert.deepEqual(reply.json(), { code: 'STREAMING_PUBLICATION_NOT_ADMITTED', error: new PublicationAdmissionError().message });
+    assert.ok(!reply.body.includes(privateMarker));
+  });
+
+  it('discards a late quota result if the artist changed or could not be checked', async () => {
+    for (const failedRead of [true, false]) {
+      let checked = false;
+      const server = await buildApp({
+        routeDeps: {
+          checkArtistAuthority: async () =>
+            !checked
+              ? { allowed: true, runtime: RUNTIME }
+              : failedRead
+                ? { allowed: false, code: 'RPC_UNAVAILABLE', reason: privateMarker }
+                : { allowed: true, runtime: ADDRESS }
+        },
+        previewPreparation: async () => {
+          checked = true;
+          throw new PublicationCapacityError({ kind: 'release-slots', scope: 'artist' });
+        }
+      });
+      const reply = await authorize(server, 'audio', audioBytes.length, audioHash);
+      assert.equal(reply.statusCode, failedRead ? 503 : 403);
+      assert.equal(reply.json().code, failedRead ? 'STREAMING_CAPACITY_UNAVAILABLE' : 'ARTIST_IDENTITY_MISMATCH');
+      assert.equal(reply.json().capacity, undefined);
+      assert.ok(!reply.body.includes(privateMarker));
+    }
+  });
+
+  it('respects sign-out during the last authority read before returning either a deficit or an upload capability', async () => {
+    for (const deficit of [false, true]) {
+      let valid = true,
+        reads = 0;
+      const server = await buildApp({
+        authorizationOptions: { principalByteLimit: audioBytes.length, principalConcurrencyLimit: 1 },
+        routeDeps: {
+          verifySessionToken: () =>
+            valid ? { valid: true, address: ADDRESS, chainId: CHAIN_ID, jti: 'same' } : { valid: false, code: 'SESSION_REVOKED', reason: 'Signed out' },
+          checkArtistAuthority: async () => {
+            if (++reads === 2) valid = false;
+            return { allowed: true, runtime: RUNTIME };
+          }
+        },
+        previewPreparation: async () => {
+          if (reads === 1 && deficit) throw new PublicationCapacityError({ kind: 'release-slots' });
+        }
+      });
+      const check = () => authorize(server, 'audio', audioBytes.length, audioHash);
+      const stale = await check();
+      assert.equal(stale.statusCode, 401);
+      assert.equal(stale.json().code, 'SESSION_REVOKED');
+      assert.equal(stale.json().capacity, undefined);
+      assert.equal(stale.json().uploadAuthorization, undefined);
+      valid = true;
+      assert.equal((await check()).statusCode, 200);
+    }
+  });
+
+  it('cancels the custody read through the public edge and leaves the only upload slot free', async () => {
+    let entered!: () => void, release!: () => void;
+    const ready = new Promise<void>(resolve => (entered = resolve));
+    const gate = new Promise<void>(resolve => (release = resolve));
+    let first: AbortSignal | undefined;
+    let attempts = 0;
+    const custody = await buildApp({
+      authorizationOptions: { principalByteLimit: audioBytes.length, principalConcurrencyLimit: 1 },
+      previewPreparation: async (_scope, _owner, signal) => {
+        if (++attempts !== 1) return;
+        first = signal;
+        entered();
+        await gate;
+      }
+    });
+    const origin = await custody.listen({ host: '127.0.0.1', port: 0 });
+    const edge = Fastify();
+    try {
+      await registerCustodyProxy(edge, { origin, production: false, token: 'test-edge' });
+      const base = await edge.listen({ host: '127.0.0.1', port: 0 });
+      const check = (signal?: AbortSignal) =>
+        fetch(base + '/api/uploads/authorize', {
+          method: 'POST',
+          signal,
+          headers: { authorization: `Bearer ${SESSION_TOKEN}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ purpose: 'audio', bytes: audioBytes.length, contentHash: audioHash })
+        });
+      const client = new AbortController();
+      const pending = check(client.signal);
+      await Promise.race([
+        ready,
+        pending.then(response => {
+          throw new Error('Unexpected early response ' + response.status);
+        })
+      ]);
+      client.abort();
+      await assert.rejects(pending, { name: 'AbortError' });
+      assert.ok(first);
+      if (!first.aborted) await once(first, 'abort', { signal: AbortSignal.timeout(3000) }).catch(() => {});
+      assert.ok(first.aborted, 'The artist left after sending JSON, but custody is still waiting for the writer');
+      release();
+      const fresh = await check();
+      assert.equal(fresh.status, 200);
+      assert.equal(fresh.headers.get('cache-control'), 'no-store');
+      assert.ok(((await fresh.json()) as { uploadAuthorization?: string }).uploadAuthorization);
+      assert.equal(attempts, 2);
+    } finally {
+      release();
+      await edge.close();
+    }
+  });
+
+  it('never treats a positive preview as admission when another track claims the last slot', async () => {
+    let called = 0;
+    const server = await buildApp({
+      previewPreparation: async () => {
+        called++;
+      },
+      jobs: {
+        enqueue: async () => {
+          throw new PublicationCapacityError({ kind: 'release-slots' });
+        }
+      } as unknown as StreamingJobs
+    });
+    const auth = await authorize(server, 'audio', audioBytes.length, audioHash);
+    assert.equal(called, 1);
+    const late = await server.inject({
+      method: 'POST',
+      url: '/api/uploads/audio',
+      headers: multipartHeaders(auth.json().uploadAuthorization),
+      payload: multipartAudio(audioBytes, audioHash)
+    });
+    assert.equal(late.statusCode, 409);
+    assert.deepEqual(late.json().capacity, { kind: 'release-slots' });
+  });
+
   it('rejects unauthenticated callers', async () => {
     const server = await buildApp();
     const response = await server.inject({ method: 'POST', url: '/api/uploads/authorize', payload: { purpose: 'audio', bytes: 8 } });

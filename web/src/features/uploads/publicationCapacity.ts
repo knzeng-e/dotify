@@ -5,21 +5,28 @@ type PublicationCapacity =
   | (BulletinAccount & { kind: 'bulletin-authorization'; minimumExpiryBlock: number })
   | (BulletinAccount & { kind: 'bulletin-quota'; transactions: number; storageBytes: string; renewalBytes: string; retainedOnly?: true })
   | { kind: 'release-slots'; scope?: 'artist' }
-  | { kind: 'upload-window' };
+  | { kind: 'upload-window' }
+  // Only the audio authorization step can confirm the file hasn't been sent on this attempt.
+  | { kind: 'preflight-unavailable' };
+
+function capacityTitle(capacity: PublicationCapacity): string {
+  switch (capacity.kind) {
+    case 'bulletin-authorization':
+      return 'Music storage needs authorization';
+    case 'bulletin-quota':
+      return 'More space is needed for music';
+    case 'release-slots':
+      return capacity.scope === 'artist' ? 'Your artist account has reached its track limit' : 'No space for new tracks';
+    case 'upload-window':
+      return 'The upload limit has been reached';
+    case 'preflight-unavailable':
+      return 'Dotify couldn’t check available space';
+  }
+}
 
 export class PublicationCapacityError extends Error {
   constructor(readonly capacity: PublicationCapacity) {
-    super(
-      'account' in capacity
-        ? capacity.kind === 'bulletin-authorization'
-          ? 'Music storage needs authorization'
-          : 'More space is needed for music'
-        : capacity.kind === 'release-slots'
-          ? capacity.scope === 'artist'
-            ? 'Your artist account has reached its track limit'
-            : 'No space for new tracks'
-          : 'The upload limit has been reached'
-    );
+    super(capacityTitle(capacity));
     this.name = 'PublicationCapacityError';
   }
 }
@@ -55,15 +62,22 @@ const AUTHORIZATION_GUIDE = 'https://docs.polkadot.com/reference/apps/infrastruc
 
 export function publicationCapacityFeedback(
   error: PublicationCapacityError,
-  release: { runtimeAddress: string | null; contentHash: string }
+  release: { runtimeAddress: string | null; contentHash: string; audioSent?: boolean }
 ): Pick<TransactionFeedback, 'title' | 'message' | 'facts' | 'technicalFacts'> {
   const { capacity } = error;
-  if (!('account' in capacity)) {
-    if (capacity.kind === 'upload-window')
-      return {
-        title: error.message,
-        message: 'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.'
-      };
+  if (capacity.kind === 'preflight-unavailable')
+    return {
+      title: error.message,
+      message: release.audioSent
+        ? 'A previous audio transfer started. Keep this draft open and try again in a moment.'
+        : 'Your audio file wasn’t sent this time. Keep this draft open and try again in a moment.'
+    };
+  if (capacity.kind === 'upload-window')
+    return {
+      title: error.message,
+      message: 'The temporary upload limit will reset. Keep this draft open and try again later, or contact Dotify support if it persists.'
+    };
+  if (capacity.kind === 'release-slots') {
     const artistAllowance = capacity.scope === 'artist';
     const requestLabel = artistAllowance ? 'Artist track limit request' : 'Request for another track';
     return {

@@ -16,7 +16,7 @@ import { StreamingJobs } from './streamingJobs.js';
 import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
 import { CoverReservationConflictError, releaseJob, createReleaseAdmission, admissionDigest } from './bulletinReleaseAdmission.js';
 import { measurePublicAssetGraph } from './bulletinPublicAssets.js';
-import { publicationBinding } from './bulletinPublisherProfile.js';
+import { initializeBulletinPublisher, publicationBinding } from './bulletinPublisherProfile.js';
 import { extendBulletinAdmission } from './bulletinAdmissionExtension.js';
 import { jobSchema, load, ownerSchema } from './bulletinMediaState.js';
 import { verifyReleaseDependencies } from './bulletinReleasePublication.js';
@@ -150,6 +150,284 @@ it('preserves an interrupted clean cover on rollback and reconciles the original
   }
 });
 
+it('offers a storage preview only for registered artists on the shared Bulletin writer', async t => {
+  for (const multi of [false, true] as const) {
+    const c = await assetFixture(t, multi);
+    const store = await createStreamingPublicationStore(c.options, c.deps);
+    try {
+      assert.equal(store.previewPreparation, undefined);
+    } finally {
+      await store.close();
+    }
+    const pinata = await createStreamingPublicationStore({ provider: 'pinata', queue: c.root });
+    assert.equal(pinata.previewPreparation, undefined);
+    await pinata.close();
+  }
+});
+
+it('previews the complete release against the current writer without charging the artist, queue or nonce ledger', async t => {
+  const c = await assetFixture(t, 'registered');
+  const { scope } = c.policy;
+  const requiredBytes = 3 * c.profile.budget.maxBytes;
+  const authorization = {
+    expiresAt: 1000,
+    remainingTransactions: 105,
+    remainingBytes: requiredBytes - 2,
+    remainingRenewBytes: requiredBytes + c.profile.priorRenewalReserve.bytes - 3
+  };
+  let sessions = 0,
+    closed = 0;
+  c.transport.nextNonce = async () => assert.fail('Unexpected nonce query');
+  c.transport.status = async () => ({ head: 1000, authorization });
+  const store = await createStreamingPublicationStore(c.options, {
+    loadSigner: async () => assert.fail('Unexpected signer load'),
+    openSession(profile, signer, reserve) {
+      assert.equal(profile.account, c.profile.account);
+      assert.equal(profile.genesis, c.profile.genesis);
+      assert.equal(signer, null);
+      sessions++;
+      if (sessions > 1) assert.deepEqual(reserve, { transactions: 0, bytes: 0 });
+      return {
+        transport: c.transport,
+        close() {
+          closed++;
+        }
+      };
+    }
+  });
+  const preview = () => store.previewPreparation!(scope, c.owner.address);
+  const history = () =>
+    Promise.all([
+      readFile(join(c.profile.directory, 'release-admission.json')),
+      readFile(join(c.profile.directory, 'owner.json')),
+      readFile(join(c.queue, 'jobs.json')),
+      readFile(join(c.queue, 'nonces', 'ledger.json')),
+      readdir(c.queue, { recursive: true }),
+      readdir(c.profile.directory)
+    ]);
+  try {
+    const before = await history();
+    await assert.rejects(store.previewPreparation!({ ...scope, chainId: 1 }, c.owner.address), PublicationAdmissionError);
+    await assert.rejects(store.previewPreparation!({ ...scope, keyVersion: 'dotify-content-key-v3' }, c.owner.address), PublicationAdmissionError);
+    await assert.rejects(store.previewPreparation!(scope, ''), PublicationAdmissionError);
+    assert.equal(sessions, 1, 'Invalid scope and owner fail locally after startup');
+    await assert.rejects(preview(), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'bulletin-authorization', account: c.profile.account, genesis: c.profile.genesis, minimumExpiryBlock: 1101 }
+    });
+    authorization.expiresAt = 1101;
+    await assert.rejects(preview(), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'bulletin-quota', account: c.profile.account, genesis: c.profile.genesis, transactions: 1, storageBytes: '2', renewalBytes: '3' }
+    });
+    assert.deepEqual(await history(), before);
+    authorization.remainingTransactions++;
+    authorization.remainingBytes += 2;
+    authorization.remainingRenewBytes += 3;
+    await preview();
+    assert.deepEqual(await history(), before);
+    assert.equal(c.writes, 0);
+    assert.equal(sessions, 4, 'Each new preview checks the current grant exactly once');
+    const unavailable = (error: unknown) => error instanceof Error && !(error instanceof PublicationCapacityError);
+    c.transport.status = async () => {
+      throw new Error('Synthetic writer status unavailable');
+    };
+    await assert.rejects(preview(), unavailable);
+    c.transport.genesis = `0x${'ab'.repeat(32)}`;
+    await assert.rejects(preview(), /identity changed/);
+    assert.equal(closed, sessions);
+    assert.deepEqual(await history(), before);
+    await writeFile(join(c.queue, 'publication-store.json'), '{}');
+    await assert.rejects(preview(), /profile changed/);
+    assert.equal(sessions, 6);
+  } finally {
+    await store.close();
+  }
+});
+
+it('reports the longest release lifetime when the read-only transport finds no grant or an expiring grant', async t => {
+  const c = await assetFixture(t, 'registered');
+  const queue = join(c.root, 'long-cover-queue');
+  const policy = c.profile.releasePolicy!;
+  const profile = {
+    ...c.profile,
+    directory: join(c.root, 'long-cover-inventories'),
+    releasePolicy: { ...policy, cover: { ...policy.cover, minimumLifetimeBlocks: 250 } }
+  };
+  await initializeBulletinPublisher(queue, profile);
+  await writeFile(c.profileFile, JSON.stringify(profile));
+  let expiresAt = 0;
+  const store = await createStreamingPublicationStore(
+    { ...c.options, queue },
+    {
+      loadSigner: async () => assert.fail('Unexpected signer load'),
+      openSession(selected, signer) {
+        assert.equal(signer, null);
+        return {
+          transport: {
+            ...c.transport,
+            async status(signal) {
+              const result = await c.transport.status(signal);
+              requireBulletinAuthorization(selected, expiresAt, result.head + selected.budget.minimumLifetimeBlocks + 1);
+              return result;
+            }
+          },
+          close() {}
+        };
+      }
+    }
+  );
+  try {
+    for (expiresAt of [0, 1000]) {
+      await assert.rejects(store.previewPreparation!(c.policy.scope, c.owner.address), {
+        capacity: { kind: 'bulletin-authorization', account: profile.account, genesis: profile.genesis, minimumExpiryBlock: 1251 }
+      });
+    }
+    assert.equal(c.writes, 0);
+  } finally {
+    await store.close();
+  }
+});
+
+function holdStatus() {
+  let started!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => {
+    started = resolve;
+  });
+  return {
+    entered,
+    release: () => release?.(),
+    wait: (signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        release = resolve;
+        signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        started();
+      })
+  };
+}
+
+it('bounds previews, frees a disconnected read and lets a real claim take the last slot before a late reply', { timeout: 15000 }, async t => {
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const { scope } = c.policy;
+  const candidate = { ...scope, runtimeAddress: `0x${'44'.repeat(20)}` };
+  const winner = { ...scope, runtimeAddress: `0x${'55'.repeat(20)}` };
+  const candidateOwner = `0x${'66'.repeat(20)}`,
+    winnerOwner = `0x${'77'.repeat(20)}`;
+  const disconnected = holdStatus(),
+    late = holdStatus(),
+    claim = holdStatus();
+  const gates = [disconnected, late, claim];
+  const read = c.transport.status;
+  const stop = new AbortController();
+  try {
+    await store.admitPreparation!(scope, c.owner.address);
+    c.transport.status = async signal => {
+      await gates.shift()?.wait(signal);
+      return read(signal);
+    };
+    const first = store.previewPreparation!(candidate, candidateOwner, stop.signal);
+    await disconnected.entered;
+    const second = store.previewPreparation!(candidate, candidateOwner);
+    await late.entered;
+    await assert.rejects(store.previewPreparation!(candidate, candidateOwner), /busy/);
+
+    const admitted = store.admitPreparation!(winner, winnerOwner);
+    await claim.entered;
+    stop.abort();
+    await assert.rejects(first, { name: 'AbortError' });
+    const retry = store.previewPreparation!(candidate, candidateOwner);
+    claim.release();
+    assert.equal(`stream-${await admitted}`, releaseJob(winner, 'audio'));
+    await assert.rejects(retry, { capacity: { kind: 'release-slots' } });
+    const sessions = c.reserves.length;
+    late.release();
+    await assert.rejects(second, { capacity: { kind: 'release-slots' } });
+    assert.equal(c.reserves.length, sessions, 'The slot recheck is local');
+    await assert.rejects(store.admitPreparation!(candidate, candidateOwner), { capacity: { kind: 'release-slots' } });
+    const ledger = JSON.parse(await readFile(join(c.profile.directory, 'release-admission.json'), 'utf8'));
+    assert.deepEqual(
+      ledger.releases.map((entry: { owner: string }) => entry.owner),
+      [c.owner.address, winnerOwner]
+    );
+    assert.equal(c.writes, 0);
+  } finally {
+    for (const gate of [disconnected, late, claim]) gate.release();
+    await store.close();
+  }
+});
+
+it('checks new obligations after a slow reply while reusing an intervening exact owner claim', { timeout: 15000 }, async t => {
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const { scope } = c.policy;
+  const other = { ...scope, runtimeAddress: `0x${'44'.repeat(20)}` };
+  const same = holdStatus(),
+    competitor = holdStatus();
+  const holds = [same, competitor];
+  const read = c.transport.status;
+  c.transport.status = async signal => {
+    await holds.shift()?.wait(signal);
+    const status = await read(signal);
+    status.authorization.remainingTransactions = 106; // One complete draft plus prior renewals.
+    return status;
+  };
+  try {
+    const exact = store.previewPreparation!(scope, c.owner.address);
+    await same.entered;
+    const competing = store.previewPreparation!(other, `0x${'55'.repeat(20)}`);
+    await competitor.entered;
+    await store.admitPreparation!(scope, c.owner.address);
+    const file = join(c.profile.directory, 'release-admission.json');
+    const ledger = await readFile(file);
+    const sessions = c.reserves.length;
+    same.release();
+    await exact;
+    competitor.release();
+    await assert.rejects(competing, {
+      capacity: { kind: 'bulletin-quota', account: c.profile.account, genesis: c.profile.genesis, transactions: 96, storageBytes: '0', renewalBytes: '0' }
+    });
+    await store.previewPreparation!(scope, c.owner.address);
+    assert.equal(c.reserves.length, sessions);
+    assert.deepEqual(await readFile(file), ledger);
+    assert.equal(c.writes, 0);
+  } finally {
+    same.release();
+    competitor.release();
+    await store.close();
+  }
+});
+
+it('closes an in-flight preview before releasing the publisher lease', { timeout: 15000 }, async t => {
+  const c = await assetFixture(t, 'registered');
+  const gate = holdStatus();
+  let closed = 0;
+  const store = await createStreamingPublicationStore(c.options, {
+    ...c.deps,
+    openSession: () => ({
+      transport: c.transport,
+      close() {
+        closed++;
+      }
+    })
+  });
+  const read = c.transport.status;
+  c.transport.status = async signal => {
+    await gate.wait(); // The transport ignores cancellation and replies after close.
+    return read(signal);
+  };
+  const preview = store.previewPreparation!(c.policy.scope, c.owner.address);
+  await gate.entered;
+  const cancelled = assert.rejects(preview, { name: 'AbortError' });
+  await store.close();
+  gate.release();
+  await cancelled;
+  assert.equal(closed, 2, 'Startup and preview sessions have both closed');
+  await assert.rejects(store.previewPreparation!(c.policy.scope, c.owner.address), /closed/);
+  await assert.rejects(access(join(c.profile.directory, 'publisher.lock')), { code: 'ENOENT' });
+  assert.equal(c.writes, 0);
+});
+
 it('publishes from two unlisted registered artists with isolated allowances and binds retries to the approved owner', async t => {
   const c = await assetFixture(t, 'registered', undefined, 1);
   const secondArtist = { address: `0x${'44'.repeat(20)}`, runtimeAddress: `0x${'55'.repeat(20)}`, chainId: c.owner.chainId };
@@ -182,6 +460,14 @@ it('publishes from two unlisted registered artists with isolated allowances and 
       queue.enqueue({ owner: secondArtist.address, scope: secondScope, master: secondMaster })
     ]);
     assert.notEqual(first.id, second.id);
+    const sessions = c.reserves.length;
+    await assert.rejects(store.previewPreparation!(blockedScope, c.owner.address), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: { kind: 'release-slots', scope: 'artist' }
+    });
+    await assert.rejects(store.previewPreparation!(firstScope, secondArtist.address), PublicationAdmissionError);
+    await store.previewPreparation!(firstScope, c.owner.address);
+    assert.equal(c.reserves.length, sessions, 'Slot checks and existing claims require no additional writer read');
     await assert.rejects(queue.enqueue({ owner: c.owner.address, scope: blockedScope, master: blockedMaster }), {
       code: 'STREAMING_PUBLICATION_CAPACITY',
       capacity: { kind: 'release-slots', scope: 'artist' }
@@ -194,6 +480,10 @@ it('publishes from two unlisted registered artists with isolated allowances and 
       await queue.runNext();
       const ready = queue.get(job.id, artist.address, scope.chainId);
       assert.equal(ready?.state, 'ready');
+      const reads = c.reserves.length;
+      await store.previewPreparation!(scope, artist.address);
+      assert.equal(c.reserves.length, reads, 'Ready work has already been charged');
+      await assert.rejects(store.assertCanPrepare!(scope, undefined, artist.address), PublicationAdmissionError);
       if (artist === c.owner)
         assert.deepEqual(c.reserves.at(-1), { transactions: 170, bytes: 5 * c.profile.budget.maxBytes + 1000, storageBytes: 5 * c.profile.budget.maxBytes });
       const cover = await store.pinAsset!(c.cover.files, 'cover', { ...artist, contentHash: scope.contentHash, keyVersion: scope.keyVersion }, signal());
@@ -256,6 +546,11 @@ it('publishes from two unlisted registered artists with isolated allowances and 
   const restartedQueue = queueFor(c, restarted);
   await restartedQueue.start(false);
   try {
+    const sessions = c.reserves.length;
+    await assert.rejects(restarted.previewPreparation!(blockedScope, secondArtist.address), PublicationAdmissionError);
+    await restarted.previewPreparation!(blockedScope, c.owner.address);
+    assert.equal(c.reserves.length, sessions + 1, 'A new exact extension still needs live quota');
+    assert.equal(JSON.parse(await readFile(ledgerPath, 'utf8')).releases.length, 2);
     const job = await restartedQueue.enqueue({ owner: c.owner.address, scope: blockedScope, master: blockedMaster });
     await restartedQueue.runNext();
     const ready = restartedQueue.get(job.id, c.owner.address, blockedScope.chainId);
@@ -766,6 +1061,7 @@ for (const multi of [true, 'registered'] as const) {
       await started;
       let next;
       try {
+        if (multi === 'registered') await store.previewPreparation!(secondScope, secondOwner);
         next = await queue.enqueue({ owner: secondOwner, scope: secondScope, master: two });
       } finally {
         release();
@@ -1211,6 +1507,9 @@ it('recovers a legacy oversized registered draft using its unchanged prepared gr
     queue = queueFor(c, store, transcode);
     await queue.start(false);
     assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.retryableAdmission, true);
+    const sessions = c.reserves.length;
+    await store.previewPreparation!(firstScope, c.owner.address);
+    assert.equal(c.reserves.length, sessions, 'A saved retry does not need another base allowance');
     await queue.retry(first.id, c.owner.address, firstScope.chainId);
     await queue.runNext();
     const short = queue.get(first.id, c.owner.address, firstScope.chainId)!;
@@ -1308,6 +1607,18 @@ it('reserves an oversized public cover after v4 audio is ready, refuses quota sh
         }
       };
     };
+    const otherScope = { ...scope, runtimeAddress: `0x${'55'.repeat(20)}` };
+    await assert.rejects(store.previewPreparation!(otherScope, `0x${'44'.repeat(20)}`), {
+      code: 'STREAMING_PUBLICATION_CAPACITY',
+      capacity: {
+        kind: 'bulletin-quota',
+        account: c.profile.account,
+        genesis: c.profile.genesis,
+        transactions: 0,
+        storageBytes: '0',
+        renewalBytes: String(3 * c.profile.budget.maxBytes)
+      }
+    });
     await assert.rejects(store.pinAsset!(cover.files, 'cover', artist, signal()), { code: 'STREAMING_PUBLICATION_CAPACITY' });
     assert.deepEqual(await readFile(ledgerFile), ledgerBefore, 'shortfall must not bind or enlarge the cover');
     assert.deepEqual(await readFile(audioFile), audioBefore);

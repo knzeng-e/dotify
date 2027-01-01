@@ -1028,8 +1028,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     if (!finishPublication) return;
     const timing = startPublicationTiming(isArtistPublishE2e);
     let preparingAssets = true;
+    let audioSent = false;
     const operationId = `publication:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`;
-    preparation.start(operationId);
+    const preflightSignal = preparation.start(operationId);
     const setPublicationFeedback = (feedback: TransactionFeedback, start = false) => {
       if (!artistIdentity.isCurrent()) return;
       const action = feedback.recoveryAction;
@@ -1122,7 +1123,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         preparation.ready()
           ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: file.type }, fileHash, {
               ...uploadIdentity!,
-              onAudioTransfer: timing.transfer,
+              preflightSignal,
+              onAudioTransfer: stage => {
+                // A runtime mismatch can require another authorization within this Publish.
+                if (stage === 'send') audioSent = true;
+                timing.transfer(stage);
+              },
               onAudioPreparation: (phase, progress) => {
                 if (audioResolved) return;
                 const title = phase === 'publishing' || phase === 'ready' ? 'Saving your audio' : 'Preparing your music';
@@ -1399,7 +1405,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       });
     } catch (registrationError) {
       preparingAssets = false;
-      if (!preparation.ready() && !requestedApproval) return;
+      if (!requestedApproval && (preflightSignal.aborted || !preparation.ready())) return;
       const message = registrationError instanceof Error ? registrationError.message : 'Registration failed';
       setRightsStatus(message);
       if (registrationError instanceof ProductHostSigningAllowanceError && !submittedRegistrationTxHash) {
@@ -1424,16 +1430,17 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         return;
       }
       if (registrationError instanceof PublicationCapacityError && !submittedRegistrationTxHash) {
+        const preflightUnavailable = registrationError.capacity.kind === 'preflight-unavailable';
         setPublicationFeedback({
           tone: 'error',
-          ...publicationCapacityFeedback(registrationError, { runtimeAddress, contentHash: fileHash }),
+          ...publicationCapacityFeedback(registrationError, { runtimeAddress, contentHash: fileHash, audioSent }),
           recoveryAction: {
-            label: 'Check capacity and retry',
+            label: preflightUnavailable ? 'Retry with this draft' : 'Check capacity and retry',
             run: () => {
               void latestRegisterRights.current();
             }
           },
-          steps: buildReleasePublicationRoadmap(publicationStage)
+          steps: preflightUnavailable ? undefined : buildReleasePublicationRoadmap(publicationStage)
         });
         return;
       }
@@ -1472,7 +1479,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                       run: () => {
                         void registrationError.discard!()
                           .then(() => {
-                            if (!artistIdentity.isCurrent()) return;
+                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
                             audioUploadRef.current = null;
                             setRightsStatus('Ready to prepare your music again');
                             setPublicationFeedback({
@@ -1481,7 +1488,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                               message: 'Your track draft is unchanged. Publish again to prepare your music.'
                             });
                           })
-                          .catch((error: unknown) =>
+                          .catch((error: unknown) => {
+                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                            if (error instanceof Error && error.name === 'AbortError') {
+                              setPublicationFeedback({
+                                tone: 'error',
+                                title: 'Check preparation',
+                                message: 'Preparation may continue in the background. Review your draft before publishing.'
+                              });
+                              return;
+                            }
                             setPublicationFeedback({
                               tone: 'error',
                               title: 'Preparation is still saved',
@@ -1489,8 +1505,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                                 (error as { code?: string } | null)?.code === 'STREAMING_RECOVERY_REQUIRED'
                                   ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
                                   : 'The failed preparation could not be removed. Reconnect your artist account and try again.'
-                            })
-                          );
+                            });
+                          });
                       }
                     }
                   }

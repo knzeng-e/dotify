@@ -491,7 +491,7 @@ jobs:
       - name: Check hosted Studio cover replacement and prepared drafts
         env:
           VITE_DOTIFY_API_URL: http://127.0.0.1:5329
-        run: npx playwright test e2e/artist-publish.spec.ts e2e/prepared-release.spec.ts --grep 'hosted Studio replaces|prepared release recovery requires' --workers=1 --retries=0
+        run: npx playwright test e2e/artist-publish.spec.ts e2e/prepared-release.spec.ts --grep 'hosted Studio replaces|hosted Studio checks space|prepared release recovery requires' --workers=1 --retries=0
 
       - name: Check the isolated artist and listener rehearsal
         run: npx playwright test --config playwright.artist-month.config.ts --workers=1

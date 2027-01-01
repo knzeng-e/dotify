@@ -29,6 +29,33 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
+With the [early capacity check](../reference/request-limits.md#artist-upload-limits)
+candidate, **Publish this track** sends the file fingerprint and size first.
+If the shared writer cannot confirm space, keep this draft open. **Retry with
+this draft** checks again with the same file, price and payment split. The
+browser can lose a local draft on reload. A previous transfer may already
+have started if the artist space changed. Check for an existing preparation
+before starting over.
+
+When returning to saved audio, the candidate checks the existing job first.
+Changing the account, network, room or selected files pauses the visit.
+A late job response cannot start a second attempt, remove a different job
+or request another session. A sign-in already in progress can still prompt,
+and work accepted by the service can still finish. Return with the same
+artist and file to check it. With the saved identifier, resuming can retry
+an eligible failed job once without sending the audio again. Only a scoped
+`STREAMING_JOB_NOT_FOUND` response can retire an expired job during this
+lookup. A generic 404 or a result for another file leaves the handle intact.
+If another tab removed or replaced it, check the draft again.
+
+For a matched rollout, use a test artist and a synthetic track. Confirm that
+a known slot refusal or unavailable read prevents the audio POST. Restore the
+writer and retry once. Check that the artist still reviews the same credits
+and that only one preparation starts. If another draft wins the last slot
+after the check, the actual reservation can still refuse this one. A bigger
+encoded graph can also need more space later. This check covers the shared
+writer only. It offers no artist-funded retention term.
+
 The registered-artist 0.1.106 delivery reserves the measured encrypted audio
 graph when it exceeds the base allowance. The matching 0.1.107 delivery
 extends this to the validated cover and metadata graphs, preserving the

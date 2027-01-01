@@ -2,6 +2,8 @@ import { CoverReservationConflictError } from '../services/bulletinReleaseAdmiss
 import { PreparedReleaseConflictError } from '../services/bulletinMetadataRepair.js';
 import { dotifyManifestSchema } from '../services/releaseManifest.js';
 import { PublicAssetStorageError, type PublicAssetKind, type PublicAssetOwner } from '../services/bulletinPublicAssets.js';
+import { requestAbortController } from '../services/requestAbortController.js';
+import type { StreamingScope } from '../services/streamingFormat.js';
 import { StreamingJobError, type StreamingJobs } from '../services/streamingJobs.js';
 import { PublicationAdmissionError, PublicationCapacityError } from '../services/publicationAdmission.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -39,7 +41,8 @@ const PURPOSE_LIMITS: Record<UploadPurpose, number> = {
 const contentHashSchema = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'contentHash must be 0x-prefixed 32-byte hex');
 const authorizationRequestSchema = z.object({
   purpose: z.enum(['audio', 'cover', 'metadata']),
-  bytes: z.number().int().positive()
+  bytes: z.number().int().positive(),
+  contentHash: contentHashSchema.optional()
 });
 
 type PinFiles = (files: PinataFile[], name: string, keyvalues?: Record<string, string>, signal?: AbortSignal) => Promise<string>;
@@ -164,35 +167,75 @@ async function beginAuthorizedUpload(
   return result.lease;
 }
 
-function requestAbortController(request: FastifyRequest, reply: FastifyReply): { signal: AbortSignal; detach: () => void } {
-  const controller = new AbortController();
-  const onAborted = () => controller.abort();
-  // A client may leave after sending all request bytes, while its response
-  // is still queued. At that point IncomingMessage no longer emits aborted.
-  const onClosed = () => {
-    if (!reply.raw.writableEnded) onAborted();
-  };
-  request.raw.once('aborted', onAborted);
-  reply.raw.once('close', onClosed);
-  if (request.raw.aborted || reply.raw.destroyed) onAborted();
-  return {
-    signal: controller.signal,
-    detach: () => {
-      request.raw.off('aborted', onAborted);
-      reply.raw.off('close', onClosed);
-    }
-  };
-}
-
 function multipartLimitError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : '';
   return message.toLowerCase().includes('file size limit') || message.includes('FST_MULTIPART');
 }
 
+type PreviewPreparation = (scope: StreamingScope, owner: string, signal?: AbortSignal) => Promise<void>;
+
+function unavailablePreview(reply: FastifyReply) {
+  return reply
+    .status(503)
+    .send({ code: 'STREAMING_CAPACITY_UNAVAILABLE', error: 'Storage capacity could not be checked. Keep this draft open and try again.' });
+}
+
+// The finalized read can outlive a session or its artist binding. Recheck
+// before returning a budget decision as well as before issuing a capability.
+async function previewAudio(
+  deps: UploadRouteDeps,
+  preview: PreviewPreparation,
+  input: { session: Extract<SessionVerification, { valid: true }>; token: string; runtime: string; contentHash: string },
+  reply: FastifyReply
+): Promise<true | void> {
+  const { session, token, runtime, contentHash } = input;
+  const abort = requestAbortController(reply.request, reply);
+  try {
+    const scope: StreamingScope = {
+      chainId: session.chainId,
+      runtimeAddress: runtime.toLowerCase(),
+      contentHash: contentHash.toLowerCase(),
+      keyVersion: deps.getActiveContentKeyVersion()
+    };
+    abort.signal.throwIfAborted();
+    const result = await preview(scope, session.address.toLowerCase(), abort.signal).then(
+      () => null,
+      (error: unknown) => ({ error })
+    );
+    abort.signal.throwIfAborted();
+    const artist = await deps.checkArtistAuthority(session.address);
+    const current = await deps.verifySessionToken(token);
+    abort.signal.throwIfAborted();
+    if (!current.valid) return reply.status(401).send({ error: current.reason, code: current.code });
+    if (current.jti !== session.jti || current.chainId !== session.chainId || current.address.toLowerCase() !== session.address.toLowerCase()) {
+      return reply.status(401).send({ error: 'Sign in again before uploading.', code: 'SESSION_INVALID' });
+    }
+    if (!artist.allowed) {
+      if (artist.code === 'RPC_UNAVAILABLE') return unavailablePreview(reply);
+      return reply.status(403).send({ error: artist.reason, code: artist.code });
+    }
+    if (artist.runtime.toLowerCase() !== scope.runtimeAddress) {
+      return reply.status(403).send({ error: 'The artist space changed. Review the draft before trying again.', code: 'ARTIST_IDENTITY_MISMATCH' });
+    }
+    if (deps.getActiveContentKeyVersion() !== scope.keyVersion) return unavailablePreview(reply);
+    if (result === null) return true;
+    if (result.error instanceof PublicationCapacityError) return replyWithPublicationCapacity(reply, result.error);
+    if (result.error instanceof PublicationAdmissionError)
+      return reply.status(503).send({ code: result.error.code, error: new PublicationAdmissionError().message });
+    return unavailablePreview(reply);
+  } catch {
+    if (abort.signal.aborted) return reply.status(499).send({ error: 'The storage check was cancelled.', code: 'UPLOAD_CANCELLED' });
+    return unavailablePreview(reply);
+  } finally {
+    abort.detach();
+  }
+}
+
 export function createUploadRoutes(
   deps: UploadRouteDeps = defaultDeps,
   jobs?: StreamingJobs,
-  publicAssets?: (files: PinataFile[], kind: PublicAssetKind, owner: PublicAssetOwner, signal: AbortSignal) => Promise<string>
+  publicAssets?: (files: PinataFile[], kind: PublicAssetKind, owner: PublicAssetOwner, signal: AbortSignal) => Promise<string>,
+  previewPreparation?: PreviewPreparation
 ) {
   return async function uploadRoutes(app: FastifyInstance): Promise<void> {
     const sessionForJob = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -261,6 +304,7 @@ export function createUploadRoutes(
       }
     });
     app.post('/authorize', async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header('Cache-Control', 'no-store');
       const token = bearerToken(request);
       if (!token) return reply.status(401).send({ error: 'Sign in before requesting upload capacity.', code: 'SESSION_REQUIRED' });
 
@@ -287,6 +331,14 @@ export function createUploadRoutes(
       if (!authority.allowed) {
         const status = authority.code === 'RPC_UNAVAILABLE' ? 503 : 403;
         return reply.status(status).send({ error: authority.reason, code: authority.code });
+      }
+
+      // Only a new audio submission can ask for this early estimate. The
+      // fingerprint is a hint, never a proof, ticket, or reservation. /audio
+      // hashes the actual source and still performs authoritative admission.
+      if (previewPreparation && parsed.data.purpose === 'audio' && parsed.data.contentHash) {
+        const audio = { session, token, runtime: authority.runtime, contentHash: parsed.data.contentHash };
+        if ((await previewAudio(deps, previewPreparation, audio, reply)) !== true) return reply;
       }
 
       const issued = await deps.authorizations.issue({

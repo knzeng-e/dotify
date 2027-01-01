@@ -44,11 +44,14 @@ export function createReleasePublication(
     assertCanReserve,
     assertCanResizePart
   });
+  const validateJobs = async (jobs: BulletinMediaInventory[]) => {
+    const state = await admission.validateInventories(jobs);
+    for (const job of jobs) assert.deepEqual(job.pipeline, releasePipeline(profile.pipeline, state, job.scope), 'Admitted publication pipeline changed');
+    return state;
+  };
   const validate = async () => {
     const jobs = await inventories();
-    await admission.validateInventories(jobs);
-    const state = await admission.validate();
-    for (const job of jobs) assert.deepEqual(job.pipeline, releasePipeline(profile.pipeline, state, job.scope), 'Admitted publication pipeline changed');
+    await validateJobs(jobs);
     return jobs;
   };
   const check = async (scope: StreamingScope, name?: string, owner?: string) => {
@@ -61,6 +64,12 @@ export function createReleasePublication(
   return {
     validate,
     check,
+    // At authorization the queue has not yet looked up this recording. An
+    // exact owner claim can belong to a ready job or an interrupted retry.
+    async preview(scope: StreamingScope, owner: string, jobs: BulletinMediaInventory[]) {
+      const state = await validateJobs(jobs);
+      return admission.needsReservation(state, scope, owner) ? state : null;
+    },
     admissionState: admission.validate,
     audioLayout: admission.audioLayout,
     reservePreparedAudio: admission.reservePreparedAudio,
