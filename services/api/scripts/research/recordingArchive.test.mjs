@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { artistHost, cap, makeDraft } from './recordingFixture.mjs';
 import { compactBulletinFiles } from '../../src/services/bulletinCompactGraph.ts';
+import { inventoryBulletinDirectory } from '../../src/services/bulletinDirectoryInventory.ts';
 import { recordingSourceId } from '../../src/services/recordingSourceId.ts';
 import { prepareStudioRecording, recordingIdentity } from '../../src/services/artistPublication/recording.ts';
 import { readAuthenticatedCompactObject } from '../../src/services/bulletinCompactReader.ts';
@@ -28,9 +29,9 @@ const save = async (file, value) => {
   return checkpointHash(bytes);
 };
 
-// Decode only the nine-second synthetic fixture. The reader has to follow
+// Decode only synthetic fixtures. The reader has to follow
 // the reconstructed graph for every fragment, including the final seconds.
-async function decodeRenditions(get, root, manifestBytes, scope, key, compact = false) {
+async function decodeRenditions(get, root, manifestBytes, scope, key, { compact = false, durationSeconds = 9 } = {}) {
   const manifest = parseStreamingManifest(manifestBytes);
   verifyStreamingManifest(manifest, key, scope);
   assert.deepEqual(
@@ -41,7 +42,8 @@ async function decodeRenditions(get, root, manifestBytes, scope, key, compact = 
     const clear = [];
     let input, pcm;
     try {
-      assert.ok(rendition.segments.length > 1);
+      if (durationSeconds === 2) assert.equal(rendition.segments.length, 1);
+      else assert.ok(rendition.segments.length > 1);
       for (const part of [rendition.init, ...rendition.segments]) {
         const bytes = compact
           ? await readAuthenticatedCompactObject({
@@ -84,7 +86,7 @@ async function decodeRenditions(get, root, manifestBytes, scope, key, compact = 
         { input, timeout: 15000, maxBuffer: 256 * 1024, env: { LANG: 'C', LC_ALL: 'C' } }
       );
       const samples = pcm.length / 2;
-      assert.ok(samples >= 8.9 * 12000 && samples <= 9.2 * 12000);
+      assert.ok(samples >= (durationSeconds - 0.1) * 12000 && samples <= (durationSeconds + 0.2) * 12000);
       for (const start of [0, samples - 12000]) {
         let energy = 0;
         for (let i = start; i < start + 12000; i++) energy += (pcm.readInt16LE(i * 2) / 32768) ** 2;
@@ -103,7 +105,7 @@ async function publish(dir, studio) {
   await host.init();
   const work = join(dir, 'encoder');
   await mkdir(work, { mode: 0o700 });
-  const source = await makeDraft(work, host.who);
+  const source = await makeDraft(work, host.who, 1, studio?.durationSeconds);
   const { key, files, scope } = source;
   source.master.fill(0);
   let { draft, release } = source;
@@ -369,10 +371,38 @@ for (const layout of [STANDARD_BULLETIN_LAYOUT, COMPACT_BULLETIN_LAYOUT])
       const { bytes } = await readPublicAsset(get, root('metadata'), 'release.json', signal);
       assert.equal(checkpointHash(bytes), metadataHash);
       assert.deepEqual(JSON.parse(bytes), release);
-      await decodeRenditions(get, root('audio'), manifestBytes, scope, pins.releaseKey, compact);
+      await decodeRenditions(get, root('audio'), manifestBytes, scope, pins.releaseKey, { compact });
       assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
       assert.ok(original.equals(await readFile(journal)));
     });
+
+test('rebuild a startup-only compact Studio recording with generated artwork and no packs', async t => {
+  const dir = await mkdtemp(join(await realpath(tmpdir()), 'dotify-studio-archive-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const durationSeconds = 2;
+  const { pins, journal, original, manifestHash, release, scope } = await publish(dir, { layout: COMPACT_BULLETIN_LAYOUT, generated: true, durationSeconds });
+  t.after(() => pins.releaseKey.fill(0));
+  const before = (await readdir(dir, { recursive: true })).sort();
+  const draft = await recoverArchivedRecording(pins);
+  assert.equal(draft.id, pins.approved.id);
+  assert.deepEqual(draft.scope, scope);
+  assert.deepEqual(draft.sources(), pins.approved.sources);
+  const root = pins.approved.sources.find(s => s.kind === 'audio').root;
+  assert.equal(draft.refs.audio, 'dotify:enc:v3:key-v3:bulletin-pack-v1://' + root);
+  assert.equal(draft.refs.cover, 'dotify:cover:' + scope.contentHash);
+  assert.equal(release.track.durationSeconds, durationSeconds);
+  const get = async cid => draft.block(cid).bytes;
+  const { files } = await inventoryBulletinDirectory(root, get, signal);
+  assert.deepEqual(
+    new Set(files.keys()),
+    new Set(['layout.json', 'manifest.json', 'archive/master.bin', ...[96, 160, 320].flatMap(rate => [rate + '/init.bin', rate + '/segment-000.bin'])])
+  );
+  const manifestBytes = await readBulletinMediaPath(get, root, 'manifest.json', 256 * 1024, signal);
+  assert.equal(checkpointHash(manifestBytes), manifestHash);
+  await decodeRenditions(get, root, manifestBytes, scope, pins.releaseKey, { compact: true, durationSeconds });
+  assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
+  assert.ok(original.equals(await readFile(journal)));
+});
 
 // Give every altered byte a matching new CID, plan, descriptor and ID.
 // This tests the archive's internal consistency even if all the readable
