@@ -114,7 +114,7 @@ async function openHost() {
     signal = new AbortController().signal;
   const final = hashBytes(item.data);
   const encoded = shape('store', item);
-  const create = vi.fn<(sign: () => Promise<unknown>) => Promise<Uint8Array>>(async () => encoded);
+  const create = vi.fn<(sign: PreparedCall, opts: unknown) => Promise<Uint8Array>>(async () => encoded);
   const submit = vi.fn(async () => ({
     ok: true,
     txHash: hashBytes(encoded),
@@ -258,6 +258,48 @@ it.each([hostError('PermissionDenied'), hostError('ChainUnavailable'), Error('re
   }
 );
 
+type PreparedCall = (data: unknown, options: unknown, bindings: unknown, mock: boolean) => Promise<unknown>;
+function invoke(sign: PreparedCall, opts: unknown, change = '') {
+  const block = hashBytes(key);
+  return sign(
+    {
+      version: 1,
+      signer: null,
+      extensions: [],
+      txExtVersion: null,
+      callData: bytesToHex(expectedCall('store', graph[change === 'call' ? 1 : 0])),
+      context: {
+        metadata: change === 'metadata' ? '0x00' : bytesToHex(metadata),
+        genesisHash: change === 'genesis' ? block : network,
+        bestBlockHash: change === 'fork' ? network : block,
+        bestBlockHeight: change === 'out of range' ? 111 : 100,
+        token: null
+      }
+    },
+    opts,
+    {},
+    false
+  );
+}
+
+it.each(['call', 'metadata', 'genesis', 'fork', 'out of range'])('stops a re-encoded request before prompting for a different %s', async change => {
+  const h = await openHost();
+  const prompt = Object.assign(
+    vi.fn(async () => h.encoded),
+    { publicKey: key }
+  );
+  mock.signer.mockResolvedValueOnce({ getSigner: () => prompt, destroy: h.close });
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    await invoke(sign, opts, change);
+    return h.encoded;
+  });
+  expect(await h.send()).toBe('not-sent');
+  expect(h.close).toHaveBeenCalledOnce();
+  expect(prompt).not.toHaveBeenCalled();
+  expect(h.submit).not.toHaveBeenCalled();
+  h.port.destroy();
+});
+
 it('allows just one active request even if the creator retains the signer', async () => {
   const h = await openHost();
   const prompt = Object.assign(
@@ -266,10 +308,10 @@ it('allows just one active request even if the creator retains the signer', asyn
   );
   mock.signer.mockResolvedValueOnce({ getSigner: () => prompt, destroy: h.close });
   let retained!: () => Promise<unknown>;
-  h.create.mockImplementationOnce(async sign => {
-    retained = sign;
-    await sign();
-    await expect(Promise.resolve().then(() => sign())).rejects.toThrow();
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    retained = () => invoke(sign, opts);
+    await retained();
+    await expect(Promise.resolve().then(() => retained())).rejects.toThrow();
     return h.encoded;
   });
   expect(await h.send()).toMatchObject({ tx: hashBytes(h.encoded) });
@@ -296,8 +338,8 @@ it.each(['disconnect', 'expiry'])('retires the wait on %s and prevents a delayed
   const held = new Promise<void>(resolve => {
     release = resolve;
   });
-  h.create.mockImplementationOnce(async sign => {
-    waiting(sign);
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    waiting(() => invoke(sign, opts));
     await held;
     return h.encoded;
   });

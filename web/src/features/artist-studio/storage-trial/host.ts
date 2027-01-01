@@ -1,3 +1,4 @@
+import { trialApproval } from './approval';
 import { awaitSignature, declinedByArtist } from '../hostDecision';
 import { bytesToHex, hexToBytes } from 'viem';
 import { CID } from 'multiformats/cid';
@@ -196,18 +197,17 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
             let encoded: Uint8Array;
             try {
               const signed = await awaitSignature(owner, choice.expires, stillOpen => {
-                // PAPI can finish building its context after the review has
-                // closed. Destroying the manager cannot revoke a retained function.
-                let asked = false;
-                const scoped = new Proxy(signer, {
-                  apply(target, receiver, args) {
-                    requireTrial(stillOpen() && !signal.aborted && !asked && bytesToHex(target.publicKey) === s.publicKey);
+                const { scoped, options } = trialApproval(signer, {
+                  publicKey: s.publicKey,
+                  intent,
+                  item,
+                  before,
+                  check() {
+                    requireTrial(stillOpen() && !signal.aborted);
                     authorize(read);
-                    if (args[3] !== true) asked = true;
-                    return Reflect.apply(target, receiver, args);
                   }
                 });
-                return tx.create(scoped, { nonce: intent.nonce });
+                return tx.create(scoped, options);
               });
               requireTrial(signed instanceof Uint8Array && signed.length <= 4096);
               encoded = Uint8Array.from(signed);

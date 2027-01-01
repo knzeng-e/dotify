@@ -10,6 +10,9 @@ import { AccountId, decAnyMetadata, unifyMetadata } from '@polkadot-api/substrat
 import { getPublicKey, secretFromSeed, sign } from '@scure/sr25519';
 import { getTxCreator } from 'polkadot-api/tx-creator';
 import { of } from 'rxjs';
+import { trialGraph } from '../../../../web/src/features/artist-studio/storage-trial/fixture.ts';
+import { trialApproval } from '../../../../web/src/features/artist-studio/storage-trial/approval.ts';
+import { signedOperation } from '../../../../web/src/features/artist-studio/storage-trial/verify.ts';
 import { recordingApproval } from '../../../../web/src/features/artist-studio/recordingSignature.ts';
 import { testSigner, withProductSigner } from '../../../../web/scripts/research/recordingHostFixture.mjs';
 import { buildBulletinDirectoryGraph } from '../../src/services/bulletinGraph.ts';
@@ -119,6 +122,40 @@ test('the installed Product creator and both message codecs preserve exact V4 re
     assert.ok(signed instanceof Uint8Array, String(signed?.constructor?.name));
     assert.equal(wire.checkSigned(r, signed), txDigest(signed));
     if (block === leaf && op === 'store') t.diagnostic('256 KiB store, SCALE request and reply bytes ' + JSON.stringify(dimensions));
+  }
+});
+
+test('the disposable Studio trial still reaches the installed Product creator for each reviewed call', async t => {
+  const { account, publicKey, approve } = mockDevice(t);
+  const item = trialGraph('ab'.repeat(16))[2];
+  const block = { cid: item.cid, bytes: item.data };
+  const before = { number: point.head, hash: point.blockHash, metadata };
+  for (const op of ['store', 'enable', 'disable']) {
+    const request = step(account, block, op);
+    const check = t.mock.fn();
+    const intent = { op, hash: item.digest, after: point.head, nonce: point.nonce };
+    const hex = await withProductSigner(publicKey, approve(request), getSigner => {
+      const { scoped, options } = trialApproval(getSigner(), { publicKey: bulletinHex(publicKey), intent, item, before, check });
+      // The installed PAPI tx.create derives the input from the best
+      // runtime. Allow it to advance while keeping mortality finalized.
+      return scoped(
+        {
+          version: 1,
+          signer: null,
+          txExtVersion: null,
+          extensions: [],
+          callData: bulletinHex(request.call),
+          context: { metadata: bulletinHex(metadata), genesisHash, bestBlockHeight: point.head + 1, bestBlockHash: hash(point.head + 1), token: null }
+        },
+        options,
+        { blocks: of([]) },
+        false
+      );
+    });
+    assert.equal(check.mock.callCount(), 1);
+    const signed = Uint8Array.from(Buffer.from(hex.slice(2), 'hex'));
+    signedOperation(metadata, signed, account, intent, item);
+    assert.equal(wire.checkSigned(request, signed), txDigest(signed));
   }
 });
 
