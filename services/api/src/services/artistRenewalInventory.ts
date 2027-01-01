@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { CID } from 'multiformats/cid';
 import { conservationPlanSchema, type ConservationPlan } from './bulletinConservation.js';
-import { jobSchema, load, type BulletinMediaInventory } from './bulletinMediaState.js';
+import { bulletinInventoryLayout, jobSchema, load, type BulletinMediaInventory } from './bulletinMediaState.js';
 import { publicationBinding, type BulletinPublisherProfile } from './bulletinPublisherProfile.js';
-import { createReleaseAdmission, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
+import { createReleaseAdmission, releaseAudioLayout, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { publicAssetPath } from './bulletinPublicAssets.js';
+import { isStudioCoverFallback, recordingSourceId } from './recordingSourceId.js';
 import { parseStreamingReference } from './streamingReference.js';
 import type { EnrollmentPolicy } from './artistRenewalPolicy.js';
 import type { CatalogSnapshot } from './catalog/types.js';
@@ -13,6 +14,7 @@ import type { CatalogSnapshot } from './catalog/types.js';
 function assetRoot(ref: string, kind: 'cover' | 'metadata') {
   const m = /^ipfs:\/\/([^/]+)\/(.+)$/.exec(ref);
   assert.ok(m && publicAssetPath(m[2])?.kind === kind, 'Unexpected registered asset');
+  if (kind === 'cover') assert.equal(m[2], 'cover/640.webp', 'Unexpected artwork path');
   return m[1];
 }
 
@@ -43,19 +45,33 @@ export async function collectArtistTracks(
     const artist = policy.artists.find(a => a.runtime === runtime);
     if (!artist) continue;
     const key = runtime + ':' + hash;
-    const claim = ledger.releases.find(e => e.scope.runtimeAddress === runtime && e.scope.contentHash === hash && e.scope.chainId === policy.chainId);
+    const claims = ledger.releases.filter(e => e.scope.runtimeAddress === runtime && e.scope.contentHash === hash && e.scope.chainId === policy.chainId);
+    assert.ok(claims.length <= 1, 'Ambiguous release admission');
+    const [claim] = claims;
     if (!claim) {
       unmatched.push(key);
       continue;
     }
     assert.ok(artist.owner === item.artistAddress.toLowerCase() && claim.owner === artist.owner, 'Artist owner mismatch');
-    assert.ok(item.encrypted && !item.bulletinRef);
+    assert.ok(item.encrypted && !item.bulletinRef, 'Unsupported catalog references');
     const audio = parseStreamingReference(item.audioRef, v => CID.parse(v));
-    assert.ok(audio && audio.keyVersion === claim.scope.keyVersion);
-    const roots = { audio: audio.root, cover: assetRoot(item.imageRef, 'cover'), metadata: assetRoot(item.metadataRef, 'metadata') };
-    assert.ok(item.coverVariants.every(v => assetRoot(v, 'cover') === roots.cover));
+    assert.ok(audio && audio.keyVersion === claim.scope.keyVersion, 'Registered audio differs from admission');
+    assert.equal(audio.layout, releaseAudioLayout(ledger, claim.scope), 'Registered audio layout differs from admission');
+    const hasCover = !isStudioCoverFallback(hash, item.imageRef, item.coverVariants);
+    const cover = hasCover ? assetRoot(item.imageRef, 'cover') : null;
+    if (cover) {
+      // Public asset admission requires all five renditions. The journal
+      // records block CIDs but cannot prove the original file's extension.
+      const variants = new Set(['placeholder', 64, 160, 320, 640].map(name => 'ipfs://' + cover + '/cover/' + name + '.webp'));
+      assert.ok(
+        item.coverVariants.every(v => variants.has(v)),
+        'Unexpected artwork root or path'
+      );
+    } else assert.ok(!claim.cover && !('coverReservation' in claim), 'Registered fallback conflicts with admitted artwork');
+    const roots = { audio: audio.root, cover, metadata: assetRoot(item.metadataRef, 'metadata') };
     if (!item.active) inactive.add(key);
     for (const kind of ['audio', 'cover', 'metadata'] as const) {
+      if (kind === 'cover' && !hasCover) continue;
       const name: string | undefined = claim[kind];
       assert.ok(name, 'Incomplete admission');
       const job = await getJob(name);
@@ -64,12 +80,18 @@ export async function collectArtistTracks(
       assert.equal(job.genesis, policy.genesis);
       assert.deepEqual(job.scope, claim.scope);
       assert.equal(job.root, roots[kind]);
-      assert.ok(job.ready && !Object.keys(job.pending).length);
+      if (kind === 'audio') assert.equal(bulletinInventoryLayout(job), audio.layout, 'Registered audio layout differs from inventory');
+      assert.ok(job.ready && !Object.keys(job.pending).length, 'Unfinished publication');
+      assert.equal(Object.keys(job.receipts).length, job.blocks.length, 'Unexpected custody receipts');
+      // These are publication receipts. They must have been simultaneously
+      // valid when sealed. Current retention comes from the finalized read.
+      const lastBlock = Math.max(...Object.values(job.receipts).map(r => r.block));
       for (const block of job.blocks) {
         const receipt = job.receipts[block.cid];
         assert.ok(receipt?.finalized && receipt.cid === block.cid && receipt.bytes === block.bytes, 'Missing finalized custody receipt');
+        assert.ok(receipt.expiresAt > lastBlock + job.budget.minimumLifetimeBlocks, 'Insufficient retention at publication');
       }
-      sources.push({ id: kind + ':' + key, kind, root: job.root, blocks: job.blocks });
+      sources.push({ id: recordingSourceId(kind, runtime, hash, hasCover), kind, root: job.root, blocks: job.blocks });
       jobs.push(job);
     }
   }

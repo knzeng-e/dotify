@@ -24,7 +24,24 @@ export type ContributionOutcome = {
   hash?: Hash;
   receipt?: ContributionReceipt;
 };
-const operations = new Map<string, Promise<ContributionOutcome>>();
+// A returning payer can join an in-flight check on this exact scope.
+// Only the original task can write to the wallet. Every observer receives the
+// same result, so release a verified reservation only if one is still present.
+type PaymentObserver = () => boolean;
+const operations = new Map<string, { promise: Promise<ContributionOutcome>; observers: Set<PaymentObserver> }>();
+
+function observeContribution(key: string, currentAccount: PaymentObserver, execute: (observed: PaymentObserver) => Promise<ContributionOutcome>) {
+  const running = operations.get(key);
+  if (running) {
+    running.observers.add(currentAccount);
+    return running.promise;
+  }
+  const observers = new Set([currentAccount]);
+  const check = () => execute(() => [...observers].some(active => active()));
+  const promise = (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, check) : check()).finally(() => operations.delete(key));
+  operations.set(key, { promise, observers });
+  return promise;
+}
 
 export function contributionStorageKey(intent: ContributionScope) {
   return `dotify.contribution.v1:${intent.network}:${intent.sender.toLowerCase()}:${intent.runtime.toLowerCase()}:${intent.context.contentHash.toLowerCase()}`;
@@ -87,18 +104,17 @@ function rememberUncertainty(saved: Saved | undefined, error: unknown, key: stri
 export async function runContribution(input: {
   intent: ContributionIntent;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
-  send: () => Promise<Hash | { hash: Hash; nativeBlock?: NativeContributionBlock }>;
+  send: (beginSubmission: () => void) => Promise<Hash | { hash: Hash; nativeBlock?: NativeContributionBlock }>;
   onSubmitted?: (hash: Hash) => void;
   confirm: (hash: Hash, id: Hash, nativeBlock?: NativeContributionBlock) => Promise<ContributionReceipt>;
   recover: (id: Hash) => Promise<ContributionReceipt | undefined>;
   currentAccount: () => boolean;
 }): Promise<ContributionOutcome> {
   const key = contributionStorageKey(input.intent);
-  const existing = operations.get(key);
-  if (existing) return existing;
-  const execute = async (): Promise<ContributionOutcome> => {
+  return observeContribution(key, input.currentAccount, async observed => {
     let saved: Saved | undefined;
     let submitting = false;
+    let competing: Saved | undefined;
     try {
       saved = readSavedContribution(input.intent, input.storage);
       if (!input.currentAccount()) throw new Error('Your account changed. Reopen this contribution.');
@@ -108,11 +124,18 @@ export async function runContribution(input: {
         if (!recovered) return pendingOutcome(undefined, saved);
         receipt = recovered;
       } else {
-        const reservation = { id: contributionId(input.intent.sender, input.intent.context.intentId), amount: input.intent.amount.toString() };
-        input.storage.setItem(key, JSON.stringify(reservation));
+        const reservation: Saved = { id: contributionId(input.intent.sender, input.intent.context.intentId), amount: input.intent.amount.toString() };
+        // Keep the exclusive operation across preparation. A reload during a
+        // Room lookup must never strand a payment that did not reach a wallet.
+        const submission = await input.send(() => {
+          if (submitting || !input.currentAccount()) throw new Error('This review is no longer current.');
+          competing = readSavedContribution(input.intent, input.storage);
+          if (competing) throw new Error('A contribution is pending. Check its receipt first.');
+          input.storage.setItem(key, JSON.stringify(reservation));
+          saved = reservation;
+          submitting = true;
+        });
         saved = reservation;
-        submitting = true;
-        const submission = await input.send();
         saved.hash = typeof submission === 'string' ? submission : submission.hash;
         if (typeof submission !== 'string') saved.nativeBlock = submission.nativeBlock;
         input.storage.setItem(key, JSON.stringify(saved));
@@ -120,9 +143,10 @@ export async function runContribution(input: {
         receipt = await input.confirm(saved.hash, saved.id, saved.nativeBlock);
       }
       verifyReceipt(receipt, saved, input.intent);
-      input.storage.removeItem(key);
+      if (observed()) input.storage.removeItem(key);
       return { status: 'confirmed', message: 'Contribution confirmed. Each recipient’s settlement is recorded below.', receipt, hash: receipt.transactionHash };
     } catch (error) {
+      if (competing) return pendingOutcome(error, competing);
       let safe =
         (submitting && !saved?.hash && (error instanceof SupportNotSubmittedError || supportWasCanceled(error))) || error instanceof ContributionRevertedError;
       if (safe) {
@@ -137,12 +161,7 @@ export async function runContribution(input: {
       if (status === 'uncertain') rememberUncertainty(saved, error, key, input.storage);
       return status === 'uncertain' ? pendingOutcome(error, saved) : { status, message: technicalMessage };
     }
-  };
-  const promise = (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, execute) : execute()).finally(() =>
-    operations.delete(key)
-  );
-  operations.set(key, promise);
-  return promise;
+  });
 }
 
 export async function recoverSavedContribution(input: {
@@ -153,9 +172,7 @@ export async function recoverSavedContribution(input: {
   currentAccount: () => boolean;
 }): Promise<ContributionOutcome> {
   const key = contributionStorageKey(input.scope);
-  const existing = operations.get(key);
-  if (existing) return existing;
-  const execute = async (): Promise<ContributionOutcome> => {
+  return observeContribution(key, input.currentAccount, async observed => {
     let saved: Saved | undefined;
     try {
       saved = readSavedContribution(input.scope, input.storage);
@@ -164,7 +181,7 @@ export async function recoverSavedContribution(input: {
       const receipt = saved.hash ? await input.confirm(saved.hash, saved.id, saved.nativeBlock) : await input.recover(saved.id);
       if (!receipt) return pendingOutcome(undefined, saved);
       verifyReceipt(receipt, saved, input.scope);
-      input.storage.removeItem(key);
+      if (observed()) input.storage.removeItem(key);
       return { status: 'confirmed', message: 'Contribution confirmed. Each recipient’s settlement is recorded below.', receipt, hash: receipt.transactionHash };
     } catch (error) {
       if (error instanceof ContributionRevertedError) {
@@ -178,10 +195,5 @@ export async function recoverSavedContribution(input: {
       rememberUncertainty(saved, error, key, input.storage);
       return pendingOutcome(error, saved);
     }
-  };
-  const promise = (typeof navigator !== 'undefined' && navigator.locks ? navigator.locks.request(key, execute) : execute()).finally(() =>
-    operations.delete(key)
-  );
-  operations.set(key, promise);
-  return promise;
+  });
 }

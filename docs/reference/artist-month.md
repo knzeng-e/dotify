@@ -33,6 +33,14 @@ Use separate contexts for the host and guest.
    confirm. Check payment and verify access. Try reloading between steps.
    Reserving credit never subscribes anyone. A renewal requires a new
    confirmation even at the same price. Replaying a track costs nothing.
+   To try a change in the selection, start a month with Sola and change
+   *Bord de mer* to a single in the simulated Studio. Renew early. The
+   review keeps the original end date for *Bord de mer* and lists *Le large*
+   for the next month. Compare the dates on Sola’s page and in the player.
+   At the earlier deadline a host without another right loses the audio
+   but keeps the Room. An eligible copy keeps playback going.
+   The review also identifies tracks that are now free, require verification
+   or have left the catalog. No old date promises continued access to these.
 4. In **Music**, open *Les voix du soir*. Select **Verify access** below the title
    and review the simulated proof. Cancel leaves it locked. After verification, press
    **Play** to listen. No identity data is requested.
@@ -60,11 +68,28 @@ This is a fictional local exercise. Read the [rights and transfer decisions](../
 1. In **You → Studio · Naya**, open *Les voix du soir*. Select **Proof of humanity · Full** and save the terms. Open **Build an album**. Enter a name, add two or more active tracks and arrange the running order. Leave the price empty for a listening-only album. For a sale, set a simulated price and choose which tracks to include in the purchase. Try *Plein ciel*, *Sur le quai*, *Les voix du soir* and *Estuaire*. Explicitly include the proof-gated track. A separate single price is optional for subscription tracks sold in an album.
 2. In **Holder offers**, try a standing discount or one admission per copy for a concert. Set an optional extension price per recording. Blank disables recharging. Preview and publish the album. Nothing leaves this tab.
 3. Visit the artist. Review what the purchase includes. Try the simulated verification before buying or acknowledge the restriction for later. The listener pays for one copy, independent of any monthly renewal. Ownership alone cannot unlock a proof-gated download.
-4. In **You → My copies**, save a test tone, review the balances and pass the copy to Ari. Switch the test wallet to Ari. Without subscribing or verifying, Ari can save *Plein ciel* if it was included. *Les voix du soir* still requires Ari’s own Full verification. Compare the less restrictive **Account check · Lite or Full** policy in a fresh session. A transfer back to the first wallet does not refresh the counters.
-5. At zero downloads, present the copy and confirm the offer. Give it to another listener. A standing discount works again. A concert entry stays used. Editing the label keeps the entry spent. Select a new event only if you intend to grant another entry.
-6. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the four new uses. Other recordings, used admissions and subscription periods stay unchanged.
+4. As Camille, open **You → My copies**. Save one test file, check the balances for that exact copy and select **Transfer copy**. Choose Ari and confirm **Offer to Ari**. Camille still holds the copy and can cancel the offer.
+5. Switch the test wallet to Ari. Select **Review offer**. Check the artist, copy number, downloads left on each included recording, exclusions, personal verification, used admission and optional recharge. Choose **Decide later** to close the sheet or **Decline** to end the offer. Neither action transfers a copy.
+6. Reopen or request a new offer. **Accept** moves the copy for free. Each wallet has its own receipt. The new holder sees **Received**. If the balance or terms change during review, read the updated offer first. Try consuming the last download before accepting and then recharging. Even a restored balance requires a new review.
+7. Without subscribing, Ari can save *Plein ciel* if included. *Les voix du soir* still requires Ari’s own Full verification. Compare **Account check · Lite or Full** in a fresh session. Giving the copy back to Camille preserves the counters.
+8. At zero downloads, present the copy and confirm the offer. Give it to another listener. A standing discount works again. A concert entry stays used. Editing the label keeps the entry spent. Select a new event only if you intend to grant another entry.
+9. Try an optional paid extension for the exhausted recording. Confirm the price and inspect the four new uses. Other recordings, used admissions and subscription periods stay unchanged.
 
-Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider.
+Before accepting a simulated purchase, check the artist, total and each
+inclusion. You can decide to prove eligibility later. The recording remains
+locked until the current holder qualifies. Looking at the other titles in the
+album does not buy them.
+
+The browser verifies the generated test tone before offering it to the
+browser's download mechanism. A rejected launch leaves the counter unchanged.
+After launch, the app cannot tell whether the file reached disk. If local
+storage changes during review or a save cannot be confirmed, check the copy
+again before continuing. These checks cover one rehearsal session. The
+two wallets share a tab. Changing the selected wallet exercises the two
+roles in the interface. It cannot authenticate either person or keep their
+simulated receipts secret from someone inspecting that tab.
+
+Run `npm run test:editions` from `contracts/evm` with the locked dependencies and a Node version supporting `node:sqlite`. This is a separate local ERC-1155 and delivery experiment. The browser does not talk to that test contract or to any real settlement or file-delivery provider. The experiment binds the [specific original file](../design/artist-editions-2026-12-30.md#the-file-the-artist-offered) before the purchase.
 
 ## Policy and accounting
 
@@ -75,6 +100,11 @@ last valid day used for short months. The end instant is exclusive. A new
 period after a gap starts a fresh anchor. The price and list reviewed are
 bound to the offer revision. Later additions are included. Withdrawal blocks
 playback even for a paid title. Paid inclusions survive ordinary offer changes. A current proof requirement must still be satisfied.
+
+The player follows consecutive paid periods for the selected recording.
+When dates differ, it shows that recording’s end. The reminder appears
+inline in the expanded player in the final minute, or during the final
+day if you asked for a reminder. A Room guest sees no host subscription.
 
 An order holds listening credit before the simulated settlement check.
 Missing, mismatched and partial evidence cannot activate it. A received

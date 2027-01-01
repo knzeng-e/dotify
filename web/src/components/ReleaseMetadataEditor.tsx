@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, Trash2 } from 'lucide-react';
 import { getAbiItem, isAddress, parseAbi, toFunctionSelector, zeroAddress } from 'viem';
 import { Dialog } from './Dialog';
-import { useCatalogContext, useUiFeedback, useWalletContext } from '../app/providers';
+import { useCatalogContext, useSessionContext, useUiFeedback, useWalletContext } from '../app/providers';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { resolveProductHostConfig } from '../features/productHost/productHost';
@@ -25,6 +25,7 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
   const [track] = useState(initialTrack);
   const wallet = useWalletContext();
   const catalog = useCatalogContext();
+  const { roomId } = useSessionContext();
   const { setTransactionFeedback } = useUiFeedback();
   const [title, setTitle] = useState(track.title);
   const [story, setStory] = useState(track.description);
@@ -33,10 +34,17 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
   const [status, setStatus] = useState('Checking editing permissions…');
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
-  const current = useRef({ account: wallet.connectedWallet?.evmAddress, track: track.id });
+  // A return to the same account or Room is a new visit. Only the original
+  // visit may send corrections or request the artist's approval.
+  const current = useRef<{ preparing: boolean } | null>(null);
   useLayoutEffect(() => {
-    current.current = { account: wallet.connectedWallet?.evmAddress, track: track.id };
-  }, [wallet.connectedWallet, track.id]);
+    const visit = { preparing: false };
+    current.current = visit;
+    return () => {
+      current.current = null;
+      if (visit.preparing) setStatus('Preparation paused. Review your draft before publishing.');
+    };
+  }, [wallet.connectedWallet, wallet.expectedChainId, wallet.ethRpcUrl, track.id, roomId]);
   const runtime = runtimeAddressFromTrackId(track);
   useEffect(() => {
     const abort = new AbortController();
@@ -65,13 +73,17 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
   }, [track.id, track.hash, track.artistAddress, track.metadataRef, runtime, wallet.connectedWallet, wallet.ethRpcUrl]);
 
   async function save() {
+    const visit = current.current;
     const account = wallet.connectedWallet?.evmAddress;
-    if (!ready || busy || !manifest || !metadata || !runtime || !account || !wallet.expectedChainId) return;
+    if (!visit || visit.preparing || !ready || busy || !manifest || !metadata || !runtime || !account || !wallet.expectedChainId) return;
+    const isCurrent = () => current.current === visit;
+    visit.preparing = true;
     setBusy(true);
     let submitted = false;
     try {
       const client = getPublicClient(wallet.ethRpcUrl);
       const record = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
+      if (!isCurrent()) return;
       if (record.artist.toLowerCase() !== account.toLowerCase() || record.metadataRef !== track.metadataRef)
         throw new Error('The artist account or catalog entry changed. Reopen the editor.');
       if (!title.trim() || title.trim().length > 200 || story.length > 2000)
@@ -87,9 +99,9 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
       const identity = signer
         ? { signer, chainId: wallet.expectedChainId }
         : { walletClient: await wallet.getActiveWalletClient(), chainId: wallet.expectedChainId };
-      const cid = await uploadJsonToPinata(next, `${next.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, identity);
-      if (current.current.account?.toLowerCase() !== account.toLowerCase() || current.current.track !== track.id)
-        throw new Error('Your account changed. Reopen the editor before approving.');
+      if (!isCurrent()) return;
+      const cid = await uploadJsonToPinata(next, `${next.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, { ...identity, isCurrent });
+      if (!isCurrent()) return;
       const config = resolveRuntimeAdapterConfig(import.meta.env);
       const product = resolveProductHostConfig(import.meta.env);
       const writer = createRuntimeWriter({
@@ -102,15 +114,17 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
             : undefined
       });
       if (!writer.updateMetadata) throw new Error('This account cannot edit track metadata.');
+      visit.preparing = false;
       setStatus('Approve these corrections in your account.');
       const hash = await writer.updateMetadata(runtime, track.hash, next.track.title, next.track.description, `ipfs://${cid}`, record.metadataRef);
       submitted = true;
-      setStatus('Waiting for confirmation. Do not submit again.');
+      if (isCurrent()) setStatus('Waiting for confirmation. Do not submit again.');
       await writer.waitForTransaction(hash);
       const saved = await client.readContract({ address: runtime, abi: musicRegistryAbi, functionName: 'musicRegGetTrack', args: [track.hash] });
       if (saved.metadataRef !== `ipfs://${cid}` || saved.title !== next.track.title || saved.description !== next.track.description)
         throw new Error('The approved correction is not visible from the read network yet. Refresh this track before trying again.');
       await catalog.refreshCatalogFromRegistry(track.hash, { fresh: true });
+      if (!isCurrent()) return;
       onClose();
       setTransactionFeedback({
         tone: 'success',
@@ -120,9 +134,11 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
         proofKind: writer.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction'
       });
     } catch (error) {
+      if (!isCurrent()) return;
       setStatus(error instanceof Error ? error.message : 'Corrections could not be saved.');
       if (submitted) setReady(false);
     } finally {
+      visit.preparing = false;
       setBusy(false);
     }
   }
@@ -265,7 +281,12 @@ export function ReleaseMetadataEditor({ track: initialTrack, onClose }: { track:
             </>
           )}
         </fieldset>
-        <button className='primary-action' type='submit' disabled={!ready || busy}>
+        {ready && (
+          <p className='rights-status' id='public-corrections'>
+            {t('Saving makes your corrections public before you approve the catalog update.')}
+          </p>
+        )}
+        <button className='primary-action' type='submit' aria-describedby={ready ? 'public-corrections' : undefined} disabled={!ready || busy}>
           <Save size={16} />
           {busy ? t('Saving…') : t('Save corrections')}
         </button>

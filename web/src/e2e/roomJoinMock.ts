@@ -158,6 +158,18 @@ export function getRoomJoinE2eTracks(): CatalogTrack[] {
     const latest: CatalogTrack = { ...protectedTrack, title: 'Échos du large ☥', priceDot: '3.72', registeredAtBlock: 2 };
     return [latest, free];
   }
+  if (params?.get('e2eCatalog') === 'room-credits') {
+    // One recording in two independently authored releases. Display names
+    // are intentionally identical. These references stay on the test origin.
+    const release = (id: 'a' | 'b', title: string): CatalogTrack => ({
+      ...publicTrack,
+      id: '0x' + id.repeat(40) + ':' + publicTrack.hash,
+      title,
+      artistAddress: id === 'a' ? E2E_ROOM_ARTIST : '0x000000000000000000000000000000000000b0a2',
+      metadataRef: '/__dotify_e2e__/credit-' + id + '.json'
+    });
+    return [release('a', 'Le premier port'), release('b', 'Le port des brumes')];
+  }
   const tracks = [protectedTrack, publicTrack];
   if (params?.get('e2eCatalog') === 'wide') {
     // Let the gesture test serve different, identifiable media for each song.

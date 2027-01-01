@@ -25,7 +25,7 @@ This classification precedes Celerity routing. The inventory comes from
 | `room:request`, `room:requests`, `room:request:remove`, `room:request:clear` | Attributed proposals, ack, host-only removal, full snapshot recovery | Retain Socket.IO acknowledgement, host decisions and full queue reconciliation; optional observation of new accepted proposals only |
 | `room:track`, `room:lineup`, `room:playback-mode`, `player:state`, `room:stream-ready` | Host authority, source stripping, snapshot convergence, periodic resync, silence stale playback | Retain Socket.IO |
 | `webrtc:offer`, `webrtc:answer`, `webrtc:ice-candidate`, `peer:connected` | Private directed delivery, membership, retries, peer lifetime, glare handling | Retain Socket.IO; offline size experiment only |
-| `webrtc:diagnostic` | Bounded operational disclosure | Retain Socket.IO |
+| `webrtc:diagnostic` | [Current member, fixed phase and states, no offline replay](../reference/socket-events.md#bounded-room-diagnostics) | Retain Socket.IO |
 | Audio, protected sources and keys | Authorized host only; ephemeral guest media | Never Celerity; WebRTC/TURN remains media transport |
 
 The `RoomRealtimePort` types the existing event and acknowledgement boundary.

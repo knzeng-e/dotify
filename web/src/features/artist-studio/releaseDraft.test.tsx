@@ -2,9 +2,12 @@ import { act, useLayoutEffect, type ChangeEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useArtistCredit } from './artistCredit';
-import { releaseScopeFor, useReleaseDraft } from './releaseDraft';
+import { draftCoverSource, releaseScopeFor, useReleaseDraft } from './releaseDraft';
+import { preparedReleaseFixture } from './preparedReleaseRecovery.fixture';
 import { useDraftImports } from './useDraftImports';
 import { usePublicationSession } from './usePublicationSession';
+import { preparePublicationAssets } from '../uploads/preparePublicationAssets';
+import { resolvePreparedUpload } from '../uploads/preparedUpload';
 import { DEFAULT_TRACK_TITLE } from '../uploads/uploadModel';
 
 const hash = `0x${'dd'.repeat(32)}` as const;
@@ -24,10 +27,10 @@ it('keeps the open editor on late confirmation and isolates a different account,
 
 const audio = new File(['file A'], 'Draft A.wav');
 const cover = new File(['cover A'], 'A.png');
-const ports = vi.hoisted(() => ({ hash: vi.fn(), audio: vi.fn(), cover: vi.fn() }));
+const ports = vi.hoisted(() => ({ hosted: vi.fn(), hash: vi.fn(), audio: vi.fn(), cover: vi.fn() }));
 vi.mock('../../shared/utils/hash', () => ({ hashFileWithBytes: ports.hash }));
 vi.mock('../../services/pinata', () => ({
-  isBackendConfigured: () => false,
+  isBackendConfigured: ports.hosted,
   protectedAudioUploadToCID: (upload: string) => upload,
   uploadProtectedAudio: ports.audio,
   uploadFileToPinata: ports.cover
@@ -75,6 +78,7 @@ beforeEach(() => {
     }
   );
   root = createRoot(Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument }) as unknown as HTMLElement);
+  ports.hosted.mockReturnValue(false);
   ports.hash.mockResolvedValue({ hash, bytes: new Uint8Array([1, 2, 3]) });
   ports.audio.mockResolvedValue('audio A');
   ports.cover.mockResolvedValue('cover A');
@@ -217,6 +221,68 @@ it('rejects a file picker that returns after another account took over the edito
   expect(editor.coverFile).toBeNull();
   await visit('A:1');
   expect(editor.coverFile).toBeNull();
+});
+
+it('previews a restored Bulletin cover by its public URI and leaves existing previews intact', () => {
+  const { coverCID } = preparedReleaseFixture.manifest.assets;
+  expect(draftCoverSource(null, coverCID)).toBe(`ipfs://${coverCID}`);
+  expect(draftCoverSource('blob:new', coverCID)).toBe('blob:new');
+  for (const source of ['', 'data:image/png;base64,abc', 'blob:local', `ipfs://${coverCID}`, `https://assets.example/ipfs/${coverCID}`]) {
+    expect(draftCoverSource(null, source)).toBe(source);
+  }
+});
+
+it('keeps the previous hosted cover when the replacement is empty or over 5 MiB', async () => {
+  ports.hosted.mockReturnValue(true);
+  await visit('A:1');
+  const maximum = new File([new Uint8Array(5 * 1024 * 1024)], 'maximum.png');
+  await act(async () => editor.onHandleCoverFile(pick(maximum)));
+  expect(editor.coverFile).toBe(maximum);
+  const selectedRef = editor.coverUploadRef;
+  for (const invalid of [new File([], 'empty.png'), new File([maximum, 'x'], 'large.png')]) {
+    await act(async () => editor.onHandleCoverFile(pick(invalid)));
+    expect(editor.rightsStatus).toContain('Your draft is unchanged.');
+    expect(editor.coverFile).toBe(maximum);
+    expect(editor.coverUploadRef).toBe(selectedRef);
+  }
+  expect(ports.cover).not.toHaveBeenCalled();
+});
+
+it('reuses the prepared audio and keeps song details when replacing a rejected hosted cover', async () => {
+  ports.hosted.mockReturnValue(true);
+  await visit('A:1');
+  await act(async () => editor.onHandleAudioFile(pick(audio)));
+  const animated = new File(['animated'], 'animation.gif');
+  await act(async () => editor.onHandleCoverFile(pick(animated)));
+  act(() => {
+    editor.setReleaseStep('review');
+    editor.setTitle('Rivière');
+    editor.setReleaseCredit('Ada');
+    editor.setDescription('Notes');
+    editor.setAccessMode('classic');
+    editor.setPriceDot('4.25');
+  });
+  expect(ports.audio).not.toHaveBeenCalled();
+  expect(ports.cover).not.toHaveBeenCalled();
+  const prepare = () =>
+    preparePublicationAssets({
+      serial: true,
+      audio: () => resolvePreparedUpload(editor.audioUploadRef, () => ports.audio(editor.audio?.file)),
+      cover: () => resolvePreparedUpload(editor.coverUploadRef, () => ports.cover(editor.coverFile))
+    });
+  ports.cover.mockRejectedValueOnce(new Error('Animated covers are not supported. Save the frame you want to share as a still image.'));
+  await expect(prepare()).rejects.toThrow('Animated covers');
+  const prepared = editor.audioUploadRef.current;
+  expect(editor.coverUploadRef.current).toBeNull();
+  act(() => editor.setReleaseStep('assets'));
+  await act(async () => editor.onHandleCoverFile(pick(cover)));
+  expect(editor.rightsStatus).toBe('Cover added to your draft');
+  expect(editor).toMatchObject({ title: 'Rivière', releaseCredit: 'Ada', description: 'Notes', accessMode: 'classic', priceDot: '4.25' });
+  expect(editor.audio?.file).toBe(audio);
+  expect(editor.audioUploadRef.current).toBe(prepared);
+  await expect(prepare()).resolves.toEqual(['audio A', 'cover A']);
+  expect(ports.audio).toHaveBeenCalledOnce();
+  expect(ports.cover.mock.calls).toEqual([[animated], [cover]]);
 });
 
 it('does not let a late upload overwrite a replacement cover, status or prepared reference', async () => {

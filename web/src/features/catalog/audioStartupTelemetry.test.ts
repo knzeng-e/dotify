@@ -1,3 +1,4 @@
+import { observeMediaSessionAction } from '../player/mediaSessionObservations';
 import { serializeAudioDiagnostics } from './audioStartupTelemetry';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -50,6 +51,7 @@ describe('audio startup telemetry', () => {
     expect(getAudioStartupTelemetrySnapshot()).toEqual({
       continuity: { nextLatencyMs: [], playingMs: 0, waitingMs: 0, rebufferRatio: 0 },
       output: [],
+      commands: [],
       artwork: [],
       streaming: [streamingMetric],
       host: [hostMetric],
@@ -68,6 +70,7 @@ describe('audio startup telemetry', () => {
     expect(target.__DOTIFY_AUDIO_STARTUP__?.snapshot()).toEqual({
       continuity: { nextLatencyMs: [], playingMs: 0, waitingMs: 0, rebufferRatio: 0 },
       output: [],
+      commands: [],
       artwork: [],
       streaming: [streamingMetric],
       host: [hostMetric],
@@ -76,6 +79,25 @@ describe('audio startup telemetry', () => {
 
     cleanup();
     expect(target.__DOTIFY_AUDIO_STARTUP__).toBeUndefined();
+  });
+
+  it('keeps only the selected access class in memory and preserves unclassified intent boundaries', () => {
+    const target = new EventTarget();
+    const remove = installAudioStartupTelemetry(target);
+    try {
+      const intent = { ...hostMetric, phase: 'playback-intent', accessClass: 'protected' };
+      for (const detail of [{ ...intent, accessClass: 'PRIVATE' }, intent, { ...hostMetric, accessClass: 'free' }]) {
+        target.dispatchEvent(new CustomEvent('dotify:host-audio-startup', { detail }));
+      }
+      intent.accessClass = 'free';
+      const snapshot = getAudioStartupTelemetrySnapshot();
+      expect(snapshot.host.map(metric => metric.accessClass)).toEqual([undefined, 'protected', undefined]);
+      expect(serializeAudioDiagnostics(snapshot)).not.toMatch(/accessClass|protected|PRIVATE/);
+      snapshot.host[1].accessClass = 'free';
+      expect(getAudioStartupTelemetrySnapshot().host[1].accessClass).toBe('protected');
+    } finally {
+      remove();
+    }
   });
 
   it('keeps only the most recent telemetry records', () => {
@@ -111,6 +133,7 @@ it('exports support timings without source identifiers or arbitrary transport de
       ],
       host: [{ ...hostMetric, source: 'PRIVATE-SOURCE', attemptId: 'PRIVATE-ATTEMPT' }],
       output: [],
+      commands: [],
       artwork: [],
       latestMediaPlayingMs: 0
     },
@@ -250,4 +273,71 @@ it('keeps pending or unavailable Host observations explicit without leaking extr
   expect(JSON.parse(serializeAudioDiagnostics(snapshot, null, pending)).hostSoftware).toEqual({ status: 'pending' });
   const invalid = { status: 'reported' as const, platform: 'Desktop' as const, name: 'https://PRIVATE.example', version: '1.0' };
   expect(JSON.parse(serializeAudioDiagnostics(snapshot, null, invalid))).not.toHaveProperty('hostSoftware');
+});
+
+it('copies only the last 32 system commands and drops any arguments, invalid commands or timestamps', () => {
+  clearAudioStartupTelemetry();
+  try {
+    observeMediaSessionAction('pause');
+    for (let i = 0; i < 32; i++) observeMediaSessionAction('play');
+    observeMediaSessionAction('stop');
+    const snapshot = getAudioStartupTelemetrySnapshot();
+    expect(snapshot.commands).toHaveLength(32);
+    expect(snapshot.commands?.every(item => item.action === 'play')).toBe(true);
+    Object.assign(snapshot.commands![0], { action: 'MUTATED_FIELD' });
+    Object.assign(snapshot.commands![1], { timestamp: -1 });
+    Object.assign(snapshot.commands![2], { action: 'seekto', seekTime: 123, url: 'PRIVATE' });
+    const text = serializeAudioDiagnostics(snapshot);
+    const report = JSON.parse(text);
+    expect(report.commands).toHaveLength(30);
+    expect(report.commands[0]).toEqual({ action: 'seekto', timestamp: expect.any(Number) });
+    expect(text).not.toMatch(/PRIVATE|MUTATED_FIELD|seekTime/);
+    expect(getAudioStartupTelemetrySnapshot().commands?.[0].action).toBe('play');
+  } finally {
+    clearAudioStartupTelemetry();
+  }
+  expect(getAudioStartupTelemetrySnapshot().commands).toEqual([]);
+});
+
+it('revalidates event data and optional Host fields at the copy boundary', () => {
+  const target = new EventTarget() as TestTarget;
+  const remove = installAudioStartupTelemetry(target);
+  try {
+    const host = { ...hostMetric };
+    const stream = { ...streamingMetric };
+    target.dispatchEvent(new CustomEvent('dotify:host-audio-startup', { detail: host }));
+    target.dispatchEvent(new CustomEvent('dotify:streaming-startup', { detail: stream }));
+    const snapshot = getAudioStartupTelemetrySnapshot();
+    Object.assign(snapshot.host[0], { phase: 'MUTATED_FIELD' });
+    Object.assign(snapshot.streaming[0], { fromCache: 'PRIVATE' });
+    const output = {
+      event: 'pageshow',
+      generation: 1,
+      timestamp: 100,
+      contextState: 'interrupted',
+      contextSeconds: 2,
+      mediaSeconds: 5,
+      paused: false,
+      readyState: 4,
+      visibility: 'visible',
+      sessionType: 'playback',
+      sessionState: 'active'
+    };
+    snapshot.output = [
+      output,
+      { ...output, event: 'PRIVATE' },
+      { ...output, mediaSeconds: Infinity },
+      { ...output, readyState: 5 },
+      { ...output, contextState: 'PRIVATE', visibility: 'PRIVATE', sessionType: 'PRIVATE', sessionState: 'UNEXPECTED_HOST_STRING' }
+    ];
+    const text = serializeAudioDiagnostics(snapshot);
+    expect(text).not.toMatch(/MUTATED_FIELD|UNEXPECTED_HOST_STRING|PRIVATE/);
+    const parsed = JSON.parse(text);
+    expect(parsed.host).toEqual([]);
+    expect(parsed.streaming).toEqual([]);
+    expect(parsed.output).toEqual([output, expect.objectContaining({ contextState: 'unknown', visibility: 'unknown' })]);
+  } finally {
+    remove();
+    clearAudioStartupTelemetry();
+  }
 });

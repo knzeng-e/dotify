@@ -380,7 +380,7 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
     const timestamp = Date.now();
     window.dispatchEvent(
       new CustomEvent('dotify:host-audio-startup', {
-        detail: { phase: 'playback-intent', attemptId: 'evidence-a', source: 'private-track-id', elapsedMs: 0, timestamp }
+        detail: { phase: 'playback-intent', accessClass: 'free', attemptId: 'evidence-a', source: 'private-track-id', elapsedMs: 0, timestamp }
       })
     );
     window.dispatchEvent(
@@ -435,7 +435,7 @@ test('the readiness panel captures a candidate-bound first-sound sample without 
 
 test('a QA listener can mark a real media start from Music and the exported v6 file passes the CLI parser', async ({ page }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/?e2eRoom=public&e2eReadiness=true&e2eSync=on&e2eAutoplay=on');
+  await page.goto('/?e2eRoom=public&e2eCatalog=artist&e2eReadiness=true&e2eSync=on&e2eAutoplay=on');
   const marker = page.getByRole('complementary', { name: 'First sound test' });
   const panel = page.locator('[aria-labelledby="first-sound-evidence-title"]');
   await expect(marker).toHaveCount(0);
@@ -454,12 +454,32 @@ test('a QA listener can mark a real media start from Music and the exported v6 f
   await expect(marker).toBeVisible();
   await marker.getByRole('button', { name: 'I hear it' }).click();
   await expect(marker.getByRole('status')).toBeVisible();
-  await page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ }).click();
+  await page.getByRole('button', { name: /^Play Le quai des départs by Dotify Room Host,/ }).click();
   await expect.poll(async () => (await readStartupSnapshot(page))?.host.map(m => m.phase)).toContain('media-playing');
   await marker.getByRole('button', { name: 'I hear it' }).click();
   await expect(marker).toHaveCount(0);
   await page.getByRole('button', { name: 'Back to Music' }).click();
+  await page.getByRole('button', { name: 'Close mini-player', exact: true }).click();
   await page.getByRole('button', { name: 'You', exact: true }).click();
+  await expect(panel.getByText('1 sanitized sample')).toBeVisible();
+
+  // An audible Free track cannot qualify a protected sample. The armed
+  // controls must still show the same flow when the listener returns to You.
+  await panel.getByLabel('Test scenario').selectOption('denied-protected');
+  await expect(panel.getByLabel('Listening flow')).toHaveValue('authorized-protected');
+  await panel.getByLabel('Test scenario').selectOption('ordinary-playback');
+  await panel.getByLabel('Cache condition').selectOption('warm');
+  await panel.getByRole('button', { name: 'Start sample' }).click();
+  await page.getByRole('button', { name: 'Music', exact: true }).click();
+  await page.getByRole('button', { name: /^Play Le quai des départs by Dotify Room Host,/ }).click();
+  await expect.poll(async () => (await readStartupSnapshot(page))?.host.map(m => m.phase)).toContain('media-playing');
+  await marker.getByRole('button', { name: 'I hear it' }).click();
+  await expect(marker.getByRole('status')).toBeVisible();
+  await page.getByRole('button', { name: 'Back to Music' }).click();
+  await page.getByRole('button', { name: 'You', exact: true }).click();
+  await expect(panel.getByLabel('Listening flow')).toHaveValue('authorized-protected');
+  await expect(panel.getByLabel('Cache condition')).toHaveValue('warm');
+  await panel.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(panel.getByText('1 sanitized sample')).toBeVisible();
   const download = page.waitForEvent('download');
   await panel.getByRole('button', { name: 'Download', exact: true }).click();
@@ -467,10 +487,10 @@ test('a QA listener can mark a real media start from Music and the exported v6 f
     output = info.outputPath('generated-report.json');
   await (await download).saveAs(input);
   const raw = readFileSync(input, 'utf8');
-  expect(raw).not.toMatch(/E2E Public|blob:|fixture|"gatewayUrl"|"walletAddress"|data:audio/i);
+  expect(raw).not.toMatch(/Le quai des départs|blob:|fixture|"gatewayUrl"|"walletAddress"|"accessClass"|data:audio/i);
   const data = JSON.parse(raw);
   expect(data.continuity).toBeDefined();
-  expect(data.samples[0]).toMatchObject({ outcome: 'first-audio', measurement: 'human-confirmed' });
+  expect(data.samples).toMatchObject([{ flow: 'free', outcome: 'first-audio', measurement: 'human-confirmed' }]);
   execFileSync(process.execPath, [
     'scripts/first-sound-readiness.mjs',
     '--evidence-json',

@@ -16,6 +16,13 @@ candidate changes to access confirmation, favorites, pasted Room links and
 library rendering. Check these flows together on Web and Product before
 accepting the client on a device.
 
+Check [invitation entry](../how-to/listen-together.md#find-or-join-a-room)
+with and without a remembered name. Only a single complete `#/rooms/<code>`
+or legacy `#/?room=<code>` invitation can use remembered-name entry on Web.
+Path and query links require confirmation. When destinations conflict,
+verify no join, name disclosure or new Nearby request. Dismiss the dialog
+and check solo transport. Keep Studio visits explicit.
+
 ## Studio and live room review
 
 The [December 23 review](implementation/evidence/lagon-studio-and-rooms-2026-12-23.md)
@@ -23,6 +30,10 @@ records the previous candidate. See the [bilingual review](implementation/eviden
 for the current checks. Use the
 [mobile gallery](../index.html#mobile-preview) to compare the four entry points.
 
+- After a [confirmed payment](../how-to/recover-a-payment.md#classic-listening-access),
+  interrupt audio preparation through its final retry. Keep the amount and
+  proof visible, retry in the player and count one payment. Switching accounts
+  or closing that receipt must prevent a late failure from bringing it back.
 - Open Studio with a new account. Check the approving account, artist name and
   shared listening consent together. An existing artist can choose a track
   and **Manage rights**. **Listening**, **Agreements** and **Gifts & tips** keep
@@ -187,7 +198,8 @@ browser stored the public release identifier for this origin. Anyone using
 that browser profile can see it. If storage fails, **In session** lasts only
 until reload. Use the bookmark again to remove it. No wallet is involved.
 **React in room** sends a reaction to the Room. A guest can save a uniquely
-matched live release without changing the host stream. The artist’s access
+matched live release without changing the host stream. See how Dotify handles
+[shared recordings and artist names](../explanation/listening-rooms.md#whose-credits-are-these). The artist’s access
 settings still apply to solo playback.
 
 ## Following the artist

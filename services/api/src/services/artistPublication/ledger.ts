@@ -11,7 +11,9 @@ import { deriveProductAccountH160 } from '../signatures.js';
 import { conservationPlanSchema, type ConservationPlan } from '../bulletinConservation.js';
 import { reviewWindow, termEnd } from '../artistConservation.js';
 import { anchor, hash } from './protocol.js';
-import { digestOf, fingerprint } from './recording.js';
+import { recordingSourceId } from '../recordingSourceId.js';
+import { publicAssetPolicySchema } from '../bulletinPublicAssets.js';
+import { assertPrepared, digestOf, fingerprint, recordingIdentity, type Prepared } from './recording.js';
 
 const address = z
   .string()
@@ -64,7 +66,9 @@ const track = z
     months: z.union([z.literal(6), z.literal(12)]),
     start: integer.min(1),
     until: integer.min(1),
-    sources: z.array(source).length(3),
+    // Earlier journals always carried three roles, without a separate key version.
+    keyVersion: publicAssetPolicySchema.shape.scope.shape.keyVersion.optional(),
+    sources: z.array(source).min(2).max(3),
     receipts: digest,
     // Keep transaction evidence distinct from a later planning decision.
     lastReview: digest.optional()
@@ -189,7 +193,35 @@ async function validatePeriod({ directory, binding }: Configuration, t: Track, n
   );
 }
 
-export async function exclusive<T>(config: Configuration, clock: () => number, work: (state: State, persist: () => Promise<void>) => Promise<T>) {
+type UsePortfolio<T> = (state: State, persist: () => Promise<void>) => Promise<T>;
+
+export function exclusive<T>(config: Configuration, clock: () => number, work: UsePortfolio<T>) {
+  return checkedPortfolio(config, clock, work, new Map());
+}
+
+// The first rehearsal recorded the version inside the recording ID only.
+// Authenticate every affected title again from its original files. This is
+// an explicit local repair, never part of a watch, price or signing request.
+export async function recoverRecordingVersions(root: string, artist: Identity, bounds: Limits, drafts: readonly Prepared[], clock = Date.now) {
+  const config = configuration(root, artist, bounds);
+  assert.ok(drafts.length && drafts.length <= config.cap.maxTracks, 'Expected original recordings');
+  const versions = new Map<string, string>();
+  for (const draft of drafts) {
+    assertPrepared(draft);
+    assert.ok(!versions.has(draft.id), 'Duplicate recording');
+    versions.set(draft.id, draft.scope.keyVersion);
+  }
+  return checkedPortfolio(
+    config,
+    clock,
+    async (_state, persist) => {
+      await persist();
+    },
+    versions
+  );
+}
+
+async function checkedPortfolio<T>(config: Configuration, clock: () => number, work: UsePortfolio<T>, versions: Map<string, string>) {
   const { root, directory, binding, cap, who } = config;
   await privateDirectory(root);
   const unlock = await acquireBulletinPublisherLock({ directory });
@@ -202,9 +234,26 @@ export async function exclusive<T>(config: Configuration, clock: () => number, w
       assert.ok(!seen.has(t.content) && t.start < t.until);
       await validatePeriod(config, t, state.lastSeen);
       seen.add(t.content);
-      assert.equal(new Set(t.sources.map(s => s.kind)).size, 3);
-      assert.ok(t.sources.every(s => s.id === s.kind + ':' + who.runtime + ':' + t.content));
+      const hasCover = t.sources.some(s => s.kind === 'cover');
+      assert.deepEqual(
+        t.sources.map(s => s.kind),
+        hasCover ? ['audio', 'cover', 'metadata'] : ['audio', 'metadata'],
+        'Incomplete recording roles'
+      );
+      assert.ok(
+        t.sources.every(s => s.id === recordingSourceId(s.kind, who.runtime, t.content, hasCover)),
+        'Invalid recording source'
+      );
+      if (!t.keyVersion) {
+        const version = versions.get(t.id);
+        assert.ok(hasCover && version, 'Verify the original files before using this legacy inventory');
+        t.keyVersion = version;
+        versions.delete(t.id);
+      }
+      const scope = { chainId: who.chainId, runtimeAddress: who.runtime, contentHash: t.content, keyVersion: t.keyVersion };
+      assert.equal(recordingIdentity(scope, t.sources), t.id, 'Recording inventory changed');
     }
+    assert.ok(!versions.size, 'Another recording was supplied for recovery');
     assert.ok(state.tracks.length <= cap.maxTracks);
     if (state.tracks.length)
       inventory(

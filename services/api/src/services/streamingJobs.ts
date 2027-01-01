@@ -9,6 +9,7 @@ import { z } from 'zod';
 import {
   streamingOwnerAddressSchema as address,
   MAX_STREAMING_JOBS as MAX_JOBS,
+  MAX_STREAMING_ATTEMPTS as MAX_ATTEMPTS,
   streamingJobSchema as jobSchema,
   streamingJobsSchema,
   type StreamingJob
@@ -192,7 +193,7 @@ export class StreamingJobs {
       if (job.state === 'ready') await rm(this.folder(job.id), { recursive: true, force: true });
       if (job.state !== 'ready') {
         if ((await stat(path.join(this.folder(job.id), 'source.bin'))).size !== job.sourceBytes + 16) throw new Error('Streaming master custody unavailable');
-        if (job.state !== 'failed') job.state = job.attempts >= 3 ? 'failed' : 'queued';
+        if (job.state !== 'failed') job.state = job.attempts >= MAX_ATTEMPTS ? 'failed' : 'queued';
       } else if (!job.ref) throw new Error('Completed streaming job has no publication reference');
     }
     this.jobs = this.jobs.filter(job => job.state !== 'expired');
@@ -218,7 +219,9 @@ export class StreamingJobs {
       updatedAt: job.updatedAt,
       ...(job.state === 'publishing' && this.progress.has(job.id) ? { progress: { ...this.progress.get(job.id)! } } : {}),
       ...(job.reason ? { reason: job.reason } : {}),
-      ...(job.reason === 'PUBLICATION_NOT_ADMITTED' && this.deps.retryPreparedAdmission ? { retryableAdmission: true as const } : {}),
+      ...(job.state === 'failed' && job.reason === 'PUBLICATION_NOT_ADMITTED' && job.attempts < MAX_ATTEMPTS && this.deps.retryPreparedAdmission
+        ? { retryableAdmission: true as const }
+        : {}),
       ...(job.state === 'failed' && this.failures.has(job.id) ? { failure: this.failures.get(job.id) } : {}),
       ...(job.state === 'ready' && job.ref
         ? { result: { ref: job.ref, runtimeAddress: job.scope.runtimeAddress, contentHash: job.scope.contentHash, keyVersion: job.scope.keyVersion } }
@@ -306,7 +309,7 @@ export class StreamingJobs {
   }
   private async retryExisting(job: StreamingJob): Promise<StreamingJobView> {
     await this.checkAdmission(job.scope, `stream-${job.id}`, job.owner);
-    if (job.attempts >= 3) throw new StreamingJobError('STREAMING_RETRY_LIMIT', 409);
+    if (job.attempts >= MAX_ATTEMPTS) throw new StreamingJobError('STREAMING_RETRY_LIMIT', 409);
     if (this.jobs.filter(j => !['ready', 'failed'].includes(j.state)).length >= MAX_QUEUED) throw new StreamingJobError('STREAMING_QUEUE_BUSY', 429);
     job.state = 'queued';
     delete job.reason;
@@ -507,7 +510,8 @@ export class StreamingJobs {
         if (capacity) job.attempts--;
         this.failures.set(job.id, capacity ? { ...failure, capacity } : failure);
         job.state = signal.aborted ? 'queued' : 'failed';
-        job.reason = error instanceof PublicationAdmissionError ? 'PUBLICATION_NOT_ADMITTED' : job.attempts >= 3 ? 'RETRY_LIMIT' : 'PREPARATION_FAILED';
+        job.reason =
+          error instanceof PublicationAdmissionError ? 'PUBLICATION_NOT_ADMITTED' : job.attempts >= MAX_ATTEMPTS ? 'RETRY_LIMIT' : 'PREPARATION_FAILED';
         job.updatedAt = this.now();
         await this.save();
       });

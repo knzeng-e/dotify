@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { catalogBinding } from '../services/recordingCoverage.js';
+import { isStudioCoverFallback } from '../services/recordingSourceId.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { choosePlan, PlanConflict, plannedTerms, planRequest, previewPlan, withObservedPlans } from '../services/artistPlans.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
@@ -43,13 +44,21 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           const record = data.coverage?.[runtime];
           if (!record) return {};
           const track = record.tracks[hash];
+          const release = snapshot.releases.find(r => r.runtimeAddress.toLowerCase() === runtime && r.hash.toLowerCase() === hash);
           if (
             !track ||
+            !release ||
             snapshot.catchingUp ||
             snapshot.excludedReleases?.length ||
             snapshot.excludedRuntimes?.length ||
             !snapshot.artists.some(a => a.runtimeAddress.toLowerCase() === runtime && a.artistAddress.toLowerCase() === owner) ||
             catalogBinding(snapshot, runtime) !== record.stamp
+          )
+            throw new Error();
+          if (
+            track.files.cover.total === 0
+              ? !isStudioCoverFallback(hash, release.imageRef, release.coverVariants)
+              : release.imageRef?.startsWith('dotify:cover:')
           )
             throw new Error();
           if (status === 'scheduled' && track.all.scheduled !== track.all.total) throw new Error();

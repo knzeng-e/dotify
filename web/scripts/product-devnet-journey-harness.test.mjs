@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -9,22 +9,28 @@ import { fileURLToPath } from 'node:url';
 import {
   EXPECTED_PRODUCT_DEVNET,
   buildProductDevnetJourneyReport,
+  renderProductDevnetJourneyMarkdown,
   evaluateProductCdmSmokeEvidence,
   extractProductAppVersion,
   gitCommit,
+  parseArgs,
   parseEnvFile,
   readProductDevnetSnapshot
 } from './product-devnet-journey-harness.mjs';
 
-const ADDRESS = '0x1111111111111111111111111111111111111111';
-const RUNTIME = '0x2222222222222222222222222222222222222222';
-const PRODUCT_PUBLIC_KEY = `0x${'33'.repeat(32)}`;
-const CONTENT_HASH = `0x${'ab'.repeat(32)}`;
-const TX_HASH = `0x${'cd'.repeat(32)}`;
-const CANDIDATE_SHA = '1234567890abcdef1234567890abcdef12345678';
-const DEPLOYED_CID = 'bafybeigdyrzt5sfp7udm7hu76uh7y26nf3ooqb5x4nqyd7bkhzbr6f5o4e';
-const OTHER_DEPLOYED_CID = 'QmYwAPJzv5CZsnAzt8auVZRnGi2C19Rhdm9zYgC5xA7a7H';
-const APP_VERSION = '[0, 1, 20]';
+import {
+  ADDRESS,
+  RUNTIME,
+  PRODUCT_PUBLIC_KEY,
+  CONTENT_HASH,
+  TX_HASH,
+  CANDIDATE_SHA,
+  DEPLOYED_CID,
+  OTHER_DEPLOYED_CID,
+  APP_VERSION,
+  completeSmokeEvidence,
+  completeRoomEvidence
+} from './product-devnet-journey.fixtures.mjs';
 
 function lockfile() {
   return {
@@ -91,103 +97,6 @@ function staticSnapshot(patch = {}) {
   };
 }
 
-function completeSmokeEvidence() {
-  return {
-    schemaVersion: 2,
-    hostSurface: 'product-desktop',
-    capturedAt: '2026-09-13T10:00:00.000Z',
-    candidate: { gitSha: CANDIDATE_SHA, productAppVersion: APP_VERSION, deployedCid: DEPLOYED_CID },
-    summary: { tone: 'ok', label: 'Evidence complete', problemCount: 0 },
-    context: {
-      buildSha: CANDIDATE_SHA,
-      productAppVersion: APP_VERSION,
-      deployedCid: DEPLOYED_CID,
-      productId: EXPECTED_PRODUCT_DEVNET.productId,
-      publicAppUrl: EXPECTED_PRODUCT_DEVNET.publicAppUrl,
-      cdmRegistry: EXPECTED_PRODUCT_DEVNET.cdmRegistry,
-      productHostMode: 'required',
-      productHostStatus: 'available',
-      runtimeAdapterKind: 'product-cdm',
-      walletMethod: 'product-host',
-      listenerAddress: ADDRESS,
-      substrateAddress: '5ProductAccount',
-      productPublicKey: PRODUCT_PUBLIC_KEY,
-      expectedChainId: EXPECTED_PRODUCT_DEVNET.chainId,
-      apiConfigured: true
-    },
-    checks: [
-      ['product-account', 'Product account'],
-      ['product-cdm-adapter', 'Runtime adapter'],
-      ['host-approval', 'Host approval'],
-      ['native-value', 'Native value'],
-      ['payment-readback', 'Payment read-back'],
-      ['backend-key', 'Backend key release'],
-      ['same-identity', 'Same identity']
-    ].map(([id, label]) => ({ id, label, tone: 'ok', detail: `${label} ok.` })),
-    events: [
-      {
-        kind: 'operator-observation',
-        observation: 'host-approval-explicit',
-        ok: true,
-        timestamp: 500
-      },
-      {
-        kind: 'payment',
-        txHash: TX_HASH,
-        runtimeAddress: RUNTIME,
-        contentHash: CONTENT_HASH,
-        listenerAddress: ADDRESS,
-        amountPlanck: '250000000000',
-        hasPaid: true,
-        canAccess: true,
-        attempts: 2,
-        ok: true,
-        error: null,
-        timestamp: 1_000
-      },
-      {
-        kind: 'key',
-        phase: 'key-allowed',
-        path: 'session',
-        signatureScheme: 'product-sr25519-v1',
-        address: ADDRESS,
-        productPublicKey: PRODUCT_PUBLIC_KEY,
-        chainId: EXPECTED_PRODUCT_DEVNET.chainId,
-        purpose: 'individual',
-        contentHash: CONTENT_HASH,
-        access: 'allowed',
-        playbackMode: 'full',
-        runtime: RUNTIME,
-        timestamp: 2_000
-      }
-    ],
-    limitations: []
-  };
-}
-
-function completeRoomEvidence(overrides = {}) {
-  return {
-    schemaVersion: 2,
-    capturedAt: '2026-09-13T10:00:00.000Z',
-    candidate: { gitSha: CANDIDATE_SHA, productAppVersion: APP_VERSION, deployedCid: DEPLOYED_CID },
-    hostSurface: 'product-desktop',
-    hostOrigin: 'polkadot://dotify-test01.dot',
-    hostVersion: 'Product Desktop 0.1.0',
-    guestOrigin: 'https://muzinga.netlify.app',
-    canonicalRoomUrl: `${EXPECTED_PRODUCT_DEVNET.publicAppUrl}/#/rooms/LIVE42`,
-    hostSharedCanonicalUrl: true,
-    guestAccountConnected: false,
-    guestJoined: true,
-    guestHeardAudio: true,
-    guestInSync: true,
-    hostRoomCreated: true,
-    hostStreamReady: true,
-    hostPeerConnected: true,
-    hostListenerCount: 1,
-    ...overrides
-  };
-}
-
 test('existing entitlement and matching key are useful evidence but cannot certify a new Product write', () => {
   const evidence = completeSmokeEvidence();
   evidence.events = [
@@ -199,7 +108,7 @@ test('existing entitlement and matching key are useful evidence but cannot certi
       chainId: EXPECTED_PRODUCT_DEVNET.chainId,
       hasPaid: true,
       canAccess: true,
-      timestamp: 1_000
+      timestamp: Date.parse(evidence.capturedAt) + 1_000
     },
     evidence.events[2]
   ];
@@ -223,7 +132,7 @@ test('a different network or unpaid access does not satisfy the entitlement gate
       chainId: EXPECTED_PRODUCT_DEVNET.chainId,
       hasPaid: true,
       canAccess: true,
-      timestamp: 1_000,
+      timestamp: Date.parse(evidence.capturedAt) + 1_000,
       ...patch
     });
     evidence.events = evidence.events.filter(event => event.kind !== 'payment');
@@ -232,14 +141,73 @@ test('a different network or unpaid access does not satisfy the entitlement gate
 });
 
 test('an old key or later denial cannot certify the selected entitlement', () => {
-  for (const patch of [{ timestamp: 500 }, { runtime: ADDRESS }, { contentHash: TX_HASH }, { chainId: 1 }]) {
+  for (const patch of [{ timestamp: completeSmokeEvidence().events[0].timestamp - 500 }, { runtime: ADDRESS }, { contentHash: TX_HASH }, { chainId: 1 }]) {
     const evidence = completeSmokeEvidence();
     Object.assign(evidence.events[2], patch);
     assert.equal(evaluateProductCdmSmokeEvidence(evidence).find(gate => gate.id === 'smoke:backend-key')?.status, 'fail');
   }
   const evidence = completeSmokeEvidence();
-  evidence.events.push({ ...evidence.events[2], phase: 'key-denied', timestamp: 3_000 });
+  evidence.events.push({ ...evidence.events[2], phase: 'key-denied', timestamp: Date.parse(evidence.capturedAt) + 3_000 });
   assert.equal(evaluateProductCdmSmokeEvidence(evidence).find(gate => gate.id === 'smoke:backend-key')?.status, 'fail');
+});
+
+test('payment verification may recover on an explicit same-receipt read without replacing the original observation', () => {
+  const recover = patch => {
+    const evidence = completeSmokeEvidence();
+    const [payment, , key] = evidence.events;
+    Object.assign(payment, { ok: false, canAccess: false, error: 'Timed out.' });
+    const read = {
+      kind: 'access-readback',
+      runtimeAddress: RUNTIME,
+      contentHash: CONTENT_HASH,
+      listenerAddress: ADDRESS,
+      chainId: key.chainId,
+      hasPaid: true,
+      canAccess: true,
+      timestamp: key.timestamp - 1
+    };
+    evidence.events.splice(2, 0, { ...read, recoveredTxHash: payment.txHash, ...patch }, read);
+    return evidence;
+  };
+  const ok = recover({});
+  const status = (evidence, id = 'smoke:payment-readback') => evaluateProductCdmSmokeEvidence(evidence).find(item => item.id === id)?.status;
+  assert.equal(status(ok), 'pass');
+  assert.equal(ok.events[0].ok, false);
+  for (const patch of [
+    { listenerAddress: RUNTIME },
+    { chainId: 1 },
+    { contentHash: TX_HASH },
+    { runtimeAddress: ADDRESS },
+    { recoveredTxHash: undefined },
+    { recoveredTxHash: CONTENT_HASH },
+    { timestamp: ok.events[0].timestamp - 1 },
+    { hasPaid: false },
+    { canAccess: null }
+  ]) {
+    assert.equal(status(recover(patch)), 'fail', JSON.stringify(Object.keys(patch)));
+  }
+  const denied = recover({});
+  denied.events.push({ ...denied.events.at(-1), phase: 'key-denied' });
+  assert.equal(status(denied, 'smoke:backend-key'), 'fail');
+  const next = recover({});
+  next.events.splice(3, 0, { ...next.events[0], txHash: CONTENT_HASH });
+  assert.equal(status(next), 'fail');
+});
+
+test('a later read and key for a different track cannot certify the payment', () => {
+  const evidence = completeSmokeEvidence();
+  const key = evidence.events[2];
+  key.contentHash = TX_HASH;
+  evidence.events.splice(2, 0, {
+    ...evidence.events[0],
+    kind: 'access-readback',
+    contentHash: TX_HASH,
+    chainId: EXPECTED_PRODUCT_DEVNET.chainId,
+    timestamp: Date.parse(evidence.capturedAt) + 1_500
+  });
+  const gates = evaluateProductCdmSmokeEvidence(evidence);
+  assert.equal(gates.find(gate => gate.id === 'smoke:access-readback')?.status, 'pass');
+  assert.equal(gates.find(gate => gate.id === 'smoke:backend-key')?.status, 'fail');
 });
 
 test('parseEnvFile ignores comments and preserves empty values', () => {
@@ -579,9 +547,100 @@ test('Product Web payment and Product Desktop room cannot jointly certify either
     generatedAt: '2026-09-13T10:00:00.000Z'
   });
 
-  assert.equal(report.summary.status, 'pass');
+  assert.equal(report.summary.status, 'blocked');
   assert.equal(report.surfaceMatrix.find(row => row.surface === 'Product Desktop')?.status, 'blocked');
   assert.equal(report.surfaceMatrix.find(row => row.surface === 'Product Web gateway')?.status, 'blocked');
+});
+
+test('one reviewed Host version and a real Product origin are required for surface attribution', () => {
+  for (const [payment, room] of [
+    [{ hostVersion: null }, {}],
+    [{ hostVersion: '1.2.4' }, {}],
+    [{ hostSurface: 'product-ios' }, {}],
+    [{ hostVersion: 'synthetic' }, { hostVersion: 'synthetic' }],
+    [{}, { hostOrigin: 'https://muzinga.netlify.app' }],
+    [{}, { hostOrigin: 'https://example.test' }],
+    [{ hostSurface: 'product-web-gateway' }, { hostSurface: 'product-web-gateway' }]
+  ]) {
+    const report = buildProductDevnetJourneyReport({
+      snapshot: staticSnapshot(),
+      productSmokeEvidence: { ...completeSmokeEvidence(), ...payment },
+      roomEvidence: completeRoomEvidence(room),
+      commit: CANDIDATE_SHA
+    });
+    assert.notEqual(report.summary.status, 'pass');
+    assert.ok(report.surfaceMatrix.every(row => row.status !== 'pass'));
+  }
+});
+
+test('the most recent Host approval must be recorded after this payment, even at the same clock tick', () => {
+  const payment = completeSmokeEvidence();
+  const [send, approval, key] = payment.events;
+  const status = events => evaluateProductCdmSmokeEvidence({ ...payment, events }).find(g => g.id === 'smoke:host-approval')?.status;
+  assert.equal(status([approval, send, key]), 'fail');
+  assert.equal(status([send, { ...approval, timestamp: send.timestamp - 1 }, key]), 'fail');
+  assert.equal(status([send, { ...approval, timestamp: send.timestamp }, key]), 'pass');
+  assert.equal(status([...payment.events, { ...send, timestamp: key.timestamp }]), 'fail');
+});
+
+test('older, future and malformed event clocks do not belong to this capture', () => {
+  const generatedAt = '2026-09-13T10:00:00.000Z';
+  for (const stamp of [Date.parse(completeSmokeEvidence().capturedAt) - 1, Date.parse(generatedAt) + 300001, Date.parse(generatedAt) + 0.01, null, undefined]) {
+    const payment = completeSmokeEvidence();
+    payment.events[1].timestamp = stamp;
+    assert.equal(evaluateProductCdmSmokeEvidence(payment, { generatedAt }).find(g => g.id === 'smoke-captured-at')?.status, 'fail');
+  }
+  for (const stamp of ['2026-09-13', '2026-09-31T09:59:55.000Z']) {
+    const report = buildProductDevnetJourneyReport({
+      snapshot: staticSnapshot(),
+      productSmokeEvidence: { ...completeSmokeEvidence(), capturedAt: stamp },
+      roomEvidence: completeRoomEvidence({ capturedAt: stamp }),
+      commit: CANDIDATE_SHA
+    });
+    assert.equal(report.productSmokeGates.find(g => g.id === 'smoke-captured-at')?.status, 'fail');
+    assert.equal(report.roomGates.find(g => g.id === 'room-captured-at')?.status, 'fail');
+  }
+});
+
+test('the key must follow the last entitlement in the captured sequence', () => {
+  const payment = completeSmokeEvidence();
+  const [send, approval, key] = payment.events;
+  const evidence = { ...payment, events: [key, send, approval] };
+  assert.equal(evaluateProductCdmSmokeEvidence(evidence).find(g => g.id === 'smoke:backend-key')?.status, 'fail');
+});
+
+test('only an exact canonical room link and a credential-free HTTPS guest origin can qualify', () => {
+  const good = completeRoomEvidence();
+  const prefixes = ['', '123456', 'BAND42/', 'BAND42?join=true', 'BAND42\n', 'BAND42#x', 'BANd42', 'BA0D42', 'BAND4O', 'BAND4I'];
+  const rooms = [
+    ...prefixes.map(code => ({ ...good, canonicalRoomUrl: good.canonicalRoomUrl.slice(0, -6) + code })),
+    ...['https://user@example.com', 'https://example.com/join', 'https://example.com?q=1', 'https://example.com#room', 'http://example.com'].map(
+      guestOrigin => ({ ...good, guestOrigin })
+    )
+  ];
+  for (const roomEvidence of rooms) {
+    const report = buildProductDevnetJourneyReport({
+      snapshot: staticSnapshot(),
+      productSmokeEvidence: completeSmokeEvidence(),
+      roomEvidence,
+      commit: CANDIDATE_SHA
+    });
+    assert.equal(report.summary.status, 'fail');
+    assert.ok(report.surfaceMatrix.every(row => row.status !== 'pass'));
+  }
+});
+
+test('an operator clearing approval invalidates an earlier positive answer', () => {
+  const payment = completeSmokeEvidence();
+  payment.events.push({ ...payment.events[1], timestamp: Date.parse(payment.capturedAt) + 3_000, ok: false });
+  assert.equal(evaluateProductCdmSmokeEvidence(payment).find(g => g.id === 'smoke:host-approval')?.status, 'fail');
+});
+
+test('the journey CLI cannot silently replace a smoke or room file', () => {
+  for (const flag of ['--smoke-json', '--room-json']) {
+    assert.throws(() => parseArgs([flag, 'first.json', flag, 'replacement.json']), /only one/);
+    assert.throws(() => parseArgs([flag, '--room-json']));
+  }
 });
 
 test('missing payment surface attribution cannot certify a Product surface', () => {
@@ -646,6 +705,18 @@ test('room evidence requires timestamped host transport facts and guest sync obs
   assert.equal(report.roomGates.find(gate => gate.id === 'walletless-browser-guest')?.status, 'fail');
 });
 
+test('a guest observation needs exactly one connected guest', () => {
+  const report = buildProductDevnetJourneyReport({
+    snapshot: staticSnapshot(),
+    productSmokeEvidence: completeSmokeEvidence(),
+    roomEvidence: completeRoomEvidence({ hostListenerCount: 2 }),
+    commit: CANDIDATE_SHA,
+    generatedAt: '2026-09-13T10:00:00.000Z'
+  });
+  assert.equal(report.roomGates.find(gate => gate.id === 'host-room-observed')?.status, 'fail');
+  assert.equal(report.summary.status, 'fail');
+});
+
 test('room evidence rejects secret-bearing fields', () => {
   const report = buildProductDevnetJourneyReport({
     snapshot: staticSnapshot(),
@@ -660,21 +731,115 @@ test('room evidence rejects secret-bearing fields', () => {
 });
 
 test('gitCommit resolves HEAD from linked Git worktrees', () => {
+  // Reuse a real object through read-only Git metadata. No branch, commit,
+  // registration or checkout is needed in the developer's repository.
+  const repo = fileURLToPath(new URL('../../', import.meta.url));
+  const git = (...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
+  const common = git('rev-parse', '--path-format=absolute', '--git-common-dir');
+  const commit = git('show', '-s', '--format=%H', 'HEAD');
   const root = mkdtempSync(join(tmpdir(), 'dotify-w11-git-'));
   try {
-    const repo = join(root, 'repo');
+    const metadata = join(root, 'metadata');
     const worktree = join(root, 'linked-worktree');
-    mkdirSync(repo);
-    execFileSync('git', ['init'], { cwd: repo, stdio: 'ignore' });
-    writeFileSync(join(repo, 'README.md'), 'test\n');
-    execFileSync('git', ['add', 'README.md'], { cwd: repo, stdio: 'ignore' });
-    execFileSync('git', ['-c', 'user.email=test@example.com', '-c', 'user.name=Dotify Test', 'commit', '-m', 'init'], { cwd: repo, stdio: 'ignore' });
-    const commit = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-
-    execFileSync('git', ['-C', repo, 'worktree', 'add', worktree], { stdio: 'ignore' });
-
-    assert.equal(existsSync(join(worktree, '.git')), true);
+    mkdirSync(metadata);
+    mkdirSync(worktree);
+    writeFileSync(join(worktree, '.git'), `gitdir: ${metadata}\n`);
+    writeFileSync(join(metadata, 'commondir'), `${common}\n`);
+    writeFileSync(join(metadata, 'gitdir'), `${join(worktree, '.git')}\n`);
+    writeFileSync(join(metadata, 'HEAD'), `${commit}\n`);
     assert.equal(gitCommit(worktree), commit);
+    writeFileSync(join(metadata, 'HEAD'), `${CANDIDATE_SHA}\n`);
+    assert.equal(gitCommit(worktree), 'unknown');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('only the last terminal key result for the paid track can complete a journey', () => {
+  for (const phase of ['key-denied', 'key-error', 'key-allowed']) {
+    const e = completeSmokeEvidence(),
+      key = e.events[2];
+    e.events.push(
+      { ...key, phase, runtime: undefined, contentHash: '0x' + key.contentHash.slice(2).toUpperCase() },
+      { ...key, phase: 'session-created', contentHash: undefined },
+      { ...key, contentHash: TX_HASH }
+    );
+    const result = () => evaluateProductCdmSmokeEvidence(e).find(g => g.id === 'smoke:backend-key').status;
+    assert.equal(result(), 'fail');
+    e.events.push({ ...key, path: 'per-request' });
+    assert.equal(result(), 'pass');
+  }
+});
+
+test('rejects credentials, non-public guest origins and invalid paths without echoing private fields', () => {
+  const marker = 'PRIVATEW11';
+  for (const guestOrigin of [
+    'https://192.0.2.1',
+    'https://[::1]',
+    'https://127.1',
+    'https://user:' + marker + '@example.com',
+    'https://internal.local',
+    'https://localhost',
+    'https://example.com:8443'
+  ]) {
+    const productSmokeEvidence = completeSmokeEvidence();
+    productSmokeEvidence.events[2].path = 'https://user:' + marker + '@example.com';
+    const roomEvidence = completeRoomEvidence({ guestOrigin });
+    const report = buildProductDevnetJourneyReport({ snapshot: staticSnapshot(), productSmokeEvidence, roomEvidence, commit: CANDIDATE_SHA });
+    assert.equal(report.productSmokeGates.find(g => g.id === 'smoke:backend-key').status, 'fail');
+    assert.equal(report.roomGates.find(g => g.id === 'room-surface').status, 'fail');
+    assert.equal(JSON.stringify(report).includes(marker), false);
+    assert.equal(renderProductDevnetJourneyMarkdown(report).includes(marker), false);
+  }
+});
+
+test('review reports do not repeat rejected inputs, submitted identifiers or private invitations', () => {
+  const marker = 'SYNTHETIC_W11';
+  const review = (snapshot, productSmokeEvidence, roomEvidence) => {
+    const report = buildProductDevnetJourneyReport({ snapshot, productSmokeEvidence, roomEvidence, commit: CANDIDATE_SHA });
+    for (const text of [JSON.stringify(report), renderProductDevnetJourneyMarkdown(report)]) {
+      for (const value of [marker, ADDRESS, roomEvidence.canonicalRoomUrl, productSmokeEvidence.events[0].amountPlanck])
+        assert.equal(text.includes(value), false);
+    }
+    return report;
+  };
+  assert.equal(review(staticSnapshot(), completeSmokeEvidence(), completeRoomEvidence()).summary.status, 'pass');
+  const snapshot = staticSnapshot();
+  const invalid = 'https://guest:' + marker + '@example.com';
+  for (const key of Object.keys(snapshot.env)) snapshot.env[key] = invalid;
+  snapshot.webPackageJson.overrides['@parity/truapi'] = marker;
+  snapshot.generatedCdm.contracts['@dotify/artist-directory'].address = marker;
+  snapshot.deployments.directory = marker;
+  const payment = completeSmokeEvidence();
+  for (const key of ['buildSha', 'productAppVersion', 'publicAppUrl', 'runtimeAdapterKind', 'cdmRegistry']) payment.context[key] = invalid;
+  payment.context[marker] = { signature: marker };
+  const room = completeRoomEvidence({ canonicalRoomUrl: invalid + '/#/rooms/ABC234' });
+  room.candidate.deployedCid = invalid;
+  room.candidate.gitSha = invalid;
+  const report = review(snapshot, payment, room);
+  for (const id of ['api-url', 'signal-url', 'cdm-directory-address']) assert.equal(report.staticGates.find(g => g.id === id).status, 'fail');
+  assert.equal(report.roomGates.find(g => g.id === 'canonical-room-link').status, 'fail');
+});
+
+test('unsafe duplicate options or malformed private inputs never disclose their contents', () => {
+  for (const key of ['--repo-root', '--md-out', '--json-out']) assert.throws(() => parseArgs([key, 'a', key, 'b']), /only one/);
+  const marker = 'W11SENTINEL';
+  assert.throws(
+    () => parseArgs(['--' + marker]),
+    error => !String(error).includes(marker)
+  );
+  const root = mkdtempSync(join(tmpdir(), 'dotify-local-journey-'));
+  try {
+    const path = join(root, marker + '.json');
+    writeFileSync(path, marker + ' invalid');
+    assert.throws(
+      () =>
+        execFileSync(process.execPath, [fileURLToPath(new URL('./product-devnet-journey-harness.mjs', import.meta.url)), '--room-json', path], {
+          encoding: 'utf8',
+          stdio: 'pipe'
+        }),
+      err => err.status === 1 && !err.stderr.includes(marker) && !err.stdout.includes(marker) && err.stderr.includes('Could not')
+    );
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

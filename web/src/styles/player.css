@@ -272,7 +272,11 @@
   padding: 0;
 }
 
-.player-artist-link:hover {
+span.player-artist-link {
+  align-content: center;
+}
+
+button.player-artist-link:hover {
   text-decoration: underline;
   text-underline-offset: 0.2rem;
 }
