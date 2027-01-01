@@ -526,8 +526,14 @@ service, renewal or scheduler is added.
 
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
-It adds no production setting. Keep the existing music writer until the
-real Host, approval count, recovery and independent payer checks pass.
+The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
+has no public route or production setting. On an earlier rehearsal volume,
+[reopen the originals](artist-funded-recordings.md#reopen-an-earlier-inventory)
+before quoting, watching or resuming. Keep the existing music writer until
+the real Host, approval count, recovery and independent payer checks pass.
+Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwork)
+with its monitor and Studio reader. Older readers can reject a two-file
+report. Preserve the journal and receipts on rollback.
 
 ### Artist renewal worker
 

@@ -1197,6 +1197,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const metadataCID = await uploadJsonToPinata(manifest, `${manifest.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, uploadIdentity);
       if (!preparation.ready()) return;
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
+      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
       timing.mark('details');
 
       if (isArtistPublishE2e) {
@@ -1238,7 +1239,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           personhoodLevel,
           royaltyBps: totalRoyaltyBps,
           audioCID: resolvedAudioCID,
-          coverCID: resolvedCoverCID,
+          imageRef: ipfsCoverRef,
           metadataCID
         });
         if (e2eScenario === 'catalog-delay' || e2eScenario === 'catalog-long-delay') {
@@ -1256,7 +1257,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
               personhoodLevel,
               royaltyBps: totalRoyaltyBps,
               audioCID: resolvedAudioCID,
-              coverCID: resolvedCoverCID,
+              imageRef: ipfsCoverRef,
               metadataCID
             })
           );
@@ -1334,7 +1335,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const targetRuntimeAddress = runtimeAddress;
       const runtimeWriter = getRuntimeWriter();
       const ipfsAudioRef = resolvedAudioRef || localAudioRef(fileHash);
-      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
 
       setRightsStatus('Waiting for publication approval');
       publicationStage = 'registry';
