@@ -1,5 +1,10 @@
 # W33 - Bulletin conservation and protected delivery
 
+The [operator budget](../../operations/artist-renewals.md#size-the-recordings-still-on-bulletin)
+can size complete retained recordings together while preserving the full
+catalog alert. Missing recordings still need recovery. A conditional
+estimate neither registers a renewal nor proves an artist agreed to pay.
+
 ## Artist terms, 30 December 2026
 
 The [per-recording breakdown](../../operations/artist-renewals.md#check-a-published-recording)

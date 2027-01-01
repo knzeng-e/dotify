@@ -494,6 +494,11 @@ the delivery receipt. Keep catalog and Product writer plans separate. Only the
 operator selects the public read endpoints. No environment variable, hosted
 service, renewal or scheduler is added.
 
+For the [private recording estimate](artist-renewals.md#size-the-recordings-still-on-bulletin)
+keep the full plan. A conditional first prepayment that would eat into the
+protected reserve raises a critical alert even if the basic inventory fits.
+Reconcile the payer, registrations and excluded tracks before acting.
+
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
 It adds no production setting. Keep the existing music writer until the

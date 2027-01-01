@@ -8,7 +8,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { AccountId } from '@polkadot-api/substrate-bindings';
 import { codecs, fixture } from './bulletinTransport.fixture.js';
-import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
+import { artistBudget, artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
 import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
 import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
 import { reviewWindow, studioProjection } from './artistRenewalStatus.js';
@@ -68,6 +68,7 @@ function scan(p = plan()): RenewalRead {
   return {
     genesis: policy.genesis,
     renewalAccount: payer,
+    inventoryAccount: p.identity.account,
     remainingChainRenewBytes: '10000',
     head: 2000,
     blockHash: 'a',
@@ -308,6 +309,163 @@ test('artist registration distinguishes approval, a shared block, foreign sponso
   r.blocks.pop();
   assert.throws(() => inspectArtist(scope, secondTerm, p, r));
 });
+// The operator sees every recording even when only a subset can be conserved.
+// A private budget cannot identify the owner's consent or replace the journal.
+function readBudget(p = plan(true)) {
+  const read = scan(p);
+  read.severity = 'ok';
+  read.writes = 0;
+  read.grantAbsent = false;
+  return { read, budget: () => artistBudget(p, read, start) };
+}
+test('the full catalog stays critical while two complete recordings share one cover and the third needs recovery', () => {
+  const p = plan(true);
+  const third = '0x' + '66'.repeat(20) + ':' + hash;
+  p.sources.push(
+    ...p.sources.slice(0, 3).map((source, i) => {
+      const root = cid(i === 1 ? 1 : i + 6);
+      return { ...source, id: source.kind + ':' + third, root, blocks: [{ cid: root, bytes: 10 }] };
+    })
+  );
+  // The root and metadata are retained. The missing dependency is a child.
+  p.sources[6].blocks.push({ cid: cid(9), bytes: 10 });
+  const { read, budget } = readBudget(p);
+  read.severity = 'critical';
+  const absent = { ...read.blocks[0], cid: cid(9) };
+  read.blocks.push(absent);
+  Object.assign(absent, { state: 'missing', expiresAt: null, renewal: 'not-retained' });
+  read.blocks.find(b => b.cid === cid(8))!.expiresAt = 2400;
+  read.blocks.find(b => b.cid === cid(3))!.expiresAt = 24800;
+  const before = JSON.stringify(read);
+  const report = budget();
+  assert.equal(report.severity, 'critical');
+  assert.equal(report.writes, 0);
+  assert.equal(report.uniqueCatalog.perWindow.operations, 8);
+  assert.equal(report.releases.length, 3);
+  assert.equal(report.artists.length, 2);
+  assert.equal(report.releases[2].status, 'restore');
+  const group = report.retainedRecordings;
+  assert.deepEqual(group.included, [key, second]);
+  assert.deepEqual(group.excluded, [third]);
+  assert.equal(group.earliestExpiry, 24800);
+  assert.deepEqual(group.perWindow, { operations: 5, bytes: '50' });
+  assert.deepEqual(group.eligible, { operations: 5, bytes: '50' });
+  assert.deepEqual(group.ifAllEligible?.required, { transactions: 15, bytes: '150' });
+  assert.deepEqual(report.minimumReserve, p.retainedReserve);
+  assert.equal(JSON.stringify(read), before);
+});
+test('refused additions only affect a conditional estimate, without assuming a grant or claiming a zero payer deficit', () => {
+  for (const grant of ['absent', 'unknown', 'expired']) {
+    const { read, budget } = readBudget();
+    if (grant === 'expired') read.authorization!.expiresAt = read.head;
+    else read.authorization = null;
+    read.grantAbsent = grant === 'absent';
+    read.blocks[0].renewal = 'refused';
+    read.remainingChainRenewBytes = '149';
+    const report = budget();
+    const group = report.retainedRecordings;
+    assert.equal(report.severity, 'critical');
+    assert.equal(report.grantAbsent, grant === 'absent');
+    assert.deepEqual(group.eligible, { operations: 4, bytes: '40' });
+    assert.deepEqual(group.refused, { operations: 1, bytes: '10' });
+    assert.deepEqual(group.ifAllEligible?.required, { transactions: 15, bytes: '150' });
+    assert.deepEqual(group.ifAllEligible?.shortfall, { dotifyOperations: null, payerRenewBytes: null, chainRenewBytes: '1' });
+  }
+});
+test('a refusal stays critical even when every capacity counter is sufficient', () => {
+  const { read, budget } = readBudget();
+  read.blocks[0].renewal = 'refused';
+  const report = budget();
+  assert.equal(report.severity, 'critical');
+  assert.equal(report.retainedRecordings.eligible.operations, 4);
+  assert.deepEqual(report.retainedRecordings.ifAllEligible?.shortfall, { dotifyOperations: 0, payerRenewBytes: '0', chainRenewBytes: '0' });
+});
+test('own recurring use counts towards the protected window but never needs a second first-cycle debit', () => {
+  const { read, budget } = readBudget();
+  for (const [i, paid] of [true, false].entries()) {
+    read.blocks[i].renewal = 'registered';
+    read.blocks[i].registration = { ...owned, paid };
+  }
+  read.severity = 'critical';
+  const report = budget();
+  assert.equal(report.severity, 'critical', 'keep the original one-window check visible');
+  const group = report.retainedRecordings;
+  assert.equal(group.ownRecurring, 2);
+  assert.equal(group.prepaid, 1);
+  assert.deepEqual(group.ifAllEligible?.required, { transactions: 13, bytes: '130' });
+  assert.deepEqual(group.eligible, { operations: 3, bytes: '30' });
+  for (const b of read.blocks) {
+    b.renewal = 'registered';
+    b.registration = { ...owned };
+  }
+  assert.deepEqual(budget().retainedRecordings.ifAllEligible?.required, { transactions: 10, bytes: '100' });
+});
+test('a foreign or one-off registration and a failed lookup do not become a zero-cost commitment', () => {
+  for (const reg of [{ ...owned, own: false }, { ...owned, recurring: false }, null]) {
+    const { read, budget } = readBudget();
+    read.blocks[1].registration = reg;
+    read.blocks[1].renewal = reg ? 'registered' : 'unknown';
+    const report = budget();
+    const group = report.retainedRecordings;
+    assert.equal(report.severity, 'critical');
+    assert.equal(group.included.length, 2);
+    assert.equal(group.conflicts, reg ? 1 : 0);
+    assert.equal(group.unknown, reg ? 0 : 1);
+    assert.equal(group.ifAllEligible, null);
+  }
+});
+test('an expired or uncertain shared cover excludes both recordings, without a zero-budget success', () => {
+  for (const state of ['expired', 'unknown', 'invalid', 'missing']) {
+    const { read, budget } = readBudget();
+    Object.assign(read.blocks.find(b => b.cid === cid(1))!, { state, renewal: 'not-retained', expiresAt: state === 'expired' ? read.head : null });
+    const report = budget();
+    const group = report.retainedRecordings;
+    assert.equal(report.severity, 'critical');
+    assert.deepEqual(group.included, []);
+    assert.deepEqual(group.excluded, [key, second]);
+    assert.equal(group.ifAllEligible, null);
+    assert.equal(group.earliestExpiry, null);
+  }
+});
+test('prepayment protects the full reserve and tests exact payer and network limits independently', () => {
+  const { read, budget } = readBudget();
+  const g = read.authorization!;
+  g.remainingTransactions = 15;
+  g.remainingRenewBytes = '150';
+  read.remainingChainRenewBytes = '150';
+  assert.equal(budget().severity, 'ok');
+  read.severity = 'warning';
+  assert.equal(budget().severity, 'warning');
+  read.severity = 'ok';
+  for (const deficit of ['operations', 'payer', 'chain']) {
+    g.remainingTransactions = deficit === 'operations' ? 14 : 15;
+    g.remainingRenewBytes = deficit === 'payer' ? '149' : '150';
+    read.remainingChainRenewBytes = deficit === 'chain' ? '149' : '150';
+    const report = budget();
+    assert.equal(report.severity, 'critical');
+    assert.deepEqual(report.retainedRecordings.ifAllEligible?.shortfall, {
+      dotifyOperations: deficit === 'operations' ? 1 : 0,
+      payerRenewBytes: deficit === 'payer' ? '1' : '0',
+      chainRenewBytes: deficit === 'chain' ? '1' : '0'
+    });
+  }
+});
+test('the projection rejects omitted, extra, repeated, resized or cross-inventory observations and lowered reserves', () => {
+  for (const change of ['omit', 'extra', 'duplicate', 'size', 'genesis', 'account', 'reserve', 'capacity', 'inconsistent']) {
+    const { read, budget } = readBudget();
+    if (change === 'omit') read.blocks.pop();
+    if (change === 'extra') read.blocks.push({ ...read.blocks[0], cid: cid(99) });
+    if (change === 'duplicate') read.blocks.push(read.blocks[0]);
+    if (change === 'size') read.blocks[0].bytes++;
+    if (change === 'genesis') read.genesis = '0x' + 'ff'.repeat(32);
+    if (change === 'account') read.inventoryAccount = 'other';
+    if (change === 'reserve') read.requiredRenewalReserve = { bytes: '99', transactions: 10 };
+    if (change === 'capacity') read.requiredRenewalReserve = { bytes: '100', transactions: 9 };
+    if (change === 'inconsistent') read.blocks[0].registration = { ...owned };
+    assert.throws(budget, change);
+  }
+});
+
 test('calendar clamp and six vs twelve month quotas include one optional spare window, never two initial charges', () => {
   assert.equal(termEnd(Date.UTC(2023, 7, 31), 6), Date.UTC(2024, 1, 29));
   assert.equal(termEnd(Date.UTC(2024, 1, 29), 12), Date.UTC(2025, 1, 28));

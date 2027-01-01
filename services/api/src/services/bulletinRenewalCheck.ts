@@ -8,6 +8,24 @@ import { bulletinBytes, bulletinHex, type BulletinCodecs } from './bulletinRecei
 type Read = (method: 'state_call' | 'state_getStorage', params: unknown[]) => Promise<unknown>;
 type Check = 'eligible' | 'refused' | 'registered' | 'unknown' | 'not-retained';
 
+// Keep absent or unconfirmed payer balances distinct from a measured zero.
+// The network-wide counter is independent of the selected account.
+export function renewalShortfall(
+  head: number,
+  authorization: ConservationSnapshot['authorization'],
+  chainRemaining: bigint,
+  required: ConservationPlan['retainedReserve']
+) {
+  const active = authorization && authorization.expiresAt > head;
+  const bytes = BigInt(required.bytes);
+  const deficit = (available: bigint) => (bytes > available ? bytes - available : 0n).toString();
+  return {
+    dotifyOperations: active ? Math.max(0, required.transactions - authorization.remainingTransactions) : null,
+    payerRenewBytes: active ? deficit(BigInt(authorization.remainingRenewBytes)) : null,
+    chainRenewBytes: deficit(chainRemaining)
+  };
+}
+
 export async function remainingRenewalBytes({ builder, constant }: BulletinCodecs, read: Read, blockHash: string) {
   const usage = builder.buildStorage('DataRenewal', 'PermanentStorageUsed');
   const cap = constant('DataRenewal', 'MaxPermanentStorageSize');
@@ -76,18 +94,17 @@ export async function assessRenewalAccount(
   blocks.sort((a, b) => (a.expiresAt ?? 0) - (b.expiresAt ?? 0) || a.cid.localeCompare(b.cid));
   const counts = { eligible: 0, refused: 0, registered: 0, unknown: 0, 'not-retained': 0 };
   for (const block of blocks) counts[block.renewal]++;
-  const requiredBytes = BigInt(requiredRenewalReserve.bytes);
+  const shortfall = renewalShortfall(head, authorization, chainRemaining, requiredRenewalReserve);
   const grantActive = authorization !== null && authorization.expiresAt > head;
-  const accountBytesFit = grantActive && BigInt(authorization.remainingRenewBytes) >= requiredBytes;
-  const chainBytesFit = chainRemaining >= requiredBytes;
+  const accountBytesFit = shortfall.payerRenewBytes === '0';
+  const chainBytesFit = shortfall.chainRenewBytes === '0';
   // Dotify keeps its own conservative operation ceiling even on runtimes
   // where the native transaction counter is a priority signal.
-  const operationsFit = grantActive && authorization.remainingTransactions >= requiredRenewalReserve.transactions;
+  const operationsFit = shortfall.dotifyOperations === 0;
   const fits = accountBytesFit && chainBytesFit && operationsFit && counts.eligible === blocks.length;
   const firstExpiry = inventory.earliestBlockExpiry;
   const nextDeadline = authorization && firstExpiry !== null ? Math.min(authorization.expiresAt, firstExpiry) : null;
   const declaredBytes = blocks.reduce((sum, block) => sum + BigInt(block.bytes), 0n);
-  const shortfall = (available: bigint) => (requiredBytes > available ? requiredBytes - available : 0n).toString();
   return {
     schema: 'dotify.bulletin.renewal-check.v1',
     scope: 'one-window-declared-dependencies',
@@ -116,13 +133,7 @@ export async function assessRenewalAccount(
     warningAt: nextDeadline === null ? null : Math.max(0, nextDeadline - plan.warningBlocks),
     authorization,
     requiredRenewalReserve,
-    // Null means the payer has no confirmed active authorization. Never
-    // report a zero deficit in that case, or suggest topping up a chain cap.
-    shortfall: {
-      dotifyOperations: grantActive ? Math.max(0, requiredRenewalReserve.transactions - authorization.remainingTransactions) : null,
-      payerRenewBytes: grantActive ? shortfall(BigInt(authorization.remainingRenewBytes)) : null,
-      chainRenewBytes: shortfall(chainRemaining)
-    },
+    shortfall,
     remainingChainRenewBytes: chainRemaining.toString(),
     checks: { grantConfirmedActive: grantActive, accountBytesFit, chainBytesFit, operationsFit, individuallyEligible: counts.eligible === blocks.length },
     counts,

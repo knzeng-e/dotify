@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { CID } from 'multiformats/cid';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { checkBulletinRenewal } from './bulletinConservationRpc.js';
+import { renewalShortfall } from './bulletinRenewalCheck.js';
 
 export type RenewalRead = Awaited<ReturnType<typeof checkBulletinRenewal>>;
 export type Term = 6 | 12;
@@ -49,9 +50,88 @@ export function renewalCycles(start: number, months: Term, retention: number) {
   return { until, cycles: Math.max(1, Math.ceil((until - start) / windowMs) - 1) };
 }
 
+// Match every dependency before aggregating either an artist's view or
+// the operator's catalog. The selected renewal payer can be another account.
+export function recordingBlocks(plan: ConservationPlan, read: RenewalRead) {
+  const byCid = new Map(read.blocks.map(b => [b.cid, b]));
+  const sizes = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b.bytes] as const)));
+  assert.equal(read.genesis, plan.identity.genesis);
+  assert.equal(read.inventoryAccount, plan.identity.account);
+  assert.ok(
+    byCid.size === read.blocks.length && byCid.size === sizes.size && [...sizes].every(([cid, n]) => byCid.get(cid)?.bytes === n),
+    'Inventory does not match the finalized read'
+  );
+  return byCid;
+}
+
+// The operator's union covers whole recordings only. An absent audio part
+// excludes that recording's exclusive blocks, never another recording sharing
+// its cover. An unknown renewal is not evidence that a block is unregistered.
+function retainedBudget(tracks: ReturnType<typeof artistInventory>, read: RenewalRead, blocks: Map<string, RenewalRead['blocks'][number]>) {
+  const included: string[] = [],
+    excluded: string[] = [];
+  const ids = new Set<string>();
+  for (const [key, track] of tracks) {
+    if ([...track.cids].some(id => blocks.get(id)!.state !== 'retained')) {
+      excluded.push(key);
+      continue;
+    }
+    included.push(key);
+    for (const id of track.cids) ids.add(id);
+  }
+  const retained = [...ids].map(id => blocks.get(id)!);
+  const measure = (items: typeof retained) => ({
+    operations: items.length,
+    bytes: items.reduce((sum, b) => sum + BigInt(b.bytes), 0n).toString()
+  });
+  const own = retained.filter(b => b.registration?.own && b.registration.recurring);
+  const conflicts = retained.filter(b => b.registration && !(b.registration.own && b.registration.recurring)).length;
+  const unknown = retained.filter(b => b.renewal === 'unknown').length;
+  const eligible = measure(retained.filter(b => b.renewal === 'eligible'));
+  const refused = measure(retained.filter(b => b.renewal === 'refused'));
+  assert.equal(own.length + conflicts + unknown + eligible.operations + refused.operations, retained.length);
+  const reserve = read.requiredRenewalReserve;
+  // Size the first prepayment if every known refusal were resolved. Keep
+  // the original global floor for the following window, even for one song.
+  function project() {
+    if (!retained.length || unknown || conflicts) return null;
+    const required = {
+      transactions: reserve.transactions + eligible.operations + refused.operations,
+      bytes: (BigInt(reserve.bytes) + BigInt(eligible.bytes) + BigInt(refused.bytes)).toString()
+    };
+    assert.ok(Number.isSafeInteger(required.transactions), 'Operation count exceeds the supported range');
+    const shortfall = renewalShortfall(read.head, read.authorization, BigInt(read.remainingChainRenewBytes), required);
+    return { required, shortfall };
+  }
+  return {
+    included,
+    excluded,
+    earliestExpiry: retained.length ? Math.min(...retained.map(b => b.expiresAt!)) : null,
+    perWindow: measure(retained),
+    ownRecurring: own.length,
+    prepaid: own.filter(b => b.registration?.paid).length,
+    conflicts,
+    unknown,
+    eligible,
+    refused,
+    ifAllEligible: project()
+  };
+}
+
 export function artistForecast(plan: ConservationPlan, read: RenewalRead, start: number) {
   const tracks = artistInventory(plan);
-  const byCid = new Map(read.blocks.map(b => [b.cid, b]));
+  const byCid = recordingBlocks(plan, read);
+  for (const b of read.blocks) {
+    assert.equal(b.renewal === 'registered', !!b.registration);
+    assert.equal(b.state === 'retained', b.renewal !== 'not-retained');
+    if (b.state === 'retained') assert.ok(b.expiresAt !== null && b.expiresAt > read.head, 'No current expiry for a retained block');
+  }
+  assert.ok(read.requiredRenewalReserve.transactions >= Math.max(byCid.size, plan.retainedReserve.transactions), 'Incomplete transaction reserve');
+  const requiredBytes = BigInt(read.requiredRenewalReserve.bytes);
+  assert.ok(
+    requiredBytes >= BigInt(plan.retainedReserve.bytes) && requiredBytes >= read.blocks.reduce((sum, block) => sum + BigInt(block.bytes), 0n),
+    'Incomplete byte reserve'
+  );
   const artists = new Map<string, Set<string>>();
   function forecast(ids: Set<string>) {
     const blocks = [...ids].map(id => {
@@ -111,11 +191,19 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
     releases,
     artists: [...artists].map(([runtime, ids]) => ({ runtime, ...forecast(ids) })),
     uniqueCatalog: forecast(new Set(byCid.keys())),
-    minimumReserve: read.requiredRenewalReserve
+    minimumReserve: read.requiredRenewalReserve,
+    retainedRecordings: retainedBudget(tracks, read, byCid)
   };
 }
 
 export function artistBudget(plan: ConservationPlan, read: RenewalRead, start: number) {
+  const forecast = artistForecast(plan, read, start);
+  const group = forecast.retainedRecordings;
+  const gap = group.ifAllEligible?.shortfall;
+  // The aggregate may raise a capacity alert but can never clear the
+  // full-inventory alert or turn an existing registration into permission.
+  const covered =
+    group.excluded.length === 0 && group.refused.operations === 0 && gap?.dotifyOperations === 0 && gap.payerRenewBytes === '0' && gap.chainRenewBytes === '0';
   return {
     schema: 'dotify.artist-budget.v1',
     writes: 0,
@@ -126,8 +214,8 @@ export function artistBudget(plan: ConservationPlan, read: RenewalRead, start: n
     grant: read.authorization,
     grantAbsent: read.grantAbsent,
     checks: read.checks,
-    severity: read.severity,
-    ...artistForecast(plan, read, start)
+    severity: covered ? read.severity : 'critical',
+    ...forecast
   };
 }
 
