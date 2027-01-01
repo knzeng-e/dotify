@@ -570,15 +570,40 @@ async function blockFirstRemoteStreamAutoplay(context: BrowserContext) {
 async function installRecoveryPeer(context: BrowserContext, servers: RTCIceServer[], listener: boolean) {
   await context.addInitScript(
     ({ servers, listener }) => {
-      const attempts: { candidates: number; transport: string[]; ice: string[]; signaling: string[] }[] = [];
+      const attempts: {
+        pool: number;
+        relayOnly: boolean;
+        servers: number;
+        gathering: string[];
+        errors: number;
+        candidates: number;
+        transport: string[];
+        ice: string[];
+        signaling: string[];
+      }[] = [];
       Reflect.set(window, '__recoveryAttempts', attempts);
       const Peer = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Peer {
         constructor(config?: RTCConfiguration) {
           const blocked = listener && attempts.length === 0;
-          super(blocked ? { ...config, iceTransportPolicy: 'relay', iceServers: [] } : { ...config, iceServers: servers });
-          const attempt = { candidates: 0, transport: [this.connectionState], ice: [this.iceConnectionState], signaling: [this.signalingState] };
+          // Gather on each attempt. The first listener has no usable route.
+          // Its replacement and the host can use only this test's local server.
+          super({ ...config, iceCandidatePoolSize: 0, iceTransportPolicy: blocked ? 'relay' : 'all', iceServers: blocked ? [] : servers });
+          const effective = this.getConfiguration();
+          const attempt = {
+            pool: effective.iceCandidatePoolSize ?? 0,
+            relayOnly: effective.iceTransportPolicy === 'relay',
+            servers: effective.iceServers?.length ?? 0,
+            gathering: [this.iceGatheringState],
+            errors: 0,
+            candidates: 0,
+            transport: [this.connectionState],
+            ice: [this.iceConnectionState],
+            signaling: [this.signalingState]
+          };
           attempts.push(attempt);
+          this.addEventListener('icegatheringstatechange', () => attempt.gathering.push(this.iceGatheringState));
+          this.addEventListener('icecandidateerror', () => attempt.errors++);
           this.addEventListener('icecandidate', event => {
             if (event.candidate) attempt.candidates++;
           });
@@ -640,6 +665,17 @@ recoveryTest('a guest with a track but no network route stays connecting and rec
     expect(phases.filter(phase => phase === 'retry-requested' || negotiation.includes(phase))).toEqual([...negotiation, 'retry-requested', ...negotiation]);
     expect((await readRoomJoinState(host))?.offers).toBe(2);
     expect((await readRoomJoinState(guest))?.keyRequests).toBe(0);
+    const route = await guest.evaluate(() =>
+      (Reflect.get(window, '__recoveryAttempts') as Array<{ pool: number; relayOnly: boolean; servers: number }>).map(({ pool, relayOnly, servers }) => ({
+        pool,
+        relayOnly,
+        servers
+      }))
+    );
+    expect(route).toEqual([
+      { pool: 0, relayOnly: true, servers: 0 },
+      { pool: 0, relayOnly: false, servers: 1 }
+    ]);
   } catch (error) {
     const [host, guest] = await Promise.all([recoveryEvidence(hostContext), recoveryEvidence(listenerContext)]);
     await testInfo.attach('connection-attempts', { contentType: 'application/json', body: JSON.stringify({ host, guest }) });
