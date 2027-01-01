@@ -100,10 +100,10 @@ npm run --silent bulletin:catalog-plan -- /PRIVATE/music-template.json /PRIVATE/
 
 The [catalog reader](../../services/api/src/services/bulletinCatalogPlan.ts)
 requires one complete page with a matching total and no next cursor. It
-includes every supplied track, even an inactive one, under three source IDs
-derived from the runtime address and content hash. It supports the registered
-standard and compact Bulletin layouts with a single artwork directory and
-`release.json`. An unsupported reference, incomplete page or unavailable index
+includes every supplied track, even an inactive one, under IDs derived from
+the runtime address and content hash. It checks standard or compact audio,
+`release.json` and the artwork directory when present.
+An unsupported reference, incomplete page or unavailable index
 stops the run. Never remove an affected track to make the check pass.
 
 The [directory traversal](../../services/api/src/services/bulletinDirectoryInventory.ts)
@@ -115,6 +115,17 @@ records the expected byte length. No raw files, manifests, keys or segments
 are downloaded. The traversal checks link sizes and supported paths. It
 cannot establish file contents or authenticate the artist’s registration.
 Each read has a ten-second limit within a two-minute run.
+
+### Generated artwork
+
+Studio registers `dotify:cover:<lowercase content hash>` for generated
+artwork. The variants list must be empty or contain just that reference.
+The plan then has an audio source and a `metadata-no-cover` source. There is
+no artwork index to request. An uploaded cover requires the usual audio,
+cover and metadata sources. Never relabel one kind of inventory to replace
+the other. Resolve conflicting prior commitments for the same recording
+before allowing a new index read. Keep unrelated historical sources in the
+reviewed template.
 
 ### Product package
 

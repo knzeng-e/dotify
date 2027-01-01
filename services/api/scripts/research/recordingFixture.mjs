@@ -44,7 +44,7 @@ export const sum = list => list.reduce((n, x) => n + x.bytes, 0);
 const signal = new AbortController().signal;
 const binary = process.env.DOTIFY_TEST_FFMPEG;
 assert.ok(binary, 'Pass the reviewed FFmpeg binary through DOTIFY_TEST_FFMPEG');
-function testNoise(seed) {
+export function testNoise(seed) {
   const frames = 48000 * 9;
   const data = Buffer.alloc(44 + frames * 2);
   data.write('RIFF', 0);

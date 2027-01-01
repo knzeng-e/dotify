@@ -39,6 +39,14 @@ checks two generated directories with one shared block. Qualification still
 requires an approved trial, a cold read and evidence of the paying account
 after prepayment. Removing one directory must leave the other covered.
 
+## Wallet-free listening during a writer interruption
+
+The [offline rehearsal](../../../research/bulletin-prototype/README.md#listen-while-the-writer-is-blocked)
+covers the registered writer, access check, both readers and audio decoding.
+It separates writer failure from the loss of an encrypted segment. Keep
+[#523](../studio-publication-capacity.md) and #288 open for independent
+accounts, finalized readback, cold device playback and actual recovery.
+
 ## Remaining conservation scope — 6 December 2026
 
 Track the full dependency graph for the active Product and retained releases. Monitor writer authorization, storage and renewal counters, earliest dependency expiry and finalized renewal results. Establish actionable alerts and rehearse bounded renewal and cold readback of every required dependency. Verify that write allowance exhaustion leaves already-retained content playable. Rehearse content expiry/recovery separately with disposable material. Reuse #451/#453 for encrypted archive and independent authentication evidence. The deferred real recovery rehearsal remains a public-pilot gate.
