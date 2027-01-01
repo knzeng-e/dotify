@@ -27,6 +27,7 @@ import { createNearby } from './nearby.mjs';
 import { currentRoomArtist, roomProfile } from './room-profile.mjs';
 import { sameRoomTrack } from './room-track.mjs';
 import { onObjectEvent, boundedDescription, boundedCandidate, SIGNAL_LIMITS } from './signaling-boundaries.mjs';
+import { projectSignalingEvent } from './signaling-log.mjs';
 import {
   REQUEST_TEXT_MAX_LENGTH,
   CHAT_TEXT_MAX_LENGTH,
@@ -190,8 +191,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   let soloPresenceSentAt = 0;
   let soloPresenceSent = '{}';
 
-  function logEvent(event, fields = {}) {
-    config.logger(JSON.stringify({ at: new Date().toISOString(), app: 'dotify-signal', event, ...fields }));
+  function logEvent(event, fields) {
+    const entry = projectSignalingEvent(event, fields);
+    if (entry) config.logger(JSON.stringify({ ...entry, at: new Date().toISOString(), app: 'dotify-signal' }));
   }
 
   function isOriginAllowed(origin) {
@@ -271,14 +273,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     allowRequest: (request, callback) => {
       const origin = request.headers.origin;
       const allowed = isOriginAllowed(origin);
-      if (!allowed) {
-        logEvent('origin:rejected', {
-          origin: origin ?? '<missing>',
-          referer: request.headers.referer ?? '',
-          userAgent: request.headers['user-agent'] ?? '',
-          url: request.url ?? ''
-        });
-      }
+      if (!allowed) logEvent('origin:rejected');
       callback(null, allowed);
     },
     cors: { origin: config.origins === '*' ? '*' : config.origins, methods: ['GET', 'POST'] }
@@ -362,7 +357,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     io.to(roomId).emit('room:closed', { reason });
     rooms.delete(roomId);
     io.in(roomId).socketsLeave(roomId);
-    logEvent(event, { roomId, listenerCount: room.listeners.size, reason });
+    logEvent(event, { listenerCount: room.listeners.size, reason });
   }
 
   function emitRealtimeRoster(room, roster) {
@@ -426,7 +421,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
   let identitySamples = 0;
   io.on('connection', socket => {
-    const onObject = (event, handler) => onObjectEvent(socket, event, handler, () => logEvent('socket:invalid-handler', { event }));
+    const onObject = (event, handler) => onObjectEvent(socket, event, handler, () => logEvent('socket:invalid-handler'));
     if (identitySamples < 5) {
       const identity = clientIdentity(socket, { trustProxy: config.trustProxy });
       if (identity.source !== 'socket') {
@@ -585,7 +580,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     onObject('room:create', (payload = {}, reply) => {
       // Check limits before leaving: a refused creation keeps any current room.
       if (!roomCreateLimiter.allow(clientKey(socket, { trustProxy: config.trustProxy }))) {
-        logEvent('room:create-throttled', { socketId: socket.id });
+        logEvent('room:create-throttled');
         reply?.({ ok: false, code: 'RATE_LIMITED', error: 'Too many rooms were opened from this network. Wait a minute, then try again.' });
         return;
       }
@@ -625,12 +620,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       socket.data.role = 'host';
       socket.join(roomId);
 
-      logEvent('room:created', {
-        roomId,
-        hostName: room.hostName,
-        track: room.track?.title ?? null,
-        transport: socket.conn.transport.name
-      });
+      logEvent('room:created', { transport: socket.conn.transport.name });
       reply?.({
         ok: true,
         roomId,
@@ -669,12 +659,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       socket.join(roomId);
       if (resumedDiscovery) nearby.changed(roomId);
 
-      logEvent('room:resumed', {
-        roomId,
-        hostName: room.hostName,
-        listenerCount: room.listeners.size,
-        transport: socket.conn.transport.name
-      });
+      logEvent('room:resumed', { listenerCount: room.listeners.size, transport: socket.conn.transport.name });
       reply?.({
         ok: true,
         roomId,
@@ -775,7 +760,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const listenerResumeToken = life.joined(roomId, socket, listener.displayName, artist, resumed ? payload.listenerResumeToken : undefined);
 
       const listenerCount = room.listeners.size;
-      logEvent('room:joined', { roomId, listenerId: socket.id, listenerCount });
+      logEvent('room:joined', { listenerCount });
       reply?.({
         ok: true,
         roomId,
@@ -865,7 +850,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const playbackMode = payload.playbackMode === 'preview' ? 'preview' : 'full';
       if (room.playbackMode !== playbackMode) {
         room.playbackMode = playbackMode;
-        logEvent('room:playback-mode', { roomId: socket.data.roomId, playbackMode });
+        logEvent('room:playback-mode', { playbackMode });
       }
       socket.to(socket.data.roomId).emit('room:playback-mode', { playbackMode });
     });
@@ -1125,39 +1110,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const participant = getParticipant(socket);
       if (!participant || !socket.rooms.has(participant.roomId)) return;
 
-      const states = new Set([
-        'new',
-        'connecting',
-        'connected',
-        'disconnected',
-        'failed',
-        'closed',
-        'checking',
-        'completed',
-        'gathering',
-        'stable',
-        'have-local-offer',
-        'have-remote-offer'
-      ]);
-      const safeState = value => (states.has(value) ? value : null);
-      const errorCode = ['number', 'string'].includes(typeof payload.errorCode) ? Number(payload.errorCode) : NaN;
-      logEvent('webrtc:diagnostic', {
-        roomId: participant.roomId,
-        sourceId: socket.id,
-        sourceRole: participant.role,
-        phase: sanitizeText(payload.phase, 'unknown', 80),
-        errorName: sanitizeText(payload.errorName, '', 80),
-        message: sanitizeText(payload.message, '', 240),
-        errorCode: Number.isSafeInteger(errorCode) ? errorCode : null,
-        peerConnectionAvailable: payload.peerConnectionAvailable === true,
-        turnRelayAvailable: payload.turnRelayAvailable === true,
-        protocol: sanitizeText(payload.protocol, '', 20),
-        embedded: payload.embedded === true,
-        connectionState: safeState(payload.connectionState),
-        iceConnectionState: safeState(payload.iceConnectionState),
-        iceGatheringState: safeState(payload.iceGatheringState),
-        signalingState: safeState(payload.signalingState)
-      });
+      logEvent('webrtc:diagnostic', { sourceRole: participant.role, diagnostic: payload });
     });
 
     socket.on('listener:ready', () => {
@@ -1166,12 +1119,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       if (socket.data.role !== 'listener' || !room?.hostId || !room.listeners.has(socket.id) || !readinessLimiter.allow(socket.id)) return;
 
       const listener = room.listeners.get(socket.id);
-      logEvent('listener:ready', {
-        roomId,
-        listenerId: socket.id,
-        hostId: room.hostId,
-        listenerCount: room.listeners.size
-      });
+      logEvent('listener:ready', { listenerCount: room.listeners.size });
       io.to(room.hostId).emit('listener:ready', {
         listenerId: socket.id,
         displayName: listener ? listenerName(listener) : 'Listener',
@@ -1212,16 +1160,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
   function routePeerMessage(sourceSocket, targetId, eventName, message, expectedSourceRole, expectedTargetRole) {
     const logPeerEvent = eventName !== 'webrtc:ice-candidate';
-    const logPeerDrop = reason => {
+    const logPeerDrop = (reason, sourceRole) => {
       if (!logPeerEvent) return;
-      logEvent('peer:route-dropped', {
-        event: eventName,
-        reason,
-        sourceId: sourceSocket.id,
-        sourceRole: sourceSocket.data.role ?? null,
-        roomId: sourceSocket.data.roomId ?? null,
-        targetId: typeof targetId === 'string' ? targetId.slice(0, 128) : null
-      });
+      logEvent('peer:route-dropped', { peerEvent: eventName, reason, sourceRole });
     };
 
     if (typeof targetId !== 'string' || !targetId || targetId.length > 128) {
@@ -1235,38 +1176,29 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       return;
     }
     if (expectedSourceRole && source.role !== expectedSourceRole) {
-      logPeerDrop('unexpected-source-role');
+      logPeerDrop('unexpected-source-role', source.role);
       return;
     }
 
     const targetSocket = io.sockets.sockets.get(targetId);
     if (!targetSocket || !targetSocket.rooms.has(source.roomId)) {
-      logPeerDrop('target-not-in-room');
+      logPeerDrop('target-not-in-room', source.role);
       return;
     }
 
     const target = getParticipant(targetSocket);
     if (!target || target.roomId !== source.roomId || target.role === source.role) {
-      logPeerDrop('invalid-target');
+      logPeerDrop('invalid-target', source.role);
       return;
     }
     if (expectedTargetRole && target.role !== expectedTargetRole) {
-      logPeerDrop('unexpected-target-role');
+      logPeerDrop('unexpected-target-role', source.role);
       return;
     }
 
     const limiter = eventName === 'webrtc:ice-candidate' ? candidateLimiter : eventName === 'peer:connected' ? peerNoticeLimiter : descriptionLimiter;
     if (!limiter.allow(sourceSocket.id)) return;
-    if (logPeerEvent) {
-      logEvent('peer:route', {
-        event: eventName,
-        roomId: source.roomId,
-        sourceId: sourceSocket.id,
-        sourceRole: source.role,
-        targetId,
-        targetRole: target.role
-      });
-    }
+    if (logPeerEvent) logEvent('peer:route', { peerEvent: eventName, sourceRole: source.role });
     targetSocket.emit(eventName, message);
   }
 
@@ -1321,7 +1253,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     if (role === 'listener') {
       room.listeners.delete(socket.id);
       const listenerCount = room.listeners.size;
-      logEvent('room:left', { roomId, listenerId: socket.id, listenerCount });
+      logEvent('room:left', { listenerCount });
       if (room.hostId) io.to(room.hostId).emit('listener:left', { listenerId: socket.id, listenerCount });
       io.to(roomId).emit('room:listener-count', { listenerCount });
       emitListenerRoster(roomId, room);
@@ -1357,13 +1289,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       removeRealtimeMember(socket, room);
       touchHost(room);
       clearSocketRoom(socket);
-      logEvent('room:host-disconnected', {
-        roomId,
-        listenerCount: room.listeners.size,
-        reason,
-        transport: socket.conn.transport.name,
-        resumeWindowMs: config.hostHeartbeatTimeoutMs
-      });
+      logEvent('room:host-disconnected', { listenerCount: room.listeners.size, reason, transport: socket.conn.transport.name });
       io.to(roomId).emit('room:host-connection', {
         status: 'reconnecting',
         resumeUntil: room.lastHostSeenAt + config.hostHeartbeatTimeoutMs
@@ -1396,12 +1322,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     listen() {
       return new Promise(resolve => {
         httpServer.listen(config.port, config.host, () => {
-          logEvent('server:listening', {
-            host: config.host,
-            port: httpServer.address().port,
-            origins: config.origins,
-            allowMissingOrigin: config.allowMissingOrigin
-          });
+          logEvent('server:listening', { allowMissingOrigin: config.allowMissingOrigin });
           resolve(httpServer.address().port);
         });
       });

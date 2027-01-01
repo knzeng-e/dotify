@@ -595,16 +595,23 @@ it('allows a new offer in the same visit and discards late descriptions, errors 
   const previous = session.listenerPeerRef.current!;
   act(() => session.requestRoomAudio());
   await act(async () => session.acceptOffer(admitted.hostId, offer));
-  const current = session.listenerPeerRef.current;
+  const current = session.listenerPeerRef.current!;
   expect(current).not.toBe(previous);
+  const iceError = Object.assign(new Event('icecandidateerror'), { errorCode: 701, errorText: 'private route' }) as RTCPeerConnectionIceErrorEvent;
   await act(async () => {
     previous.onicecandidate?.call(previous, { candidate: { toJSON: () => ({ candidate: 'obsolete' }) } } as unknown as RTCPeerConnectionIceEvent);
+    previous.onicecandidateerror?.(iceError);
     description.reject(new Error('Old peer closed'));
     await unfinished;
   });
   expect(session.error).toBeNull();
   expect(port.emit.mock.calls.map(([event]) => event)).not.toContain('webrtc:ice-candidate');
   expect(session.listenerPeerRef.current).toBe(current);
+  expect(port.emit.mock.calls.map(([event]) => event)).not.toContain('webrtc:diagnostic');
+  current.onicecandidateerror?.(iceError);
+  const diagnostics = port.emit.mock.calls.filter(([event]) => event === 'webrtc:diagnostic');
+  expect(diagnostics).toEqual([['webrtc:diagnostic', expect.objectContaining({ phase: 'listener:ice-candidate-error', errorCode: 701 })]]);
+  expect(JSON.stringify(diagnostics)).not.toContain(iceError.errorText);
 });
 
 it('only accepts offers from the admitted host, including the host’s new connection after resume', async () => {
