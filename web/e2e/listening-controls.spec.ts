@@ -37,7 +37,7 @@ for (const width of [320, 390, 430]) {
     const png = (await readMediaSessionProbe(page)).artwork[0];
     const observations = await readArtworkEvidence(page);
     expect(observations.some(event => event.phase === 'composed')).toBe(true);
-    const publication = observations.filter(event => event.phase === 'metadata-published' && event.kind === 'png').at(-1)!;
+    const publication = observations.filter(event => event.phase === 'metadata-published' && event.kind === 'png').pop()!;
     expect(publication).toBeDefined();
     const owner = observations.filter(event => event.attempt === publication.attempt);
     expect(owner.some(event => event.phase === 'decoded' || event.phase === 'prepared-hit')).toBe(true);
@@ -95,7 +95,7 @@ test('a public artwork response arriving after disconnect cannot restore system 
   await unlockFixture(page, 'bulletin-delayed-cover');
   await expect.poll(() => requests).toBeGreaterThan(0);
   await expect.poll(async () => (await readArtworkEvidence(page)).some(event => event.phase === 'image-load-started')).toBe(true);
-  const pending = (await readArtworkEvidence(page)).filter(event => event.phase === 'image-load-started').at(-1)!.attempt;
+  const pending = (await readArtworkEvidence(page)).filter(event => event.phase === 'image-load-started').pop()!.attempt;
   await page.locator('.solo-player-header .player-account-trigger').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
   release();
@@ -109,7 +109,7 @@ test('a public artwork response arriving after disconnect cannot restore system 
   expect(await readMediaSessionProbe(page)).toMatchObject({ title: null, artwork: [], actions: [], state: 'none' });
   await expect(page.locator('audio[src]')).toHaveCount(0);
   const retired = (await readArtworkEvidence(page)).filter(event => event.attempt === pending);
-  expect(retired.at(-1)?.phase).toBe('cancelled');
+  expect(retired[retired.length - 1]?.phase).toBe('cancelled');
   expect(retired.some(event => event.phase === 'composed' || (event.phase === 'metadata-published' && event.kind === 'png'))).toBe(false);
 });
 
@@ -162,7 +162,7 @@ test('room system artwork keeps track attribution and a stable Dotify signature 
   await expect.poll(async () => (await readMediaSessionProbe(page)).album ?? '').toBe('Dotify');
 });
 
-test('reopening a prepared cover publishes its PNG immediately without composing it again', async ({ page }) => {
+async function openSharedArtwork(page: Page) {
   await installMediaSessionProbe(page);
   await page.addInitScript(() => {
     const encode = HTMLCanvasElement.prototype.toDataURL;
@@ -175,6 +175,10 @@ test('reopening a prepared cover publishes its PNG immediately without composing
     };
   });
   await page.goto('/?e2eRoom=public&e2eAutoplay=on&e2eSync=on&e2eCatalog=sequence');
+}
+
+test('reopening a prepared cover publishes its PNG immediately without composing it again', async ({ page }) => {
+  await openSharedArtwork(page);
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
   await page.getByRole('button', { name: 'Select E2E Public Room Track' }).click();
   await page.getByLabel('Your name or nickname').fill('Cover host');
@@ -193,7 +197,18 @@ test('reopening a prepared cover publishes its PNG immediately without composing
   expect(registrations[0]).toEqual({ title: 'E2E Public Room Track', artist: 'Dotify Room Host', preparedPng: true });
   expect((await readMediaSessionProbe(page)).artwork[0].src).toBe(prepared);
   expect(await page.evaluate(() => Reflect.get(window, '__systemPngCompositions'))).toBe(compositions);
-  // A second track on the same cover reuses pixels, never the old attribution.
+});
+
+// A second track must get its own credits on the very first publication.
+// Give it a fresh solo session so a slow room setup cannot hide this check.
+test('a different track sharing a prepared cover publishes fresh credits on the first update', async ({ page }) => {
+  await openSharedArtwork(page);
+  await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
+  await expect.poll(async () => (await readMediaSessionProbe(page)).artwork[0]?.src).toMatch(/^data:image\/png;base64,/);
+  const original = await readMediaSessionProbe(page);
+  expect(original.title).toBe('E2E Public Room Track');
+  const prepared = original.artwork[0].src;
+  const compositions = await page.evaluate(() => Reflect.get(window, '__systemPngCompositions'));
   await page.getByRole('button', { name: 'Music', exact: true }).click();
   await page.getByRole('button', { name: 'Close mini-player', exact: true }).click();
   await expect.poll(async () => (await readMediaSessionProbe(page)).title).toBeNull();
@@ -203,7 +218,7 @@ test('reopening a prepared cover publishes its PNG immediately without composing
   const next = (await readMediaSessionHistory(page)).slice(nextStart).filter(entry => entry.title !== null);
   expect(next[0]).toEqual({ title: 'Second room track', artist: 'Dotify Room Host', preparedPng: true });
   const observations = await readArtworkEvidence(page);
-  const published = observations.filter(event => event.phase === 'metadata-published' && event.kind === 'png').at(-1)!;
+  const published = observations.filter(event => event.phase === 'metadata-published' && event.kind === 'png').pop()!;
   expect(observations.filter(event => event.attempt === published.attempt).map(event => event.phase)).toContain('prepared-hit');
 
   expect((await readMediaSessionProbe(page)).artwork[0].src).toBe(prepared);
@@ -239,24 +254,26 @@ test('returning to the app retries a failed cover once without restarting playba
     const NativeImage = window.Image;
     const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src')!;
     Reflect.set(window, '__systemDecodeAttempts', 0);
-    window.Image = function (...args: ConstructorParameters<typeof Image>) {
-      const image = new NativeImage(...args);
-      Object.defineProperty(image, 'src', {
-        get: () => source.get!.call(image),
-        set: (value: string) => {
-          if (value.startsWith('blob:')) {
-            const attempts = Number(Reflect.get(window, '__systemDecodeAttempts')) + 1;
-            Reflect.set(window, '__systemDecodeAttempts', attempts);
-            if (attempts === 1) {
-              queueMicrotask(() => image.dispatchEvent(new Event('error')));
-              return;
+    window.Image = new Proxy(NativeImage, {
+      construct(Target, args: ConstructorParameters<typeof Image>) {
+        const image = new Target(...args);
+        Object.defineProperty(image, 'src', {
+          get: () => source.get!.call(image),
+          set: (value: string) => {
+            if (value.startsWith('blob:')) {
+              const attempts = Number(Reflect.get(window, '__systemDecodeAttempts')) + 1;
+              Reflect.set(window, '__systemDecodeAttempts', attempts);
+              if (attempts === 1) {
+                queueMicrotask(() => image.dispatchEvent(new Event('error')));
+                return;
+              }
             }
+            source.set!.call(image, value);
           }
-          source.set!.call(image, value);
-        }
-      });
-      return image;
-    } as typeof Image;
+        });
+        return image;
+      }
+    });
   });
   const root = 'QmQEkYGFqbS7AV58HrTgqfwPpSeQJMh4MeeSY1RwWRtVhu';
   // Opening the locked track can publish provisional metadata that the
@@ -278,7 +295,7 @@ test('returning to the app retries a failed cover once without restarting playba
     await unlockFixture(page, 'bulletin-delayed-cover');
     await expect(page.locator('audio[src]')).toHaveCount(1);
     await expect.poll(async () => (await readMediaSessionProbe(page)).title).toBe('Deterministic Classic Unlock');
-    await expect.poll(async () => (await readArtworkEvidence(page)).at(-1)?.phase).toBe('image-load-started');
+    await expect.poll(async () => (await readArtworkEvidence(page)).pop()?.phase).toBe('image-load-started');
   } finally {
     release();
   }
