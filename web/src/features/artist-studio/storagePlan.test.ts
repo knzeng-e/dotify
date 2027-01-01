@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { readStoragePlan, storageReminders } from './storagePlan';
+import { estimateDeadline, readStoragePlan, storageReminders } from './storagePlan';
 const now = Date.UTC(2026, 7, 31),
   runtime = '0x' + '01'.repeat(20),
   hash = '0x' + '02'.repeat(32);
@@ -55,4 +55,35 @@ it('surfaces urgent owner-only alerts, suppresses stale and duplicate evidence',
   expect(reminders([row, row])).toEqual([]);
   expect(reminders([row], now - 600000)).toEqual([]);
   expect(reminders([{ ...row, reviewWindow: null }])).toEqual([]);
+});
+
+it('keeps only a coherent allowance review pair, with no assurance from legacy evidence', () => {
+  const read = (list: unknown[]) => readStoragePlan({ ...result, choices: [{ ...choices, options: list }] }, runtime, hash, false, now);
+  const pair = options.map(o => ({ ...o, reviewBlock: 4000000, reviewGrant: o.months === 12 }));
+  expect(read(options)?.options[0].reviewGrant).toBeUndefined();
+  expect(read(pair)?.options.map(o => o.reviewGrant)).toEqual([false, true]);
+  for (const value of [0, null, 'false', undefined, {}]) expect(read([pair[0], { ...pair[1], reviewGrant: value }])).toBeNull();
+  expect(read([pair[0], options[1]])).toBeNull();
+  expect(
+    read([
+      { ...pair[0], reviewGrant: true },
+      { ...pair[1], reviewGrant: false }
+    ])
+  ).toBeNull();
+  expect(read(pair.map(o => ({ ...o, reviewGrant: false })))).toBeNull();
+  expect(read([pair[0], { ...pair[1], observedBlock: 300 }])).toBeNull();
+  expect(read([pair[0], { ...pair[1], reviewBlock: 3999999 }])).toBeNull();
+  const approvals = [{ ...pair[0], reviewGrant: true }, pair[1]];
+  expect(read(approvals)?.options.map(o => o.reviewGrant)).toEqual([true, true]);
+});
+
+it('expires allowance estimates at the first new review date on this artist account', () => {
+  const local = (until: number | null) => ({ runtime, until });
+  const deadline = (...tracks: unknown[]) => estimateDeadline({ tracks }, runtime, now);
+  expect(deadline()).toBe(now + 600000);
+  expect(deadline(local(now + 86400000), local(null), local(now - 1), local(now))).toBe(now + 600000);
+  expect(deadline(local(now + 10000), local(now + 1000), { runtime: '0x' + 'ab'.repeat(20), until: now + 1 })).toBe(now + 1000);
+  expect(deadline(local(NaN))).toBe(now);
+  expect(deadline({ runtime })).toBe(now);
+  expect(estimateDeadline({}, runtime, now)).toBe(now);
 });

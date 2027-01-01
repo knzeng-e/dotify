@@ -15,13 +15,15 @@ export const useStudioCopy = createCopy({
   'Through {date} · about {count} renewals': 'Jusqu’au {date} · environ {count} renouvellements',
   'Renewal estimate with one extra cycle · {size} MB across {operations} operations.':
     'Renouvellements, avec un cycle de marge · environ {size} Mo pour {operations} opérations.',
-  'Check your allowance again in about {days} days.': 'Pense à vérifier ton quota dans environ {days} jours.',
-  'The extra time starts on your review date. Renewal still depends on your allowance.':
-    'La prolongation commence à l’échéance prévue. Les renouvellements dépendent toujours de ton quota.',
-  'We’ll hold this budget for 24 hours. Dotify still handles the upload. Your wallet approves renewal separately.':
-    'On réserve ce budget pendant 24 h. Dotify se charge de l’envoi. Tu valideras le renouvellement dans ton portefeuille.',
+  'Your current allowance looks sufficient for {months} months.': 'Ton quota actuel devrait suffire pour {months} mois.',
+  'Your allowance may not cover {months} months. Review it with Dotify.': 'Ton quota risque de ne pas couvrir ces {months} mois. Fais le point avec Dotify.',
+  'We can’t confirm your allowance for {months} months yet. Check again after the next update.':
+    'Quota à confirmer pour {months} mois. Revérifie après la prochaine mise à jour.',
+  'The extra time starts on your review date. Your allowance stays the same.': 'La prolongation commence à l’échéance prévue. Ton quota reste inchangé.',
+  'Dotify handles the upload and holds the starting budget. Approve renewals separately in your wallet.':
+    'Dotify se charge de l’envoi et réserve le budget de départ. Tu autorises les renouvellements dans ton portefeuille.',
   'Extend my plan': 'Prolonger la conservation',
-  'Reserve this budget': 'Réserver ce budget',
+  'Reserve for 24 hours': 'Réserver pour 24 h',
   'We couldn’t confirm the change. Check again before retrying.': 'Modification à confirmer. Relance la vérification avant de réessayer.',
   'Hold released. Check again after the next update to reserve or extend.':
     'Budget libéré. Après la prochaine mise à jour, relance la vérification pour réserver ou prolonger.',
@@ -46,6 +48,7 @@ export const useStudioCopy = createCopy({
   'Check your artist account before publishing. Your wallet may ask you to sign in.':
     'Vérifie ton quota avant de publier. Ton portefeuille peut te demander de te connecter.',
   'We couldn’t confirm your storage allowance. Try again later.': 'Quota à confirmer. Réessaie un peu plus tard.',
+  'Your allowance covers the estimated start.': 'Ton quota suffit pour démarrer.',
   'Your allowance covers the estimated start. Each renewal still depends on available quota.':
     'Ton quota couvre le démarrage estimé. Chaque renouvellement dépendra du solde disponible.',
   'There isn’t enough storage capacity for this plan. Check again later or contact Dotify.':

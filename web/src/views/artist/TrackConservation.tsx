@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useWalletContext } from '../../app/providers';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
 import { useStudioCopy } from '../../i18n/studioViews';
-import { readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
+import { estimateDeadline, readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
 import { StoragePlanPanel } from './StoragePlanPanel';
 import { CoverageDetails } from './CoverageDetails';
 
@@ -47,6 +47,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
   const afterRelease = useRef(0);
   const active = useRef<AbortController | null>(null);
   const [plan, setPlan] = useState<StoragePlan | null>(null);
+  const [estimateUntil, setEstimateUntil] = useState(Infinity);
   const [trialProjection, setTrialProjection] = useState<unknown>(null);
   const [saving, setSaving] = useState<'busy' | 'failed' | null>(null);
   const target = (hash ?? draftHash)?.toLowerCase();
@@ -55,6 +56,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     if (!reading || typeof reading === 'string') return;
     const expires = Math.min(
       reading.observedAt + 600000,
+      estimateUntil,
       plan?.held?.holdUntil ?? Infinity,
       'until' in reading &&
         (reading.status === 'scheduled' || reading.status === 'setting-up' || reading.status === 'approval' || reading.status === 'allowance')
@@ -70,7 +72,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', expire);
     };
-  }, [reading, plan]);
+  }, [reading, plan, estimateUntil]);
   async function check() {
     const controller = new AbortController();
     active.current?.abort();
@@ -78,6 +80,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     setRequest(null);
     setReading('busy');
     setPlan(null);
+    setEstimateUntil(Infinity);
     setTrialProjection(null);
     setSaving(null);
     try {
@@ -103,9 +106,22 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
           setReading('released');
           return;
         }
-        setReading(result && result.observedAt <= afterAllocation.current ? 'waiting' : (result ?? 'unknown'));
-        if (result && target && result.observedAt > afterAllocation.current) setPlan(readStoragePlan(data, runtime, target, !!hash, Date.now()));
-        if (Trial && !hash && !draftHash && result && data?.trials && result.observedAt > afterAllocation.current) setTrialProjection(data);
+        if (!result || result.observedAt <= afterAllocation.current) {
+          setReading(result ? 'waiting' : 'unknown');
+          return;
+        }
+        const next = target ? readStoragePlan(data, runtime, target, !!hash, Date.now()) : null;
+        if (next?.options.some(o => o.reviewGrant !== undefined) || ('coverage' in result && result.coverage?.budget)) {
+          const deadline = estimateDeadline(data, runtime, result.observedAt);
+          if (deadline <= Date.now()) {
+            setReading('unknown');
+            return;
+          }
+          setEstimateUntil(deadline);
+        }
+        setReading(result);
+        setPlan(next);
+        if (Trial && !hash && !draftHash && data?.trials) setTrialProjection(data);
       }
     } catch {
       if (!controller.signal.aborted) setReading('unknown');
@@ -122,6 +138,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       if (
         now < plan.observedAt ||
         now >= plan.observedAt + 600000 ||
+        now >= estimateUntil ||
         now >= (plan.held?.holdUntil ?? Infinity) ||
         (plan.previousUntil !== null && now >= plan.previousUntil)
       )
@@ -217,7 +234,9 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       return hash ? t('We couldn’t confirm the schedule. Try again later.') : t('We couldn’t confirm your storage allowance. Try again later.');
     switch (reading.status) {
       case 'fits':
-        return t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
+        return plan
+          ? t('Your allowance covers the estimated start.')
+          : t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
       case 'released':
         return t('Hold released. Check again after the next update to reserve or extend.');
       case 'shortfall':
