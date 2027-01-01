@@ -1335,6 +1335,8 @@
               </a>
               <figcaption>
                 <strong>Music.</strong> Choose a song or open an invitation.
+                In the <a href="explanation/listening-rooms.md#when-a-guest-enters">proposed joining flow</a>,
+                your song keeps playing while you wait for the room to let you in.
                 <em>Le fil</em> is a visual study for Dotify generated with ImageGen.
               </figcaption>
             </figure>
@@ -1467,6 +1469,13 @@
           </p>
 
           <p>
+            <strong>Before choosing a file, an artist can ask whose storage it will use.</strong>
+            In a <a href="how-to/rehearse-artist-funding.md">local Studio rehearsal</a>, Iria checks the space for one
+            track and compares six months with a year. She can see what would run short, check a lost reply
+            and decide whether to continue. The exercise spends no allowance.
+          </p>
+
+          <p>
             <strong>From the artist’s approval to the first shared note.</strong>
             The next Studio build shows how long a track took to appear.
             A <a href="operations/publication-comparison.md">listening test</a> follows the same track into a room
@@ -1524,6 +1533,10 @@
                   that changing accounts or losing verification stops new grants. Live verification still needs a supported device and network.
                   The <a href="reference/runtime-artist-authority.md">artist-authority candidate</a> keeps publishing rights and profile beneficiaries with the artist
                   when technical administration is delegated through an accepted transfer. It requires a matched fresh contract/API generation.
+                  In a local <a href="operations/artist-runtime-inventory.md">Studio check</a>, artists can see who manages technical updates
+                  and which tools are ready for editing a track or sharing support.
+                  A <a href="operations/artist-runtime-inventory.md#rehearse-a-metadata-repair">local rehearsal</a> restores a missing editor
+                  while preserving paid listening and the royalties still owed.
                 </p>
                 </details>
               </dd>
@@ -1612,6 +1625,7 @@
                 <dt>Publication</dt>
                 <dd>
                   The artist sets the terms. Dotify stores encrypted audio separately from public artwork and credits.
+                  The full cover and credits can become public while a track is being prepared, before the final signature.
                   <a href="research/bulletin-roles-2026-12-29.md">Keeping the files available</a> gives no one permission to unlock them.
                   Dotify still operates key delivery and room signaling.
                 </dd>
@@ -1685,9 +1699,17 @@
                   Artists should know how long each song will stay within reach.
                   The local Studio lets artists <a href="operations/artist-renewals.md#plan-a-track-in-studio">plan six months or a year</a>,
                   set aside a budget for one track and revisit the date as it approaches.
+                  A <a href="operations/artist-renewals.md#check-a-published-recording">file breakdown</a> shows what is stored and which parts renew automatically.
+                  When two songs share a cover, it counts once in the artist’s budget.
                   Each renewal still depends on the artist’s approval and available storage.
+                  A local <a href="operations/artist-renewals.md#export-the-committed-w36-catalog">catalog check</a>
+                  pauses renewal planning if a previously known song goes missing.
                   A separate <a href="operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks">DevNet rehearsal</a>
                   lets an artist check who pays without uploading a song.
+                  A <a href="operations/artist-funded-recordings.md">local test with two artists</a>
+                  checks the cost of keeping a song available beyond its first day.
+                  Artists can review a longer period without publishing the song again.
+                  An interrupted draft waits for its receipt before asking for more storage.
                 </p>
               </li>
               <li>
@@ -1696,7 +1718,10 @@
                 <p>
                   Two listeners need to check sound through interruptions and reconnects. The
                   <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
-                  storage renewal, payment receipts and recovery. Live CASH subscriptions remain unavailable.
+                  storage renewal, payment receipts and recovery. A
+                  <a href="operations/pilot-release-plan.md#gono-go-record">pilot review</a>
+                  checks these journeys before anyone is invited. A second review asks what up to 42 people
+                  actually heard and understood. Live CASH subscriptions remain unavailable.
                 </p>
               </li>
             </ol>
@@ -1730,10 +1755,12 @@
               </p>
               <p>
                 The implementation sequence through the responsive interface, Product adapter, artist support, room resilience, and optional galaxy is merged.
-                W13 is now the single pilot gate. The <code>[0, 1, 29]</code> Product CDM validation build was republished through the verified
+                In an earlier rehearsal, the <code>[0, 1, 29]</code> Product CDM validation build was republished through the verified
                 <code>pad</code> 0.16.7 DotNS profile. Candidate-bound payment, full key release, a hosted room heard by a walletless guest, and one physical
                 iPhone listening check are recorded. The distinct default <code>viem</code> release is also published. Physical first-sound coverage,
-                forced-TURN behavior across independent networks and the consented pilot remain. A temporary rollback/restore preserved paid access and
+                forced-TURN behavior across independent networks and the consented pilot remain.
+                A <a href="explanation/listening-rooms.md#quality-telemetry">local listening check</a> now distinguishes a direct connection, a relay and an unknown route.
+                A temporary rollback/restore preserved paid access and
                 audible playback on one Product Desktop account; a lasting rollback still needs matching manifest metadata. DAV2 and responsive-cover
                 changes will follow measured failures rather than speculative rewrites.
               </p>
@@ -1825,7 +1852,8 @@
               <h3>Find a room. Validate the Product host path.</h3>
               <p>
                 Music discovery opens directly on one horizontal catalog, with title-and-artist search, a complete grid, and an in-memory return to your place.
-                Cards lead with artwork, title and artist. A centered Play appears on hover or keyboard focus; touch browsing uses native horizontal rails
+                Cards lead with artwork, title and artist. We’re testing lighter covers that keep the right artist in view as you move between tracks.
+                A centered Play appears on hover or keyboard focus; touch browsing uses native horizontal rails
                 without persistent arrows. The playback layer keeps media stable between listening and the artist studio. The mini-player can be closed to stop listening; active-room exits ask whether to leave or close the room. Leaving returns home. These navigation refinements are under validation before publication.
                 The player stays out of the way until a listener chooses music, and complete listening terms remain available when
                 opening a release, before any paid confirmation. A shared Polkadot account name can label the connection and prefill an editable room name. Room
@@ -1949,6 +1977,7 @@
                 The immediate priority is reliable Bulletin publication, renewal monitoring for every app and media dependency, and recoverable encrypted copies. A <a href="operations/bulletin-conservation.md">read-only conservation candidate</a> checks declared dependencies, account deadlines and renewal quota at one finalized block; complete inventory, live payload/recovery evidence and recurring renewal/alerts remain gates. It activates no writer or monitoring job. The fresh eight-second release is registered. A <a href="backlog/implementation/evidence/bulletin-playback-source-2026-11-04.md">client playback correction</a> is <a href="backlog/implementation/evidence/product-0.1.72-rollout-2026-11-04.md">published in Web and Product 0.1.72</a> with verified artifact and record readback; the owner confirms all eight seconds audible on Web, Desktop and mobile. Protected denial/interruption and conservation remain to verify. The <a href="backlog/implementation/evidence/product-0.1.73-rollout-2026-11-05.md">0.1.73 client rollout</a> delivers the <a href="backlog/implementation/evidence/bulletin-protected-account-lifetime-2026-11-05.md">account-lifetime correction</a>: disconnect or identity changes retire the protected local source, and reconnect requires an explicit access recheck. Artifact delivery is verified. The owner confirms sound stops on disconnect and explicit recovery works on Web, Desktop and mobile; account switching, room-guest silence and signed denial remain to verify. The <a href="backlog/listening-controls-and-discovery.md">next listening UX iteration</a> tracks direct mobile-player account access, current-track discovery in rooms, and lock-screen artwork with previous/next controls; the iteration is <a href="backlog/implementation/evidence/product-0.1.74-rollout-2026-11-05.md">published in matching Web and Product 0.1.74</a> with independent readback; physical native behavior remains to validate. <a href="research/capacity-storage-evaluation-2026-11-01.md">Capacity remains deferred research</a>; no additional storage backend is activated.
                 Our <a href="research/compact-and-capacity-2026-12-30.md">storage comparison</a> keeps Bulletin as the pilot choice.
                 A second local copy helped a test listener through an outage. Real provider independence, costs and device support remain open.
+                An <a href="operations/bulletin-track-backup.md">offline recovery check</a> matches a track’s sound, credits and any uploaded artwork to its archived blocks. Recovering a real key and hearing the track again remain separate tests.
                 The <a href="backlog/implementation/evidence/bulletin-publication-ux-2026-11-02.md">publication simplification</a>
                 removes the obsolete optional archive and storage-signer choice; server configuration remains authoritative.
                 A <a href="adr/0045-bulletin-prepared-job-recovery.md">maintenance-only recovery tool</a>
@@ -2025,12 +2054,19 @@
               <summary>Testnet preparation and CASH research</summary>
       <p>The <a href="how-to/prepare-fresh-testnet-generation.md">fresh-generation preparation</a> follows the merged audit and SDK corrections: complete artist setup includes release-detail corrections, and exact contract/CDM checks precede a coordinated API/client cutover. This remains source preparation; native settlement and named-device listening still require acceptance.</p>
       <p>The <a href="design/product-sdk-045-migration.md">coordinated SDK 0.45 source, merged into dev,</a> upgrades the Product family together and corrects legacy public-info decoding. Transaction V2 requires a verified Runtime 0.31.x before signing; the owner’s iPhone screenshots now show app build 23 with Runtime 0.31.0 configured, providing a new <a href="how-to/qualify-product-host-031.md">qualification target</a>. The <a href="backlog/implementation/evidence/host-info-ios-0.1.89-2026-11-22.md">source-bound iPhone 0.1.89 report</a> now accepts the first Host-info / Runtime 0.31.0 gate. The merged <a href="operations/host-account-qualification-client.md">account-address candidate</a> prepares the explicit account check and local Substrate/EVM address derivation. Its <a href="operations/host-account-0.1.90-delivery-2026-11-22.md">native 0.1.90 delivery</a> is independently verified from source ecba4ea0; the bounded publication authority is consumed and custody is restored/stopped; the <a href="backlog/implementation/evidence/host-account-ios-0.1.90-2026-11-22.md">named iPhone report and separate finalized Revive read</a> now accept account sharing/choice and its existing native mapping. A <a href="how-to/check-artist-onboarding-prerequisites.md">read-only prerequisite candidate</a> now prepares selected-artist native mapping and pending-runtime checks; the <a href="backlog/implementation/evidence/artist-prerequisites-2026-11-23.md">clean-source native read</a> now confirms the intended account mapping and absent artist runtime. A separate ten-contract readback passes. The <a href="how-to/create-artist-runtime-on-product.md">dedicated Product artist setup</a> was delivered as 0.1.91 and completed on the phone and a finalized read verifies the new runtime in the directory. A <a href="operations/shared-api-state.md#reset-a-managed-development-namespace">managed database reset candidate</a> prepares the new empty service generation. The owner-selected <a href="how-to/prepare-fresh-testnet-generation.md#development-reset-policy">development reset starts with empty application state</a>; historical migration and global pending-runtime discovery are outside its prerequisites. Interrupted artist creation retains state reconciliation and retry support. The <a href="backlog/implementation/listening-and-publication-readiness.md#fresh-generation-publication-attestation-candidate">publication attestation candidate</a> binds the client to the verified fresh factory and directory. Signer control and matched-generation listening acceptance remain required; the older Desktop observation stays separate. Existing deployed clients retain their accepted versions, and CASH remains disabled.</p>
+      <p>Before you accept an album, you should know what still comes with it.
+        A <a href="design/private-gift-review.md">local test</a> lets the intended recipient check downloads and concert entry before either wallet moves a copy.
+        The same rehearsal <a href="design/private-gift-review.md#restore-a-rehearsal-ledger">stops on an outdated backup</a> so a spent download or ticket stays spent.</p>
       <p>In our <a href="reference/artist-month.md">local rehearsal</a>, a listener can spend a month with an artist or keep a copy of a track or album.
-        The artist chooses which tracks the purchase includes. A month gives listening access. A copy carries four downloads per included track, shared across every transfer. Each new holder supplies their own verification where required.
+        Before renewing, you can see which tracks stay and when others leave your selection.
+        The artist chooses which tracks the purchase includes. You can see what comes with the album and where you’ll need to verify before listening.
+        A month gives listening access. A copy carries four downloads per included track, shared across every transfer. Each new holder supplies their own verification where required.
+        When someone offers you a copy, you can check what’s left for each track and decide whether to accept. The copy stays with them until you do.
         Even after the last download, the artist can welcome a holder with a concert discount or a single admission. A used ticket stays used when the music changes hands.
         The <a href="design/artist-editions-2026-12-30.md">experiment</a> uses test audio and simulated funds. Live CASH subscriptions and collectible sales remain unavailable.</p>
       <p>A <a href="design/product-cash-tip-decision-2026-11-13.md">dated CASH payment reassessment</a> tests interrupted-payment recovery and identifies a coherent published SDK family to investigate, while keeping artist-controlled distribution explicit. Published APIs and bundled Desktop declarations do not prove active Host payment support. CASH work tips await matched Host, amount-unit and settlement evidence; existing PAS support remains available.</p>
       <p>The <a href="design/product-cash-access-reconciliation-2026-12-19.md">CASH listening research</a> now examines the link between a reviewed artist subscription or track purchase, independently verified payment, artist-runtime access and exact royalty allocation. The reconciliation model exercises recovery and expiry offline. Live subscriptions await the matched payment, entitlement and beneficiary evidence.</p>
+      <p>In the <a href="design/demo-payouts-2026-12-30.md">local payment rehearsal</a>, every artist’s share stays visible while a transfer is in doubt. Returning a listener’s unused credit takes a separate decision. These tests use fictional funds.</p>
       <p>A <a href="operations/product-devnet-deployment.md#merchant-cash-compatibility-check">merchant payment compatibility check</a> prepares a read-only CoinPayment lookup on the installed Host. Its result qualifies the lookup itself. Cheques, settlement references and artist-runtime access still require verified matching evidence.</p>
 
             </details>

@@ -16,6 +16,7 @@
     "deploy:testnet": "npx hardhat run scripts/deploy.ts --network polkadotTestnet",
     "verify:testnet": "npx hardhat run scripts/verify-smart-runtime.ts --network polkadotTestnet",
     "registry:audit:testnet": "npx hardhat registry:audit --network polkadotTestnet",
+    "runtime:inventory": "hardhat run scripts/readArtistInventory.ts --network hardhat",
     "registry:deploy-facet:testnet": "npx hardhat registry:deploy-facet --network polkadotTestnet",
     "registry:upgrade:testnet": "npx hardhat registry:upgrade --network polkadotTestnet",
     "runtime:export:testnet": "npx hardhat runtime:export --network polkadotTestnet",

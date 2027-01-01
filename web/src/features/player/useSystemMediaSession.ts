@@ -1,3 +1,4 @@
+import { observeMediaSessionAction } from './mediaSessionObservations';
 import { publishSystemArtwork } from './systemArtworkPublication';
 import { useLayoutEffect, useEffect, useRef } from 'react';
 import type { PlaybackControls } from '../../hooks/usePlayback';
@@ -14,32 +15,36 @@ export function useSystemMediaSession(playback: PlaybackControls, track: SystemM
   useLayoutEffect(() => {
     const session = navigator.mediaSession;
     if (!session || !enabled) return;
-    return bindMediaSession(session, {
-      play: () => {
-        if (active.current) latest.current.setPlaying(true);
-      },
-      pause: () => {
-        if (active.current) latest.current.setPlaying(false);
-      },
-      ...(playback.canSkip
-        ? {
-            next: () => {
-              if (active.current) latest.current.skip('next');
-            },
-            previous: () => {
-              if (active.current) latest.current.skip('previous');
+    return bindMediaSession(
+      session,
+      {
+        play: () => {
+          if (active.current) latest.current.setPlaying(true);
+        },
+        pause: () => {
+          if (active.current) latest.current.setPlaying(false);
+        },
+        ...(playback.canSkip
+          ? {
+              next: () => {
+                if (active.current) latest.current.skip('next');
+              },
+              previous: () => {
+                if (active.current) latest.current.skip('previous');
+              }
             }
-          }
-        : {}),
-      ...(playback.canSeek
-        ? {
-            seek: (time: number) => {
-              const duration = latest.current.transport.duration;
-              if (active.current && duration > 0) latest.current.seekToProgress((100 * time) / duration);
+          : {}),
+        ...(playback.canSeek
+          ? {
+              seek: (time: number) => {
+                const duration = latest.current.transport.duration;
+                if (active.current && duration > 0) latest.current.seekToProgress((100 * time) / duration);
+              }
             }
-          }
-        : {})
-    });
+          : {})
+      },
+      observeMediaSessionAction
+    );
   }, [enabled, playback.canSkip, playback.canSeek]);
   const title = track?.title;
   const artist = track?.artist;

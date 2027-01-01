@@ -251,6 +251,8 @@ export const useConversationCopy = createCopy({
   'Live on Dotify': 'En direct sur Dotify',
   '{count} here · full': '{count} ici · salle complète',
   'Room code or link': 'Code ou lien de la salle',
+  'This link points to more than one room. Ask for a new invitation.': 'Ce lien indique plusieurs salles. Demande une nouvelle invitation.',
+  'This room link is invalid. Ask for a new invitation.': 'Ce lien de salle est invalide. Demande une nouvelle invitation.',
   'Enter a six-character room code or an invitation link.': 'Entre un code de salle à six caractères ou un lien d’invitation.',
   'Joining...': 'Connexion à la salle…',
   'Finding room...': 'Recherche de la salle…',

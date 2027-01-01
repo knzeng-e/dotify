@@ -30,6 +30,15 @@ writers or borrow the deployment pool.
 
 The [disposable-block candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) isolates the artist signer in Studio Overview. Verify consent, a shared block, a real offline cycle and retirement on both accounts. Retain the current music writer for actual titles until the full encrypted path passes.
 
+The [full recording rehearsal](../operations/artist-funded-recordings.md)
+exercises two isolated artist writers, interruption, a shared cover and
+partial withdrawal. Check the [whole period](../operations/artist-funded-recordings.md#read-the-budget)
+before any signature. [Review the portfolio](../operations/artist-funded-recordings.md#check-the-portfolio-between-visits)
+between visits and get a new decision before extending the planning period.
+An open draft with an unknown receipt prevents a complete funding estimate.
+[Results](implementation/evidence/artist-funded-recordings-2026-12-30.md)
+separate local signatures from actual Host approval and renewal.
+
 ## Scope
 
 - Build on canonical admission in #522. Check the actual writer, network and finalized Bulletin counters, then reserve bytes and transactions atomically for the draft, with per-artist bounds and headroom for existing renewal obligations.
@@ -96,3 +105,13 @@ and capacity for the measured cover. The artist subsequently confirmed publicati
 The [catalog read and access follow-up](implementation/listening-coherence.md)
 record the active release. Audible solo and Room playback, concurrent
 independent artists and grant recovery remain open.
+
+## Test consent before choosing a file
+
+Use the [local Studio rehearsal](../how-to/rehearse-artist-funding.md) to
+check that the artist can name the payer, distinguish the first renewal
+from the reserve, compare the cost of six and twelve months, and see
+a shortfall before storage begins. After a lost reply, confirm the
+original receipt and show any renewals already paid. Declining the
+remaining work preserves the confirmed part and its renewal.
+The exercise uses a generated example and cannot activate a writer.

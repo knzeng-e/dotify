@@ -72,14 +72,25 @@ async function createArtistProfile(page: Page, scenario = 'happy') {
   await expect(page.getByRole('tab', { name: 'Tracks', exact: true })).toBeVisible();
 }
 
-async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean } = {}) {
+async function completeReleaseDraft(page: Page, options: { royaltySharePercent?: string; hosted?: boolean; animatedCover?: boolean } = {}) {
   const royaltySharePercent = options.royaltySharePercent ?? E2E_ARTIST_SHARE_PERCENT;
   await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
   await page.getByRole('button', { name: 'Publish a track', exact: true }).click();
   await page.getByTestId('artist-audio-input').setInputFiles(audioFixture);
   await expect(page.getByText(options.hosted ? 'Audio selected' : 'Audio ready', { exact: true })).toBeVisible();
   await expect(page.locator('audio.native-player-source').first()).toHaveJSProperty('paused', true);
-  await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
+  await page.getByTestId('artist-cover-input').setInputFiles(
+    options.animatedCover
+      ? {
+          name: 'two-frames.gif',
+          mimeType: 'image/gif',
+          buffer: Buffer.from(
+            'R0lGODlhAQABAIAAAExpcf8AACH/C05FVFNDQVBFMi4wAwEAAAAh+QQFCgAAACwAAAAAAQABAAACAkwBACH5BAUKAAAALAAAAAABAAEAgExpcQAA/wICTAEAOw==',
+            'base64'
+          )
+        }
+      : coverFixture
+  );
   await expect(page.getByText(options.hosted ? 'Cover selected' : 'Cover ready', { exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -610,6 +621,66 @@ for (const width of [320, 390, 1280, 1440]) {
   });
 }
 
+for (const french of [true, false]) {
+  test(`Studio privately reads installed tools ${french ? 'FR' : 'EN'}`, async ({ page }, info) => {
+    const api = process.env.VITE_DOTIFY_API_URL;
+    test.skip(!api || process.env.VITE_DOTIFY_ARTIST_INVENTORY !== 'true', 'Opt-in technical inventory');
+    await page.setViewportSize({ width: french ? 320 : 1280, height: 824 });
+    const artist = '0x000000000000000000000000000000000000a711';
+    await page.addInitScript(
+      ({ api, artist, french }) => {
+        localStorage.setItem('dotify.language', french ? 'fr' : 'en');
+        localStorage.setItem(
+          'dotify:session:v2:' + encodeURIComponent(api) + ':' + artist + ':420420417:eip191',
+          JSON.stringify({ token: 'studio-artist-local-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+        );
+      },
+      { api: api!, artist, french }
+    );
+    let reads = 0;
+    await page.route('**/api/artist/modules', async route => {
+      expect(route.request().headers().authorization).toBe('Bearer studio-artist-local-fixture');
+      const observedAt = Date.now() - 4000;
+      reads++;
+      await route.fulfill({
+        json: {
+          artist: reads === 2 ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          runtime: E2E_ARTIST_RUNTIME,
+          admin: french ? E2E_ARTIST_COLLISION_RUNTIME : artist,
+          chainId: 420420417,
+          metadata: french ? 'missing' : 'installed',
+          contributions: 'installed',
+          transferPending: french,
+          block: 25,
+          observedAt,
+          expiresAt: observedAt + 3600000
+        }
+      });
+    });
+    if (french) {
+      await openArtistScenario(page, 'happy');
+      await page.getByTestId('artist-name-input').fill('E2E Artist');
+      await page.getByRole('checkbox', { name: /écoute partagée.*qui rejoignent leur salle/ }).check();
+      await page.getByTestId('create-artist-profile').click();
+      await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+    } else await createArtistProfile(page);
+    await page.getByRole('tab', { name: french ? 'Aperçu' : 'Overview', exact: true }).click();
+    const panel = page.locator('.studio-tools');
+    await panel.locator('summary').click();
+    expect(reads).toBe(0);
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Un transfert est en attente' : 'You approve technical updates');
+    await expect(panel).toContainText(french ? 'Définir le partage' : 'Set how support is shared');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await panel.screenshot({ path: info.outputPath('studio-tools.png'), animations: 'disabled' });
+    await panel.getByRole('button').click();
+    await expect(panel).toContainText(french ? 'Aucune vérification récente' : 'No recent check available');
+    await expect(panel.locator('code')).toHaveCount(0);
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect(reads).toBe(2);
+  });
+}
+
 test('Studio checks a first storage allowance before publication', async ({ page }) => {
   const api = process.env.VITE_DOTIFY_API_URL;
   test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
@@ -700,6 +771,86 @@ test('Studio holds an artist budget for this recording, then releases it without
   await expect(panel).toContainText('Hold released');
   expect(actions).toEqual(['reserve', 'release']);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+});
+
+test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => {
+  const origin = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!origin || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.setViewportSize({ width: 1280, height: 950 });
+  await page.addInitScript(api => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, origin!);
+  let published = '';
+  let invalid = false;
+  await page.route('**/api/artist/availability', async route => {
+    expect(route.request().method()).toBe('GET');
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const until = Date.now() + 86400000 * 181;
+    await route.fulfill({
+      json: {
+        observedAt: Date.now() - 4000,
+        tracks: [
+          {
+            runtime: E2E_ARTIST_RUNTIME,
+            hash: published,
+            until,
+            status: 'approval',
+            coverage: {
+              head: 7400,
+              expires: 195300,
+              grantEnd: 90700,
+              bytes: 10260000,
+              shared: 1,
+              all: { total: 42, retained: 42, scheduled: 40, prepaid: invalid ? 44 : 2 },
+              files: { audio: { total: 40, retained: 40, scheduled: 38, prepaid: 0 }, cover: part, metadata: part },
+              budget: {
+                titles: 2,
+                distinct: 74,
+                until,
+                first: { operations: 2, bytes: 420000 },
+                later: { operations: 884, bytes: 244620000 },
+                reserve: { operations: 82, bytes: 24000000 },
+                reviewGrant: true
+              }
+            }
+          }
+        ]
+      }
+    });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  await page.getByTestId('publish-release-button').click();
+  await expect(page.getByRole('dialog')).toContainText('Track published');
+  published = (await readArtistPublishState(page))!.tracks[0].hash;
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check renewal' }).click();
+  const details = panel.locator('.recording-coverage');
+  await details.getByText(/^Track files/).click();
+  await expect(details).toContainText('38/40');
+  await expect(details).toContainText('Across 2 tracks');
+  await expect(details).toContainText('One part is also used');
+  await details.screenshot({ path: info.outputPath('files-en.png') });
+  await page.setViewportSize({ width: 320, height: 870 });
+  await page.evaluate(() => {
+    localStorage.setItem('dotify.language', 'fr');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+  });
+  await expect(details).toContainText('Ton budget de stockage');
+  await expect(details).toContainText('Pour 2 titres');
+  await expect(details).toContainText('10,26');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await details.screenshot({ path: info.outputPath('files-fr.png') });
+  await details.getByText('Détail du contrôle', { exact: true }).click();
+  await expect(details.getByText(/Quota jusqu’au bloc/)).toBeVisible();
+  invalid = true;
+  await panel.getByRole('button').first().click();
+  await expect(details).toHaveCount(0);
+  expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
 
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
@@ -891,6 +1042,62 @@ test('mobile publication returns directly to My tracks after confirmation', asyn
   await expect(page.getByTestId('publish-release-button')).toHaveCount(0);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
+
+for (const fr of [true, false]) {
+  test('hosted Studio replaces a rejected cover without sending the audio twice · ' + (fr ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+    test.skip(!process.env.VITE_DOTIFY_API_URL, 'Hosted draft with mocked uploads');
+    test.setTimeout(60_000);
+    await page.setViewportSize(fr ? { width: 375, height: 812 } : { width: 1280, height: 840 });
+    await createArtistProfile(page, 'animated-cover');
+    await completeReleaseDraft(page, { hosted: true, animatedCover: true });
+    if (fr)
+      await page.evaluate(async () => {
+        const path = '/src/i18n/language.ts';
+        (await import(/* @vite-ignore */ path)).setLanguage('fr');
+      });
+    const button = (en: string, french: string) => page.getByRole('button', { name: fr ? french : en, exact: true });
+    const modal = page.getByRole('dialog');
+    const publish = page.getByTestId('publish-release-button');
+    const advance = button('Continue', 'Continuer');
+    await expect(
+      page.getByText(
+        fr
+          ? 'Dotify rend publics les détails du titre et la pochette entière avant ta validation.'
+          : 'Dotify makes the track details and full cover public before you approve the track.',
+        { exact: true }
+      )
+    ).toBeVisible();
+    await publish.click();
+    await expect(modal).toContainText(fr ? 'Cette pochette est animée.' : 'This cover is animated.');
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 0 });
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    await button('Close', 'Fermer').click();
+    await button('Replace cover', 'Remplacer la pochette').click();
+    await expect(page.getByText(fr ? 'Son sélectionné' : 'Audio selected', { exact: true })).toBeVisible();
+    await page.getByTestId('artist-cover-input').setInputFiles({
+      name: 'still.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAPElEQVRIie3WuQkAMBADQfcfqjB1oF5chcHBwOWCQ8+erE/vEJgXlYsiaFUV0aYzODGZQxUFXoOO/ZquL4pn9Hmqc/JDAAAAAElFTkSuQmCC',
+        'base64'
+      )
+    });
+    await expect(page.getByText(fr ? 'Pochette sélectionnée' : 'Cover selected', { exact: true })).toBeVisible();
+    await advance.click();
+    await expect(page.getByTestId('release-title-input')).toHaveValue('E2E Published Signal');
+    await expect(page.getByTestId('release-project-input')).toHaveValue('E2E Night Lines');
+    await advance.click();
+    await expect(page.getByTestId('release-price-input')).toHaveValue(fr ? '0,75' : '0.75');
+    await advance.click();
+    await expect(button('Replace cover', 'Remplacer la pochette')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+    await publish.click();
+    await expect(modal).toContainText(fr ? 'Titre publié' : 'Track published');
+    const state = await readArtistPublishState(page);
+    expect(state?.uploadRequests).toEqual({ audio: 1, cover: 2, metadata: 1 });
+    expect(state?.registerTrackTransactions).toBe(1);
+  });
+}
 
 test('upload failure surfaces an error and halts registration', async ({ page }) => {
   await createArtistProfile(page, 'upload-failure');

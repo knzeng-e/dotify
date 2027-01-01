@@ -18,6 +18,10 @@ Project 5 owns workflow status. This acceptance plan starts no parallel feature
 implementation or operational action. Earlier dated checkpoints below retain
 only their historical scope.
 
+Use the [entry and outcome checks](../../operations/pilot-release-plan.md#gono-go-record)
+for a candidate. The [local rehearsal](evidence/pilot-assessment-2026-12-30.md)
+exercises a hold, a pause and a synthetic decision. It does not record a live pilot.
+
 Copy this entire file into an agent working in the Dotify repository, or use the launcher in README.md.
 
 ## Agent assignment
@@ -65,8 +69,10 @@ rules are unchanged.
   TURN grants returned). W31 is recommended, not blocking.
 - **Distance:** API and signaling run in one region (Amsterdam). Record each
   participant's coarse region (continent level only), time to first sound,
-  join success, and whether a TURN relay was used, so W33 and W39 can be
-  decided from measurements.
+  join success and the [observed connection path](../../explanation/listening-rooms.md#quality-telemetry).
+  Keep unknown paths separate from direct and relayed samples. For the
+  forced relay run, corroborate the selected pair with an independent
+  allocation on two real networks. Report aggregates for W33 and W39.
 - **During the pilot:** fixes ship as small PRs from the W30-W35 sequences.
   Record the build SHA for every observation, since the build changes during
   the run.

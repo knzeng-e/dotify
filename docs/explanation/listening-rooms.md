@@ -206,12 +206,36 @@ The frontend exposes a browser-local QA snapshot at
 as `room-joined`, `offer-sent`, `answer-sent`, `remote-audio-cued`,
 `peer-connected`, reconnect, retry, and timeout events.
 
-For connected peers it also summarizes browser WebRTC stats when available:
-relay/direct candidate type, round-trip time, jitter, packet counters, byte
-counters, and available outgoing bitrate. It deliberately does not store SDP,
-ICE candidate strings, IP addresses, audio source references, content keys, or
-wallet identifiers. The snapshot is page-local memory and clears on reload or
+The last 200 events can include round-trip time, jitter, packet and byte
+counts and available outgoing bitrate. The public QA projection omits room
+and peer IDs. It accepts known phases, states and candidate types. It excludes
+SDP, raw candidates, IP addresses, keys and wallet identifiers. The internal
+event and first-sound checks still use a room code in page memory. A script
+in the page can read or imitate these signals. Use them as local diagnostics
+only. Clear the session before a new measurement with a page reload or
 `window.__DOTIFY_ROOM_QUALITY__.clear()`.
+
+Use the [selected transport pair](https://www.w3.org/TR/webrtc-stats/#dom-rtctransportstats-selectedcandidatepairid)
+or an unambiguous [legacy selection](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidatePairStats).
+Nomination or a successful connectivity check alone is insufficient.
+
+| `peer-connected` stats | Meaning at the time of this sample |
+| --- | --- |
+| `relay: true` | At least one selected endpoint uses a relay. |
+| `relay: false` | Both selected endpoints have known direct candidate types. |
+| Null or missing | Selection is ambiguous, incomplete or unavailable. Record unknown. |
+
+Each browser read has a 500 ms limit. If a returned report still lacks an
+answer, try one fresh report after 250 ms. Keep the original transition
+time. Drop superseded results on a retry, room switch or clear. An
+interruption invalidates the first-sound sample immediately. The
+`relayConnectionCount` field counts connected events in this window. One
+guest can reconnect and add another event. ICE can select a different path
+later. A relay grant alone proves neither use nor audible playback.
+
+Use the [isolated TURN exercise](../../research/room-scaling/turn-loopback/README.md)
+to verify the classification with synthetic media. The pilot also needs an
+independently observed allocation and an audible check across two networks.
 
 Product Host behavior varies by installed version and OS. The application
 checks actual media capabilities and can offer a canonical HTTPS browser
@@ -233,6 +257,35 @@ record exact Host/device versions in release evidence.
 - Socket reconnect can silently rejoin the room, but the host still needs to
   create a fresh WebRTC offer for the new socket. If the host leaves, expires,
   or times out, the room is closed and listeners must join another room.
+
+## When a guest enters
+
+A single valid invitation can start a visit. Incomplete links and conflicting
+room codes leave the decision with the guest. The app keeps nickname edits
+in the dialog until submission. Each deliberate join checks the Product
+permissions again before sending the name. A refused request retires its link.
+A guest can try another room or return to Music without reloading.
+
+The player keeps solo controls and audio until signaling confirms admission.
+On acceptance the player gives up the solo source, including pending access
+checks and late media events. An admission still needs a working peer
+connection before the guest can hear the music. If the reply is lost, the
+client leaves any possible membership on that connection. A later reply
+cannot take over the player.
+
+Hosts and guests keep the outcome of an explicit attempt when background
+discovery reconnects. A connection check can rule out dispatch. If the
+request could have reached the server, the player says the outcome is
+unknown. It never repeats that attempt on a new connection. A cancellation
+can only release a possible room on the connection that sent the request.
+The retry button opens the form for confirmation. Returning to Music
+dismisses the message without turning the failed visit into a membership.
+
+Each peer negotiation belongs to the current visit. A departure, new offer
+or socket replacement invalidates pending work. An older response cannot
+consume the new peer's ICE queue or restart its timer. Reconnection uses
+the last admitted nickname. A guest with an uncertain rejoin needs a new
+acknowledgement before accepting offers again.
 
 ## Leaving, browsing and the player
 

@@ -1,0 +1,85 @@
+.recording-coverage {
+  container-type: inline-size;
+  max-width: 32rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.recording-coverage summary {
+  padding: 0.8rem 0;
+  color: var(--action);
+  cursor: pointer;
+  font-weight: 650;
+}
+.recording-coverage table {
+  width: 100%;
+  table-layout: auto;
+  border-collapse: collapse;
+  text-align: end;
+  font-size: 0.85rem;
+}
+.recording-coverage :is(th, td) {
+  padding: 0.4rem 0.1rem;
+  text-align: end;
+  border-bottom: 1px solid var(--line);
+}
+.recording-coverage th[scope='row'] {
+  text-align: start;
+}
+.recording-coverage th {
+  font-weight: 550;
+}
+.recording-coverage [data-complete='false'] {
+  font-weight: 700;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.24em;
+}
+.recording-coverage .coverage-observation summary {
+  color: var(--muted);
+  font-size: 0.84rem;
+  padding-bottom: 0.1rem;
+}
+@container (max-width: 24rem) {
+  .recording-coverage .coverage-estimate dl div {
+    display: grid;
+    justify-content: start;
+  }
+}
+.recording-coverage [data-complete='true'] {
+  color: var(--action);
+}
+.recording-coverage :is(caption, small) {
+  color: var(--muted);
+  font-size: 0.8rem;
+  line-height: 1.55;
+  text-align: start;
+}
+.recording-coverage caption {
+  padding-block-end: 0.35rem;
+}
+.recording-coverage small {
+  display: block;
+  margin-top: 0.7rem;
+}
+.coverage-estimate {
+  margin-top: 0.95rem;
+  padding-inline-start: 0.85rem;
+  border-inline-start: 2px solid var(--action);
+}
+.recording-coverage dl {
+  margin: 0.6rem 0;
+  font-size: 0.9rem;
+}
+.recording-coverage dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+  justify-content: space-between;
+  margin-block: 0.45rem;
+}
+.recording-coverage dt {
+  color: var(--muted);
+}
+.recording-coverage dd {
+  margin: 0;
+  font-weight: 550;
+}

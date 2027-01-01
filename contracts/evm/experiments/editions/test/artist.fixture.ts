@@ -1,12 +1,24 @@
+import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
+import { memoryFixture, provisionLedger, reopenLedger } from '../ledgerCustody';
 import hre from 'hardhat';
-import type { Address, Hex } from 'viem';
-import { nextPeriod, offerMessage, purchaseMessage, reference, type Offer, type Purchase, type SignedOrder } from '../orderTerms';
-import { localReader } from '../localReader';
+import { sha256, zeroHash, type Address, type Hex } from 'viem';
+import {
+  masterCommitment,
+  nextPeriod,
+  offerMessage,
+  purchaseMessage,
+  reference,
+  type Offer,
+  type Original,
+  type Purchase,
+  type SignedOrder
+} from '../orderTerms';
+import { localReader, Route } from '../localReader';
 import { store, type Funding, type Receipt, type Sources, type Issue } from '../privateOrders';
 
-export async function artistFixture(db: DatabaseSync) {
+export async function artistFixture(db: DatabaseSync, originalBytes = Buffer.alloc(1024)) {
   const [artist, buyer, next, authority, operator, rights, treasury] = await hre.viem.getWalletClients();
   const address = (wallet: typeof artist) => wallet.account.address.toLowerCase() as Address;
   const [issuer, listener, recipient, signer, runtime, publisher, vault] = [artist, buyer, next, authority, operator, rights, treasury].map(address);
@@ -16,12 +28,25 @@ export async function artistFixture(db: DatabaseSync) {
     monthly = reference('included plus month'),
     human = reference('humanity'),
     outside = reference('separate');
+  const originals = new Map<Hex, Original>();
+  const policies = new Map<Hex, 0 | 1 | 2>();
+  const routes = new Map<Hex, Route>([
+    [single, Route.Single],
+    [monthly, Route.Month],
+    [human, Route.Single],
+    [outside, Route.Month]
+  ]);
   const tracks = [
     { recording: single, route: 0, included: true, proofTier: 0 },
     { recording: monthly, route: 1, included: true, proofTier: 0 },
     { recording: human, route: 2, included: true, proofTier: 2 },
     { recording: outside, route: 1, included: false, proofTier: 0 }
-  ];
+  ].map(row => {
+    policies.set(row.recording, row.recording === human ? 2 : 0);
+    const original = { digest: sha256(originalBytes), size: originalBytes.length };
+    if (row.included) originals.set(row.recording, original);
+    return { ...row, masterCommitment: row.included ? masterCommitment(contract, row.recording, original) : zeroHash };
+  });
   await copies.write.publish([reference('first edition'), tracks]);
   const published = (await copies.getEvents.Published())[0].args;
   assert.ok('edition' in published && typeof published.edition === 'string');
@@ -29,15 +54,37 @@ export async function artistFixture(db: DatabaseSync) {
   const offers = new Map<Hex, Offer>();
   const receipts = new Map<Hex, Receipt>();
   const proofs = new Map<Address, number>();
-  const environment = { now: Date.UTC(2027, 0, 31, 11), active: true, bytes: 1024, master: undefined as Hex | undefined };
+  const environment = { now: Date.UTC(2027, 0, 31, 11), active: true };
+  const hooks: { onRecording?: () => Promise<void> } = {};
+  const reads: { part: 'terms' | 'recording' | 'proof'; at: Hex }[] = [];
   const now = () => environment.now;
-  const adapter = await localReader(contract, {
-    offer: async revision => offers.get(revision) ?? null,
-    recording: async () => ({ active: environment.active, bytes: environment.bytes, master: environment.master }),
-    proof: async (holder, block) => {
-      const tier = proofs.get(holder);
-      return tier ? { subject: holder, blockHash: block.blockHash, context: 'dotify', tier } : undefined;
-    }
+  // Use copies of the lab maps. Even a change and restoration between
+  // two awaited lookups cannot splice a later policy into this snapshot.
+  const current = () => ({ offers, policies, routes, originals, proofs, active: environment.active });
+  const adapter = await localReader(contract, () => {
+    const snapshot = structuredClone(current());
+    return {
+      unchanged: () => isDeepStrictEqual(current(), snapshot),
+      offer: async (revision, block) => {
+        reads.push({ part: 'terms', at: block.blockHash });
+        return snapshot.offers.get(revision) ?? null;
+      },
+      recording: async (track, block) => {
+        reads.push({ part: 'recording', at: block.blockHash });
+        await hooks.onRecording?.();
+        return {
+          active: snapshot.active,
+          route: snapshot.policies.get(track) ? Route.Personhood : snapshot.routes.get(track)!,
+          proof: snapshot.policies.get(track)!,
+          original: snapshot.originals.get(track) ?? null
+        };
+      },
+      proof: async (holder, block) => {
+        reads.push({ part: 'proof', at: block.blockHash });
+        const tier = snapshot.proofs.get(holder);
+        return tier ? { subject: holder, blockHash: block.blockHash, context: 'dotify', tier } : undefined;
+      }
+    };
   });
   const sources: Sources = { ...adapter, payment: async id => receipts.get(id) ?? null };
   const shop = store(db, vault, sources, now);
@@ -59,6 +106,7 @@ export async function artistFixture(db: DatabaseSync) {
     const proposed: Offer = {
       network: 31337,
       asset: 'DEMO',
+      treasury: vault,
       artist: issuer,
       runtime,
       contract,
@@ -69,7 +117,8 @@ export async function artistFixture(db: DatabaseSync) {
       until: now() + 365 * 86400000,
       lines: recordings.map(track => ({
         track,
-        proof: track === human ? 2 : 0,
+        proof: kind === 'purchase' || kind === 'extend' ? (track === human ? 2 : policies.get(track)!) : 0,
+        original: kind === 'purchase' || kind === 'extend' ? structuredClone(originals.get(track)!) : null,
         shares:
           kind === 'tip'
             ? [{ role: 'artist', recipient: issuer, units: 100n }]
@@ -137,9 +186,21 @@ export async function artistFixture(db: DatabaseSync) {
     environment,
     now,
     offers,
+    originals,
+    policies,
+    routes,
+    hooks,
+    reads,
     receipts,
     proofs,
     sources,
     owner: adapter.owner
   };
+}
+
+// Keep independent rehearsal suites on the same connection lifecycle.
+export { memoryFixture };
+export function openHistory(path: string) {
+  const binding = provisionLedger(path, path + '.witness');
+  return () => reopenLedger(binding);
 }

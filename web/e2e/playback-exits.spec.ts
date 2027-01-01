@@ -185,52 +185,75 @@ test('closing a preparing track prevents a late source from restarting audio', a
   await expect(page.locator('audio').first()).toHaveJSProperty('paused', true);
 });
 
-test('leaving a pending join ignores its late acknowledgement', async ({ browser }) => {
-  const hostContext = await browser.newContext();
-  const guestContext = await browser.newContext();
-  try {
-    const host = await hostContext.newPage();
-    const guest = await guestContext.newPage();
-    const roomId = await hostRoom(host);
-    let upgraded = false;
-    let ackPrefix = '';
-    let releaseAck: (() => void) | undefined;
-    await guest.routeWebSocket(/\/socket\.io\//, socket => {
-      const server = socket.connectToServer();
-      socket.onMessage(message => {
-        const frame = String(message);
-        if (frame === '5') upgraded = true;
-        if (frame.includes('"room:join"')) {
-          const id = /^42(\d+)\[/.exec(frame)?.[1];
-          if (id) ackPrefix = `43${id}[`;
+for (const solo of [false, true])
+  test(
+    solo ? 'cancelling admission keeps the solo source playing after the late acknowledgment' : 'leaving a pending join ignores its late acknowledgement',
+    async ({ browser }) => {
+      const hostContext = await browser.newContext();
+      const guestContext = await browser.newContext();
+      try {
+        const host = await hostContext.newPage();
+        const guest = await guestContext.newPage();
+        const roomId = await hostRoom(host);
+        let upgraded = false;
+        let ackPrefix = '';
+        let releaseAck: (() => void) | undefined;
+        await guest.routeWebSocket(/\/socket\.io\//, socket => {
+          const server = socket.connectToServer();
+          socket.onMessage(message => {
+            const frame = String(message);
+            if (frame === '5') upgraded = true;
+            if (frame.includes('"room:join"')) {
+              const id = /^42(\d+)\[/.exec(frame)?.[1];
+              if (id) ackPrefix = `43${id}[`;
+            }
+            server.send(message);
+          });
+          server.onMessage(message => {
+            if (ackPrefix && String(message).startsWith(ackPrefix) && !releaseAck) {
+              releaseAck = () => socket.send(message);
+              return;
+            }
+            socket.send(message);
+          });
+        });
+        const local = guest.locator('audio.native-player-source').first();
+        let before: { url: string; position: number } | undefined;
+        if (solo) {
+          await guest.goto(fixture);
+          await guest.getByRole('button', { name: /^Play Second room track by/ }).click();
+          await expect(local).toHaveJSProperty('paused', false);
+          before = await local.evaluate((el: HTMLAudioElement) => ({ url: el.currentSrc, position: el.currentTime }));
+          await browse(guest);
+          await guest.locator('.topbar').getByRole('button', { name: 'Rooms', exact: true }).click();
+          await guest.getByRole('button', { name: 'Join by link', exact: true }).click();
+          await guest.getByLabel('Room code or link').fill(roomId);
+          await guest.getByRole('button', { name: 'Join', exact: true }).first().click();
+        } else await guest.goto(`/#/rooms/${roomId}`);
+        await expect.poll(() => upgraded).toBe(true);
+        await guest.getByLabel('Your name or nickname').fill('Late guest');
+        await guest.getByRole('button', { name: solo ? 'Join room' : 'Join and listen', exact: true }).click();
+        await expect.poll(() => Boolean(releaseAck)).toBe(true);
+        await guest.getByTestId('room-join-feedback').getByRole('button', { name: 'Back to Music', exact: true }).click();
+        releaseAck!();
+        await expect(home(guest)).toBeVisible();
+        await guest.getByRole('button', { name: 'Rooms', exact: true }).click();
+        await expect(guest.locator('.player-dock-room')).toHaveCount(0);
+        await expect(guest.locator('audio').nth(1)).toHaveJSProperty('srcObject', null);
+        expect(new URL(guest.url()).hash).toBe('');
+        if (before) {
+          await expect(local).toHaveJSProperty('currentSrc', before.url);
+          await expect(local).toHaveJSProperty('paused', false);
+          const time = await local.evaluate((el: HTMLAudioElement) => el.currentTime);
+          expect(time).toBeGreaterThan(before.position);
+          await expect.poll(() => local.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(time + 0.15);
         }
-        server.send(message);
-      });
-      server.onMessage(message => {
-        if (ackPrefix && String(message).startsWith(ackPrefix) && !releaseAck) {
-          releaseAck = () => socket.send(message);
-          return;
-        }
-        socket.send(message);
-      });
-    });
-    await guest.goto(`/#/rooms/${roomId}`);
-    await expect.poll(() => upgraded).toBe(true);
-    await guest.getByLabel('Your name or nickname').fill('Late guest');
-    await guest.getByRole('button', { name: 'Join and listen', exact: true }).click();
-    await expect.poll(() => Boolean(releaseAck)).toBe(true);
-    await browse(guest);
-    releaseAck!();
-    await expect(home(guest)).toBeVisible();
-    await guest.getByRole('button', { name: 'Rooms', exact: true }).click();
-    await expect(guest.locator('.player-dock-room')).toHaveCount(0);
-    await expect(guest.locator('audio').nth(1)).toHaveJSProperty('srcObject', null);
-    expect(new URL(guest.url()).hash).toBe('');
-  } finally {
-    await guestContext.close();
-    await hostContext.close();
-  }
-});
+      } finally {
+        await guestContext.close();
+        await hostContext.close();
+      }
+    }
+  );
 
 test('even a host alone confirms mini-player closure before the room ends', async ({ page }) => {
   const roomId = await hostRoom(page);

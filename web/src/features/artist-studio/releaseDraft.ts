@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
 import type { Address, Hex } from 'viem';
 import type { ConnectedWallet } from '../../hooks/useWallet';
+import { bulletinAssetLocation } from '../../services/bulletinPublicAssets';
 import type { ProtectedAudioUpload } from '../../services/pinata';
 import type { AccessMode, ArtistTab, AssetAction, PersonhoodLevel, ReleaseEditorialMetadata, ReleaseRoyaltySplitDraft, ReleaseStep } from '../../shared/types';
 import { createEmptyReleaseMetadata } from '../catalog/releaseMetadata';
@@ -141,6 +142,13 @@ export function useReleaseDraft(scope: string) {
     };
   }, [scope]);
   return { scope, ...(drafts.get(scope) ?? editor.initial), ...editor.setters };
+}
+
+// Restored Bulletin drafts store the CID and path without a scheme. CoverImage
+// needs the public asset URI to use the same gateway as the published track.
+export function draftCoverSource(localUrl: string | null, saved: string) {
+  if (localUrl) return localUrl;
+  return bulletinAssetLocation(saved)?.path === 'cover/640.webp' ? `ipfs://${saved}` : saved;
 }
 
 // Keep blob URLs live only while the owner can see the editor. Even a render

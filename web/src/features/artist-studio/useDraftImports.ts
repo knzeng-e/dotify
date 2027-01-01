@@ -54,8 +54,12 @@ export function useDraftImports(draft: ReturnType<typeof useReleaseDraft>, setSt
     if (!file || active.current || blocked || currentVisit.current !== visit) return;
     const hosted = isBackendConfigured();
     const audio = kind === 'audio';
+    if (hosted && !audio && !file.size) {
+      setStatus('This file is empty. Choose another cover. Your draft is unchanged.');
+      return;
+    }
     if (hosted && file.size > (audio ? 50 : 5) * 1024 * 1024) {
-      setStatus(audio ? 'Choose an audio file up to 50 MiB.' : 'Choose a cover image up to 5 MiB.');
+      setStatus(audio ? 'Choose an audio file up to 50 MiB.' : 'Choose a cover image up to 5 MiB. Your draft is unchanged.');
       return;
     }
 

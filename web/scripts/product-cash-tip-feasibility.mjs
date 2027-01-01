@@ -98,6 +98,52 @@ export async function inspectPinnedPayments(root = web) {
   };
 }
 
+const u32 = n => Number.isInteger(n) && n >= 0 && n <= 0xffffffff;
+const hash32 = value => typeof value === 'string' && /^0x[0-9a-f]{64}$/i.test(value);
+const fields = (item, names) =>
+  item !== null &&
+  typeof item === 'object' &&
+  !Array.isArray(item) &&
+  Object.keys(item).length === names.length &&
+  names.every(name => Object.hasOwn(item, name));
+const failures = new Set([
+  'BalanceLow',
+  'Denied',
+  'BadCoins',
+  'SnipedCoins',
+  'PurseNotFound',
+  'ReceivableNotFound',
+  'UnsupportedChannel',
+  'UserAgentCapabilityUnavailable',
+  'Internal'
+]);
+
+// Local evidence policy on decoded V1 values. The codec permits an empty
+// vector. A positive observation without any coin references cannot be checked.
+function referenceShape(ref, positive) {
+  if (!fields(ref, ['root', 'leaves']) || !hash32(ref.root) || !Array.isArray(ref.leaves) || (positive && !ref.leaves.length)) return false;
+  const coins = new Set();
+  for (const pair of ref.leaves) {
+    if (!Array.isArray(pair) || pair.length !== 2 || !hash32(pair[0]) || !hash32(pair[1])) return false;
+    const coin = pair[0].toLowerCase();
+    if (coins.has(coin)) return false;
+    coins.add(coin);
+  }
+  return true;
+}
+
+function coinStatus(event, requested) {
+  const invalid = 'invalid-observation';
+  if (!fields(event, ['tag', 'value']) || requested > 0xffffffffn) return invalid;
+  const { tag, value } = event;
+  if (!u32(value?.cleared) || BigInt(value.cleared) > requested) return invalid;
+  if (tag === 'Clearing') return fields(value, ['clearing', 'cleared']) && u32(value.clearing) ? 'pending' : invalid;
+  if (!referenceShape(value.reference, value.cleared > 0)) return invalid;
+  if (tag === 'Failed' && fields(value, ['error', 'cleared', 'reference']) && failures.has(value.error)) return value.cleared > 0 ? 'partial' : 'unresolved';
+  if (tag === 'Done' && fields(value, ['cleared', 'reference']) && BigInt(value.cleared) === requested) return 'clearing-reported-complete';
+  return invalid;
+}
+
 /** Every observation is research input, never an entitlement or a verified royalty receipt. */
 export function interpretCashObservation(surface, event, requested) {
   if (typeof requested !== 'bigint' || requested <= 0n) throw new Error('Positive exact integer amount required.');
@@ -112,13 +158,11 @@ export function interpretCashObservation(surface, event, requested) {
     // Neither Failed(reason) nor PaymentNotFound proves that no value moved.
     return result('unresolved');
   }
-  if (surface === 'coinPayment') {
-    const amount = event?.value?.cleared;
-    if (!Number.isSafeInteger(amount) || amount < 0 || BigInt(amount) > requested) return result('invalid-observation');
-    if (event.tag === 'Clearing') return result('pending');
-    if (event.tag === 'Failed') return result(amount > 0 ? 'partial' : 'unresolved');
-    if (event.tag === 'Done') return result(BigInt(amount) === requested ? 'clearing-reported-complete' : 'invalid-observation');
-  }
+  if (surface === 'coinPayment') return result(coinStatus(event, requested));
+  // Both deposit and refund streams deliver this same versioned item. Do
+  // not assign a direction, merchant, listener or purchase from either one.
+  if (surface === 'coinPaymentItem')
+    return result(fields(event, ['tag', 'value']) && event.tag === 'V1' ? coinStatus(event.value, requested) : 'invalid-observation');
   return result('unresolved');
 }
 

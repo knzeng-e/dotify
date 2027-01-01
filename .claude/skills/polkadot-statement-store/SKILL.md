@@ -1,5 +1,6 @@
 ---
 name: polkadot-statement-store
+disable-model-invocation: true
 description: >
   Use when publishing or subscribing to ephemeral messages on the Polkadot Statement Store.
   Covers StatementStoreClient lifecycle, two connection modes (host and local), topic/channel
