@@ -525,6 +525,13 @@ test('a returning artist can use their registered credit on another device and e
   await expect(field).toHaveValue('Name on this device');
 });
 
+async function setStudioLanguage(page: Page, code: 'fr' | 'en') {
+  await page.evaluate(async language => {
+    const path = '/src/i18n/language.ts';
+    (await import(/* @vite-ignore */ path)).setLanguage(language);
+  }, code);
+}
+
 for (const width of [320, 390, 1280, 1440]) {
   test(`French Studio keeps artist text intact across language changes and catalog confirmation at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });
@@ -570,15 +577,10 @@ for (const width of [320, 390, 1280, 1440]) {
     await page.getByTestId('release-title-input').fill('Music');
     await page.getByTestId('release-description-input').fill('Check visibility');
     await capture('fr-credit');
-    const setLanguage = (code: 'fr' | 'en') =>
-      page.evaluate(async language => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage(language);
-      }, code);
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(field).toHaveValue('Gift');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await next.click();
     await expect(next).toBeDisabled();
     await expect(page.getByTestId('release-access-select').locator('option:checked')).toHaveText('Choisir l’accès');
@@ -592,15 +594,15 @@ for (const width of [320, 390, 1280, 1440]) {
     await expect(price).toHaveAttribute('aria-invalid', 'true');
     await price.fill('1,');
     await expect(price).toHaveAttribute('aria-invalid', 'false');
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(price).toHaveValue('1.');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await expect(price).toHaveValue('1,');
     await price.fill('0,75');
     await expect(price).toHaveAttribute('aria-invalid', 'false');
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(price).toHaveValue('0.75');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await expect(price).toHaveValue('0,75');
     await capture('fr-listening');
     await next.click();
@@ -1062,11 +1064,7 @@ for (const fr of [true, false]) {
     await page.setViewportSize(fr ? { width: 375, height: 812 } : { width: 1280, height: 840 });
     await createArtistProfile(page, 'animated-cover');
     await completeReleaseDraft(page, { hosted: true, animatedCover: true });
-    if (fr)
-      await page.evaluate(async () => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage('fr');
-      });
+    if (fr) await setStudioLanguage(page, 'fr');
     const button = (en: string, french: string) => page.getByRole('button', { name: fr ? french : en, exact: true });
     const modal = page.getByRole('dialog');
     const publish = page.getByTestId('publish-release-button');
@@ -1149,7 +1147,8 @@ test('artist publish surfaces transaction failure after successful uploads', asy
 
 test('payment address and exact decimal feedback stays in the listening step', async ({ page }) => {
   await createArtistProfile(page);
-  await completeReleaseDraft(page, { royaltySharePercent: '75' });
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { royaltySharePercent: '75', hosted });
   await page.locator('.release-stepper button').nth(2).click();
   const price = page.getByTestId('release-price-input');
   await price.fill('1.');
@@ -1167,6 +1166,11 @@ test('payment address and exact decimal feedback stays in the listening step', a
   await address.fill('0x' + '00'.repeat(20));
   await row.getByLabel('Share (%)', { exact: true }).fill('25');
   await expect(address).toHaveAccessibleDescription(/payment address/);
+  await setStudioLanguage(page, 'fr');
+  const frenchAddress = row.getByRole('textbox', { name: 'Adresse de paiement', exact: true });
+  await expect(frenchAddress).toHaveAccessibleDescription(/ne peut pas recevoir de part/);
+  await expect(price).toHaveValue('0,50');
+  await setStudioLanguage(page, 'en');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('payment-address.png'), fullPage: true, animations: 'disabled' });
   await expect(address).toHaveAttribute('aria-invalid', 'true');
@@ -1193,13 +1197,13 @@ test('payment address and exact decimal feedback stays in the listening step', a
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByTestId('publish-release-button')).toBeEnabled();
   const state = await readArtistPublishState(page);
-  expect(state?.uploadRequests.metadata).toBe(0);
+  expect(state?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
   expect(state?.registerTrackTransactions).toBe(0);
 });
 
 test('a paid draft needs a positive price even when jumping straight to review', async ({ page }) => {
   await createArtistProfile(page);
-  await completeReleaseDraft(page);
+  await completeReleaseDraft(page, { hosted: Boolean(process.env.VITE_DOTIFY_API_URL) });
   await page.locator('.release-stepper button').nth(2).click();
   const price = page.getByTestId('release-price-input');
   await price.fill('0');
