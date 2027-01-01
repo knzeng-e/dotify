@@ -25,6 +25,21 @@ it('checks dates, account scope, grant freshness and all displayed terms before 
   ])
     expect(read(invalid)).toBeNull();
 });
+it('suppresses a cancelled observation even with stale choices and permits an outstanding hold to be released during a shortfall', () => {
+  const track = { hash, runtime, status: 'scheduled', until: now + 86400000, reviewWindow: 7 };
+  const old = {
+    ...choices,
+    extensions: [{ hash, options: options.map(o => ({ ...o, until: o.months === 6 ? Date.UTC(2027, 2, 1) : Date.UTC(2027, 8, 1) })) }]
+  };
+  const data = { ...result, tracks: [track], choices: [old] };
+  expect(readStoragePlan(data, runtime, hash, true, now)?.options).toHaveLength(2);
+  const released = { ...data, drafts: [{ ...draft, status: 'released' }] };
+  expect(readStoragePlan(released, runtime, hash, true, now)).toBeNull();
+  expect(readStoragePlan(released, runtime, hash, false, now)).toBeNull();
+  const hold = { hash, months: 6, until: options[0].until, accepted: false, holdUntil: now + 30000 };
+  const shortage = { ...data, drafts: [{ ...draft, status: 'shortfall' }], choices: [{ ...choices, plans: [hold], options: [] }] };
+  expect(readStoragePlan(shortage, runtime, hash, false, now)?.held).toEqual(hold);
+});
 it('cannot release a different draft and never presents an expired hold', () => {
   const plan = { hash, months: 6, accepted: false, until: options[0].until, holdUntil: now + 30000 };
   const data = { ...result, choices: [{ ...choices, plans: [plan] }] };

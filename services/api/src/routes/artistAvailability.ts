@@ -2,7 +2,7 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { catalogBinding } from '../services/recordingCoverage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { choosePlan, PlanConflict, plannedTerms, planRequest, previewPlan, withObservedPlans } from '../services/artistPlans.js';
+import { choosePlan, PlanConflict, plannedTerms, planRequest, previewAvailability, previewPlan, withObservedPlans } from '../services/artistPlans.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { reviewWindow, statusSchema } from '../services/artistRenewalStatus.js';
 import type { CatalogReadModel } from '../services/catalog/readModel.js';
@@ -111,6 +111,7 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           });
         }
         if (planning && eligible?.length) {
+          const current = new Map<string, ReturnType<typeof previewAvailability>>();
           const choices = await withObservedPlans(
             planning,
             data,
@@ -118,8 +119,11 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
               eligible.flatMap(d => {
                 const offer = data.offers?.[d.runtime];
                 if (!offer) return [];
+                const view = previewAvailability(plans, d, offer, data.observedAt, now);
+                current.set(d.runtime, view);
                 const options = (previous: number | null) => ([6, 12] as const).map(m => previewPlan(offer, data.observedAt, previous, m, d));
                 const extensions = tracks.flatMap(t =>
+                  view.extend &&
                   t.runtime === d.runtime &&
                   t.status === 'scheduled' &&
                   t.reviewWindow &&
@@ -127,15 +131,18 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
                     ? [{ hash: t.hash, options: options(t.until) }]
                     : []
                 );
-                return [
-                  { runtime: d.runtime, options: d.status === 'fits' ? options(null) : [], extensions, plans: plannedTerms(plans, d.runtime, owner, now) }
-                ];
+                return [{ runtime: d.runtime, options: view.reserve ? options(null) : [], extensions, plans: plannedTerms(plans, d.runtime, owner, now) }];
               }),
             false
           );
-          for (const choice of choices) if (trials[choice.runtime] && choice.plans.some(p => !p.accepted)) trials[choice.runtime].available = false;
+          const liveDrafts = drafts?.map(d => {
+            const view = current.get(d.runtime);
+            if (!view) return d;
+            if (trials[d.runtime] && !view.reserve) trials[d.runtime].available = false;
+            return { ...d, status: view.status };
+          });
           await stillCurrent();
-          return { observedAt: data.observedAt, tracks, drafts, choices, ...trialData };
+          return { observedAt: data.observedAt, tracks, drafts: liveDrafts, choices, ...trialData };
         }
         await stillCurrent();
         return { observedAt: data.observedAt, tracks, ...(drafts ? { drafts } : {}), ...trialData };

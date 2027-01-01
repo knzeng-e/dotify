@@ -715,12 +715,12 @@ test('Studio checks a first storage allowance before publication', async ({ page
   await check.click();
   await expect(panel).toContainText('covers the estimated start');
   await check.click();
-  await expect(panel).toContainText('exceeds the available capacity');
+  await expect(panel).toContainText('Check again later or contact Dotify');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 
-test('Studio holds an artist budget for this recording, then releases it without an upload', async ({ page }) => {
+test('Studio holds an artist budget for this recording, then releases it without an upload', async ({ page }, info) => {
   const api = process.env.VITE_DOTIFY_API_URL;
   test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
   await page.setViewportSize({ width: 320, height: 780 });
@@ -728,23 +728,26 @@ test('Studio holds an artist budget for this recording, then releases it without
     const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
     localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
   }, api!);
-  const observedAt = Date.now() - 1000;
-  const options = [6, 12].map(months => {
-    const d = new Date(observedAt),
-      day = d.getUTCDate();
-    d.setUTCMonth(d.getUTCMonth() + months, 1);
-    d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
-    return { months, until: d.getTime(), cycles: months * 2, observedBlock: 10, reviewBlock: 400000 };
-  });
+  let observedAt = Date.now() - 1000;
+  let status = 'fits';
+  const options = () =>
+    [6, 12].map(months => {
+      const d = new Date(observedAt),
+        day = d.getUTCDate();
+      d.setUTCMonth(d.getUTCMonth() + months, 1);
+      d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
+      return { months, until: d.getTime(), cycles: months * 2, observedBlock: 10, reviewBlock: 400000 };
+    });
   let plans: object[] = [];
+  let selectedHash = '';
   const actions: string[] = [];
   await page.route('**/api/artist/availability', async route => {
     await route.fulfill({
       json: {
         observedAt,
         tracks: [],
-        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status: 'fits', months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
-        choices: [{ runtime: E2E_ARTIST_RUNTIME, plans, extensions: [], options }]
+        drafts: [{ runtime: E2E_ARTIST_RUNTIME, status, months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
+        choices: [{ runtime: E2E_ARTIST_RUNTIME, plans, extensions: [], options: plans.length || status !== 'fits' ? [] : options() }]
       }
     });
   });
@@ -754,8 +757,14 @@ test('Studio holds an artist budget for this recording, then releases it without
     const input = request.postDataJSON();
     expect(input).toMatchObject({ runtime: E2E_ARTIST_RUNTIME, previousUntil: null, months: 12, observedAt });
     expect(input.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    selectedHash = input.hash;
     actions.push(input.action);
-    plans = input.action === 'reserve' ? [{ hash: input.hash, accepted: false, months: 12, holdUntil: Date.now() + 86400000, until: options[1].until }] : [];
+    if (actions.length === 3) {
+      status = 'shortfall';
+      await route.fulfill({ status: 409, json: {} });
+      return;
+    }
+    plans = input.action === 'reserve' ? [{ hash: input.hash, accepted: false, months: 12, holdUntil: Date.now() + 86400000, until: options()[1].until }] : [];
     await route.fulfill({ json: { plans } });
   });
   await createArtistProfile(page);
@@ -769,7 +778,66 @@ test('Studio holds an artist budget for this recording, then releases it without
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await panel.getByRole('button', { name: 'Release hold' }).click();
   await expect(panel).toContainText('Hold released');
-  expect(actions).toEqual(['reserve', 'release']);
+  const check = panel.getByRole('button', { name: 'Check allowance' });
+  await check.click();
+  // An earlier server may still return the same positive observation.
+  await expect(panel).toContainText('Hold released');
+  await expect(panel).not.toContainText('covers the estimated start');
+  await expect(panel.getByRole('button', { name: 'Reserve this budget' })).toHaveCount(0);
+  status = 'released';
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await check.click();
+  await expect(panel).toContainText('Hold released');
+  await expect(panel.getByRole('status')).toHaveCount(1);
+  await expect(panel.getByRole('button')).toHaveCount(1);
+  await panel.screenshot({ path: info.outputPath('released.png') });
+  observedAt += 10;
+  status = 'fits';
+  await check.click();
+  await panel.getByRole('button', { name: '12 months' }).click();
+  await panel.getByRole('button', { name: 'Reserve this budget' }).click();
+  await expect(panel).toContainText('couldn’t confirm the change');
+  await expect(panel).not.toContainText('covers the estimated start');
+  await expect(panel.getByRole('button')).toHaveCount(1);
+  await page.evaluate(() => {
+    localStorage.setItem('dotify.language', 'fr');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+  });
+  await expect(panel).toContainText('Modification à confirmer');
+  await panel.getByRole('button', { name: 'Vérifier le quota' }).click();
+  await expect(panel).toContainText('Réessaie plus tard ou contacte Dotify');
+  await expect(panel.getByRole('button')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.screenshot({ path: info.outputPath('shortfall-fr.png') });
+  status = 'fits';
+  const refresh = panel.getByRole('button', { name: 'Vérifier le quota' });
+  const heldUntil = Date.now() + 60000;
+  plans = [{ hash: selectedHash, accepted: false, months: 12, holdUntil: heldUntil, until: options()[1].until }];
+  await refresh.click();
+  const release = panel.getByRole('button', { name: 'Libérer' });
+  await expect(release).toBeVisible();
+  await page.clock.setFixedTime(new Date(heldUntil));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(release).toHaveCount(0);
+  plans = [];
+  await refresh.click();
+  const reserve = panel.getByRole('button', { name: 'Réserver ce budget' });
+  await expect(reserve).toBeVisible();
+  let sessions = 0;
+  await page.route('**/api/auth/**', async route => {
+    sessions++;
+    await route.fulfill({ status: 401, json: {} });
+  });
+  await page.evaluate(origin => {
+    localStorage.removeItem('dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191');
+  }, api!);
+  // A suspended page can resume with its expiry timer still queued.
+  await page.clock.setFixedTime(new Date(observedAt + 600000));
+  await reserve.click();
+  await expect(reserve).toHaveCount(0);
+  expect(sessions).toBe(0);
+  expect(actions).toEqual(['reserve', 'release', 'reserve']);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 

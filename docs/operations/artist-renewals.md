@@ -29,6 +29,18 @@ For a new installation set `planningDirectory` and `statusDirectory` before usin
 3. Publish through the usual Studio approval. A reservation takes effect only after the monitor finds the registered recording and its complete finalized inventories. It checks the measured graph against the reserved ceiling. A hold expires if the monitor cannot match it in time. Ordinary monitoring still applies. A planned period alone does not mean recurring renewal is active.
 4. On **You**, an artist with a valid existing session can see a reminder when opening the page. Studio shows the exact date. For a scheduled, active track within 30 days, **Extend my plan** adds time after the last agreed date. Review again within seven days. The local plan never stops a network charge. Check any remaining registrations at term end.
 
+Studio checks outstanding holds again when the artist views or saves a plan.
+A change in capacity can remove both duration choices between those checks.
+Only the result is visible to the artist. Other artists’ reservations and the
+shared balance stay private. A release frees the capacity for other artists
+immediately. The artist who released it needs a later monitor observation
+before reserving or extending again. An existing trial remains accessible
+on its original device for cleanup.
+
+If Studio cannot confirm a change, select **Check allowance** again before
+retrying. A previous hold may already have been saved. A new check reads
+the journal without submitting another request.
+
 The monitor reads choices before its network pass. A concurrent change aborts the commit. Re-run the observation. After an interruption inspect the lock and both journals before resuming. Never delete an unknown live lock. Back up the projection source and the planning journal separately. A device, push or email reminder while the app is closed is outside this flow.
 
 If Studio asks for a new check after a restart, preserve the current journal.

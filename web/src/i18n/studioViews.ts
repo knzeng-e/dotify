@@ -22,8 +22,9 @@ export const useStudioCopy = createCopy({
     'On réserve ce budget pendant 24 h. Dotify se charge de l’envoi. Tu valideras le renouvellement dans ton portefeuille.',
   'Extend my plan': 'Prolonger la conservation',
   'Reserve this budget': 'Réserver ce budget',
-  'Plan unconfirmed. Check your budget before retrying.': 'Réservation à confirmer. Vérifie ton quota avant de réessayer.',
-  'Hold released. Wait for a new check before reserving again.': 'Budget libéré. Attends la prochaine mise à jour avant de le réserver à nouveau.',
+  'We couldn’t confirm the change. Check again before retrying.': 'Modification à confirmer. Relance la vérification avant de réessayer.',
+  'Hold released. Check again after the next update to reserve or extend.':
+    'Budget libéré. Après la prochaine mise à jour, relance la vérification pour réserver ou prolonger.',
   'Check your wallet…': 'Regarde ton portefeuille…',
   'The wallet confirmed a Product allocation. Check the artist account again after the next update.':
     'Le portefeuille a confirmé une allocation pour l’app. Revérifie le compte artiste après la prochaine mise à jour.',
@@ -47,8 +48,8 @@ export const useStudioCopy = createCopy({
   'We couldn’t confirm your storage allowance. Try again later.': 'Quota à confirmer. Réessaie un peu plus tard.',
   'Your allowance covers the estimated start. Each renewal still depends on available quota.':
     'Ton quota couvre le démarrage estimé. Chaque renouvellement dépendra du solde disponible.',
-  'The estimated budget exceeds the available capacity. Check with Dotify before publishing.':
-    'Le budget estimé dépasse la capacité disponible. Fais le point avec Dotify avant de publier.',
+  'There isn’t enough storage capacity for this plan. Check again later or contact Dotify.':
+    'La capacité disponible ne suffit pas pour ce titre. Réessaie plus tard ou contacte Dotify.',
   'Plan · {months} months · {cycles} estimated renewals': 'Durée prévue · {months} mois · Environ {cycles} renouvellements',
   'Studio limit per track · {size} MB. Allow {operations} operations including the renewal reserve.':
     'Plafond par titre · {size} Mo. Prévois {operations} opérations, réserve de renouvellement comprise.',

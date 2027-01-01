@@ -218,6 +218,33 @@ export class PlanConflict extends Error {}
 function requirePlan(condition: unknown): asserts condition {
   if (!condition) throw new PlanConflict('Check your plan again');
 }
+// Both the preview and the decision run under the plan lock. A monitor
+// observation prices active terms. Only pending, unexpired holds still
+// compete for the remaining shared capacity at request time.
+function availability(plans: Plans, draft: DraftStorage, offer: Offer, observedAt: number, now: number) {
+  requirePlan(offer.grantUntil > offer.head + 20000 && draft.storeBlocks && draft.storeBlocks * 2 <= draft.operations);
+  const items = ongoing(plans, now);
+  const mine = items.filter(a => a.runtime === draft.runtime);
+  requirePlan(mine.every(a => a.binding === offer.binding && a.owner === draft.owner));
+  const held = mine.some(a => !a.accepted);
+  const released = (plans.cancelled[draft.runtime] ?? 0) >= observedAt;
+  const commitments = items.reduce((sum, a) => (a.accepted ? sum : sum + BigInt(a.commitment)), 0n);
+  const fits = commitments + (held ? 0n : BigInt(offer.held)) <= BigInt(offer.chainFree);
+  return { items, mine, held, released, fits, initialOperations: draft.storeBlocks * 2 };
+}
+
+export function previewAvailability(plans: Plans, draft: DraftStorage, offer: Offer, observedAt: number, now: number) {
+  const { held, released, fits } = availability(plans, draft, offer, observedAt, now);
+  // A matching hold remains visible for release. Never count that hold a
+  // second time or identify a competing reservation in an artist response.
+  let status: DraftStorage['status'] | 'released' = draft.status;
+  if (status === 'fits') {
+    if (released) status = 'released';
+    else if (!fits) status = 'shortfall';
+  }
+  return { status, reserve: status === 'fits' && !held, extend: !released };
+}
+
 export function choosePlan(
   plans: Plans,
   input: Request,
@@ -232,13 +259,8 @@ export function choosePlan(
   }
 ) {
   const { runtime, hash, months, previousUntil, action } = input;
-  requirePlan(
-    draft.runtime === runtime && observedAt === input.observedAt && now >= observedAt && now - observedAt < 600000 && offer.grantUntil > offer.head + 20000
-  );
-  requirePlan(draft.storeBlocks && draft.storeBlocks * 2 <= draft.operations);
-  const items = ongoing(plans, now);
-  const mine = items.filter(a => a.runtime === runtime);
-  requirePlan(mine.every(a => a.binding === offer.binding && a.owner === draft.owner));
+  requirePlan(draft.runtime === runtime && observedAt === input.observedAt && now >= observedAt && now - observedAt < 600000);
+  const { items, mine, held, released, fits, initialOperations } = availability(plans, draft, offer, observedAt, now);
   const old = mine.find(a => a.hash === hash);
   if (action === 'release') {
     // A replay of an old release cannot free a later reservation.
@@ -254,15 +276,13 @@ export function choosePlan(
       ((action === 'reserve' && previousUntil === null) || (action === 'extend' && previousUntil !== null))
     )
       return;
-    requirePlan((plans.cancelled[runtime] ?? 0) < observedAt);
+    requirePlan(!released);
     const extending = action === 'extend';
     if (extending) {
       requirePlan(existing?.active && existing.status === 'scheduled' && existing.until === previousUntil && reviewWindow(previousUntil, now));
       requirePlan(!old || (old.accepted && old.until === previousUntil));
     } else {
-      requirePlan(!existing && !old && previousUntil === null && draft.status === 'fits' && !mine.some(a => !a.accepted));
-      const commitments = items.filter(a => !a.accepted).reduce((n, a) => n + BigInt(a.commitment), 0n);
-      requirePlan(commitments + BigInt(offer.held) <= BigInt(offer.chainFree));
+      requirePlan(!existing && !old && previousUntil === null && draft.status === 'fits' && !held && fits);
     }
     const next: Agreement = {
       runtime,
@@ -276,7 +296,7 @@ export function choosePlan(
       recorded: now,
       accepted: extending,
       bytes: draft.bytes,
-      operations: draft.storeBlocks * 2,
+      operations: initialOperations,
       commitment: offer.held
     };
     plans.agreements = [...items.filter(a => a !== old), next];

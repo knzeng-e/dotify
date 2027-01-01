@@ -26,6 +26,7 @@ import {
   makeOffer,
   ongoing,
   previewPlan,
+  previewAvailability,
   withPlans,
   poolOffers
 } from './artistPlans.js';
@@ -97,6 +98,29 @@ test('holds once per artist, protects the shared chain cap, separates owners and
   assert.equal(ongoing(p, start + day).length, 0);
   assert.equal(previewPlan(a.offer, start, null, 6).until, Date.UTC(2027, 1, 28));
   assert.equal(previewPlan(a.offer, start, null, 12).until, Date.UTC(2027, 7, 31));
+});
+test('a competing hold changes the preview only while active and a release cannot be replayed against a later hold', () => {
+  const a = setup(),
+    b = setup(2),
+    plans = emptyPlans();
+  const offer = { ...b.offer, chainFree: '319' };
+  const view = (now: number) => previewAvailability(plans, b.draft, offer, now, now);
+  const ok = { status: 'fits', reserve: true, extend: true };
+  const full = { status: 'shortfall', reserve: false, extend: true };
+  assert.deepEqual(view(start), ok);
+  choosePlan(plans, a.request, a.draft, a.offer, start, start);
+  assert.deepEqual(view(start), full);
+  assert.deepEqual(view(start + day - 1), full);
+  assert.deepEqual(view(start + day), ok);
+  const released = structuredClone(plans);
+  const release = { ...a.request, action: 'release' as const };
+  choosePlan(released, release, a.draft, a.offer, start, start + 1);
+  assert.deepEqual(previewAvailability(released, b.draft, offer, start, start + 1), ok);
+  assert.deepEqual(previewAvailability(released, a.draft, a.offer, start, start + 1), { status: 'released', reserve: false, extend: false });
+  assert.deepEqual(previewAvailability(released, a.draft, a.offer, start + 2, start + 2), ok);
+  choosePlan(released, { ...a.request, observedAt: start + 2 }, a.draft, a.offer, start + 2, start + 2);
+  assert.throws(() => choosePlan(released, release, a.draft, a.offer, start, start + 3));
+  assert.deepEqual(previewAvailability(released, b.draft, offer, start + 2, start + 3), full);
 });
 test('a second artist cannot spend the reserved rolling window of the first', () => {
   const a = setup(),
@@ -378,7 +402,9 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
   const planning = join(dir, 'planning');
   await initializePlans(planning);
   const { request, draft, offer, owner, scope } = setup();
-  const observedAt = Date.now() - 50,
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const observedAt = clock - 50,
     chainId = 420420417;
   const model = {
     getMetadata: () => ({ state: 'empty' }),
@@ -395,7 +421,7 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     artistAvailability(model, dir, async token => ({ valid: true, chainId, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), planning)
   );
   const trial = { id: 'ab'.repeat(16), floor: 1, admitUntil: observedAt + 90000, available: true, reserveBytes: 100, reserveOperations: 30 };
-  await observe(dir, planning, {
+  const view = statusSchema.parse({
     chainId,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -404,13 +430,42 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     offers: { [draft.runtime]: offer },
     trials: { [draft.runtime]: trial }
   });
+  await observe(dir, planning, view);
   const url = '/api/artist/availability';
   const get = (token: string) => api.inject({ url, headers: { authorization: 'Bearer ' + token } });
   assert.equal((await get('other')).body.includes(trial.id), false);
   assert.deepEqual((await get('mine')).json().trials[draft.runtime], trial);
   const res = await api.inject({ method: 'POST', url: url + '/plan', payload: { ...request, observedAt }, headers: { authorization: 'Bearer mine' } });
   assert.equal(res.statusCode, 200);
-  assert.equal((await get('mine')).json().trials[draft.runtime].available, false);
+  const held = (await get('mine')).json();
+  assert.equal(held.trials[draft.runtime].available, false);
+  assert.deepEqual(held.choices[0].options, []);
+  assert.equal(held.choices[0].plans[0].hash, request.hash);
+  assert.equal(
+    (
+      await api.inject({
+        method: 'POST',
+        url: url + '/plan',
+        payload: { ...request, action: 'release', observedAt },
+        headers: { authorization: 'Bearer mine' }
+      })
+    ).statusCode,
+    200
+  );
+  const released = (await get('mine')).json();
+  assert.equal(released.trials[draft.runtime].available, false);
+  assert.equal(released.drafts[0].status, 'released');
+  assert.deepEqual(released.choices[0].options, []);
+  assert.deepEqual(released.choices[0].plans, []);
+  assert.equal(
+    (await api.inject({ method: 'POST', url: url + '/plan', payload: { ...request, observedAt }, headers: { authorization: 'Bearer mine' } })).statusCode,
+    409
+  );
+  await observe(dir, planning, { ...view, observedAt: ++clock });
+  const available = (await get('mine')).json();
+  assert.equal(available.drafts[0].status, 'fits');
+  assert.equal(available.trials[draft.runtime].available, true);
+  assert.equal(available.choices[0].options.length, 2);
 });
 test('owner adjusts the exact draft through a fresh projection. No grant, private account or second artist leaks', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-'));
@@ -450,7 +505,7 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
   assert.equal((await post('mine', { ...input, account: scope.payer })).statusCode, 400);
   assert.equal((await post('mine', input)).json().plans.length, 1);
   const response = await get('mine');
-  assert.equal(response.json().choices[0].options.length, 2);
+  assert.deepEqual(response.json().choices[0].options, []);
   assert.equal(response.json().choices[0].plans[0].hash, input.hash);
   assert.equal(response.headers['cache-control'], 'private, no-store');
   for (const secret of [scope.payer, owner, offer.binding, 'chainFree']) assert.ok(!response.body.includes(secret));
@@ -534,7 +589,7 @@ test('a legacy planning journal needs a new observation, while the independent r
   assert.equal((await readPlans(planning)).projection, projection);
 });
 
-test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+async function reservationPool(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-publication-')),
     planning = join(dir, 'terms'),
     api = Fastify();
@@ -562,12 +617,12 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'A' ? a.owner : b.owner, jti: '' }), planning)
   );
   const base = '/api/artist/availability';
-  const getB = () => api.inject({ url: base, headers: { authorization: 'Bearer B' } });
-  const reserve = (who: typeof a, time: number) =>
+  const get = (who: typeof a) => api.inject({ url: base, headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' } });
+  const update = (who: typeof a, time: number, action: 'reserve' | 'release' = 'reserve') =>
     api.inject({
       method: 'POST',
       url: base + '/plan',
-      payload: { ...who.request, observedAt: time },
+      payload: { ...who.request, action, observedAt: time },
       headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' }
     });
   // Each draft holds 160 bytes. Both cannot fit in a pool of 319 bytes.
@@ -577,10 +632,48 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     poolOffers([{ remaining, obligations: active ? 160n : 0n }], offers, drafts, new Set(active ? [a.draft.runtime] : []));
     return statusSchema.parse({ chainId: 42, directoryAddress: a.scope.directoryAddress, observedAt: time, tracks: [], offers, drafts });
   };
+  return { dir, planning, a, b, observedAt, get, update, project, next: () => ++clock };
+}
+
+test('two existing holds share a shrinking pool without double counting or losing release access', async t => {
+  const { dir, planning, a, b, observedAt, get, update, project, next } = await reservationPool(t);
+  await observe(dir, planning, project(observedAt, false, '320'));
+  for (const artist of [a, b]) assert.equal((await update(artist, observedAt)).statusCode, 200);
+  const check = async (artist: typeof a, status: string) => {
+    const view = (await get(artist)).json();
+    assert.equal(view.drafts[0].status, status);
+    assert.equal(view.choices[0].plans.length, 1);
+    assert.equal(view.choices[0].plans[0].accepted, false);
+    assert.deepEqual(view.choices[0].options, []);
+  };
+  await check(a, 'fits');
+  await check(b, 'fits');
+  const later = next();
+  await observe(dir, planning, project(later, false, '319'));
+  await check(a, 'shortfall');
+  await check(b, 'shortfall');
+  assert.equal((await update(a, later, 'release')).statusCode, 200);
+  await check(b, 'fits');
+  assert.equal((await get(a)).json().drafts[0].status, 'released');
+});
+
+test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+  const { dir, planning, a, b, observedAt, get, update: reserve, project, next: advance } = await reservationPool(t);
+  const getB = () => get(b);
   const original = project(observedAt, false);
   await observe(dir, planning, original);
   const before = await readPlans(planning);
+  const initial = (await getB()).json();
+  assert.equal(initial.choices[0].options.length, 2);
   assert.equal((await reserve(a, observedAt)).statusCode, 200);
+  const held = await readPlans(planning);
+  // Only a generic shortfall. No identity, balance, reservation or
+  // indication of which other party used the final byte.
+  const depleted = structuredClone(initial);
+  depleted.drafts[0].status = 'shortfall';
+  depleted.choices[0].options = [];
+  assert.deepEqual((await getB()).json(), depleted);
+  assert.deepEqual(await readPlans(planning), held);
   assert.equal((await reserve(b, observedAt)).statusCode, 409);
   // A concurrent consent invalidates a monitor pass that started before the hold.
   await assert.rejects(
@@ -589,7 +682,7 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
   );
   const snapshot = await readPlans(planning);
   const next = structuredClone(snapshot);
-  const time = ++clock;
+  const time = advance();
   const material = graph(),
     terms = initialJournal(a.scope);
   applyPlans(next, a.scope, material, terms, enroll(a.scope, terms, material, time).state, time);
@@ -619,9 +712,14 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
   assert.equal((await getB()).json().drafts[0].status, 'shortfall');
   assert.equal((await reserve(b, time)).statusCode, 409);
   await assert.rejects(observe(dir, planning, project(time, true, '320')), /did not advance/);
-  const refreshed = ++clock;
+  const refreshed = advance();
   await observe(dir, planning, project(refreshed, true, '320'));
+  assert.equal((await getB()).json().choices[0].options.length, 2);
   assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  const own = (await getB()).json();
+  assert.deepEqual(own.choices[0].options, []);
+  assert.equal(own.drafts[0].status, 'fits');
+  assert.equal(own.choices[0].plans[0].hash, b.request.hash);
   assert.equal((await reserve(b, refreshed)).statusCode, 200);
   const final = await readPlans(planning);
   assert.deepEqual(final.agreements[0], committed.agreements[0]);

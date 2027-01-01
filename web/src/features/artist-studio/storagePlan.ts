@@ -8,7 +8,7 @@ export function readStoragePlan(input: unknown, runtime: string, hash: string, e
   const data = input as { observedAt: number; choices: Choices[] };
   const draft = draftReading(input, runtime, now);
   const existing = extension ? trackReading(input, runtime, hash, now) : null;
-  if (!draft || !digest.test(hash) || !Array.isArray(data?.choices) || data.choices.length > 64) return null;
+  if (!draft || draft.status === 'released' || !digest.test(hash) || !Array.isArray(data?.choices) || data.choices.length > 64) return null;
   const mine = data.choices.filter(c => c?.runtime === runtime.toLowerCase());
   if (mine.length !== 1) return null;
   const { plans, options, extensions } = mine[0];

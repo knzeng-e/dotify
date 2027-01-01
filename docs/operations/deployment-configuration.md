@@ -598,6 +598,13 @@ an interrupted write follow the [planning recovery steps](artist-renewals.md#pla
 An older reader cannot validate the new digest. Keep planning offline during
 rollback and use the matching writer to continue observing existing terms.
 
+Use the matching Studio and planning API for the [live capacity check](artist-renewals.md#plan-a-track-in-studio).
+Only the API response gains the draft status `released`. An earlier client
+may hide the trial controls until the next observation. An older API can
+still offer a cancelled plan after the artist leaves Review and returns.
+Verify this round trip and a second artist’s view before reopening choices.
+An expired hold or a failed change requires a new check in Studio.
+
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 
 ### Artist runtime inventory
