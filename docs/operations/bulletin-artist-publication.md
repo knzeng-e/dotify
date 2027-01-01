@@ -37,7 +37,10 @@ unavailable, Studio reports the Bulletin shortfall. After a refill, resume the
 same release with the same files. The queue reuses its prepared ciphertext and
 checks current artist authority again. A legacy registered-artist job with a
 persisted publication-admission refusal can offer this explicit retry under the
-matched client and custody version. Keep that draft to retain its reservation.
+matched client and custody version. The candidate API offers that retry only
+while an attempt remains. At the third counted failure, preserve the draft and
+request operator recovery. A measured capacity shortfall leaves the attempt
+count unchanged. Keep the same files to retain the reservation.
 The [profile reference](bulletin-fresh-development.md#select-artist-admission)
 explains the durable graph binding and compatibility requirements.
 
@@ -72,6 +75,15 @@ publication dialog. This rechecks the current wallet and release and resumes
 existing preparation when available. Keep the browser draft and the source files
 until the catalogue confirms the release. Only the operator can change the
 server-managed grant or admission ledger.
+
+### Check listening during a capacity stop
+
+Run the [offline listening rehearsal](../../research/bulletin-prototype/README.md#listen-while-the-writer-is-blocked)
+with generated audio. It checks whether an exhausted or expired writer can
+block a new upload while an existing open track still plays through both
+readers. A successful upload check alone says nothing about old recordings.
+Check [every required dependency](bulletin-conservation.md) and obtain a
+separate cold playback result before reporting a track available.
 
 ## Collect publisher timings offline
 

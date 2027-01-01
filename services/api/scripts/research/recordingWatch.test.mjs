@@ -11,6 +11,7 @@ import { BULLETIN_MEDIA_GENESIS as genesis } from '../../src/services/bulletinHt
 import { BULLETIN_RPC_READ_MS } from '../../src/services/bulletinLimits.ts';
 import { deriveProductAccountH160 } from '../../src/services/signatures.ts';
 import { configuration, exclusive, initializeRecordings } from '../../src/services/artistPublication/ledger.ts';
+import { recordingIdentity } from '../../src/services/artistPublication/recording.ts';
 import { watchRecordings } from '../../src/services/artistPublication/watch.ts';
 
 // Synthetic enrollment only. No signing key, wallet session or encoder.
@@ -37,7 +38,9 @@ function title(n, months) {
     const root = cid(kind === 'cover' ? 2 : n + i);
     return { kind, id: kind + ':' + who.runtime + ':' + content, root, blocks: [{ cid: root, bytes: 10 }] };
   });
-  return { content, id: digest(n), receipts: digest(n + 20), start, months, until: termEnd(start, months), sources };
+  const keyVersion = 'dotify-content-key-v3';
+  const id = recordingIdentity({ chainId: who.chainId, runtimeAddress: who.runtime, contentHash: content, keyVersion }, sources);
+  return { content, id, keyVersion, receipts: digest(n + 20), start, months, until: termEnd(start, months), sources };
 }
 const first = title(1, 6);
 const second = title(4, 12);

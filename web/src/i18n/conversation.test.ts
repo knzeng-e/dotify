@@ -34,6 +34,13 @@ describe('room conversation in each listener’s language', () => {
   });
 
   it('preserves visibility, exact distances and expiry warnings in both languages', () => {
+    expect(fr('Removal unconfirmed')).toBe('Retrait non confirmé');
+    expect(fr('Retry removal')).toBe('Réessayer le retrait');
+    expect(en('Retry removal')).toBe('Retry removal');
+    expect(fr('Retry visibility change')).toBe('Réessayer la mise à jour');
+    expect(fr('Once the previous invitation is removed, Dotify will apply your visibility choice.')).toBe(
+      'Une fois l’ancienne invitation retirée, Dotify appliquera le réglage choisi.'
+    );
     const pending = 'Visibility paused. Your choice is saved. The previous invitation may remain discoverable for up to 90 seconds.';
     expect(localizedNearbyStatus(fr, pending)).toBe(
       'Visibilité en pause. Ton choix est enregistré. L’invitation précédente peut rester visible jusqu’à 90 secondes.'

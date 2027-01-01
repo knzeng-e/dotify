@@ -12,7 +12,7 @@ import {
 } from '../shared/nearby-v2.mjs';
 import { publicCoverRef } from '../shared/public-cover.mjs';
 import { clientKey } from './signaling-utils.mjs';
-import { sameRoomTrack } from './room-track.mjs';
+import { roomReleaseKey } from './room-track.mjs';
 import { announcedArtistPresent, currentRoomArtist } from './room-profile.mjs';
 
 // No payloads go to logs, publicRoom, /status, analytics or durable stores.
@@ -27,6 +27,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   const WATCH_MS = 45_000;
   const GRACE_MS = 8000;
   const queryKey = area => (area.worldwide ? 'worldwide' : `${area.cell}:${area.radiusKm}`);
+  const visibility = lease => (lease.worldwide ? 'worldwide' : 'nearby');
   function matches(item, area) {
     return (
       item &&
@@ -149,11 +150,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
   const fail = code => ({ ok: false, code });
   function prune() {
     const time = now();
-    for (const [id, value] of presence)
-      if (value.expiresAt <= time || !rooms.has(id)) {
-        presence.delete(id);
-        changed(id);
-      }
+    for (const [id, value] of presence) if (value.expiresAt <= time || !rooms.has(id)) remove(id);
     for (const [socket, entries] of watches) {
       for (const [id, watch] of entries)
         if (watch.expiresAt <= time || socket.connected === false) {
@@ -187,6 +184,9 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     const roomId = socket.data.roomId;
     const room = rooms.get(roomId);
     return socket.data.role === 'host' && room?.hostId === socket.id ? roomId : null;
+  }
+  function remove(roomId) {
+    if (presence.delete(roomId)) changed(roomId);
   }
   async function artwork(track) {
     let timer;
@@ -230,19 +230,25 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
       if (results.length === NEARBY_MAX_RESULTS) break;
     }
     if (payload.schemaVersion >= 4) {
-      return Promise.all(
-        results.map(async result => {
-          const room = rooms.get(result.roomId);
-          const track = room?.track;
-          const release = await artwork(track);
-          prune();
+      const snapshots = results.map(result => {
+        const room = rooms.get(result.roomId);
+        const track = room?.track;
+        const key = roomReleaseKey(track?.runtimeAddress, track?.hash);
+        return { room, track, key, lookup: key ? artwork(track) : null };
+      });
+      return Promise.all(snapshots.map(snapshot => snapshot.lookup)).then(releases => {
+        // Check the whole batch after the slowest read. An earlier lookup may
+        // have finished before its host withdrew the runtime or invitation.
+        prune();
+        const hydrated = results.map((result, index) => {
+          const { room, track, key } = snapshots[index];
+          const release = releases[index];
           const lease = presence.get(result.roomId);
-          // Do not finish an asynchronous read after revocation/track change.
           if (
             !room ||
             (!room.hostId && payload.schemaVersion < 5) ||
             rooms.get(result.roomId) !== room ||
-            (room.track !== track && !sameRoomTrack(room.track, track)) ||
+            (key ? roomReleaseKey(room.track?.runtimeAddress, room.track?.hash) !== key : room.track !== track) ||
             lease?.discoveryId !== result.discoveryId
           )
             return null;
@@ -266,23 +272,22 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
                 }
               : {})
           };
-        })
-      ).then(hydrated => ({
-        ok: true,
-        schemaVersion: payload.schemaVersion,
-        expiresInMs: Math.max(0, Math.min(WATCH_MS, (watch?.expiresAt ?? Infinity) - now())),
-        results: hydrated.filter(item => item && item.expiresInMs > 0),
-        ...(watch ? { sequence } : {})
-      }));
+        });
+        return {
+          ok: true,
+          schemaVersion: payload.schemaVersion,
+          expiresInMs: Math.max(0, Math.min(WATCH_MS, (watch?.expiresAt ?? Infinity) - now())),
+          results: hydrated.filter(item => item && item.expiresInMs > 0),
+          ...(watch ? { sequence } : {})
+        };
+      });
     }
     return { ok: true, schemaVersion: payload.schemaVersion, expiresInMs: 45_000, results };
   }
   return {
     prune,
     changed,
-    remove(roomId) {
-      if (presence.delete(roomId)) changed(roomId);
-    },
+    remove,
     touch(roomId) {
       const record = presence.get(roomId);
       if (record?.hold && record.expiresAt > now() && rooms.get(roomId)?.hostId) {
@@ -293,16 +298,25 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     disconnected(roomId) {
       const record = presence.get(roomId);
       if (record) {
+        // A hold belongs to this connection. Losing the resume reply must
+        // never let pongs from a new socket renew it indefinitely.
+        delete record.hold;
         record.expiresAt = Math.min(record.expiresAt, now() + GRACE_MS);
         changed(roomId);
       }
     },
-    resumed(roomId) {
+    resumeLease(roomId, requested) {
       const record = presence.get(roomId);
-      if (record && record.expiresAt > now()) {
-        record.expiresAt = now() + NEARBY_TTL_MS;
-        changed(roomId);
+      if (!record) return;
+      const time = now();
+      const scope = visibility(record);
+      if (record.expiresAt <= time || requested !== scope) {
+        remove(roomId);
+        return;
       }
+      // The caller marks the room online before notifying its watchers.
+      record.expiresAt = time + NEARBY_TTL_MS;
+      return scope;
     },
     close() {
       closed = true;
@@ -317,7 +331,7 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
     publicVisibility(roomId) {
       prune();
       const item = enabled && presence.get(roomId);
-      return item ? (item.worldwide ? 'worldwide' : 'nearby') : null;
+      return item ? visibility(item) : null;
     },
     register(socket) {
       const handler = (event, action) =>
@@ -349,7 +363,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
         presence.set(roomId, record);
         // Warm the canonical cover while the host opens visibility, without
         // putting registry latency on the publication acknowledgement.
-        void getPublicTrack(rooms.get(roomId)?.track).catch(() => null);
+        const track = rooms.get(roomId)?.track;
+        if (roomReleaseKey(track?.runtimeAddress, track?.hash)) void getPublicTrack(track).catch(() => null);
         totals.publications++;
         changed(roomId);
         return { ok: true, expiresInMs: NEARBY_TTL_MS };
@@ -358,7 +373,8 @@ export function createNearby({ enabled, rooms, trustProxy, maxListeners, getPubl
       handler('nearby:off', payload => {
         if (!exactKeys(payload, [])) return fail('INVALID_AREA');
         const roomId = hostRoom(socket);
-        if (roomId && presence.delete(roomId)) changed(roomId);
+        if (!roomId) return fail('HOST_REQUIRED');
+        remove(roomId);
         return { ok: true };
       });
       handler('nearby:hold', payload => {

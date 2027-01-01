@@ -1,6 +1,9 @@
 import { Clipboard, Download, Play, RefreshCcw, Square } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 
+import { isPilotPlaybackProfile } from '../../shared/pilot-playback-profile.mjs';
+import { useAppCopy } from '../i18n/app';
+import { createCopy } from '../i18n/language';
 import { useUiFeedback } from '../app/providers/UiFeedbackProvider';
 import { clearAudioStartupTelemetry, getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics } from '../features/catalog/audioStartupTelemetry';
 import {
@@ -41,6 +44,13 @@ import { roomSoundRequests } from '../features/observability/roomSound';
 type FirstSoundEvidencePanelProps = {
   context: FirstSoundEvidenceContext;
 };
+
+const useCaptureCopy = createCopy({
+  'Locked Classic track': 'Titre Classic verrouillé',
+  'No matching playback yet': 'Aucune lecture correspondante pour le moment',
+  'Check the listening flow. If you played a different kind of track or switched tracks, cancel and start a new sample.':
+    'Vérifie le mode d’écoute. Si tu as lancé un autre type de titre ou changé de titre, annule et démarre une nouvelle mesure.'
+});
 
 const FLOW_LABELS: Record<FirstSoundFlow, string> = {
   free: 'Free track',
@@ -96,6 +106,8 @@ const PROFILE_LABELS: Record<FirstSoundDeviceClass | FirstSoundOsFamily | FirstS
 
 export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProps) {
   const { pushNotice } = useUiFeedback();
+  const t = useAppCopy();
+  const captureCopy = useCaptureCopy();
   const [draft, setDraft] = useState(() => readFirstSoundEvidenceDraft());
   const roomRequest = useSyncExternalStore(roomSoundRequests.subscribe, roomSoundRequests.snapshot);
   const [deployedCid, setDeployedCid] = useState(() => readFirstSoundEvidenceDraft()?.candidate.deployedCid ?? '');
@@ -105,9 +117,9 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
   const [browser, setBrowser] = useState<FirstSoundBrowserFamily>(() => readFirstSoundEvidenceDraft()?.profile?.browser ?? 'chrome');
   const [productHostVersion, setProductHostVersion] = useState(() => readFirstSoundEvidenceDraft()?.profile?.productHostVersion ?? '');
   const [connection, setConnection] = useState<FirstSoundConnection>(() => readFirstSoundEvidenceDraft()?.profile?.connection ?? 'wifi');
-  const [flow, setFlow] = useState<FirstSoundFlow>('free');
-  const [cacheState, setCacheState] = useState<FirstSoundCacheState>('cold');
-  const [scenario, setScenario] = useState<FirstSoundScenario>('ordinary-playback');
+  const [flow, setFlow] = useState<FirstSoundFlow>(draft?.activeAttempt?.flow ?? 'free');
+  const [cacheState, setCacheState] = useState<FirstSoundCacheState>(draft?.activeAttempt?.cacheState ?? 'cold');
+  const [scenario, setScenario] = useState<FirstSoundScenario>(draft?.activeAttempt?.scenario ?? 'ordinary-playback');
   const normalizedCid = normalizeIpfsCid(deployedCid) || null;
   const candidateActive = Boolean(
     draft &&
@@ -214,8 +226,8 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
     if (!next) {
       pushNotice({
         tone: 'info',
-        title: 'No final result yet',
-        message: 'Dotify has not observed media playback or a correlated playback error for this attempt.'
+        title: captureCopy('No matching playback yet'),
+        message: captureCopy('Check the listening flow. If you played a different kind of track or switched tracks, cancel and start a new sample.')
       });
       return;
     }
@@ -426,6 +438,11 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
             </option>
           ))}
         </select>
+        {!isPilotPlaybackProfile({ surface, device, os, browser }) && (
+          <small role='status'>
+            {t('This combination of device, system and browser cannot count for the selected pilot test. Check the profile before recording.')}
+          </small>
+        )}
         {draft?.samples.length && !profileActive ? <small>Export current results before switching profiles. Each profile starts a separate set.</small> : null}
         <button className='secondary-action compact-action' type='button' disabled={!candidateActive || Boolean(draft?.activeAttempt)} onClick={bindProfile}>
           {profileActive ? 'Test profile bound' : 'Use this test profile'}
@@ -446,8 +463,8 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
           }}
         >
           {FIRST_SOUND_FLOWS.map(value => (
-            <option key={value} value={value}>
-              {FLOW_LABELS[value]}
+            <option key={value} value={value} disabled={scenario === 'denied-protected' && value === 'free'}>
+              {scenario === 'denied-protected' && value === 'authorized-protected' ? captureCopy('Locked Classic track') : FLOW_LABELS[value]}
             </option>
           ))}
         </select>
@@ -469,7 +486,11 @@ export function FirstSoundEvidencePanel({ context }: FirstSoundEvidencePanelProp
           id='first-sound-scenario'
           value={scenario}
           disabled={Boolean(draft?.activeAttempt)}
-          onChange={event => setScenario(event.currentTarget.value as FirstSoundScenario)}
+          onChange={event => {
+            const next = event.currentTarget.value as FirstSoundScenario;
+            if (next === 'denied-protected' && flow === 'free') setFlow('authorized-protected');
+            setScenario(next);
+          }}
         >
           {FIRST_SOUND_SCENARIOS.map(value => (
             <option key={value} value={value}>
