@@ -325,6 +325,18 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
+The host sends only public credits and an empty `bulletinRef` on room creation,
+track changes and recovery. A host can skip while the creation reply is in
+flight. The player keeps the new capture's credits with that opening attempt
+and sends them after admission, before publishing the clock. A cancelled
+attempt cannot carry its credits into another room.
+
+Each accepted reconnect sends the latest playable
+capture's credits once, before the clock and before pairing listeners. The last
+packet may have been lost before disconnect. An explicit clear sends `null`.
+Neither a failed capture nor a callback from another visit can supply the
+resumed room's audio.
+
 The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
@@ -355,6 +367,12 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
+The host keeps its latest chosen order in memory for that visit,
+including an empty queue. No edits leave the device while rejoining.
+After the server accepts the same visit, the host resends the order only
+if it differs from the returned queue. Echoes carry normalized display
+fields but no edit ID. An earlier echo cannot put a consumed or removed
+song back in the queue, even when two edits had the same order.
 
 ```typescript
 type RoomLineupItem = {

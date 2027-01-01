@@ -331,6 +331,14 @@ For [first-sound qualification](../how-to/measure-first-sound.md), the existing
 The tester arms each sample explicitly. Keep the panel off for normal users.
 The marker adds no hosted setting, remote endpoint or automatic report upload.
 
+The same opt-in gates the [Product checks](product-devnet-deployment.md).
+Before accepting the candidate, verify that the controlled executable can
+collect the required observations, including Host system information. A
+different debug CID cannot qualify the published client. If a necessary
+panel or Host capability is absent, keep the matching check open. Treat
+tab storage, guest links and exported records as private. The comparison
+runs locally with [one pair per surface and version](pilot-release-plan.md#gono-go-record).
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier

@@ -161,7 +161,7 @@ async function setup(
   };
 }
 const audio = (page: Page) => page.locator('audio').first();
-const time = (page: Page) => audio(page).evaluate(element => element.currentTime);
+const time = (page: Page) => audio(page).evaluate((element: HTMLAudioElement) => element.currentTime);
 async function installAudioProbe(page: Page) {
   await page.addInitScript(() => {
     const created: HTMLAudioElement[] = [];
@@ -469,7 +469,7 @@ for (const changePurpose of [false, true])
       await installAudioProbe(page);
       const probe = await setup(page, 'none', false, true);
       await playing(page);
-      await audio(page).evaluate(element => {
+      await audio(page).evaluate((element: HTMLAudioElement) => {
         element.currentTime = 11;
       });
       await expect.poll(() => probe.requests.some(path => path === 'b:96/segment-001.bin')).toBe(true);
@@ -515,6 +515,7 @@ for (const changePurpose of [false, true])
       if (!changePurpose) expect(gap).toBeLessThan(300);
       expect(await page.evaluate(() => document.querySelector('audio') === Reflect.get(window, '__expectedWarmAudio'))).toBe(!changePurpose);
       expect(probe.keyRequests()).toBe(changePurpose ? 3 : 2);
+      expect(await page.evaluate(() => Reflect.get(window, '__boundaryRoomEvents'))).toEqual(changePurpose ? ['room:track', 'room:playback-mode'] : []);
       await expect(audio(page)).toHaveJSProperty('error', null);
     }
   );
@@ -530,7 +531,7 @@ for (const scenario of [
     const probe = await setup(page, 'none', false, true, { mode: scenario.mode });
     await playing(page);
     probe.setAccess(scenario.access);
-    await audio(page).evaluate(element => {
+    await audio(page).evaluate((element: HTMLAudioElement) => {
       element.currentTime = 11;
     });
     await expect(page.getByTestId('state')).toHaveAttribute('data-preparations', '1');
@@ -563,7 +564,7 @@ for (const encryptedOnPolicy of [false, true])
     await playing(page);
     probe.setAccess(false);
     if (encryptedOnPolicy) probe.setFreeAccess(false);
-    await audio(page).evaluate(element => {
+    await audio(page).evaluate((element: HTMLAudioElement) => {
       element.currentTime = 11;
     });
     await expect
@@ -681,7 +682,7 @@ test('managed AAC respects demand before requesting media and resumes after evic
     document.querySelector('audio')!.currentTime = 0.5;
     source.demand(true);
   });
-  await expect.poll(() => audio(page).evaluate(a => (a.buffered.length ? a.buffered.start(0) : 99))).toBeLessThan(0.1);
+  await expect.poll(() => audio(page).evaluate((a: HTMLAudioElement) => (a.buffered.length ? a.buffered.start(0) : 99))).toBeLessThan(0.1);
   await expect(audio(page)).toHaveJSProperty('paused', true);
   await page.getByRole('button', { name: 'Toggle playback' }).click();
   await playing(page, 0.8);
@@ -738,7 +739,7 @@ test('managed AAC adopts an authorized silent next source without replaying auth
   await installAudioProbe(page);
   const probe = await setup(page, 'none', false, true);
   await playing(page);
-  await audio(page).evaluate(a => {
+  await audio(page).evaluate((a: HTMLAudioElement) => {
     a.currentTime = 11;
   });
   await expect
@@ -768,7 +769,7 @@ test('native WebKit managed AAC starts while a later segment is still unavailabl
       'ManagedMediaSource',
       new Proxy(Native, {
         construct(target, args) {
-          const source = Reflect.construct(target, args);
+          const source = Reflect.construct(target, args) as MediaSource;
           Reflect.set(window, '__nativeManagedSource', source);
           return source;
         }
@@ -884,13 +885,19 @@ for (const clipboardWorks of [true, false]) {
   });
 }
 
+async function startupReport(page: Page) {
+  return page.evaluate(async moduleUrl => {
+    const { getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics }: typeof import('../src/features/catalog/audioStartupTelemetry') = await import(
+      moduleUrl
+    );
+    return JSON.parse(serializeAudioDiagnostics(getAudioStartupTelemetrySnapshot()));
+  }, '/src/features/catalog/audioStartupTelemetry.ts');
+}
+
 test('successful complete preparation keeps correlated reader and host timing evidence', async ({ page }) => {
   const probe = await setup(page, 'none', true);
   await playing(page);
-  const report = await page.evaluate(async () => {
-    const { getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics } = await import('/src/features/catalog/audioStartupTelemetry.ts');
-    return JSON.parse(serializeAudioDiagnostics(getAudioStartupTelemetrySnapshot()));
-  });
+  const report = await startupReport(page);
   const ready = report.streaming.find((event: { phase: string }) => event.phase === 'compatibility-ready');
   expect(ready).toMatchObject({ readAttempt: 1, forRoomCapture: false });
   expect(ready.attempt).toBeGreaterThan(0);
@@ -916,10 +923,7 @@ test('a retried access request stays in one startup attempt and reports Room int
   await page.addInitScript(() => Reflect.set(window, '__captureForRoom', true));
   const probe = await setup(page, 'key-retry', true);
   await playing(page);
-  const report = await page.evaluate(async () => {
-    const { getAudioStartupTelemetrySnapshot, serializeAudioDiagnostics } = await import('/src/features/catalog/audioStartupTelemetry.ts');
-    return JSON.parse(serializeAudioDiagnostics(getAudioStartupTelemetrySnapshot()));
-  });
+  const report = await startupReport(page);
   const starts = report.streaming.filter((event: { phase: string }) => event.phase === 'preparation-started');
   expect(starts.map((event: { readAttempt: number }) => event.readAttempt)).toEqual([1, 2]);
   expect(starts[0].attempt).toBe(starts[1].attempt);
@@ -1005,13 +1009,13 @@ test('a pause during Room preparation stays paused across the replacement', asyn
 
 test('a native pause during Room preparation stays paused across the replacement', async ({ page }) => {
   const probe = await managedHandoff(page);
-  await audio(page).evaluate(element => element.pause());
+  await audio(page).evaluate((element: HTMLAudioElement) => element.pause());
   await expect(page.getByTestId('state')).toHaveAttribute('data-playing', 'false');
   const position = await time(page);
   probe.release();
   await expect(page.getByTestId('room-preparation')).toHaveText('ready');
   await expect(page.getByTestId('state')).toHaveAttribute('data-generation', '2');
-  await expect.poll(() => audio(page).evaluate(element => element.readyState)).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => audio(page).evaluate((element: HTMLAudioElement) => element.readyState)).toBeGreaterThanOrEqual(3);
   await expect(audio(page)).toHaveJSProperty('paused', true);
   await expect.poll(() => time(page)).toBeCloseTo(position, 1);
   await page.waitForTimeout(250);

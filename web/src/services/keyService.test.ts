@@ -106,6 +106,14 @@ function keyRequestResponse() {
   });
 }
 
+function barrier() {
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  return { waiting, release };
+}
+
 function releaseIdentity() {
   return {
     releaseId: RELEASE_ID,
@@ -468,6 +476,304 @@ describe('keyService sessions', () => {
     expect(storedEvidence).not.toContain(PRODUCT_SIGNATURE);
     expect(storedEvidence).not.toContain('product-session-token');
     expect(storedEvidence).not.toContain(CONTENT_KEY);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['short', '0x1234'],
+    ['non-hex', `0x${'zz'.repeat(32)}`],
+    ['array', [CONTENT_KEY]],
+    ['invalid JSON', undefined]
+  ] as const)('rejects invalid key material (%s) before reporting a release', async (shape, contentKey) => {
+    const stored = `dotify:session:v2:${encodeURIComponent('https://api.test')}:${ADDRESS}:420420417:product-sr25519-v1:${PRODUCT_PUBLIC_KEY}`;
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const { sessionStore } = installLocalStorage([[stored, JSON.stringify({ token: 'private-token', expiresAt })]]);
+    const { requestContentKey } = await loadKeyService();
+    const { readProductCdmHostSmokeEvents } = await import('../features/productHost/productCdmHostSmokeEvidence');
+    await bindSmokeCandidate();
+    const fetchMock = vi.fn(async () =>
+      shape === 'invalid JSON'
+        ? new Response('private-detail')
+        : jsonResponse({ access: 'allowed', playbackMode: 'full', runtime: RUNTIME, contentKey, error: 'private-detail' })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const request = requestContentKey({ contentHash: CONTENT_HASH, purpose: 'individual', signer: productSigner(), chainId: 420420417 });
+    await expect(request).rejects.toMatchObject({ name: 'KeyServiceError', code: 'KEY_SERVICE_ERROR' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(readProductCdmHostSmokeEvents()).toEqual([
+      expect.objectContaining({ phase: 'key-error', contentHash: CONTENT_HASH, code: 'KEY_SERVICE_ERROR', error: null })
+    ]);
+    const serialized = Array.from(sessionStore.values()).join('');
+    expect(serialized).not.toContain('private-');
+    expect(serialized).not.toContain(CONTENT_KEY);
+  });
+
+  const lateKeyCases = ['allowed', 'denied', 'error', 'network', 'malformed', 'renew'].flatMap(outcome =>
+    ['rebinding the capture', 'canceling playback'].map(change => ({ outcome, change }))
+  );
+  it.each(lateKeyCases)('suppresses late $outcome evidence after $change and renews only for live playback', async ({ outcome, change }) => {
+    const stored = `dotify:session:v2:${encodeURIComponent('https://api.test')}:${ADDRESS}:420420417:product-sr25519-v1:${PRODUCT_PUBLIC_KEY}`;
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    installLocalStorage([[stored, JSON.stringify({ token: 'old-session', expiresAt })]]);
+    const { requestContentKey, existingDotifySession } = await loadKeyService();
+    const { readProductCdmHostSmokeEvents } = await import('../features/productHost/productCdmHostSmokeEvidence');
+    await bindSmokeCandidate();
+    let reply!: (response: Response) => void;
+    let fail!: (error: Error) => void;
+    const first = new Promise<Response>((resolve, reject) => {
+      reply = resolve;
+      fail = reject;
+    });
+    let sent!: () => void;
+    const requested = new Promise<void>(resolve => {
+      sent = resolve;
+    });
+    let keyPosts = 0;
+    const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/key-request')) {
+          keyPosts++;
+          const body = JSON.parse(String(init?.body));
+          if (body.sessionToken === 'old-session') {
+            sent();
+            return first;
+          }
+          expect(body).toEqual({ sessionToken: 'new-session', purpose: 'individual' });
+          return keyRequestResponse();
+        }
+        if (url.endsWith('/nonce')) return jsonResponse({ nonce: 's'.repeat(48), expiresAt });
+        if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+        if (url.endsWith('/session')) return jsonResponse({ sessionToken: 'new-session', expiresAt });
+        throw new Error('Unexpected request');
+      })
+    );
+    let current = true;
+    const pending = requestContentKey(
+      { contentHash: CONTENT_HASH, purpose: 'individual', signer: productSigner(signMessage), chainId: 420420417 },
+      undefined,
+      () => current
+    );
+    await requested;
+    if (change === 'rebinding the capture') await bindSmokeCandidate();
+    else current = false;
+    if (outcome === 'denied') {
+      reply(jsonResponse({ access: 'denied', reason: 'ACCESS_DENIED' }));
+      await expect(pending).resolves.toMatchObject({ access: 'denied' });
+    } else if (outcome === 'error') {
+      reply(jsonResponse({ code: 'UNAVAILABLE' }, 503));
+      await expect(pending).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    } else if (outcome === 'network') {
+      fail(new TypeError('Fetch interrupted'));
+      await expect(pending).rejects.toThrow('Fetch interrupted');
+    } else if (outcome === 'malformed') {
+      reply(jsonResponse({ access: 'allowed', playbackMode: 'full', runtime: RUNTIME }));
+      await expect(pending).rejects.toMatchObject({ code: 'KEY_SERVICE_ERROR' });
+    } else {
+      reply(outcome === 'allowed' ? keyRequestResponse() : jsonResponse({ code: 'SESSION_EXPIRED' }, 401));
+      if (current) await expect(pending).resolves.toMatchObject({ access: 'allowed' });
+      else await expect(pending).rejects.toMatchObject({ code: 'SESSION_CANCELLED' });
+    }
+    const renewed = outcome === 'renew' && current;
+    expect(signMessage).toHaveBeenCalledTimes(renewed ? 1 : 0);
+    expect(keyPosts).toBe(renewed ? 2 : 1);
+    expect(existingDotifySession(productSigner(), 420420417)).toBe(renewed ? 'new-session' : 'old-session');
+    expect(readProductCdmHostSmokeEvents()).toEqual([]);
+  });
+
+  it.each([
+    ['start', [], 0],
+    ['renew', ['renew'], 0],
+    ['capability', ['capability'], 0],
+    ['nonce', ['capability', 'nonce'], 0],
+    ['signature', ['capability', 'nonce'], 1],
+    ['exchange', ['capability', 'nonce', 'exchange'], 1],
+    ['retry', ['key', 'capability', 'nonce', 'exchange'], 1],
+    ['retry rejection', ['key', 'capability', 'nonce', 'exchange', 'key'], 1]
+  ] as const)('stops new work when playback ends during %s', async (stage, expectedCalls, prompts) => {
+    const stored = `dotify:session:v2:${encodeURIComponent('https://api.test')}:${ADDRESS}:420420417:product-sr25519-v1:${PRODUCT_PUBLIC_KEY}`;
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const previousExpiry = stage === 'renew' ? new Date(Date.now() + 120_000).toISOString() : expiresAt;
+    const hasSession = stage === 'renew' || stage === 'retry' || stage === 'retry rejection';
+    installLocalStorage(hasSession ? [[stored, JSON.stringify({ token: 'old-session', expiresAt: previousExpiry })]] : []);
+    const { requestContentKey, existingDotifySession } = await loadKeyService();
+    const { readProductCdmHostSmokeEvents } = await import('../features/productHost/productCdmHostSmokeEvidence');
+    await bindSmokeCandidate();
+    let current = stage !== 'start';
+    const signMessage = vi.fn(async () => {
+      if (stage === 'signature') current = false;
+      return PRODUCT_SIGNATURE;
+    });
+    const calls: string[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/renew')) {
+        calls.push('renew');
+        current = false;
+        return jsonResponse({ code: 'SESSION_EXPIRED' }, 401);
+      }
+      if (url.endsWith('/session') && init?.method === 'GET') {
+        calls.push('capability');
+        if (stage === 'capability') current = false;
+        return jsonResponse({ available: true });
+      }
+      if (url.endsWith('/nonce')) {
+        calls.push('nonce');
+        if (stage === 'nonce') current = false;
+        return jsonResponse({ nonce: 'n'.repeat(48), expiresAt });
+      }
+      if (url.endsWith('/session')) {
+        calls.push('exchange');
+        if (stage === 'exchange' || stage === 'retry') current = false;
+        return jsonResponse({ sessionToken: 'new-session', expiresAt });
+      }
+      if (url.endsWith('/key-request')) {
+        calls.push('key');
+        if (JSON.parse(String(init?.body)).sessionToken === 'old-session') return jsonResponse({ code: 'SESSION_REVOKED' }, 401);
+        if (stage === 'retry rejection') {
+          current = false;
+          return jsonResponse({ code: 'SESSION_EXPIRED' }, 401);
+        }
+        return keyRequestResponse();
+      }
+      throw new Error('Unexpected request');
+    });
+    const input = { contentHash: CONTENT_HASH, purpose: 'individual' as const, signer: productSigner(signMessage), chainId: 420420417 };
+    await expect(requestContentKey(input, undefined, () => current)).rejects.toMatchObject({ code: 'SESSION_CANCELLED' });
+    expect(calls).toEqual(expectedCalls);
+    expect(signMessage).toHaveBeenCalledTimes(prompts);
+    expect(readProductCdmHostSmokeEvents()).toEqual(stage === 'retry rejection' ? [expect.objectContaining({ phase: 'session-created' })] : []);
+    if (stage === 'renew') expect(existingDotifySession(input.signer, input.chainId)).toBe('old-session');
+    if (stage === 'retry rejection') expect(existingDotifySession(input.signer, input.chainId)).toBe('new-session');
+    if (stage === 'signature') {
+      // Abandoning a prompt before exchange is not an interrupted exchange.
+      await expect(requestContentKey(input)).resolves.toMatchObject({ access: 'allowed' });
+    }
+  });
+
+  it.each(['playback', 'explicit sign-in', 'pending approval'])('finishes shared sign-in for a remaining caller (%s)', async remaining => {
+    installLocalStorage();
+    const { requestContentKey, ensureDotifySessionForSigner } = await loadKeyService();
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const paused = barrier();
+    const resume = barrier();
+    const waitForSecond = async () => {
+      paused.release();
+      await resume.waiting;
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+      if (url.endsWith('/nonce')) {
+        if (remaining !== 'pending approval') await waitForSecond();
+        return jsonResponse({ nonce: 'n'.repeat(48), expiresAt });
+      }
+      if (url.endsWith('/session')) return jsonResponse({ sessionToken: 'shared-session', expiresAt });
+      if (url.endsWith('/key-request')) {
+        expect(JSON.parse(String(init?.body))).toEqual({ sessionToken: 'shared-session', purpose: 'room_host' });
+        return keyRequestResponse();
+      }
+      throw new Error('Unexpected request');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const firstSign = vi.fn(async () => {
+      if (remaining === 'pending approval') await waitForSecond();
+      return PRODUCT_SIGNATURE;
+    });
+    const secondSign = vi.fn(async () => PRODUCT_SIGNATURE);
+    const input = { contentHash: CONTENT_HASH, purpose: 'individual' as const, signer: productSigner(firstSign), chainId: 420420417 };
+    let current = true;
+    const first = requestContentKey(input, null, () => current);
+    const cancelled = expect(first).rejects.toMatchObject({ code: 'SESSION_CANCELLED' });
+    await paused.waiting;
+    current = false;
+    const signer = productSigner(secondSign);
+    const playback = remaining !== 'explicit sign-in';
+    const second = playback
+      ? requestContentKey({ ...input, signer, purpose: 'room_host' }, null, () => true)
+      : ensureDotifySessionForSigner(signer, input.chainId);
+    resume.release();
+    await cancelled;
+    if (playback) await expect(second).resolves.toMatchObject({ access: 'allowed' });
+    else await expect(second).resolves.toBe('shared-session');
+    expect(firstSign).toHaveBeenCalledTimes(remaining === 'pending approval' ? 1 : 0);
+    expect(secondSign).toHaveBeenCalledTimes(remaining === 'pending approval' ? 0 : 1);
+    expect(fetchMock).toHaveBeenCalledTimes(playback ? 4 : 3);
+  });
+
+  it.each(['account', 'chain', 'public key', 'scheme', 'disconnect'])('never exchanges a pending approval across a change of %s', async change => {
+    installLocalStorage();
+    const service = await loadKeyService();
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    const prompted = barrier();
+    const approval = barrier();
+    const firstSign = vi.fn(async () => {
+      prompted.release();
+      await approval.waiting;
+      return PRODUCT_SIGNATURE;
+    });
+    const secondSignature = `0x${'44'.repeat(64)}` as const;
+    const secondSign = vi.fn(async () => secondSignature);
+    const exchanges: unknown[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+      if (url.endsWith('/nonce')) return jsonResponse({ nonce: 'n'.repeat(48), expiresAt });
+      if (url.endsWith('/session')) {
+        exchanges.push(JSON.parse(String(init?.body)));
+        return jsonResponse({ sessionToken: 'next-session', expiresAt });
+      }
+      throw new Error('Unexpected request');
+    });
+    let current = true;
+    const first = service.requestContentKey(
+      { contentHash: CONTENT_HASH, purpose: 'individual', signer: productSigner(firstSign), chainId: 420420417 },
+      null,
+      () => current
+    );
+    const cancelled = expect(first).rejects.toMatchObject({ code: 'SESSION_CANCELLED' });
+    await prompted.waiting;
+    if (change === 'disconnect') await service.signOutOfDotifySession(ADDRESS);
+    else current = false;
+    const chainId = change === 'chain' ? 420420418 : 420420417;
+    const signer =
+      change === 'scheme'
+        ? { address: ADDRESS, signMessage: secondSign }
+        : {
+            ...productSigner(secondSign),
+            address: change === 'account' ? ARTIST : ADDRESS,
+            productPublicKey: change === 'public key' ? CONTENT_HASH : PRODUCT_PUBLIC_KEY
+          };
+    const next = service.ensureDotifySessionForSigner(signer, chainId);
+    approval.release();
+    await cancelled;
+    await expect(next).resolves.toBe('next-session');
+    expect(firstSign).toHaveBeenCalledTimes(1);
+    expect(secondSign).toHaveBeenCalledTimes(1);
+    expect(exchanges).toEqual([expect.objectContaining({ address: signer.address, chainId, signature: secondSignature })]);
+  });
+
+  it('does not adopt a new capture while sign-in is pending', async () => {
+    installLocalStorage();
+    const { requestContentKey } = await loadKeyService();
+    const { readProductCdmHostSmokeEvents } = await import('../features/productHost/productCdmHostSmokeEvidence');
+    const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+        if (url.endsWith('/nonce')) return jsonResponse({ nonce: 'n'.repeat(48), expiresAt });
+        if (url.endsWith('/session')) return jsonResponse({ sessionToken: 'new-session', expiresAt });
+        if (url.endsWith('/key-request')) return keyRequestResponse();
+        throw new Error('Unexpected request');
+      })
+    );
+    const signer = productSigner(async () => {
+      await bindSmokeCandidate();
+      return PRODUCT_SIGNATURE;
+    });
+    await expect(requestContentKey({ contentHash: CONTENT_HASH, purpose: 'individual', signer, chainId: 420420417 })).resolves.toMatchObject({
+      access: 'allowed'
+    });
+    expect(readProductCdmHostSmokeEvents()).toEqual([]);
   });
 
   it('sends canonical release identity with session key requests when available', async () => {
@@ -840,6 +1146,23 @@ describe('W34 prepared queue keys', () => {
     const signer = productSigner();
     await service.prepareContentKeys({ signer, chainId: 420420417, purpose: 'individual', tracks: tracks() });
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(signer.signMessage).not.toHaveBeenCalled();
+  });
+  it.each(['active', 'cancel', 'invalidate', 'cleanup'])('only a current batch can clear a rejected token (%s)', async action => {
+    signedIn();
+    const service = await loadKeyService();
+    const signer = { address: ADDRESS, signMessage: vi.fn() };
+    const controller = new AbortController();
+    const response = jsonResponse({ code: 'SESSION_EXPIRED' }, 401);
+    vi.spyOn(response, 'json').mockImplementation(async () => {
+      if (action === 'cancel') controller.abort();
+      if (action === 'invalidate') service.invalidatePreparedTrack(tracks()[0]);
+      if (action === 'cleanup') service.clearPreparedContentKeys();
+      return { code: 'SESSION_EXPIRED' };
+    });
+    vi.stubGlobal('fetch', async () => response);
+    await service.prepareContentKeys({ signer, chainId: 420420417, purpose: 'individual', tracks: tracks(), signal: controller.signal });
+    expect(service.existingDotifySession(signer, 420420417)).toBe(action === 'active' ? null : 'queue-session-token');
     expect(signer.signMessage).not.toHaveBeenCalled();
   });
   it('cannot reuse prepared keys after sign-out or an identity/chain scope cleanup', async () => {

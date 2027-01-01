@@ -1500,10 +1500,17 @@ npm run deploy:product-devnet
 
    Before the payment attempt, open `You` -> `Production readiness` ->
    `Product CDM host smoke`, paste the executable CID printed by that exact
-   deployment, and select **Use this deployment**. This starts a fresh
-   candidate-bound capture. The panel ignores legacy v1 storage, rejects
-   malformed CIDs with the standards-compliant IPFS parser, and clears events
-   whenever SHA, Product appVersion, or CID changes.
+   deployment and select **Start capture**. Check the Product surface and
+   software version returned by the Host. Only a Desktop or Web gateway
+   with a numeric version can qualify for this journey. Keep exploratory
+   results separate if Host information is missing. **Check Host again**
+   can refresh the binding. Never supply an assumed version to fill a gap.
+
+   Keep this QA tab private. It retains up to 40 events linking accounts
+   and tracks. Editing the CID, reloading or leaving the page pauses capture.
+   A matching build, app version, CID, surface and Host version can restore
+   the draft. Changing deployments or Host versions starts a new record.
+   Do not rely on a withdrawn, delayed or superseded request to qualify it.
 
    First reuse an existing paid Classic entitlement: open that track with the
    connected Product account after binding the deployment. This captures a
@@ -1545,8 +1552,18 @@ npm run deploy:product-devnet
    - the backend then releases the full key through the same Product identity.
 
    After the unlock attempt, return to the candidate-bound `Product CDM host
-   smoke` panel, mark **Host approval prompt captured** if the host showed an
-   explicit transaction approval, then copy or download the smoke JSON. Its
+   smoke` panel. Mark **I saw the Host request approval for the latest
+   payment** only after observing that specific prompt. Withdrawing that
+   observation or starting another payment invalidates the earlier mark.
+
+   If confirmation arrives late, check the saved transaction again without
+   sending money. The original observation stays in the record. A successful
+   read for the same transaction, account, chain, runtime and work can complete
+   it within this capture. Confirm the latest full key request succeeded
+   after that read. A saved receipt from another capture can only demonstrate
+   current access. An operator must still attest to any approval prompt.
+
+   Copy or download the smoke JSON. Its
    `capturedAt` is the start of that bound evidence session, not the later
    export time. The JSON is stored only in browser session storage and
    deliberately excludes
@@ -1554,8 +1571,10 @@ npm run deploy:product-devnet
    browser-safe candidate identity (`gitSha`, Product app version, deployed CID,
    public app URL, and CDM registry) so the local harness can reject missing,
    stale, or cross-deployment exports from an old
-   Product DevNet reset or a different build. Attach it with the Product host
-   approval screenshot and Fly/API logs.
+   Product DevNet reset or a different build. Keep it with restricted review
+   material. Use **Stop and clear this tab’s capture** when done. If storage
+   is unavailable, close the QA tab and check site data before reusing the device.
+   Keep exported files out of public issues and aggregate pilot records.
 
    Feed the exported smoke JSON back into the local journey harness:
 
@@ -1591,8 +1610,14 @@ npm run smoke:product-cash-settlement -- \
    Until that command passes with an explicitly supported authority, the UI and
    backend must continue to leave Product CASH unavailable.
 
-7. A Product-origin host creates a room and copies a
-   `https://dotify-test01.dev-dot.li/#/rooms/<code>` link.
+7. Before creating a Room, open `You > Production readiness > Product room smoke`.
+   Enter the same executable CID as the payment check and choose **Use this
+   deployment**. Create a new Room, choose **Use current hosted room** and
+   select the actual Host surface. Enter its matching version as two to four
+   numeric components, for example `0.1.0`. Share the canonical
+   `https://dotify-test01.dev-dot.li/#/rooms/<code>` link with one consenting guest.
+   Confirm that you shared it. Use the exact six-character code issued by
+   signaling. Keep the link private.
 8. A wallet-free browser joins that link from outside the Product host.
    The public room lookup must start before any Product WebRTC/Remote
    permission prompt. Opening a share link must be enough to show the
@@ -1607,13 +1632,17 @@ npm run smoke:product-cash-settlement -- \
 9. The outside listener reaches `In sync` and hears the host stream; staying on
    `Connecting...` means host capture or WebRTC negotiation is still failing,
    not room creation.
-   In the debug build, open `You > Production readiness > Product room smoke`.
-   Bind the same deployment CID used by the payment/key smoke, start the hosted
-   room capture, and complete the guest-device observations. Dotify derives
-   room creation, stream readiness, peer connection, listener count, and the
-   canonical URL from live room state; it does not ask the operator to type
-   those facts. Download the JSON and rerun the journey harness with both live
-   evidence files:
+   Return to the Room panel. Enter the guest’s public HTTPS origin without
+   a path, invitation or credentials. With their consent, check on their
+   device that no account is connected, they hear the music and the player
+   shows **In sync**. Record all three while this single guest is connected.
+   The app derives Room creation, stream readiness, the live link and the
+   connected peer. A media counter cannot tell you what the guest heard.
+
+   Download the report while the panel stays visible. Recheck the guest
+   after leaving the panel, hiding the page, changing the observation or
+   reconnecting. Those confirmations live in memory only. Clear the private
+   draft and run the journey harness with the two live exports.
 
 ```bash
 npm run smoke:product-journey -- \
@@ -1636,9 +1665,9 @@ npm run smoke:product-journey -- \
   },
   "hostSurface": "product-desktop",
   "hostOrigin": "polkadot://dotify-test01.dot",
-  "hostVersion": "Product Desktop 0.1.0",
+  "hostVersion": "0.1.0",
   "guestOrigin": "https://muzinga.netlify.app",
-  "canonicalRoomUrl": "https://dotify-test01.dev-dot.li/#/rooms/ROOM42",
+  "canonicalRoomUrl": "https://dotify-test01.dev-dot.li/#/rooms/BAND42",
   "hostSharedCanonicalUrl": true,
   "guestAccountConnected": false,
   "guestJoined": true,
@@ -1656,7 +1685,9 @@ npm run smoke:product-journey -- \
    fail validation, and when its CID differs from the Product payment smoke. Use
    `hostSurface: "product-web-gateway"` only for a separate smoke captured
    from the Product Web gateway. A Product Desktop room smoke must not be reused
-   as Product Web evidence.
+   as Product Web evidence. Keep one complete pair per run. Mixing a
+   Desktop payment with a gateway Room, or changing version between the
+   two, leaves Product entry blocked even when each file passes separately.
 
    For the release being evaluated, use the published `product-cdm` executable CID
    for the release and capture host evidence from that same artifact. A debug
