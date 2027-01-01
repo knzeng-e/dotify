@@ -1767,12 +1767,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         const authoritative = isAuthoritativeCatalogResponse(response);
         if (
           options.confirmPublication &&
-          (!authoritative ||
-            response.meta.state !== 'fresh' ||
-            response.meta.cacheAvailable !== true ||
-            response.meta.lastErrorCode ||
-            response.items.length !== response.pagination.total ||
-            response.items.some(item => typeof item.priceWei !== 'string' || !/^\d+$/.test(item.priceWei)))
+          (!authoritative || response.meta.state !== 'fresh' || response.items.some(item => typeof item.priceWei !== 'string' || !/^\d+$/.test(item.priceWei)))
         ) {
           setCatalogStatus(catalogLoadFailureStatus(null));
           return [];
@@ -1881,8 +1876,17 @@ export function useCatalog(deps: UseCatalogDeps) {
         return latest && snapshot.get(track.id) !== latest ? withReleasePolicy(track, latest) : track;
       });
       if (target && !complete) {
+        const verified = publicationRecords(records, allTracks);
+        // Keep the new track discoverable in Studio and Music without
+        // dropping another artist’s rows or changing the active player.
+        const ids = new Set(verified.map(track => track.id.toLowerCase()));
+        if (ids.size !== verified.length) return unavailable(catalogLoadFailureStatus(null));
+        const additions = allTracks.filter(track => ids.has(track.id.toLowerCase()));
+        if (additions.length) {
+          setAllCatalogTracks(previous => [...additions, ...previous.filter(track => !ids.has(track.id.toLowerCase()))]);
+        }
         setCatalogStatus(catalogLoadFailureStatus(null));
-        return publicationRecords(records, allTracks);
+        return verified;
       }
       const nextCatalog = allTracks.filter(track => track.active !== false);
 

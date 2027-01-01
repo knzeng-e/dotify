@@ -337,9 +337,10 @@ describe('Studio catalog evidence', () => {
     return rows;
   }
 
-  it('keeps the original marker, artist text and inactive duplicates separate from browsing', async () => {
+  it('keeps the original marker, artist text and inactive rows separate from browsing', async () => {
     await connect(artist);
-    ports.cache.mockReturnValue({ items: [record, { ...record, active: false }] });
+    const otherHash = `0x${'ba'.repeat(32)}` as const;
+    ports.cache.mockReturnValue({ items: [record, { ...record, hash: otherHash, id: `${runtime}:${otherHash}`, active: false }] });
     const rows = await check();
     expect(ports.fetchCatalog).toHaveBeenCalledWith({ includeInactive: true, fresh: true, allPages: true, storage: null, limit: 100 });
     expect(rows.map(row => row.active)).toEqual([true, false]);
@@ -360,6 +361,9 @@ describe('Studio catalog evidence', () => {
     { ...fresh, meta: { state: 'rpc-outage', cacheAvailable: true } },
     { ...fresh, meta: { state: 'indexer-outage', cacheAvailable: false } },
     { ...fresh, meta: { state: 'fresh', cacheAvailable: false } },
+    { ...fresh, meta: { ...fresh.meta, excludedRuntimeCount: 1 } },
+    { ...fresh, meta: { ...fresh.meta, excludedReleaseCount: 1 } },
+    { ...fresh, items: [record, { ...record, active: false }], pagination: { nextCursor: null, total: 2 } },
     { ...fresh, items: [{ ...record, priceWei: '' }] },
     { ...fresh, pagination: { nextCursor: 'more', total: 1 } },
     { ...fresh, pagination: { nextCursor: null, total: 2 } }
@@ -367,7 +371,8 @@ describe('Studio catalog evidence', () => {
     await connect(artist);
     ports.fetchCatalog.mockResolvedValueOnce(response);
     expect(await check()).toEqual([]);
-    expect(catalog.catalogTracks[0].id).toBe(release.id);
+    expect(catalog.catalogTracks[0]).toMatchObject({ id: release.id, title: release.title });
+    expect(catalog.catalogIsAuthoritative).toBe(false);
   });
 
   it('retains the saved catalog for browsing on failure without returning it as evidence', async () => {
@@ -468,7 +473,11 @@ describe('Studio catalog evidence', () => {
 
   it.each(['target offline', 'other artist offline'])('requires the complete approved artist but isolates an unrelated outage (%s)', async failure => {
     ports.apiConfigured.mockReturnValue(false);
-    ports.listRuntimeTracks.mockResolvedValueOnce([snapshot(release)]);
+    const otherRuntime = `0x${'d4'.repeat(20)}` as const;
+    const playing = { ...release, artistAddress: listener, runtimeAddress: otherRuntime, id: `${otherRuntime}:${hash}` };
+    const stored = snapshot(playing);
+    ports.listArtistRuntimes.mockResolvedValueOnce([{ artist: listener, runtime: otherRuntime }]);
+    ports.listRuntimeTracks.mockResolvedValueOnce([{ ...stored, record: { ...stored.record, artist: listener } }]);
     await connect(artist);
     await act(async () => {
       await catalog.refreshCatalogFromRegistry();
@@ -476,7 +485,6 @@ describe('Studio catalog evidence', () => {
     const previous = catalog.catalogTracks;
     expect(catalog.catalogIsAuthoritative).toBe(true);
     ports.getArtistCount.mockResolvedValueOnce(2n);
-    const otherRuntime = `0x${'d4'.repeat(20)}`;
     ports.listArtistRuntimes.mockResolvedValueOnce([
       { artist: listener, runtime: otherRuntime },
       { artist, runtime }
@@ -490,8 +498,13 @@ describe('Studio catalog evidence', () => {
     try {
       const records = await check();
       expect(records.map(row => row.id)).toEqual(failure === 'target offline' ? [] : [record.id]);
-      expect(catalog.catalogTracks).toBe(previous);
-      expect(catalog.selectedTrackId).toBe(release.id);
+      expect(catalog.catalogTracks.map(t => t.id)).toEqual(failure === 'target offline' ? [playing.id] : [record.id, playing.id]);
+      expect(catalog.catalogTracks.find(t => t.id === playing.id)).toBe(previous[0]);
+      expect(catalog.selectedTrackId).toBe(playing.id);
+      if (failure === 'other artist offline') {
+        expect(catalog.catalogTracks[0].title).toBe('After rain');
+        expect(catalog.catalogTracks[0].imageRef).toMatch(/^data:image/);
+      }
       expect(catalog.catalogIsAuthoritative).toBe(false);
     } finally {
       warn.mockRestore();

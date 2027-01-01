@@ -4,6 +4,8 @@ import { assertNativeAccessPayment } from '../payments/paymentModel';
 import { SupportNotSubmittedError } from '../payments/supportPayment';
 import { createProductPaymentApproval, type ProductPaymentSigner } from './productPaymentApproval';
 import {
+  RuntimeRegistrationStopped,
+  RuntimeTransactionReverted,
   MAX_ROYALTY_SPLITS,
   MAX_RUNTIME_TRACKS,
   assertBoundedCount,
@@ -373,28 +375,66 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
       return txContract(deps.contracts.getFactoryContract(factoryAddress), 'installRuntimeStep', [{ waitFor: 'finalized' }]);
     },
 
-    async registerTrack(runtimeAddress, registration: RuntimeTrackRegistration) {
+    async registerTrack(runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting) {
       const decimals = Number(await queryContract(deps.contracts.getRuntimeContract(runtimeAddress), 'musicRegNativeDecimals'));
       if (decimals !== deps.nativeTokenDecimals)
         throw new ProductCdmNativeValueError('The artist space and connected network payment precisions do not match. No transaction was submitted.');
       assertClassicPrice(registration.accessMode, registration.pricePlanck, decimals);
-      return txContract(deps.contracts.getRuntimeContract(runtimeAddress), 'musicRegRegister', [
-        {
-          contentHash: registration.contentHash,
-          title: registration.title,
-          artistName: registration.artistName,
-          description: registration.description,
-          imageRef: registration.imageRef,
-          audioRef: registration.audioRef,
-          metadataRef: registration.metadataRef,
-          artistContractRef: registration.artistContractRef,
-          accessMode: registration.accessMode,
-          pricePlanck: registration.pricePlanck,
-          requiredPersonhood: registration.requiredPersonhood
-        },
-        registration.royaltyRecipients,
-        registration.royaltyShares
-      ]);
+      const signer = deps.getPaymentSigner?.();
+      if (deps.getPaymentSigner && !signer) throw new RuntimeRegistrationStopped('Connect your account before publishing');
+      let changed = false;
+      const check = () => {
+        try {
+          onSubmitting?.();
+        } catch (error) {
+          changed = true;
+          throw error;
+        }
+      };
+      // The SDK runs a dry run inside .tx before asking the Host. Fence the
+      // visit at the prompt and again before handing a signature to the SDK.
+      const approval = signer ? createProductPaymentApproval(signer, check) : null;
+      try {
+        return await txContract(
+          deps.contracts.getRuntimeContract(runtimeAddress),
+          'musicRegRegister',
+          [
+            {
+              contentHash: registration.contentHash,
+              title: registration.title,
+              artistName: registration.artistName,
+              description: registration.description,
+              imageRef: registration.imageRef,
+              audioRef: registration.audioRef,
+              metadataRef: registration.metadataRef,
+              artistContractRef: registration.artistContractRef,
+              accessMode: registration.accessMode,
+              pricePlanck: registration.pricePlanck,
+              requiredPersonhood: registration.requiredPersonhood
+            },
+            registration.royaltyRecipients,
+            registration.royaltyShares,
+            { waitFor: 'finalized', ...(approval ? { signer: approval.signer, onStatus: approval.observe } : {}) }
+          ],
+          undefined,
+          check
+        );
+      } catch (error) {
+        approval?.close();
+        if (error instanceof RuntimeTransactionReverted) throw error;
+        if (approval?.mayHaveSent()) {
+          // A watcher cancellation can be reported as a wallet rejection
+          // after broadcast. Do not treat it as permission to sign again.
+          throw new ProductCdmRuntimeError('Registration confirmation is pending.');
+        }
+        if (changed) throw new RuntimeRegistrationStopped('Artist account changed');
+        // The scoped signer is closed. Even a failed SDK dry run can no
+        // longer reach it. A payment timeout has its own stricter rule.
+        if (approval) throw new RuntimeRegistrationStopped('No signature was sent. Review your draft and try again.');
+        throw error;
+      } finally {
+        approval?.close();
+      }
     },
 
     // Catalog/runtime prices are Solidity values with 18 decimals. Product's
@@ -482,7 +522,8 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
       return txContract(deps.contracts.getRuntimeContract(runtimeAddress), active ? 'musicRegReactivate' : 'musicRegDeactivate', [contentHash]);
     },
 
-    // Access payments explicitly await finalization above. Other writes use the
+    // Track registration and access payments explicitly await finalization.
+    // Some other writes use the
     // SDK default inclusion boundary. This method does not submit a second tx.
     // Intentionally a no-op, and safe by construction: `.tx()` resolves at
     // best-block by default and its `TxResult` carries the including block, so
@@ -533,13 +574,15 @@ async function txContract(
   contract: ProductCdmContractHandle,
   methodName: string,
   args: unknown[] = [],
-  onFinalized?: (block: NativeContributionBlock) => void
+  onFinalized?: (block: NativeContributionBlock) => void,
+  onSubmitting?: () => void
 ): Promise<Hash> {
   const method = getMethod(contract, methodName);
   if (!method.tx) {
     throw new ProductCdmRuntimeError(`Product CDM contract method "${methodName}" does not support transactions.`);
   }
 
+  onSubmitting?.();
   const result = await method.tx(...args);
   if (!result.ok) {
     if ((methodName === 'createRuntime' || methodName === 'installRuntimeStep') && isStorageFundsDryRun(result.error, methodName)) {
@@ -547,6 +590,7 @@ async function txContract(
     }
     throw new ProductCdmRuntimeError(`Product CDM transaction "${methodName}" failed: ${formatUnknown(result.error)}`, { cause: result.error });
   }
+  if (result.value.ok === false && methodName === 'musicRegRegister') throw new RuntimeTransactionReverted('The artist space rejected the registration.');
   if (!result.value.ok) {
     throw new ProductCdmRuntimeError(`Product CDM transaction "${methodName}" was rejected by the runtime: ${formatUnknown(result.value.dispatchError)}`);
   }

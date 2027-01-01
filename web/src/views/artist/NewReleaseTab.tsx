@@ -101,7 +101,7 @@ type NewReleaseTabProps = {
   additionalRoyaltySplits: ReleaseRoyaltySplitDraft[];
   rightsStatus: string;
   isRegistering: boolean;
-  publicationVisibility?: { checking: boolean; check: () => void; schedule: TransactionFeedback['publicationCheck'] | null } | null;
+  publicationVisibility?: { checking: boolean; unconfirmed?: boolean; check: () => void; schedule: TransactionFeedback['publicationCheck'] | null } | null;
   canReviewRelease: boolean;
   artistName: string;
   onUpdateArtistName: (name: string) => void;
@@ -817,7 +817,7 @@ function ReleaseEditor({
                 ))}
               </dl>
             </details>
-            {publicationVisibility?.schedule ? (
+            {publicationVisibility?.unconfirmed ? null : publicationVisibility?.schedule ? (
               <PublicationClock schedule={publicationVisibility.schedule} />
             ) : (
               <p id='artist-public-details' className='rights-status'>
@@ -866,7 +866,9 @@ function ReleaseEditor({
               {publicationVisibility
                 ? publicationVisibility.checking
                   ? t('Checking visibility…')
-                  : t('Check visibility')
+                  : publicationVisibility.unconfirmed
+                    ? t('Check again')
+                    : t('Check visibility')
                 : isRegistering
                   ? t('Publishing…')
                   : publicationQuarantined

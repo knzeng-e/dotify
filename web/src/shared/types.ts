@@ -293,8 +293,8 @@ export type TransactionFeedback = {
   operationId?: string;
   /** Defaults to payment for existing payment flows. */
   operationKind?: 'payment' | 'publication' | 'release-update';
-  /** Registry approval is confirmed; catalogue visibility remains read-only work. */
-  publicationVisibility?: 'checking' | 'delayed';
+  /** An uncertain submission allows only a manual read. Only confirmed approvals start a catalog clock. */
+  publicationVisibility?: 'checking' | 'delayed' | 'unconfirmed';
   /** Local timing of a catalog read, never an estimate of publication. */
   publicationCheck?: { approvedAt: number; next: number | 'reading' | 'paused' };
   /** checkPreparation is limited to a saved publication before any submitted proof. */

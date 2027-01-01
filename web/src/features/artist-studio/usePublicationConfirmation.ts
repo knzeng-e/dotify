@@ -6,10 +6,11 @@ import { parseExactEvmAmount } from '../runtime/nativePrice';
 import type { RuntimeTrackRegistration } from '../runtime/runtimePorts';
 import { buildReleasePublicationRoadmap } from './releaseForm';
 import type { PublicationTiming } from './publicationTiming';
+import { publicationWaiting, publicationInconclusive, publicationRecoveryFeedback, publicationReverted, type PublicationRecovery } from './publicationRecovery';
 
 type Publication = PublicationTarget & { registration: RuntimeTrackRegistration };
-type PendingPublication = Publication & { feedback: TransactionFeedback; timing?: PublicationTiming };
-type ApprovedPublication = PendingPublication & { approvedAt: number };
+type PendingPublication = Publication & { feedback: TransactionFeedback; timing?: PublicationTiming; recovery?: PublicationRecovery };
+type ObservedPublication = PendingPublication & { startedAt: number };
 type Schedule = NonNullable<TransactionFeedback['publicationCheck']>;
 type Progress = { reads: number; dueAt: number | null; reading: boolean; mismatch?: boolean; resume?: () => void };
 
@@ -94,7 +95,7 @@ export function catalogVisibilityFeedback(
   };
 }
 
-// Timers and recovery only read the catalog. Registry approval is never repeated.
+// Recovery reads a known receipt or checks the catalog. It cannot repeat a write.
 export function usePublicationConfirmation({
   scope,
   refresh,
@@ -110,13 +111,14 @@ export function usePublicationConfirmation({
   activeFeedback?: TransactionFeedback | null;
   onPublished?: (account: `0x${string}`, hash: `0x${string}`, canNavigate: boolean) => void;
 }) {
-  // Keep the approval (including its proof) in this mounted session only.
+  // Keep outstanding attempts (including any proof) in this mounted session only.
   // Account B can publish independently while A's observation is suspended.
-  const [approvals, setApprovals] = useState<ReadonlyMap<string, ApprovedPublication>>(() => new Map());
-  const pending = approvals.get(scope);
-  const [clock, setClock] = useState<{ item: ApprovedPublication; timing: Schedule } | null>(null);
+  const [attempts, setAttempts] = useState<ReadonlyMap<string, ObservedPublication>>(() => new Map());
+  const pending = attempts.get(scope);
+  const outstanding = useRef(new Set<string>());
+  const [clock, setClock] = useState<{ item: ObservedPublication; timing: Schedule } | null>(null);
   const schedule = clock && clock.item === pending ? clock.timing : null;
-  const progressByItem = useRef(new WeakMap<ApprovedPublication, Progress>());
+  const progressByItem = useRef(new WeakMap<ObservedPublication, Progress>());
   const latest = useRef({ scope, refresh, setFeedback, setStatus, activeFeedback, onPublished });
   useLayoutEffect(() => {
     const changed = latest.current.scope !== scope;
@@ -130,24 +132,44 @@ export function usePublicationConfirmation({
       setFeedback(previous => (previous?.operationKind === 'publication' ? null : previous));
     }
   });
-  const requestRead = useRef<{ item: ApprovedPublication; run: () => void } | null>(null);
-  const completed = useRef(new WeakSet<ApprovedPublication>());
+  const requestRead = useRef<{ item: ObservedPublication; run: () => void } | null>(null);
+  const completed = useRef(new WeakSet<ObservedPublication>());
   const checkVisibility = useCallback(() => {
     if (pending && requestRead.current?.item === pending && latest.current.scope === scope) requestRead.current.run();
   }, [pending, scope]);
-  const complete = useCallback(
-    (item: ApprovedPublication) => {
+  const settle = useCallback(
+    (item: ObservedPublication, reverted = false) => {
       if (latest.current.scope !== scope || completed.current.has(item)) return;
       completed.current.add(item);
-      const timing = item.timing?.visible();
+      outstanding.current.delete(scope);
       setClock(null);
-      setApprovals(previous => {
+      setAttempts(previous => {
         if (previous.get(scope) !== item) return previous;
         const next = new Map(previous);
         next.delete(scope);
         return next;
       });
-      latest.current.setStatus('Track published');
+      if (reverted) {
+        latest.current.setStatus(publicationReverted);
+        latest.current.setFeedback(previous =>
+          previous && previous.operationId !== item.feedback.operationId
+            ? previous
+            : {
+                ...item.feedback,
+                tone: 'error',
+                title: 'Publication needs attention',
+                message: publicationReverted,
+                steps: undefined,
+                recoveryAction: undefined,
+                publicationVisibility: undefined,
+                publicationCheck: undefined
+              }
+        );
+        return;
+      }
+      const timing = item.recovery ? null : item.timing?.visible();
+      const title = item.recovery ? 'Track visible' : 'Track published';
+      latest.current.setStatus(title);
       // Finalize the reviewed draft even while a different dialog owns
       // attention. Only navigation and presentation depend on the dialog.
       const canNavigate = !latest.current.activeFeedback || latest.current.activeFeedback.operationId === item.feedback.operationId;
@@ -159,7 +181,8 @@ export function usePublicationConfirmation({
           : {
               ...item.feedback,
               tone: 'success',
-              title: 'Track published',
+              txHash: item.recovery ? undefined : item.feedback.txHash,
+              title,
               message: 'Your track is now visible in Dotify.',
               ...(timing && {
                 facts: [...(item.feedback.facts ?? []), timing.total],
@@ -168,7 +191,7 @@ export function usePublicationConfirmation({
               publicationVisibility: undefined,
               publicationCheck: undefined,
               recoveryAction: undefined,
-              steps: buildReleasePublicationRoadmap('complete', item.feedback.txHash)
+              steps: item.recovery ? undefined : buildReleasePublicationRoadmap('complete', item.feedback.txHash)
             }
       );
     },
@@ -179,17 +202,19 @@ export function usePublicationConfirmation({
     const item = pending;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
-    const progress: Progress = progressByItem.current.get(item) ?? { reads: 0, dueAt: item.approvedAt, reading: false };
+    const progress: Progress = progressByItem.current.get(item) ?? { reads: 0, dueAt: item.recovery ? null : item.startedAt, reading: false };
     progressByItem.current.set(item, progress);
     const current = () => !stopped && latest.current.scope === scope && !completed.current.has(item);
     function show(next: Schedule['next']) {
-      const timing = { approvedAt: item.approvedAt, next };
-      const delayed = progress.reads >= 12 || Date.now() - item.approvedAt >= 60_000;
+      const timing = { approvedAt: item.startedAt, next };
+      const delayed = progress.reads >= 12 || Date.now() - item.startedAt >= 60_000;
       setClock({ item, timing });
       latest.current.setFeedback(previous =>
         previous && previous.operationId !== item.feedback.operationId
           ? previous
-          : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility, progress.mismatch)
+          : item.recovery
+            ? publicationRecoveryFeedback(item.feedback, checkVisibility, next === 'reading', progress.reads > (progress.reading ? 1 : 0))
+            : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility, progress.mismatch)
       );
     }
     async function check(manual = false) {
@@ -197,20 +222,37 @@ export function usePublicationConfirmation({
       clearTimeout(timer);
       // Manual checks between polls never reset the automatic read budget.
       // A deliberate check after the pause starts another bounded window.
-      if (manual && progress.dueAt === null) progress.reads = 0;
-      if (!manual || progress.reads === 0) progress.reads += 1;
+      if (manual && progress.dueAt === null && !item.recovery) progress.reads = 0;
+      if (!manual || progress.reads === 0 || item.recovery) progress.reads += 1;
       progress.reading = true;
       show('reading');
       try {
-        // Only a new read for this approval carries evidence. Browsing rows
+        if (item.recovery?.receipt) {
+          const result = await item.recovery.receipt();
+          if (!current()) return;
+          if (result === 'reverted') {
+            settle(item, true);
+            return;
+          }
+          if (result === 'confirmed') {
+            // Start the bounded catalog window only after an actual receipt.
+            completed.current.add(item);
+            item.timing?.mark('confirmed');
+            const approved = { ...item, startedAt: Date.now(), recovery: undefined };
+            setAttempts(previous => (previous.get(scope) === item ? new Map(previous).set(scope, approved) : previous));
+            latest.current.setStatus('Publication approved. Dotify is checking the catalog automatically.');
+            return;
+          }
+        }
+        // Only a new read for this attempt carries evidence. Browsing rows
         // can predate the approval or come from a saved or bundled catalog.
-        item.timing?.checkingCatalog();
+        if (!item.recovery) item.timing?.checkingCatalog();
         const refreshed = await latest.current.refresh(undefined, { fresh: true, confirmPublication: { runtime: item.runtime, account: item.account } });
         if (!current()) return;
         const visibility = publicationVisibility(refreshed, item);
         progress.mismatch = visibility === 'different';
         if (visibility === 'visible') {
-          complete(item);
+          settle(item);
           return;
         }
       } catch {
@@ -222,6 +264,11 @@ export function usePublicationConfirmation({
         if (!current()) progress.resume?.();
       }
       if (!current()) return;
+      if (item.recovery) {
+        show('paused');
+        latest.current.setStatus(publicationInconclusive);
+        return;
+      }
       const delay = nextVisibilityDelay(progress.reads);
       progress.dueAt = delay === null ? null : Date.now() + delay;
       show(progress.dueAt ?? 'paused');
@@ -258,25 +305,29 @@ export function usePublicationConfirmation({
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
     };
-  }, [pending, complete, checkVisibility, scope]);
+  }, [pending, settle, checkVisibility, scope]);
 
   return {
     pending: Boolean(pending),
     checking: Boolean(pending && (!schedule || schedule.next === 'reading')),
-    schedule,
+    schedule: pending?.recovery ? null : schedule,
+    unconfirmed: Boolean(pending?.recovery),
+    isOutstanding: () => outstanding.current.has(scope),
     checkVisibility,
     confirm: (item: PendingPublication) => {
-      const approval: ApprovedPublication = {
+      if (outstanding.current.has(scope)) return;
+      outstanding.current.add(scope);
+      const approval: ObservedPublication = {
         ...item,
-        approvedAt: Date.now(),
+        startedAt: Date.now(),
         feedback: {
           ...item.feedback,
           operationKind: 'publication',
           operationId: item.feedback.operationId ?? `publication:${item.runtime}:${item.registration.contentHash}`
         }
       };
-      setApprovals(previous => (previous.has(scope) ? previous : new Map(previous).set(scope, approval)));
-      setStatus('Publication approved. Dotify is checking the catalog automatically.');
+      setAttempts(previous => (previous.has(scope) ? previous : new Map(previous).set(scope, approval)));
+      setStatus(item.recovery ? publicationWaiting : 'Publication approved. Dotify is checking the catalog automatically.');
     }
   };
 }

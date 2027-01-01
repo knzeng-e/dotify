@@ -1,6 +1,7 @@
 import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { releaseScopeFor } from '../features/artist-studio/releaseDraft';
+import { RuntimeTransactionReverted } from '../features/runtime/runtimePorts';
 import { deployments } from '../shared/config/deployments';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,8 @@ import { createEmptyReleaseMetadata } from '../features/catalog/releaseMetadata'
 
 import type { CatalogTrack, TransactionFeedback } from '../shared/types';
 import type { BackendUploadIdentity, ProtectedAudioUpload } from '../services/pinata';
+const receipt = vi.hoisted(() => vi.fn());
+vi.mock('../features/runtime/publicationReceipt', () => ({ readPublicationReceipt: receipt }));
 const runtime = vi.hoisted(() => ({
   getNativeTokenDecimals: vi.fn(async () => 10),
   ensureContract: vi.fn(async () => true),
@@ -292,7 +295,8 @@ describe('publication preparation ownership', () => {
         title: manifest.track.title,
         artistName: manifest.track.artistName,
         description: manifest.track.description
-      })
+      }),
+      expect.any(Function)
     );
   });
 
@@ -630,7 +634,7 @@ async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promi
   }
 }
 
-it('confirms only the submitted recording after an account round trip, without another upload or signature', async () => {
+function approvedDraft() {
   const account = '0x0000000000000000000000000000000000000001';
   const address = '0x0000000000000000000000000000000000000002';
   const audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44);
@@ -677,6 +681,13 @@ it('confirms only the submitted recording after an account round trip, without a
     royaltySplits: [{ recipient: account, label: 'Artist', bps: 10000 }]
   };
   first.artistTracks = [exact];
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+  vi.stubGlobal('document', new EventTarget());
+  return { first, account, address, hash, exact, refresh, finished, audioRef, feedback: () => feedback } as const;
+}
+
+it('confirms only the submitted recording after an account round trip, without another upload or signature', async () => {
+  const { first, account, address, hash, exact, refresh, finished, audioRef, feedback } = approvedDraft();
   let resolve!: (value: CatalogTrack[]) => void;
   refresh
     .mockReturnValueOnce(
@@ -686,9 +697,7 @@ it('confirms only the submitted recording after an account round trip, without a
     )
     .mockResolvedValueOnce([{ ...exact, imageRef: 'ipfs://different' }])
     .mockResolvedValueOnce([exact]);
-  uploads.metadata.mockResolvedValueOnce('metadata-cid');
   runtime.registerTrack.mockResolvedValueOnce('0x1234');
-  vi.stubGlobal('document', new EventTarget());
   await mountedStudio(async visit => {
     const studio = await visit(first);
     await act(async () => studio.registerRights());
@@ -703,29 +712,145 @@ it('confirms only the submitted recording after an account round trip, without a
         artistContractRef: exact.artistContractRef,
         accessMode: 1,
         pricePlanck: exact.pricePlanck
-      })
+      }),
+      expect.any(Function)
     );
     expect(refresh).toHaveBeenCalledWith(undefined, { fresh: true, confirmPublication: { runtime: address, account } });
     expect(finished).not.toHaveBeenCalled();
     const second = await visit({ ...first, activeEvmAddress: address, connectedWallet: { method: 'extension', label: 'B', evmAddress: address } });
     expect(second.publicationVisibility).toBeNull();
-    expect(feedback).toBeNull();
+    expect(feedback()).toBeNull();
     await visit(first);
     await act(async () => resolve([exact]));
     expect(refresh).toHaveBeenCalledTimes(2);
     expect(finished).not.toHaveBeenCalled();
-    expect(feedback).toMatchObject({ tone: 'pending', message: expect.stringContaining('without resubmitting') });
+    expect(feedback()).toMatchObject({ tone: 'pending', message: expect.stringContaining('without resubmitting') });
     const pending = await visit(first);
     await act(async () => pending.registerRights());
     await act(async () => pending.publicationVisibility!.check());
     expect(finished).toHaveBeenCalledExactlyOnceWith(account, hash, true);
-    expect(feedback).toMatchObject({ tone: 'success', title: 'Track published' });
+    expect(feedback()).toMatchObject({ tone: 'success', title: 'Track published' });
     expect(refresh).toHaveBeenCalledTimes(3);
     expect(runtime.registerTrack).toHaveBeenCalledOnce();
     expect(runtime.waitForTransaction).toHaveBeenCalledOnce();
     expect(uploads.metadata).toHaveBeenCalledOnce();
     expect(uploads.audio).not.toHaveBeenCalled();
     expect(uploads.cover).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['reference', 'no reference'] as const)('checks a lost publication response with %s without another write', async kind => {
+  const { first, exact, refresh, finished, feedback } = approvedDraft();
+  const tx = '0x' + '77'.repeat(32);
+  if (kind === 'reference') {
+    runtime.registerTrack.mockResolvedValueOnce(tx);
+    runtime.waitForTransaction.mockRejectedValueOnce(new Error('private receipt failure'));
+    receipt.mockResolvedValueOnce('unknown').mockResolvedValueOnce('confirmed');
+  } else {
+    runtime.registerTrack.mockImplementationOnce(async (_space, _registration, submitting) => {
+      submitting();
+      throw new Error('private host failure');
+    });
+  }
+  refresh.mockResolvedValueOnce([{ ...exact, artistContractRef: 'different' }]).mockResolvedValueOnce([exact]);
+  await mountedStudio(async visit => {
+    const initial = await visit(first);
+    await act(async () => initial.registerRights());
+    const waiting = await visit(first);
+    expect(feedback()).toMatchObject({ tone: 'pending', publicationVisibility: 'unconfirmed', recoveryAction: { label: 'Check again', disabled: false } });
+    expect(feedback()?.txHash).toBe(kind === 'reference' ? tx : undefined);
+    expect(feedback()?.publicationCheck).toBeUndefined();
+    expect(JSON.stringify(feedback())).not.toContain('private');
+    expect(waiting.publicationVisibility?.schedule).toBeNull();
+    expect(waiting.isRegistering).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => {
+      waiting.publicationVisibility!.check();
+      waiting.publicationVisibility!.check();
+      await waiting.registerRights();
+      await initial.registerRights();
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(finished).not.toHaveBeenCalled();
+    expect(feedback()?.message).toContain('without signing');
+    const other = '0x0000000000000000000000000000000000000003';
+    const b = await visit({ ...first, activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } });
+    expect(b.publicationVisibility).toBeNull();
+    expect(feedback()).toBeNull();
+    await act(async () => waiting.publicationVisibility!.check());
+    expect(refresh).toHaveBeenCalledOnce();
+    const returned = await visit(first);
+    expect(returned.isRegistering).toBe(true);
+    expect(feedback()?.txHash).toBe(kind === 'reference' ? tx : undefined);
+    await act(async () => feedback()?.recoveryAction?.run());
+    expect(feedback()).toMatchObject({ tone: 'success', title: kind === 'reference' ? 'Track published' : 'Track visible' });
+    if (kind === 'no reference') expect(feedback()?.steps).toBeUndefined();
+    if (kind === 'reference') expect(receipt).toHaveBeenCalledWith(first.ethRpcUrl, tx);
+    expect(receipt).toHaveBeenCalledTimes(kind === 'reference' ? 2 : 0);
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).toHaveBeenCalledTimes(kind === 'reference' ? 1 : 0);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(finished).toHaveBeenCalledExactlyOnceWith(first.activeEvmAddress, exact.hash, true);
+    expect(uploads.metadata).toHaveBeenCalledOnce();
+  });
+});
+
+it('shows a verified listing without treating its unconfirmed reference as proof', async () => {
+  const { first, refresh, exact, feedback } = approvedDraft();
+  runtime.registerTrack.mockResolvedValueOnce('0x' + '33'.repeat(32));
+  runtime.waitForTransaction.mockRejectedValueOnce(new Error('timeout'));
+  receipt.mockResolvedValueOnce('unknown');
+  refresh.mockResolvedValueOnce([exact]);
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    await act(async () => feedback()?.recoveryAction?.run());
+    expect(feedback()).toMatchObject({ tone: 'success', title: 'Track visible' });
+    expect(feedback()?.txHash).toBeUndefined();
+    expect(feedback()?.steps).toBeUndefined();
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+  });
+});
+
+it('keeps the original proof until a deliberate receipt check confirms a revert', async () => {
+  const { first, refresh, finished, feedback } = approvedDraft();
+  const tx = '0x' + '88'.repeat(32);
+  runtime.registerTrack.mockResolvedValueOnce(tx);
+  runtime.waitForTransaction.mockRejectedValueOnce(new Error('receipt timeout'));
+  receipt.mockResolvedValueOnce('reverted');
+  await mountedStudio(async visit => {
+    const initial = await visit(first);
+    await act(async () => initial.registerRights());
+    const waiting = await visit(first);
+    expect(waiting.publicationVisibility).not.toBeNull();
+    await act(async () => waiting.publicationVisibility!.check());
+    expect(feedback()).toMatchObject({ tone: 'error', txHash: tx });
+    expect(feedback()?.recoveryAction).toBeUndefined();
+    expect((await visit(first)).isRegistering).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+  });
+});
+
+it.each(['declined', 'preparation', 'dry run', 'reverted'] as const)('allows review after a definite %s result', async stage => {
+  const { first, refresh, finished, feedback } = approvedDraft();
+  runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
+    if (stage === 'preparation') throw new Error('configuration error');
+    submitting();
+    if (stage === 'dry run') throw Object.assign(new Error('administrative refusal'), { name: 'ContractDryRunFailedError' });
+    if (stage === 'reverted') throw new RuntimeTransactionReverted('Track rejected');
+    throw Object.assign(new Error('Rejected by artist'), { code: 4001 });
+  });
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    expect(feedback()).toMatchObject({ tone: 'error' });
+    const next = await visit(first);
+    expect(next.isRegistering).toBe(false);
+    expect(next.publicationVisibility).toBeNull();
+    expect(finished).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 
@@ -929,7 +1054,7 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
         expect(posts).toEqual(['/api/uploads/cover', '/api/uploads/metadata']);
         expect(first.setCoverCID).toHaveBeenCalledWith('cover-cid');
         expect(runtime.registerTrack).toHaveBeenCalledOnce();
-        expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234');
+        expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234', 'publication');
       } else {
         expect(authorizations).toEqual(expected);
         expect(signIn).toHaveBeenCalledTimes(expected.length);

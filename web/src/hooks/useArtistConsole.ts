@@ -44,7 +44,9 @@ import { resolvePreparedAudioUploadForRuntime } from '../features/uploads/prepar
 import { resolvePreparedUpload, type PreparedUploadRef } from '../features/uploads/preparedUpload';
 import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
-import type { RuntimeTrackRegistration } from '../features/runtime/runtimePorts';
+import { RuntimeTransactionReverted, type RuntimeTrackRegistration } from '../features/runtime/runtimePorts';
+import { readPublicationReceipt } from '../features/runtime/publicationReceipt';
+import { submissionUncertain, publicationReverted, type PublicationRecovery } from '../features/artist-studio/publicationRecovery';
 import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
@@ -964,7 +966,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function registerRights() {
-    if (!artistIdentity.isCurrent() || publication.pending || !preparation.ready()) return;
+    if (!artistIdentity.isCurrent() || publication.isOutstanding() || !preparation.ready()) return;
     const accessMode = checkedOffer(draftAccessMode);
     if (!accessMode) return;
     if (artistPublicationQuarantined) {
@@ -1216,6 +1218,26 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         royaltyShares
       };
 
+      const observe = (runtime: `0x${string}`, proofKind: TransactionFeedback['proofKind'], recovery?: PublicationRecovery) => {
+        publication.confirm({
+          timing,
+          account: activeEvmAddress,
+          runtime,
+          registration,
+          recovery,
+          feedback: {
+            operationId,
+            operationKind: 'publication',
+            tone: 'pending',
+            title: recovery ? 'Waiting for confirmation' : 'Adding your track to the catalog',
+            message: '',
+            txHash: submittedRegistrationTxHash,
+            proofKind,
+            technicalFacts: releasePublicationTechnicalFacts(runtime)
+          }
+        });
+      };
+
       if (isArtistPublishE2e) {
         if (!runtimeAddress) {
           throw new Error('Artist space missing');
@@ -1233,16 +1255,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         if (e2eScenario === 'transaction-timeout') {
           recordArtistPublishTrackRegistration();
           recordArtistPublishTransactionFailure();
-          setRightsStatus('Waiting for your approval to confirm');
-          setPublicationFeedback({
-            tone: 'pending',
-            title: 'Waiting for confirmation',
-            message: 'Your approval was submitted. Dotify is waiting for confirmation.',
-            technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-            steps: buildReleasePublicationRoadmap(publicationStage, E2E_ARTIST_RELEASE_TX_HASH),
-            txHash: E2E_ARTIST_RELEASE_TX_HASH
-          });
-          throw new Error('E2E registration transaction timed out.');
+          observe(targetRuntimeAddress, 'evm-transaction', {});
+          return;
         }
 
         const track = createArtistPublishE2eTrack({
@@ -1288,23 +1302,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         }
         registrationTransactionConfirmed = true;
         timing.mark('confirmed');
-        publicationStage = 'catalog';
-        publication.confirm({
-          timing,
-          account: activeEvmAddress,
-          runtime: targetRuntimeAddress,
-          registration,
-          feedback: {
-            operationId,
-            operationKind: 'publication',
-            tone: 'pending',
-            title: 'Adding your track to the catalog',
-            message: '',
-            technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-            steps: buildReleasePublicationRoadmap('catalog', E2E_ARTIST_RELEASE_TX_HASH),
-            txHash: E2E_ARTIST_RELEASE_TX_HASH
-          }
-        });
+        observe(targetRuntimeAddress, 'evm-transaction');
         return;
       }
 
@@ -1370,42 +1368,42 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       preparation.finish(operationId);
       requestedApproval = true;
       timing.mark('approval');
-      const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, registration);
-      submittedRegistrationTxHash = txHash;
-      timing.mark('submitted');
-
-      setRightsStatus('Waiting for your approval to confirm');
-      setPublicationFeedback({
-        tone: 'pending',
-        title: 'Waiting for confirmation',
-        message: 'Your approval was submitted. Dotify is waiting for confirmation.',
-        txHash,
-        technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-        steps: buildReleasePublicationRoadmap(publicationStage, txHash)
-      });
-      await runtimeWriter.waitForTransaction(txHash);
+      const proofKind = runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction';
+      let sending = false;
+      try {
+        const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, registration, () => {
+          if (!artistIdentity.isCurrent()) throw new Error('Artist account changed');
+          sending = true;
+        });
+        submittedRegistrationTxHash = txHash;
+        timing.mark('submitted');
+        setRightsStatus('Waiting for your approval to confirm');
+        setPublicationFeedback({
+          tone: 'pending',
+          title: 'Waiting for confirmation',
+          message: 'Your approval was submitted. Dotify is waiting for confirmation.',
+          txHash,
+          proofKind,
+          technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
+          steps: buildReleasePublicationRoadmap(publicationStage, txHash)
+        });
+        await runtimeWriter.waitForTransaction(txHash, 'publication');
+      } catch (error) {
+        const hash = submittedRegistrationTxHash;
+        if (error instanceof RuntimeTransactionReverted) {
+          setRightsStatus(publicationReverted);
+          setPublicationFeedback({ tone: 'error', title: 'Publication needs attention', message: publicationReverted, proofKind, txHash: hash });
+          return;
+        }
+        if (!submissionUncertain(error, sending, Boolean(hash))) throw error;
+        // Keep only a public read for this exact Web reference. A lost
+        // Product reply has no Web receipt and can only check the catalog.
+        observe(targetRuntimeAddress, proofKind, hash && proofKind === 'evm-transaction' ? { receipt: () => readPublicationReceipt(ethRpcUrl, hash) } : {});
+        return;
+      }
       timing.mark('confirmed');
       registrationTransactionConfirmed = true;
-      publicationStage = 'catalog';
-      // An already submitted approval can settle after switching accounts.
-      // Store the proof under its original scope. Only that scope can see it.
-      publication.confirm({
-        timing,
-        account: activeEvmAddress,
-        runtime: targetRuntimeAddress,
-        registration,
-        feedback: {
-          operationId,
-          operationKind: 'publication',
-          tone: 'pending',
-          title: 'Adding your track to the catalog',
-          message: '',
-          txHash,
-          proofKind: runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction',
-          technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-          steps: buildReleasePublicationRoadmap('catalog', txHash)
-        }
-      });
+      observe(targetRuntimeAddress, proofKind);
     } catch (registrationError) {
       preparingAssets = false;
       if (!preparation.ready() && !requestedApproval) return;
@@ -1756,7 +1754,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     expandedRoyaltyPaymentId,
     setExpandedRoyaltyPaymentId,
     isRegistering: isRegistering || publication.pending,
-    publicationVisibility: publication.pending ? { checking: publication.checking, check: publication.checkVisibility, schedule: publication.schedule } : null,
+    publicationVisibility: publication.pending
+      ? { checking: publication.checking, unconfirmed: publication.unconfirmed, check: publication.checkVisibility, schedule: publication.schedule }
+      : null,
     releaseActionId: releaseState.releaseActionId,
     checkReleaseUpdate: (trackId: string) => releaseState.retries.get(trackId.toLowerCase()) ?? null,
     artistRegistrationAvailable,

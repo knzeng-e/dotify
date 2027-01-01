@@ -122,7 +122,6 @@ export function mountCatalogConfirmation() {
     imageRef: registration.imageRef,
     metadataRef: registration.metadataRef,
     artistContractRef: registration.artistContractRef,
-    artistContractRef: registration.artistContractRef,
     zone: 'Studio',
     priceDot: '0',
     pricePlanck: 0n,

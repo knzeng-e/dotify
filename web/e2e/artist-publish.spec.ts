@@ -6,26 +6,7 @@ import { artistDirectoryAbi, musicRegistryAbi } from '../src/generated/contracts
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type ArtistPublishE2eState = {
-  runtimeCreated: boolean;
-  uploadRequests: {
-    audio: number;
-    cover: number;
-    metadata: number;
-  };
-  uploadFailures: number;
-  registerArtistTransactions: number;
-  registerTrackTransactions: number;
-  transactionFailures: number;
-  devAccountFallbackUsed: boolean;
-  tracks: Array<{ id: string; hash: `0x${string}` }>;
-};
-
-declare global {
-  interface Window {
-    __DOTIFY_E2E_ARTIST_PUBLISH__?: ArtistPublishE2eState;
-  }
-}
+import type { ArtistPublishE2eState } from '../src/e2e/artistPublishMock';
 
 const fixtureDir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const audioFixture = path.join(fixtureDir, 'artist-release.wav');
@@ -35,8 +16,8 @@ const E2E_ARTIST_SHARE_PERCENT = '72.5';
 const E2E_ARTIST_RUNTIME = '0x000000000000000000000000000000000000a712';
 const E2E_ARTIST_COLLISION_RUNTIME = '0x000000000000000000000000000000000000b712';
 
-async function readArtistPublishState(page: Page) {
-  return page.evaluate(() => window.__DOTIFY_E2E_ARTIST_PUBLISH__ as ArtistPublishE2eState | undefined);
+async function readArtistPublishState(page: Page): Promise<ArtistPublishE2eState | undefined> {
+  return page.evaluate(() => window.__DOTIFY_E2E_ARTIST_PUBLISH__);
 }
 
 // Explicit per-test state reset. Playwright already gives each test a fresh browser
@@ -1193,9 +1174,28 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
   await page.getByTestId('publish-release-button').click();
 
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Publication needs attention');
-  await expect(dialog).toContainText('confirmation did not finish');
-  await expect(dialog).toContainText('check your account activity');
+  await expect(dialog).toContainText('Waiting for confirmation');
+  await expect(dialog).toContainText('without signing again');
+  await expect(dialog).toContainText('Approval unconfirmed');
+  await expect(dialog).toContainText('Visibility pending');
+  await dialog.getByText('Technical details').click();
+  await expect(dialog.getByText('Transaction reference', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View transaction' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View proof' })).toHaveCount(0);
+  await dialog.getByText('Technical details').click();
+  await expect(dialog).not.toContainText('Publication approved');
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
+  await expect(dialog).not.toContainText('automatically');
+  const check = dialog.getByRole('button', { name: 'Check again', exact: true });
+  await check.click();
+  await expect(dialog).toContainText('We still can’t confirm publication.');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const next = page.getByTestId('publish-release-button');
+  await expect(next).toHaveText('Check again');
+  await next.click();
+  await page.getByRole('button', { name: 'View publication status: Waiting for confirmation', exact: true }).click();
+  await expect(check).toBeEnabled();
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
 
   const roadmapStatuses = await dialog.locator('.transaction-roadmap li').evaluateAll(items => items.map(item => item.getAttribute('data-status')));
   expect(roadmapStatuses).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
