@@ -20,7 +20,7 @@ import { pathToFileURL } from 'node:url';
 import { Server } from 'socket.io';
 import { exactKeys } from '../shared/nearby-v2.mjs';
 import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
-import { createRoomContributions } from './room-contributions.mjs';
+import { createRoomContributions, HostTipError, quoteFailureMessage } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
 import { createArtistRoomActivity } from './artist-room-activity.mjs';
 import { createNearby } from './nearby.mjs';
@@ -437,39 +437,44 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       onObject(event, async (payload = {}, ack) => {
         const reply = typeof ack === 'function' ? ack : () => {};
         const participant = getParticipant(socket);
-        if (!participant || !requestLimiter.allow(socket.id)) return reply({ ok: false, error: 'Reconnect or wait before trying again.' });
+        // A host can always withdraw their account, even after spending the
+        // request budget. Only this local, authenticated clear skips the limit.
+        const clear = event === 'room:tip-bind' && participant?.role === 'host' && payload.token === '' && Object.keys(payload).length === 1;
+        if (!participant || (!clear && !requestLimiter.allow(socket.id))) return reply({ ok: false, error: 'Reconnect or wait before trying again.' });
+        const { room, roomId } = participant;
+        const { joinRevision } = socket.data;
+        const stillMember = () => socket.connected && socket.data.joinRevision === joinRevision && getParticipant(socket)?.room === room;
         try {
           if (event === 'room:tip-bind') {
-            if (participant.role !== 'host') throw new Error('Only the room host can set the receiving account.');
-            const revision = (participant.room.tipBindRevision ?? 0) + 1;
-            participant.room.tipBindRevision = revision;
-            delete participant.room.tipHost;
-            if (payload.token === '') {
-              return reply({ ok: true });
-            }
-            await contributions.bind(
-              participant.room,
-              payload.token,
-              () => getParticipant(socket)?.room === participant.room && participant.room.hostId === socket.id && participant.room.tipBindRevision === revision
-            );
+            if (participant.role !== 'host') return reply({ ok: false, error: 'Only the room host can set the receiving account.' });
+            const revision = (room.tipBindRevision ?? 0) + 1;
+            room.tipBindRevision = revision;
+            delete room.tipHost;
+            if (payload.token === '') return reply({ ok: true });
+            await contributions.bind(room, payload.token, () => stillMember() && room.hostId === socket.id && room.tipBindRevision === revision);
           } else if (event === 'room:tip-quote') {
-            const result = await contributions.quote(participant.room, payload);
-            if (getParticipant(socket)?.room !== participant.room) throw new Error('The room changed.');
+            const result = await contributions.quote(room, payload, stillMember);
+            if (!stillMember()) return reply({ ok: false, error: 'The room changed.' });
             return reply(result);
           } else {
-            const message = await contributions.notification(participant.room, payload);
-            if (message && getParticipant(socket)?.room === participant.room) {
-              participant.room.chat.push(message);
-              if (participant.room.chat.length > config.chatHistoryLimit) participant.room.chat.shift();
-              io.to(participant.roomId).emit('room:chat', message);
-            }
+            await contributions.notification(room, payload, {
+              stillMember,
+              publish(message) {
+                io.to(roomId).emit('room:chat', message);
+                room.chat.push(message);
+                if (room.chat.length > config.chatHistoryLimit) room.chat.shift();
+              }
+            });
           }
           reply({ ok: true });
         } catch (error) {
+          if (event === 'room:tip-notify') return reply({ ok: false, error: 'The tip could not be shared in this room.' });
+          if (event === 'room:tip-quote') return reply({ ok: false, error: quoteFailureMessage(error) });
+          if (!(error instanceof HostTipError)) return reply({ ok: false, error: 'Account verification is temporarily unavailable. Try again shortly.' });
           reply({
             ok: false,
-            error: error.message || 'Room contributions are unavailable.',
-            ...(event === 'room:tip-bind' && error.code === 'SESSION_INVALID' ? { code: 'SESSION_INVALID' } : {})
+            error: error.message,
+            ...(error.code === 'SESSION_INVALID' ? { code: 'SESSION_INVALID' } : {})
           });
         }
       });
