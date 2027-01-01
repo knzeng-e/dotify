@@ -36,9 +36,13 @@ export function snapshot(input: DraftInput) {
   validateStreamingScope(scope);
   assert.ok(scope.keyVersion.length <= 80);
   const release = details.parse(input.details);
-  assert.equal(release.track.contentHash.toLowerCase(), scope.contentHash);
   assert.ok(Buffer.byteLength(JSON.stringify(release)) <= 49 * 1024);
-  assert.ok(Array.isArray(input.cover) && input.cover.length === 6);
+  // An explicit empty list chooses the Studio thumbnail. A missing or
+  // incomplete upload cannot silently change the approved artwork.
+  assert.ok(Array.isArray(input.cover) && (input.cover.length === 0 || input.cover.length === 6));
+  // Only legacy full references permit case-insensitive hexadecimal.
+  const hash = release.track.contentHash;
+  assert.equal(input.cover.length ? hash.toLowerCase() : hash, scope.contentHash);
   const cover = input.cover.map(({ path, bytes }) => {
     assert.ok(typeof path === 'string' && path.length <= 96 && bytes instanceof Uint8Array && bytes.byteLength <= 5 * 1024 * 1024);
     return { path, bytes: Buffer.from(bytes) };
@@ -73,7 +77,7 @@ async function ledger(directory: string, key: Buffer, signal: AbortSignal, gener
 async function encode(input: DraftInput, custody: Custody, key: Buffer, signal: AbortSignal): Promise<DraftFiles> {
   const { scope, master, cover } = input;
   assert.equal(typeof custody.transcode, 'function');
-  const artwork = await measurePublicAssetGraph(cover, 'cover', scope, signal);
+  const artwork = cover.length ? await measurePublicAssetGraph(cover, 'cover', scope, signal) : null;
   await ledger(custody.nonceDirectory, key, signal);
   signal.throwIfAborted();
   // A disconnected session must release the ledger lock even when a
@@ -88,9 +92,12 @@ async function encode(input: DraftInput, custody: Custody, key: Buffer, signal: 
   });
   const audio = encoded.files.map(({ name, bytes }) => ({ path: name, bytes }));
   const graph = await buildBulletinMediaGraph(audio, signal);
+  // Preserve the full references in existing uploaded-cover drafts. With
+  // no artwork, Studio stores the bare audio root and binds the generated
+  // thumbnail to the recording hash only at registration.
   const assets = {
-    audioCID: formatStreamingReference(graph.root, scope.keyVersion, 'unixfs-files-v1', value => CID.parse(value)),
-    coverCID: 'ipfs://' + artwork.root + '/cover/640.webp',
+    audioCID: artwork ? formatStreamingReference(graph.root, scope.keyVersion, 'unixfs-files-v1', value => CID.parse(value)) : graph.root,
+    coverCID: artwork ? 'ipfs://' + artwork.root + '/cover/640.webp' : '',
     encrypted: true,
     keyVersion: scope.keyVersion
   };

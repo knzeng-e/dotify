@@ -10,12 +10,13 @@ import { test } from 'node:test';
 import { artistHost, cap, grantLimit, makeDraft, recordingInput } from './recordingFixture.mjs';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { readPublicAsset } from '../../src/services/bulletinPublicAssets.ts';
 import { readBulletinMediaPath } from '../../src/services/bulletinGraph.ts';
 import { decryptStreamingObject, parseStreamingManifest, verifyStreamingManifest } from '../../src/services/streamingFormat.ts';
 import { initializeStreamingNonceLedger } from '../../src/services/streamingNonces.ts';
 import { transcodeStreamingAudio } from '../../src/services/streamingTranscoder.ts';
 
-async function space(t, root, id) {
+async function space(t, root, id, { generated = false } = {}) {
   const host = artistHost(root, id);
   const { port, who, state } = host;
   await host.init();
@@ -42,6 +43,13 @@ async function space(t, root, id) {
     );
   const reopen = (adapter = port) => host.writer(adapter).reopenPreparation(custody);
   const input = await recordingInput(who, Number(id));
+  if (generated) {
+    input.cover = [];
+    Object.assign(input.details.track, { description: 'Recorded together', zone: 'Studio', requiredPersonhood: 'None' });
+    input.details.editorial.credits = [{ name: 'Sira', role: 'composer' }];
+    input.details.royalties = [{ recipient: who.owner, bps: 10000 }];
+    input.details.settlement = { target: 'evm', royaltyBps: 10000, pricePlanck: '1000000000000000000' };
+  }
   const draft = await prepare().stage(input);
   const journal = () => readFile(join(configuration(root, who, cap).directory, 'recordings.json'), 'utf8');
   return { ...host, input, key, draft, prepare, reopen, transcode, journal };
@@ -76,6 +84,15 @@ async function complete(artist, months, selected) {
   await artist.prepare().discard(artist.draft.ticket);
   assert.equal(await artist.prepare().pending(), null);
   const { root } = stats.plan.sources.find(source => source.kind === 'audio');
+  const uploaded = artist.input.cover.length > 0;
+  assert.deepEqual(
+    stats.plan.sources.map(source => source.kind),
+    uploaded ? ['audio', 'cover', 'metadata'] : ['audio', 'metadata']
+  );
+  const release = await readPublicAsset(artist.port.read, stats.plan.sources.at(-1).root, 'release.json', artist.port.session);
+  const { assets, ...details } = JSON.parse(release.bytes.toString());
+  assert.deepEqual(details, artist.input.details);
+  if (!uploaded) assert.deepEqual(assets, { audioCID: root, coverCID: '', encrypted: true, keyVersion: artist.input.scope.keyVersion });
   const get = path => readBulletinMediaPath(artist.port.read, root, path, 1024 * 1024, artist.port.session);
   const manifest = parseStreamingManifest(await get('manifest.json'));
   verifyStreamingManifest(manifest, artist.key, artist.input.scope);
@@ -93,7 +110,7 @@ test('two returning artists, different terms, a lost reply and cold playback fro
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-draft-bridge-')));
   t.after(() => rm(root, { force: true, recursive: true }));
   t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected network request'));
-  const a = await space(t, root, '11');
+  const a = await space(t, root, '11', { generated: true });
   const b = await space(t, root, '22');
   const grant = a.state.grant;
   a.state.grant = null;

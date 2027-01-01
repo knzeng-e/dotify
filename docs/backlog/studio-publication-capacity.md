@@ -62,7 +62,9 @@ The [private preparation rehearsal](../operations/artist-funded-recordings.md#re
 lets each registered artist return to the same encrypted recording, choose
 a term and reserve the reviewed work in a private queue. Two simulated
 accounts exercise independent grants, one refused signature, lost replies
-and cold retrieval. This covers the standard layout with uploaded artwork.
+and cold retrieval with uploaded and generated artwork. Both use the
+standard layout. A blocked draft with generated artwork keeps the original
+credits and two source graphs through review and reservation.
 Studio still needs a supported Host grant request, artist approval on a
 physical device and finalized storage and catalog readback for both artists.
 

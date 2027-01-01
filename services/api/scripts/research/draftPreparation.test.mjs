@@ -1103,3 +1103,99 @@ test('a slow lock release cannot return an expired comparison', async t => {
   assert.equal((await open().pending()).expired, true);
   await noIntent(directory);
 });
+
+test('generated cover: the same private ticket quotes only audio and metadata, then reopens either term without a new encode', async t => {
+  const h = await setup(t);
+  const other = await setup(t, '22', h);
+  const { input, open, port, state, directory, reopen, key } = h;
+  const grant = state.grant;
+  state.grant = null;
+  Object.assign(input.details.track, { description: 'Studio rehearsal', zone: 'Studio', requiredPersonhood: 'None' });
+  input.details.editorial.credits = [{ name: 'Sira', role: 'composer' }];
+  input.details.editorial.copyrightNotice = '© 2026 Sira';
+  input.details.editorial.masterNotice = '℗ 2026 Studio';
+  input.details.royalties = [{ recipient: h.who.owner, bps: 10000 }];
+  input.details.settlement = { target: 'evm', royaltyBps: 10000, pricePlanck: '1000000000000000000' };
+  const saved = await open().stage({ ...input, cover: [] });
+  const { ticket } = saved;
+  const generations = await h.reservations();
+  assert.equal(generations.length, 1);
+  assert.deepEqual(await open().pending(), saved);
+  await assert.rejects(other.open().review(ticket), unavailable);
+  const { header, files } = await readDraft(directory, ticket, port.session);
+  assert.deepEqual(files.cover, []);
+  const draft = await prepareRecording(input.scope, files, key, port.session);
+  const sources = draft.sources();
+  assert.equal(header.recording, draft.id);
+  assert.deepEqual(
+    sources.map(s => s.kind),
+    ['audio', 'metadata']
+  );
+  assert.equal(sources[1].id, 'metadata-no-cover:' + input.scope.runtimeAddress + ':' + input.scope.contentHash);
+  assert.equal(draft.refs.cover, 'dotify:cover:' + input.scope.contentHash);
+  const { assets, ...details } = JSON.parse(files.metadata[0].bytes.toString());
+  assert.deepEqual(details, input.details);
+  assert.deepEqual(assets, { audioCID: sources[0].root, coverCID: '', encrypted: true, keyVersion: input.scope.keyVersion });
+  const unique = new Map(sources.flatMap(source => source.blocks.map(block => [block.cid, block.bytes])));
+  const bytes = [...unique.values()].reduce((a, b) => a + b, 0);
+  const denied = await open().select(ticket, 6);
+  assert.equal(denied.status, 'blocked');
+  assert.equal('decide' in denied, false);
+  for (const plan of [denied.review.six, denied.review.year]) {
+    assert.deepEqual(plan.reasons, ['no-grant']);
+    assert.equal(plan.stores, unique.size);
+    assert.equal(plan.prepayments, unique.size);
+    assert.equal(String(plan.storeBytes), String(bytes));
+    assert.equal(plan.operations, unique.size * 2 + cap.maxBlocks);
+    assert.equal(BigInt(plan.renewBytes), BigInt(bytes + cap.maxBytes));
+  }
+  assert.ok(denied.review.year.term.operations > denied.review.six.term.operations);
+  await noIntent(directory);
+  state.head++;
+  state.grant = grant;
+  for (const months of [6, 12]) {
+    const choice = await open().select(ticket, months);
+    assert.equal(choice.status, 'offered');
+    noCustodyData(choice, ticket, key);
+    assert.deepEqual(await choice.decide('hold'), { status: 'held' });
+    const held = await reopen();
+    assert.equal(held.months, months);
+    const expected = months === 6 ? choice.review.six : choice.review.year;
+    const resumed = await held.resume();
+    for (const field of ['term', 'stores', 'prepayments', 'operations', 'storeBytes', 'renewBytes']) assert.deepEqual(resumed[field], expected[field], field);
+    assert.equal(held.total, unique.size * 2);
+    assert.equal(held.completed, 0);
+    await held.release();
+    await noIntent(directory);
+    assert.deepEqual(await open().pending(), saved);
+  }
+  assert.deepEqual(await h.reservations(), generations);
+  assert.equal(h.transcode.mock.callCount(), 1);
+  assert.deepEqual(state.actions, []);
+  assert.equal(state.signed, 0);
+  await open().discard(ticket);
+  assert.equal(await open().pending(), null);
+});
+
+test('generated cover: missing or partial uploads never opt in and an existing uploaded graph cannot lose its artwork', async t => {
+  const h = await setup(t);
+  const { input, open, directory, key, port } = h;
+  const mismatched = structuredClone(input.details);
+  mismatched.track.contentHash = '0x' + input.scope.contentHash.slice(2).toUpperCase();
+  assert.notEqual(mismatched.track.contentHash, input.scope.contentHash);
+  await assert.rejects(open().stage({ ...input, details: mismatched, cover: [] }), unavailable);
+  assert.deepEqual(await readdir(h.nonceDirectory), ['ledger.json']);
+  for (const cover of [null, undefined, ...[1, 2, 3, 4, 5].map(count => input.cover.slice(0, count))]) {
+    await assert.rejects(open().stage({ ...input, cover }), unavailable);
+  }
+  assert.equal(h.transcode.mock.callCount(), 0);
+  assert.equal(await open().pending(), null);
+  const saved = await open().stage(input);
+  const { files } = await readDraft(directory, saved.ticket, port.session);
+  assert.equal(files.cover.length, 6);
+  await assert.rejects(prepareRecording(input.scope, { ...files, cover: [] }, key, port.session));
+  await assert.rejects(open().stage({ ...input, cover: [] }), unavailable);
+  assert.deepEqual(await open().pending(), saved);
+  assert.equal(h.transcode.mock.callCount(), 1);
+  assert.equal(h.state.signed, 0);
+});

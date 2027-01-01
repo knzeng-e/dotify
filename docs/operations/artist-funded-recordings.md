@@ -313,8 +313,13 @@ term starts before encoding. The 24-hour window for new signatures starts
 when the artist reserves the work. Neither clock promises retention.
 
 1. **Prepare once.** `artistPreparation.stage` accepts the registered
-   artist's unsigned details, master and uploaded cover set. It uses the
-   standard file layout. It needs the provisioned streaming nonce ledger
+   artist's unsigned details, master and explicit artwork choice. Use all
+   six validated cover files for an upload. Pass an empty list only when
+   the artist chose generated artwork. Reject a missing or partial upload.
+   Generated artwork uses the exact lowercase master hash, the bare audio
+   root and an empty cover reference in the manifest. Registration uses
+   `dotify:cover:<hash>`. Budget only audio and metadata in that case.
+   The standard file layout needs the provisioned streaming nonce ledger
    and a disposable copy of the exact key. One native account can hold
    one draft. An interrupted encode still consumes its generation. Retain
    the source and key independently.
