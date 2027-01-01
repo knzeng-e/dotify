@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
+import { VersionedHostCoinPaymentDepositItem, VersionedHostCoinPaymentRefundItem } from '@parity/truapi';
 import {
   decideCashWorkTip,
   inspectPaymentDeclarations,
@@ -10,6 +11,8 @@ import {
 } from './product-cash-tip-feasibility.mjs';
 
 const amount = 1250n; // Synthetic integer units; no asserted CASH display conversion.
+const vector = JSON.parse(readFileSync(new URL('../../contracts/evm/experiments/editions/test/shared-status.json', import.meta.url), 'utf8'));
+const reference = vector.item.value.value.reference;
 const paymentId = '0x' + 'ab'.repeat(32);
 const payee = '0x' + 'cd'.repeat(32);
 const terms = {
@@ -160,8 +163,7 @@ test('partial payment, missing status, failure and malformed partial amounts nev
 });
 
 test('CoinPayment clearing references preserve partial outcomes without becoming work-tip proof', () => {
-  const reference = { root: 'synthetic-root', leaves: [['synthetic-coin', 'synthetic-tx']] };
-  const partial = { tag: 'Failed', value: { cleared: 500, reference } };
+  const partial = { tag: 'Failed', value: { error: 'BadCoins', cleared: 500, reference } };
   assert.equal(interpretCashObservation('coinPayment', partial, amount).state, 'partial');
   const done = interpretCashObservation('coinPayment', { tag: 'Done', value: { cleared: 1250, reference } }, amount);
   assert.equal(done.state, 'clearing-reported-complete');
@@ -172,6 +174,83 @@ test('CoinPayment clearing references preserve partial outcomes without becoming
     interpretCashObservation('coinPayment', { tag: 'Done', value: { cleared: Number.MAX_SAFE_INTEGER + 1, reference } }, amount).state,
     'invalid-observation'
   );
+});
+
+test('one local V1 status is byte-identical across deposit and refund streams and has no merchant authority', async () => {
+  assert.equal((await inspectPinnedPayments()).protocol, vector.version);
+  for (const codec of [VersionedHostCoinPaymentDepositItem, VersionedHostCoinPaymentRefundItem]) {
+    // Only decode the fixed synthetic fixture after comparing all encoded bytes.
+    const bytes = codec.enc(vector.item);
+    assert.equal('0x' + Buffer.from(bytes).toString('hex'), vector.bytes);
+    const decoded = codec.dec(bytes);
+    assert.deepEqual(decoded, vector.item);
+    assert.deepEqual(interpretCashObservation('coinPaymentItem', decoded, amount), {
+      state: 'clearing-reported-complete',
+      allowNewPayment: false,
+      grantsAccess: false,
+      verifiesWorkTip: false
+    });
+  }
+});
+
+test('both generated V1 codecs preserve incomplete states and the unsigned 32-bit upper bound', () => {
+  const observations = [
+    ['Clearing', { cleared: 7, clearing: 8 }, 'pending'],
+    ['Failed', { error: 'Denied', cleared: 0, reference: { ...reference, leaves: [] } }, 'unresolved'],
+    ['Failed', { error: 'SnipedCoins', cleared: 9, reference }, 'partial'],
+    ['Done', { cleared: 0xffffffff, reference }, 'clearing-reported-complete']
+  ];
+  for (const codec of [VersionedHostCoinPaymentDepositItem, VersionedHostCoinPaymentRefundItem]) {
+    for (const [tag, value, state] of observations) {
+      const item = { tag: 'V1', value: { tag, value } };
+      const checked = interpretCashObservation('coinPaymentItem', codec.dec(codec.enc(item)), 0xffffffffn);
+      assert.deepEqual(checked, { state, allowNewPayment: false, grantsAccess: false, verifiesWorkTip: false });
+    }
+  }
+});
+
+test('decoded coin statuses reject unknown versions, malformed or repeated references, imprecise amounts and invented roles', () => {
+  const item = (tag, value) => ({ tag: 'V1', value: { tag, value } });
+  const done = (cleared, ref = reference) => item('Done', { cleared, reference: ref });
+  const [coin, tx] = reference.leaves[0];
+  for (const invalid of [
+    null,
+    { ...vector.item, tag: 'V2' },
+    { ...vector.item, purpose: 'deposit' },
+    vector.item.value,
+    item('Complete', { cleared: 1250, reference }),
+    item('Clearing', { cleared: 250 }),
+    item('Clearing', { cleared: 42, clearing: 0x100000000 }),
+    item('Failed', { cleared: 250, reference }),
+    item('Failed', { cleared: 250, reference, error: 'Ok' }),
+    item('Done', { cleared: 1250, reference, recipient: payee }),
+    ...[1250n, 1251, 0, -1, 1.5, '1250', NaN, 0x100000000].map(n => done(n)),
+    ...[
+      null,
+      {},
+      { ...reference, root: 'x' },
+      { ...reference, leaves: [] },
+      {
+        ...reference,
+        leaves: [
+          [coin, tx],
+          [coin, payee]
+        ]
+      },
+      { ...reference, leaves: [[coin]] },
+      { ...reference, leaves: [[coin, tx, tx]] },
+      { ...reference, leaves: [[coin, '0x00']] }
+    ].map(ref => done(1250, ref))
+  ]) {
+    assert.deepEqual(interpretCashObservation('coinPaymentItem', invalid, amount), {
+      state: 'invalid-observation',
+      allowNewPayment: false,
+      grantsAccess: false,
+      verifiesWorkTip: false
+    });
+  }
+  assert.equal(interpretCashObservation('coinPaymentItem', done(0x100000000), 0x100000000n).state, 'invalid-observation');
+  assert.throws(() => interpretCashObservation('coinPaymentItem', vector.item, 1250));
 });
 
 test('offline report enables no rail and calls no Host, network, signer or payment', async () => {

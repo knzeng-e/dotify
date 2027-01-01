@@ -17,6 +17,9 @@ Current uploads still debit the music writer. App delivery remains separate.
 The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
 back in scope. Prioritize the two still-retained titles by earliest expiry
 while locating the authenticated backup and key for the missing track.
+First [match the audio, cover and metadata backups](../../operations/bulletin-track-backup.md)
+to that recording offline. Authentication, approved repair, renewed retention
+and cold playback each need separate evidence.
 
 The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
 

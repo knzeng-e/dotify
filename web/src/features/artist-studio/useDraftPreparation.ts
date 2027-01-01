@@ -8,10 +8,11 @@ export function useDraftPreparation(
   scope: string,
   blocked: boolean,
   file: File | undefined,
+  cover: File | null,
   setFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>,
   setStatus: (message: string) => void
 ) {
-  const visit = useMemo(() => ({ scope, blocked, file }), [scope, blocked, file]);
+  const visit = useMemo(() => ({ scope, blocked, file, cover }), [scope, blocked, file, cover]);
   const active = useRef<typeof visit | null>(visit);
   const preparing = useRef<string | null>(null);
   useLayoutEffect(() => {

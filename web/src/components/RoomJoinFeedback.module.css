@@ -1,0 +1,57 @@
+.standalone,
+.inline {
+  display: grid;
+  justify-items: center;
+  gap: 0.75rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.standalone {
+  width: min(100%, 36rem);
+  margin-inline: auto;
+  margin-block-start: clamp(0rem, 10svh - 2.5rem, 5rem);
+}
+
+.standalone > svg {
+  width: 3rem;
+  height: 3rem;
+  margin-block: 1rem 0.25rem;
+}
+
+.inline {
+  border-bottom: 1px solid var(--line);
+  padding-block: 0.5rem 1rem;
+}
+
+:is(.standalone, .inline) h2 {
+  font-size: clamp(1.25rem, 5vw, 1.65rem);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+:is(.standalone, .inline) p {
+  max-width: 46ch;
+  color: var(--ink-soft);
+  line-height: 1.5;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.625rem;
+  width: min(100%, 28rem);
+  margin-block-start: 0.5rem;
+}
+
+.actions button {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: var(--touch-target);
+  white-space: normal;
+}
+
+.actions button:only-child {
+  max-width: 16rem;
+}

@@ -1,4 +1,5 @@
-import { collectTrack, owns, ownedListening, hasProof, sellable, type Album, type EditionCopy, type reviewExtension } from './editions';
+import { collectTrack, copies, ownedListening, hasProof, sellable, type Album, type EditionCopy, type reviewExtension } from './editions';
+import type { TransferReceipt } from './transfers';
 import type { AccessMode } from '../../shared/types';
 
 // All amounts are integer hundredths of simulated CASH. No Host denomination
@@ -53,6 +54,7 @@ export type Order = Terms & {
 export type Receipt = Terms & { id: string; finality: 'partial' | 'unknown' | 'reverted' | 'final' };
 export type Book = {
   copies?: EditionCopy[];
+  transferReceipts?: TransferReceipt[];
   extensions?: ReturnType<typeof reviewExtension>[];
   payer: string;
   main: number;
@@ -75,10 +77,10 @@ export type Book = {
 };
 
 export function nextMonth(now: number, previous?: Period): Period {
-  const early = previous && previous.end > now;
-  const start = early ? previous.end : now;
+  const contiguous = previous && previous.end >= now;
+  const start = contiguous ? previous.end : now;
   const date = new Date(start);
-  const anchor = early ? previous.anchor : date.getUTCDate();
+  const anchor = contiguous ? previous.anchor : date.getUTCDate();
   date.setUTCMonth(date.getUTCMonth() + 2, 0);
   date.setUTCDate(Math.min(anchor, date.getUTCDate()));
   return { start, end: date.getTime(), anchor };
@@ -86,6 +88,32 @@ export function nextMonth(now: number, previous?: Period): Period {
 
 export function periods(book: Book, offer: Offer) {
   return book.orders.filter(o => o.payer === book.payer && o.artist === offer.artist && o.runtime === offer.runtime && o.status !== 'refunded');
+}
+
+function includesRelease(order: Order, id: string) {
+  return order.releases.includes(id) || order.additions.includes(id);
+}
+
+// Separate what changed in a paid selection from what grants playback now.
+export function selectionChanges(book: Book, offer: Offer, renewal: Terms) {
+  const paid = periods(book, offer).filter(order => order.status === 'active' && order.end > renewal.reviewedAt);
+  return offer.releases.filter(release => !renewal.releases.includes(release.id) && paid.some(order => includesRelease(order, release.id)));
+}
+
+// For display only. Follow consecutive activated months for each recording,
+// then check whether another right applies at its exclusive end.
+export function subscriptionCoverage(book: Book, offer: Offer, now: number) {
+  const active = periods(book, offer).filter(o => o.status === 'active' && o.end > now);
+  return offer.releases.flatMap(release => {
+    if (!release.active || (release.mode !== 'classic' && release.mode !== 'subscription')) return [];
+    let end = now;
+    for (const order of active) {
+      if (order.start <= end && end < order.end && includesRelease(order, release.id)) end = order.end;
+    }
+    if (end === now) return [];
+    const continues = access(book, offer, release.id, end);
+    return [{ release, end, continues, withCopy: continues && ownedListening(book, offer, release.id) }];
+  });
 }
 
 export function quote(book: Book, offer: Offer, now: number): Terms {
@@ -174,7 +202,13 @@ export function reconcile(book: Book, receipt: Receipt) {
 export function activate(book: Book, offer: Offer, id: string, now: number) {
   const order = book.orders.find(o => o.id === id && o.payer === book.payer);
   if (!order || order.status !== 'received' || order.artist !== offer.artist || order.runtime !== offer.runtime) return;
-  if (!offer.releases.some(r => r.active && (order.releases.includes(r.id) || order.additions.includes(r.id)))) {
+  // A free track or a personal proof can grant access independently. Neither
+  // can deliver the paid month if every other inclusion has disappeared.
+  if (
+    !offer.releases.some(
+      r => r.active && (r.mode === 'subscription' || r.mode === 'classic') && (order.releases.includes(r.id) || order.additions.includes(r.id))
+    )
+  ) {
     // Simulate a confirmed reversal if nothing can be delivered. A live
     // service would need evidence of the refund before restoring credit.
     order.status = 'refunded';
@@ -189,6 +223,7 @@ export function activate(book: Book, offer: Offer, id: string, now: number) {
 }
 
 export function shares(o: Order) {
+  if (o.status !== 'active') return { recording: 0, work: 0 };
   const work = Math.floor((o.price * (10000 - o.recordingBps)) / 10000);
   return { recording: o.price - work, work };
 }
@@ -227,13 +262,16 @@ export function access(book: Book, offer: Offer, releaseId: string, now: number)
   if (book.payer === offer.artist || release.mode === 'free') return true;
   if (release.mode === 'human-free') return hasProof(book, release.level);
   if (ownedListening(book, offer, release.id) || legacyListening(book, offer, release)) return true;
-  return periods(book, offer).some(
-    o => o.status === 'active' && o.start <= now && now < o.end && (o.releases.includes(releaseId) || o.additions.includes(releaseId))
-  );
+  return periods(book, offer).some(o => o.status === 'active' && o.start <= now && now < o.end && includesRelease(o, releaseId));
 }
 
+export function copyOrigin(book: Book, offer: Offer, release: Release) {
+  const held = copies(book, offer).filter(c => c.songs.some(song => song.id === release.id));
+  if (held.some(c => c.transfers > 0)) return 'Received';
+  if (held.length || legacyListening(book, offer, release)) return 'Purchased';
+}
 export function hasPurchase(book: Book, offer: Offer, release: Release) {
-  return owns(book, offer, release.id) || legacyListening(book, offer, release);
+  return !!copyOrigin(book, offer, release);
 }
 function legacyListening(book: Book, offer: Offer, release: Release) {
   return book.purchases.some(p => !p.copyId && p.payer === book.payer && p.artist === offer.artist && p.runtime === offer.runtime && p.release === release.id);
@@ -241,18 +279,26 @@ function legacyListening(book: Book, offer: Offer, release: Release) {
 export function forSale(r: Release) {
   return r.active && sellable(r);
 }
-export function buySingle(book: Book, offer: Offer, id: string, reviewedPrice: number, reviewedRevision: number) {
-  const release = offer.releases.find(r => r.id === id);
-  if (
-    !release ||
-    !offer.recipient ||
-    !forSale(release) ||
-    hasPurchase(book, offer, release) ||
-    book.payer === offer.artist ||
-    reviewedPrice !== release.price ||
-    reviewedRevision !== offer.revision
-  )
+export function reviewSingle(book: Book, offer: Offer, id: string) {
+  const matches = offer.releases.filter(r => r.id === id);
+  const release = matches[0];
+  if (matches.length !== 1 || !offer.recipient || !forSale(release) || hasPurchase(book, offer, release) || book.payer === offer.artist)
     throw Error('Check access first.');
+  return {
+    kind: 'single' as const,
+    payer: book.payer,
+    artist: offer.artist,
+    runtime: offer.runtime,
+    recipient: offer.recipient,
+    release: structuredClone(release),
+    revision: offer.revision,
+    issued: book.copies?.length ?? 0
+  };
+}
+export function buySingle(book: Book, offer: Offer, reviewed: ReturnType<typeof reviewSingle>) {
+  const id = reviewed.release.id;
+  if (JSON.stringify(reviewSingle(book, offer, id)) !== JSON.stringify(reviewed)) throw Error('Review the current offer again.');
+  const release = offer.releases.find(r => r.id === id)!;
   if (book.credit < release.price) throw Error('Add ' + cash(release.price - book.credit) + ' to listening credit.');
   const copy = collectTrack(book, offer, release);
   book.purchases.push({

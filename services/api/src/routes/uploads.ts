@@ -1,3 +1,4 @@
+import { CoverReservationConflictError } from '../services/bulletinReleaseAdmission.js';
 import { PreparedReleaseConflictError } from '../services/bulletinMetadataRepair.js';
 import { dotifyManifestSchema } from '../services/releaseManifest.js';
 import { PublicAssetStorageError, type PublicAssetKind, type PublicAssetOwner } from '../services/bulletinPublicAssets.js';
@@ -14,7 +15,7 @@ import {
   type ContentKeyVersion
 } from '../services/keyVault.js';
 import { detectAudioMedia, detectImageMedia } from '../services/mediaValidation.js';
-import { createResponsiveCover, type ResponsiveCover } from '../services/coverVariants.js';
+import { AnimatedCoverError, COVER_MAX_BYTES, CoverSizeError, createResponsiveCover, type ResponsiveCover } from '../services/coverVariants.js';
 import { PinataError, PinataUnconfiguredError, pinFilesToPinata, pinJsonToPinata, type PinataFile } from '../services/pinata.js';
 import { verifySessionToken as defaultVerifySessionToken, type SessionVerification } from '../services/sessionTokens.js';
 import {
@@ -26,7 +27,7 @@ import {
 } from '../services/uploadAuthorizations.js';
 
 export const AUDIO_MAX_BYTES = 50 * 1024 * 1024;
-export const COVER_MAX_BYTES = 5 * 1024 * 1024;
+export { COVER_MAX_BYTES };
 export const META_MAX_BYTES = 50 * 1024;
 
 const PURPOSE_LIMITS: Record<UploadPurpose, number> = {
@@ -97,6 +98,9 @@ function replyWithPublicationCapacity(reply: FastifyReply, error: PublicationCap
 
 function handleUploadError(error: unknown, request: FastifyRequest, reply: FastifyReply, stage: 'cover' | 'metadata') {
   if (error instanceof PublicationCapacityError) return replyWithPublicationCapacity(reply, error);
+  if (stage === 'cover' && error instanceof CoverReservationConflictError) {
+    return reply.header('Cache-Control', 'no-store').status(409).send({ code: 'UPLOAD_COVER_RESERVATION_CONFLICT', error: error.message });
+  }
   if (error instanceof PreparedReleaseConflictError && stage === 'metadata') {
     request.log.info({ code: 'UPLOAD_PREPARED_RELEASE_CONFLICT', fields: error.fields }, 'Prepared release differs from draft');
     return reply.header('Cache-Control', 'no-store').status(409).send({
@@ -120,7 +124,9 @@ function handleUploadError(error: unknown, request: FastifyRequest, reply: Fasti
   if (error instanceof PinataError) {
     const providerStatus = error.providerStatus;
     const storageStatus =
-      typeof providerStatus === 'number' && Number.isInteger(providerStatus) && providerStatus >= 400 && providerStatus <= 599 ? providerStatus : undefined;
+      typeof providerStatus === 'number' && Number.isInteger(providerStatus) && providerStatus >= 400 && providerStatus <= 599
+        ? providerStatus
+        : undefined;
     const failure = { stage, ...(storageStatus === undefined ? {} : { storageStatus }) };
     // Provider messages/bodies can contain submitted data or credentials.
     request.log.warn({ code: 'UPLOAD_STORAGE_FAILED', ...failure }, 'Release asset storage failed');
@@ -158,13 +164,23 @@ async function beginAuthorizedUpload(
   return result.lease;
 }
 
-function requestAbortController(request: FastifyRequest): { signal: AbortSignal; detach: () => void } {
+function requestAbortController(request: FastifyRequest, reply: FastifyReply): { signal: AbortSignal; detach: () => void } {
   const controller = new AbortController();
   const onAborted = () => controller.abort();
+  // A client may leave after sending all request bytes, while its response
+  // is still queued. At that point IncomingMessage no longer emits aborted.
+  const onClosed = () => {
+    if (!reply.raw.writableEnded) onAborted();
+  };
   request.raw.once('aborted', onAborted);
+  reply.raw.once('close', onClosed);
+  if (request.raw.aborted || reply.raw.destroyed) onAborted();
   return {
     signal: controller.signal,
-    detach: () => request.raw.off('aborted', onAborted)
+    detach: () => {
+      request.raw.off('aborted', onAborted);
+      reply.raw.off('close', onClosed);
+    }
   };
 }
 
@@ -293,7 +309,7 @@ export function createUploadRoutes(
       if (!jobs) return reply.code(503).send({ code: 'STREAMING_UNAVAILABLE', error: 'Audio preparation is unavailable. Please try again later.' });
       const lease = await beginAuthorizedUpload(request, reply, 'audio', deps.authorizations);
       if (!lease) return;
-      const abort = requestAbortController(request);
+      const abort = requestAbortController(request, reply);
       let completed = false;
 
       try {
@@ -349,7 +365,12 @@ export function createUploadRoutes(
           abort.signal.throwIfAborted();
           const job = await jobs.enqueue({
             owner: lease.payload.address,
-            scope: { chainId: lease.payload.chainId, runtimeAddress: lease.payload.runtimeAddress.toLowerCase(), contentHash: normalizedHash, keyVersion },
+            scope: {
+              chainId: lease.payload.chainId,
+              runtimeAddress: lease.payload.runtimeAddress.toLowerCase(),
+              contentHash: normalizedHash,
+              keyVersion
+            },
             master: fileBuffer
           });
           completed = await lease.complete(fileBuffer.length);
@@ -379,11 +400,11 @@ export function createUploadRoutes(
     app.post('/cover', async (request: FastifyRequest, reply: FastifyReply) => {
       const lease = await beginAuthorizedUpload(request, reply, 'cover', deps.authorizations);
       if (!lease) return;
-      const abort = requestAbortController(request);
+      const abort = requestAbortController(request, reply);
       let completed = false;
+      let fileBuffer: Buffer | undefined;
 
       try {
-        let fileBuffer: Buffer | undefined;
         let contentHash: string | undefined;
         try {
           for await (const part of request.parts({ limits: { fileSize: Math.min(COVER_MAX_BYTES, lease.payload.maxBytes), files: 1 } })) {
@@ -399,33 +420,47 @@ export function createUploadRoutes(
         }
 
         if (!fileBuffer || fileBuffer.length === 0) return badRequest(reply, 'No cover image received. Include the file as field "cover".');
-        if (contentHash !== undefined && !contentHashSchema.safeParse(contentHash).success) return badRequest(reply, 'Invalid cover release identity.');
+        if (contentHash !== undefined && !contentHashSchema.safeParse(contentHash).success)
+          return badRequest(reply, 'Invalid cover release identity.');
         if (fileBuffer.length > lease.payload.maxBytes) {
           return reply.status(413).send({ error: 'Cover image exceeds its authorized byte budget.', code: 'UPLOAD_BUDGET_EXCEEDED' });
         }
         const media = detectImageMedia(fileBuffer);
         if (!media) return badRequest(reply, 'Received bytes are not a supported cover image.', 'UPLOAD_MEDIA_INVALID');
 
+        const uploadedBytes = fileBuffer.length;
         let cover: ResponsiveCover;
         try {
-          cover = await deps.createCover(new Uint8Array(fileBuffer), media.extension);
-        } catch {
+          cover = await deps.createCover(fileBuffer, media.extension);
+        } catch (error) {
+          if (error instanceof CoverSizeError) return reply.status(413).send({ error: error.message, code: 'UPLOAD_TOO_LARGE' });
+          if (error instanceof AnimatedCoverError) {
+            return badRequest(reply, 'Animated covers are not supported. Save the frame you want to share as a still image.', 'UPLOAD_MEDIA_INVALID');
+          }
           request.log.info('Cover image processing rejected the uploaded bytes');
-          return badRequest(reply, 'The cover image could not be prepared. Choose a valid JPEG, PNG, WebP, or GIF image.', 'UPLOAD_MEDIA_INVALID');
+          return badRequest(
+            reply,
+            'Choose a valid still JPEG or PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.',
+            'UPLOAD_MEDIA_INVALID'
+          );
         }
+        fileBuffer.fill(0);
+        fileBuffer = undefined;
 
         let cid: string;
         try {
+          abort.signal.throwIfAborted();
+          if (reply.raw.destroyed) return reply;
           cid = publicAssets
             ? await publicAssets(cover.files, 'cover', { ...lease.payload, contentHash, keyVersion: deps.getActiveContentKeyVersion() }, abort.signal)
             : await deps.pinFiles(
                 cover.files,
-                `${lease.payload.address.slice(2, 10)}-${lease.payload.jti}-cover`,
+                'dotify-cover',
                 {
                   app: 'dotify',
                   type: 'responsive-cover',
                   variants: '64,160,320,640',
-                  original: 'preserved'
+                  original: 'metadata-stripped'
                 },
                 abort.signal
               );
@@ -433,7 +468,7 @@ export function createUploadRoutes(
           return handleUploadError(error, request, reply, 'cover');
         }
 
-        completed = await lease.complete(fileBuffer.length);
+        completed = await lease.complete(uploadedBytes);
         if (!completed) return reply.status(500).send({ error: 'Upload quota accounting failed.', code: 'UPLOAD_ACCOUNTING_FAILED' });
         return reply.status(200).send({
           ref: `ipfs://${cid}/${cover.primaryPath}`,
@@ -446,6 +481,7 @@ export function createUploadRoutes(
           }
         });
       } finally {
+        fileBuffer?.fill(0);
         abort.detach();
         if (!completed) await lease.abort();
       }
@@ -454,7 +490,7 @@ export function createUploadRoutes(
     app.post('/metadata', { bodyLimit: META_MAX_BYTES }, async (request: FastifyRequest, reply: FastifyReply) => {
       const lease = await beginAuthorizedUpload(request, reply, 'metadata', deps.authorizations);
       if (!lease) return;
-      const abort = requestAbortController(request);
+      const abort = requestAbortController(request, reply);
       let completed = false;
 
       try {

@@ -2,13 +2,15 @@ import { test as base } from '@playwright/test';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 
-// On macOS the two peers in the same page can have no usable host candidate.
-// Answer only STUN Binding on loopback so the actual browser WebRTC stack can
-// discover a local route. This never relays media or contacts a public server.
-export const test = base.extend<{ iceServers: RTCIceServer[] }>({
-  iceServers: async ({ browserName }, provide) => {
-    if (process.platform !== 'darwin' || browserName === 'firefox') return provide([]);
+// The route-recovery test opts in on Linux too. Keep other WebRTC exercises
+// on their existing platform defaults, including Firefox without this fixture.
+export const test = base.extend<{ iceServers: RTCIceServer[]; requireLocalRoute: boolean }>({
+  requireLocalRoute: [false, { option: true }],
+  iceServers: async ({ browserName, requireLocalRoute }, provide) => {
+    if (!requireLocalRoute && (process.platform !== 'darwin' || browserName === 'firefox')) return provide([]);
 
+    // Respond only to STUN Binding on loopback. Never relay media or contact
+    // an external STUN service.
     const socket = createSocket('udp4');
     const cookie = 0x2112a442;
     socket.on('message', (request, peer) => {

@@ -13,7 +13,7 @@ import { formatEther } from 'viem';
 import { createSupportPaymentFlow } from '../features/payments/supportPayment';
 import { browserPaymentLock, persistentPaymentJournal } from '../features/payments/paymentJournal';
 import type { PaymentAccountState } from '../features/payments/paymentModel';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { getGatewayUrl } from '../services/pinata';
 import { resolveEvmChain } from '../shared/config/contracts';
 import { hexToBytes } from '../shared/utils/crypto';
@@ -121,6 +121,7 @@ export type TrackSelectionResult = {
 };
 
 type PlaybackOptions = {
+  onPreparationFailure?: () => void;
   forRoomCapture?: boolean;
   preserveCurrentPosition?: boolean;
   mediaDeadlineMs?: number;
@@ -317,7 +318,7 @@ export type UseCatalogDeps = {
   connectedWallet: ConnectedWallet | null;
   directoryAddress: `0x${string}` | undefined;
   openSupportWalletModal: () => void;
-  setTransactionFeedback: (feedback: TransactionFeedback | null) => void;
+  setTransactionFeedback: Dispatch<SetStateAction<TransactionFeedback | null>>;
   activeView: View;
   navigateToView: (view: 'listen' | 'player' | 'rooms') => void;
   getActiveWalletClient: () => Promise<Awaited<ReturnType<typeof import('../shared/config/contracts').getWalletClient>>>;
@@ -561,7 +562,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     return selection;
   }
 
-  function armAudioStartupDeadline(selection: ActiveTrackSelection) {
+  function armAudioStartupDeadline(selection: ActiveTrackSelection, onPreparationFailure?: () => void) {
     if (!isTrackSelectionCurrent(selection) || selection.startupDeadline !== undefined) return;
     // Start after authorization, so waiting for a wallet signature consumes no
     // media budget. Bound retries, compatibility downloads and native readiness
@@ -586,6 +587,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         setAudioRecovery(null);
         setAudioStartupStatus(null);
         setPlaybackFailure({ trackId: selection.source, kind: 'audio-unavailable' });
+        onPreparationFailure?.();
       },
       Math.max(0, Math.min(AUDIO_STARTUP_TIMEOUT_MS, (selection.mediaDeadlineMs ?? nowMs() + AUDIO_STARTUP_TIMEOUT_MS) - nowMs()))
     );
@@ -1200,7 +1202,7 @@ export function useCatalog(deps: UseCatalogDeps) {
           // access explanation is the direct result of that explicit action.
           // Solo browsing stays calm until the listener presses the cover CTA.
           if (usesCatalogApi) void refreshReleasePolicy(track);
-          if (artistReleaseIds.has(track.id)) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
+          if (artistReleaseIds.has(track.id) || playbackOptions.onPreparationFailure) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
           else if (showAccessGateOnDenied) setAccessGate(buildAccessGateInfo(track));
           setAudioStartupStatus(null);
         }
@@ -1229,7 +1231,7 @@ export function useCatalog(deps: UseCatalogDeps) {
                 current,
                 undefined,
                 () => {
-                  armAudioStartupDeadline(selection);
+                  armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
                   if (freeKeyChecksAccess && current()) {
                     freeKeyAccessConfirmed = true;
                     setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: true }));
@@ -1280,7 +1282,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       setResolvedAudioSource(audioUrl);
       if (audioUrl && continuation) setAudioContinuation({ ...continuation, source: audioUrl });
       setAudioSourcePending(false);
-      if (audioUrl) armAudioStartupDeadline(selection);
+      if (audioUrl) armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
       if (!audioUrl) setAudioStartupStatus(null);
 
       if (forRoomCapture && !audioUrl) {
@@ -1296,10 +1298,22 @@ export function useCatalog(deps: UseCatalogDeps) {
       }
       // A host may complete a listener purchase from a gated room. The
       // original artist has no purchase step, so stay on the retry instead.
-      return { playbackMode: 'full', audioSource: audioUrl, preparationFailed: (hasAccess || artistReleaseIds.has(track.id)) && !audioUrl };
+      const preparationFailed = (hasAccess || artistReleaseIds.has(track.id)) && !audioUrl;
+      // Payment verification and playback are separate reads. A refused
+      // second read must update this receipt without changing room gating.
+      if (!audioUrl && isTrackSelectionCurrent(selection)) playbackOptions.onPreparationFailure?.();
+      return { playbackMode: 'full', audioSource: audioUrl, preparationFailed };
     } catch (error) {
       if (!current()) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
       reportSelectionFailure('selection-failed');
+      if (playbackOptions.onPreparationFailure) {
+        if (isTrackSelectionCurrent(selection)) {
+          setPlaybackFailure({ trackId: track.id, kind: classifyProtectedPlaybackFailure(error) });
+          setAudioStartupStatus(null);
+          playbackOptions.onPreparationFailure();
+        }
+        return { playbackMode: 'full', audioSource: null, preparationFailed: true };
+      }
       throw error;
     } finally {
       if (isTrackSelectionCurrent(selection)) {
@@ -1391,7 +1405,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     selectedAtStart = activeTrackSelectionRef.current
   ) {
     const operationId = newOperationId();
-    const showPaymentFeedback = (feedback: TransactionFeedback) => setTransactionFeedback({ ...feedback, operationId });
+    const showPaymentFeedback = (feedback: TransactionFeedback) => setTransactionFeedback({ ...feedback, operationId, operationKind: 'payment' });
     const unlockStartedTrackId = track.id;
     const unlockStartedView = activeViewRef.current;
     const supportProofKind = runtimeAdapterConfig.kind === 'product-cdm' ? 'substrate-extrinsic' : 'evm-transaction';
@@ -1590,20 +1604,32 @@ export function useCatalog(deps: UseCatalogDeps) {
       );
       if (shouldRestoreUnlockedTrack()) {
         navigateToView('player');
-        try {
-          await selectTrack(track, socketEmit, setLocalStreamReady, closeHostPeers, false, {
-            forRoomCapture: playback?.forRoomCapture,
-            currentAudience: playback?.current
-          });
-        } catch {
-          showPaymentFeedback({
-            tone: 'error',
-            title: 'Payment recorded, audio unavailable',
-            message: 'Your access is verified. Reopen the track to try loading the audio again; no new payment is needed.',
-            txHash: result.txHash,
-            proofKind: supportProofKind
-          });
-        }
+        await selectTrack(track, socketEmit, setLocalStreamReady, closeHostPeers, false, {
+          forRoomCapture: playback?.forRoomCapture,
+          currentAudience: playback?.current,
+          onPreparationFailure() {
+            if (
+              (playback && !playback.current()) ||
+              !currentAccount() ||
+              selectedTrackIdRef.current !== track.id ||
+              preparationIdentityRef.current !== preparationIdentity
+            )
+              return;
+            setTransactionFeedback(current =>
+              current?.operationId === operationId && current.tone === 'success'
+                ? {
+                    ...current,
+                    tone: 'error',
+                    title: 'Playback unavailable',
+                    message:
+                      result.status === 'verified'
+                        ? 'Payment confirmed. Playback couldn’t start. You won’t need to pay again.'
+                        : 'Playback couldn’t start. No payment was sent.'
+                  }
+                : current
+            );
+          }
+        });
       }
       return;
     }

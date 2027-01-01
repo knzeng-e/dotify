@@ -2,11 +2,31 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { assetFixture } from './bulletinPublicAssets.fixture.js';
-import { buildPublicAssetGraph, initializePublicAssetPolicy, readPublicAsset, publicAssetJob } from './bulletinPublicAssets.js';
+import { buildPublicAssetGraph, initializePublicAssetPolicy, measurePublicAssetGraph, readPublicAsset, publicAssetJob } from './bulletinPublicAssets.js';
+import { CoverReservationConflictError } from './bulletinReleaseAdmission.js';
+import { createResponsiveCover } from './coverVariants.js';
 import { createStreamingPublicationStore } from './streamingPublicationStore.js';
 import { load, ownerSchema } from './bulletinMediaState.js';
 const signal = () => AbortSignal.timeout(10000);
+it('reproduces the same public files and Bulletin CID on a fresh preparation of each still image format', async t => {
+  const c = await assetFixture(t, 'registered');
+  for (const format of ['jpeg', 'png', 'webp', 'gif'] as const) {
+    const source = await sharp({ create: { width: 96, height: 48, channels: 3, background: '#c24576' } })
+      .withMetadata({ orientation: 6 })
+      .toFormat(format)
+      .toBuffer();
+    const extension = format === 'jpeg' ? 'jpg' : format;
+    const first = await createResponsiveCover(source, extension);
+    const retry = await createResponsiveCover(Uint8Array.from(source), extension);
+    assert.deepEqual(retry.files, first.files, format);
+    const graph = await measurePublicAssetGraph(first.files, 'cover', c.policy.scope, signal());
+    const retriedGraph = await measurePublicAssetGraph(retry.files, 'cover', c.policy.scope, signal());
+    assert.equal(retriedGraph.root, graph.root, format);
+  }
+  assert.equal(c.writes, 0);
+});
 it('publishes and reads both public assets with one account cursor, preserves audio binding and reuses receipts after restart', async t => {
   const c = await assetFixture(t);
   const before = await readFile(join(c.queue, 'publication-store.json'));
@@ -108,7 +128,9 @@ it('admits one immutable cover and never widens the audio pilot to public files'
   await store.pinAsset!(c.cover.files, 'cover', c.owner, signal());
   const count = c.writes;
   const changed = c.cover.files.map(f => (f.path === 'cover/640.webp' ? { ...f, bytes: c.cover.files[0].bytes } : f));
-  await assert.rejects(store.pinAsset!(changed, 'cover', c.owner, signal()), /already owns/);
+  await assert.rejects(store.pinAsset!(changed, 'cover', c.owner, signal()), CoverReservationConflictError);
+  c.allowed = false;
+  await assert.rejects(store.pinAsset!(changed, 'cover', c.owner, signal()), /authority/);
   const graph = await buildPublicAssetGraph(c.cover.files, 'cover', c.policy, signal());
   await assert.rejects(store.pin(c.cover.files, publicAssetJob('cover', graph.root), signal()), /manifest required/);
   assert.equal(c.writes, count);

@@ -307,6 +307,12 @@ The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
 
+On a host reconnect, the client waits for the server to accept the same
+visit. If a new capture finished while the host was offline, its credits
+go out once before the playback clock and before pairing listeners.
+An explicit clear sends `null`. A failed capture or a callback from
+another visit cannot supply the resumed room's audio.
+
 ```typescript
 // Host emits
 socket.emit('room:track', track /* TrackInfo | null */);
@@ -326,6 +332,8 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
+Clients discard edits made while waiting for the host to resume. The
+server's snapshot stays authoritative.
 
 ```typescript
 type RoomLineupItem = {
