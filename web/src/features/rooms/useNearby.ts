@@ -7,19 +7,14 @@ const off: NearbyState = { phase: 'off', message: '', results: [] };
 const noopSubscribe = () => () => {};
 const offSnapshot = () => off;
 
-export function useNearby(port: RoomRealtimePort | null, host: boolean, roomId = '') {
-  const session = useMemo(
-    () => (port && roomExperienceFlags.nearby ? new NearbySession(port, host, true) : null),
-    // Each host room owns a fresh consent. No nearby state survives room changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [port, host, roomId]
-  );
+export function useNearby(port: RoomRealtimePort | null, owner: NearbySession | null | 'radar' | 'worldwide') {
+  const host = typeof owner !== 'string';
+  const session = useMemo(() => (host ? owner : port && roomExperienceFlags.nearby ? new NearbySession(port, false, true) : null), [port, host, owner]);
   const state = useSyncExternalStore(session?.subscribe ?? noopSubscribe, session?.snapshot ?? offSnapshot);
   useEffect(() => {
     if (!session || !port) return;
     const disconnect = () => {
-      if (host) session.connectionLost();
-      else if (session.snapshot().phase !== 'denied') session.stop('Nearby stopped. Start again when you are ready.', 'disconnected');
+      if (session.snapshot().phase !== 'denied') session.stop('Nearby stopped. Start again when you are ready.', 'disconnected');
     };
     const close = () => session.stop();
     const resume = () => {
@@ -31,17 +26,20 @@ export function useNearby(port: RoomRealtimePort | null, host: boolean, roomId =
       else if (session.snapshot().phase !== 'denied') session.stop('Nearby paused while you were away. Start again to continue.');
     };
     const pagehide = () => (host ? session.background() : session.stop());
-    port.on('disconnect', disconnect);
-    port.on('connect', resume);
-    port.on('room:closed', close);
+    // The host's Room owns disconnect, closure and authenticated resumption.
+    if (!host) {
+      port.on('disconnect', disconnect);
+      port.on('room:closed', close);
+    }
     document.addEventListener('visibilitychange', visibility);
     window.addEventListener('pagehide', pagehide);
     window.addEventListener('pageshow', resume);
     return () => {
       session.stop();
-      port.off('disconnect', disconnect);
-      port.off('connect', resume);
-      port.off('room:closed', close);
+      if (!host) {
+        port.off('disconnect', disconnect);
+        port.off('room:closed', close);
+      }
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('pagehide', pagehide);
       window.removeEventListener('pageshow', resume);

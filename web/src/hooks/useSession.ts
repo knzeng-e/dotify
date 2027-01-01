@@ -24,11 +24,12 @@ import {
 import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
-  summarizeRoomPeerStats,
+  publishCurrentPeerQuality,
   type RoomQualityMetric,
   type RoomQualityPhase,
   type RoomQualityRole
 } from '../features/rooms/roomQualityTelemetry';
+import { safeRoomDiagnostic } from '../../shared/room-diagnostic.mjs';
 import { createRoomRealtime, describeSignalConnectError, publishPlayerState } from '../features/rooms/signalClient';
 import { useRoomRealtimeObservation } from './useRoomRealtimeObservation';
 import { diagnoseSignalFailure } from '../features/rooms/signalDiagnostics';
@@ -42,6 +43,7 @@ import { isChosenDisplayName, sanitizeDisplayName, storeDisplayName } from '../f
 import { roomCredits, sameLineup } from '../features/rooms/hostPlayback';
 import { nextCaptureAttempt, shouldReuseCapture, type CaptureAttempt } from '../features/rooms/streamCapture';
 import { RoomCreationController } from '../features/rooms/roomCreation';
+import { HostRoomSession } from '../features/rooms/hostRoomSession';
 import { queuePendingIce } from '../features/rooms/pendingIce';
 import {
   pauseHostAudio,
@@ -302,7 +304,7 @@ export function useSession(deps: UseSessionDeps) {
 
   const roomIdRef = useRef('');
   const hostIdRef = useRef('');
-  const hostResumeTokenRef = useRef('');
+  const hostRoomRef = useRef<HostRoomSession | null>(null);
   const modeRef = useRef<Mode>(mode);
   const listenersRef = useRef<ListenerRecord[]>([]);
   const socketRef = useRef<RoomRealtimePort | null>(null);
@@ -387,24 +389,19 @@ export function useSession(deps: UseSessionDeps) {
     });
   }
 
-  async function publishPeerRoomQuality(
+  function publishPeerRoomQuality(
     phase: RoomQualityPhase,
     role: RoomQualityRole,
-    peer: RTCPeerConnection | null,
-    details: Partial<Omit<RoomQualityMetric, 'phase' | 'role' | 'timestamp' | 'stats'>> = {}
+    peer: RTCPeerConnection,
+    details: Pick<RoomQualityMetric, 'elapsedMs' | 'listenerCount'> & { peerId: string }
   ) {
-    let stats: RoomQualityMetric['stats'];
-    try {
-      stats = peer && peer.connectionState !== 'closed' ? summarizeRoomPeerStats(await peer.getStats(), role) : undefined;
-    } catch {
-      stats = undefined;
-    }
-    publishRoomQuality(phase, role, {
-      connectionState: peer?.connectionState,
-      iceConnectionState: peer?.iceConnectionState,
-      stats,
-      ...details
-    });
+    const roomId = roomIdRef.current;
+    const { peerId, ...timing } = details;
+    return publishCurrentPeerQuality(
+      { phase, role, roomId, timestamp: Date.now(), socketTransport: socketTransportName(), ...timing },
+      peer,
+      () => Boolean(roomId) && roomIdRef.current === roomId && (role === 'host' ? ownsHostPeer(peerId, peer) : listenerPeerRef.current === peer)
+    );
   }
 
   function upsertListener(listener: ListenerRecord) {
@@ -467,23 +464,21 @@ export function useSession(deps: UseSessionDeps) {
     return iceServers;
   }
 
-  function emitWebRtcDiagnostic(phase: string, error?: unknown, details: WebRtcDiagnosticDetails = {}) {
-    const described = error === undefined ? { errorName: '', message: '' } : describeWebRtcError(error);
-    const peer = details.peer;
-    socketRef.current?.emit('webrtc:diagnostic', {
+  function emitWebRtcDiagnostic(phase: string, { peer, errorCode }: WebRtcDiagnosticDetails = {}) {
+    const port = socketRef.current;
+    if (!port?.connected || !roomIdRef.current) return;
+    const diagnostic = safeRoomDiagnostic(modeRef.current, {
       phase,
-      errorName: described.errorName,
-      message: described.message,
-      errorCode: details.errorCode,
+      errorCode,
       peerConnectionAvailable: typeof window.RTCPeerConnection === 'function',
       turnRelayAvailable: turnRelayAvailableRef.current,
-      protocol: window.location.protocol,
       embedded: window.self !== window.top,
       connectionState: peer?.connectionState,
       iceConnectionState: peer?.iceConnectionState,
       iceGatheringState: peer?.iceGatheringState,
       signalingState: peer?.signalingState
     });
+    if (diagnostic.phase) port.emit('webrtc:diagnostic', diagnostic);
   }
 
   function createRoomPeerConnection(iceServers: RTCIceServer[]) {
@@ -682,7 +677,8 @@ export function useSession(deps: UseSessionDeps) {
     }
     roomIdRef.current = '';
     hostIdRef.current = '';
-    hostResumeTokenRef.current = '';
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setRoomId('');
     setRoomArtist(null);
     // Outside a room, transport belongs to the local source again. Keeping
@@ -744,7 +740,7 @@ export function useSession(deps: UseSessionDeps) {
         socket.emit('presence:solo', { trackHash: soloTrackHashRef.current });
       }
 
-      if (modeRef.current === 'host' && roomIdRef.current && hostResumeTokenRef.current) {
+      if (modeRef.current === 'host' && roomIdRef.current && hostRoomRef.current?.port === socket) {
         closeHostConnection();
         if (!hostVisitRef.current) return;
         setSessionStatus('Reconnecting room');
@@ -768,8 +764,6 @@ export function useSession(deps: UseSessionDeps) {
       const unavailable = 'Room service unavailable.';
       setError(unavailable);
       console.error('Dotify signaling connection failed', {
-        origin: window.location.origin,
-        signalUrl,
         reason: describeSignalConnectError(connectError)
       });
       if (diagnosisStarted) return;
@@ -794,6 +788,7 @@ export function useSession(deps: UseSessionDeps) {
       setSocketStatus('offline');
       setRoomArtist(null);
       if (modeRef.current === 'host' && roomIdRef.current) {
+        if (hostRoomRef.current?.port === socket) hostRoomRef.current.disconnected();
         closeHostConnection();
         setSessionStatus('Reconnecting room');
         setError('The room connection was interrupted. Reconnecting...');
@@ -1408,18 +1403,18 @@ export function useSession(deps: UseSessionDeps) {
       listeners.map(async ([id, listener]) => {
         const peer = hostPeersRef.current.get(id);
         const sender = peer?.getSenders().find(candidate => candidate.track?.kind === 'audio');
-        if (peer && sender && peer.connectionState !== 'closed') {
+        if (peer && sender && listenerPeerState(peer) !== 'closed') {
           try {
             if (sender.track !== audioTrack) {
               await sender.replaceTrack(audioTrack);
               if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
               if (isRoomJoinE2e) recordRoomJoinE2eReplaceTrack();
             }
-            upsertListenerStatus(id, getPeerStatus(peer.connectionState));
+            upsertListenerStatus(id, getPeerStatus(listenerPeerState(peer)));
             return;
-          } catch (replaceError) {
+          } catch {
             if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
-            console.warn('replaceTrack failed; renegotiating listener stream', replaceError);
+            console.warn('Could not replace the room track. Reconnecting audio.');
           }
         }
 
@@ -1491,7 +1486,8 @@ export function useSession(deps: UseSessionDeps) {
     const timer = window.setTimeout(() => {
       if (hostConnectionTimersRef.current.get(listenerId) !== timer || !ownsHostPeer(listenerId, peer)) return;
       hostConnectionTimersRef.current.delete(listenerId);
-      if (peer.connectionState === 'connected' || peer.connectionState === 'closed') return;
+      const state = listenerPeerState(peer);
+      if (state === 'connected' || state === 'closed') return;
       upsertListenerStatus(listenerId, 'disconnected');
       setSessionStatus('Listener audio blocked');
       setError(webRtcConnectionFailureMessage(turnRelayAvailableRef.current));
@@ -1500,7 +1496,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         listenerCount: listenersRef.current.length
       });
-      emitWebRtcDiagnostic('host:connection-timeout', undefined, { peer });
+      emitWebRtcDiagnostic('host:connection-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
     hostConnectionTimersRef.current.set(listenerId, timer);
   }
@@ -1549,7 +1545,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current),
         detail: listenerOfferReceivedRef.current ? 'connection-timeout' : 'offer-timeout'
       });
-      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', undefined, { peer });
+      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
   }
 
@@ -1576,21 +1572,22 @@ export function useSession(deps: UseSessionDeps) {
         });
         return;
       }
-      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && peer.connectionState !== 'closed') {
+      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && listenerPeerState(peer) !== 'closed') {
         setSessionStatus('WebRTC permission blocked');
         setError('The Product host did not expose a WebRTC network route. Confirm that WebRTC permission is allowed for Dotify.');
       }
     };
     peer.onicecandidateerror = event => {
       if (!ownsHostPeer(listenerId, peer)) return;
-      emitWebRtcDiagnostic('host:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+      emitWebRtcDiagnostic('host:ice-candidate-error', {
         errorCode: event.errorCode,
         peer
       });
     };
-    peer.onconnectionstatechange = () => {
+    const onHostConnectionChange = () => {
       if (!ownsHostPeer(listenerId, peer)) return;
-      const status = getPeerStatus(peer.connectionState);
+      const state = listenerPeerState(peer);
+      const status = getPeerStatus(state);
       upsertListenerStatus(listenerId, status);
       if (status === 'connected') {
         clearHostConnectionTimer(listenerId);
@@ -1601,13 +1598,13 @@ export function useSession(deps: UseSessionDeps) {
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'failed') {
+      } else if (state === 'failed') {
         void publishPeerRoomQuality('peer-failed', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'disconnected') {
+      } else if (state === 'disconnected') {
         void publishPeerRoomQuality('peer-disconnected', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
@@ -1616,6 +1613,8 @@ export function useSession(deps: UseSessionDeps) {
       }
     };
 
+    if (peer.connectionState) peer.onconnectionstatechange = onHostConnectionChange;
+    else peer.oniceconnectionstatechange = onHostConnectionChange;
     return peer;
   }
 
@@ -1680,7 +1679,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         detail: 'create-offer-failed'
       });
-      emitWebRtcDiagnostic('host:create-offer-failed', offerError);
+      emitWebRtcDiagnostic('host:create-offer-failed');
       closeHostPeer(listenerId);
     }
   }
@@ -1752,7 +1751,7 @@ export function useSession(deps: UseSessionDeps) {
       };
       peer.onicecandidateerror = event => {
         if (!ownsOffer()) return;
-        emitWebRtcDiagnostic('listener:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+        emitWebRtcDiagnostic('listener:ice-candidate-error', {
           errorCode: event.errorCode,
           peer
         });
@@ -1779,7 +1778,7 @@ export function useSession(deps: UseSessionDeps) {
             peerId: from,
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
-          emitWebRtcDiagnostic('listener:connection-failed', undefined, { peer });
+          emitWebRtcDiagnostic('listener:connection-failed', { peer });
         } else if (state === 'disconnected') {
           setSessionStatus('Reconnecting audio');
           void publishPeerRoomQuality('peer-disconnected', 'listener', peer, {
@@ -1816,7 +1815,7 @@ export function useSession(deps: UseSessionDeps) {
     } catch (answerError) {
       if (!ownsOffer()) return;
       clearListenerConnectionTimer();
-      emitWebRtcDiagnostic(`listener:${phase}-failed`, answerError, { peer });
+      emitWebRtcDiagnostic(`listener:${phase}-failed`, { peer });
       const detail = describeWebRtcError(answerError).message;
       setError(`Live audio could not start on this device (${phase}): ${detail}`);
       setSessionStatus('WebRTC error');
@@ -1857,9 +1856,9 @@ export function useSession(deps: UseSessionDeps) {
       if (!isCurrent()) return;
       try {
         await peer.addIceCandidate(candidate);
-      } catch (candidateError) {
+      } catch {
         if (!isCurrent()) return;
-        console.warn('ICE candidate rejected', candidateError);
+        console.warn('ICE candidate rejected');
       }
     }
   }
@@ -1877,9 +1876,9 @@ export function useSession(deps: UseSessionDeps) {
 
     try {
       await peer.addIceCandidate(candidate);
-    } catch (candidateError) {
+    } catch {
       if (hosting ? !ownsHostPeer(from, peer) : listenerPeerRef.current !== peer) return;
-      console.warn('ICE candidate rejected', candidateError);
+      console.warn('ICE candidate rejected');
     }
   }
 
@@ -1971,7 +1970,8 @@ export function useSession(deps: UseSessionDeps) {
         }
 
         roomIdRef.current = response.roomId;
-        hostResumeTokenRef.current = response.hostResumeToken;
+        hostRoomRef.current?.close();
+        hostRoomRef.current = new HostRoomSession(socket, response.roomId, response.hostResumeToken);
         hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
         const selected = options.audioSourceHint;
         const retainedCaptureReady = hasReusableLocalCapture();
@@ -2060,6 +2060,10 @@ export function useSession(deps: UseSessionDeps) {
     // not recorded. A silent reconnect goes through rejoinRoom, not here.
     storeDisplayName(identityAddress, joinDisplayName);
     setDisplayName(joinDisplayName);
+    // Joining can stall at a permission prompt before signaling leaves the old Room.
+    hostRoomRef.current?.nearby?.stop();
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setSessionAction('joining');
     // Replace the invitation entry so Back cannot restore a failed link or
     // open the location radar the person never selected.
@@ -2218,19 +2222,26 @@ export function useSession(deps: UseSessionDeps) {
   // remains alive. The opaque token proves continuity to the server without a
   // wallet prompt or public identifier; it is kept in memory for this room only.
   function resumeHostedRoom() {
-    const socket = socketRef.current;
-    const targetRoomId = roomIdRef.current;
-    const hostResumeToken = hostResumeTokenRef.current;
-    if (!socket?.connected || !targetRoomId || !hostResumeToken) return;
-
+    const host = hostRoomRef.current;
+    if (!host || host.port !== socketRef.current || host.roomId !== roomIdRef.current || !host.port.connected) return;
+    const socket = host.port;
+    const socketId = socket.id;
     const request = Symbol();
     hostRequestRef.current = request;
-    const socketId = socket.id;
-    socket.request('room:resume', { roomId: targetRoomId, hostResumeToken }, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS, connectedOnly: true }, (error, response) => {
+
+    host.resume(SIGNAL_ACK_TIMEOUT_MS, response => {
       if (hostRequestRef.current !== request) return;
       hostRequestRef.current = null;
-      if (!socket.connected || socket.id !== socketId || hostResumeTokenRef.current !== hostResumeToken || roomIdRef.current !== targetRoomId) return;
-      if (error || !response) {
+      if (
+        modeRef.current !== 'host' ||
+        hostRoomRef.current !== host ||
+        roomIdRef.current !== host.roomId ||
+        socketRef.current !== socket ||
+        !socket.connected ||
+        socket.id !== socketId
+      )
+        return;
+      if (!response) {
         setSessionStatus('Reconnecting room');
         setError('The room connection is still recovering.');
         return;
@@ -2365,7 +2376,7 @@ export function useSession(deps: UseSessionDeps) {
   useRoomRealtimeObservation({
     roomId,
     port: socketRef.current,
-    isHosting: mode === 'host' && Boolean(hostResumeTokenRef.current),
+    isHosting: mode === 'host' && Boolean(hostRoomRef.current),
     online: socketStatus === 'online' && sessionAction === 'idle',
     listenerCount
   });
@@ -2483,6 +2494,8 @@ export function useSession(deps: UseSessionDeps) {
     releaseMembership();
     listenerVisitRef.current = null;
     pendingRenameRef.current = null;
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     socketRef.current?.disconnect();
     closeAllPeers();
   }
@@ -2491,6 +2504,7 @@ export function useSession(deps: UseSessionDeps) {
     // State
     roomId,
     hostName,
+    hostDiscovery: hostRoomRef.current?.nearby ?? null,
     listeners,
     listenerCount,
     liveGuest:

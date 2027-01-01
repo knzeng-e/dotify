@@ -20,6 +20,7 @@ const port = vi.hoisted(() => {
 vi.mock('../features/rooms/signalClient', () => ({ createRoomRealtime: () => port, publishPlayerState: vi.fn(), describeSignalConnectError: () => 'offline' }));
 vi.mock('../features/rooms/signalDiagnostics', () => ({ diagnoseSignalFailure: vi.fn() }));
 vi.mock('../features/productHost/productHost', () => ({
+  requiresExplicitProductRoomEntry: () => false,
   ensureProductHostRoomPermissions: vi.fn(),
   openProductHostExternalUrl: vi.fn(),
   isProductHostWebRtcUnavailable: () => false
@@ -141,7 +142,8 @@ beforeEach(async () => {
   vi.stubEnv('VITE_E2E_READINESS_PANEL', 'false');
   vi.stubEnv('VITE_DOTIFY_DEBUG_PANEL', 'false');
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  const ownerDocument = new EventTarget();
+  const ownerDocument = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', ownerDocument);
   vi.stubGlobal(
     'window',
     Object.assign(new EventTarget(), {
@@ -616,16 +618,23 @@ it('allows a new offer in the same visit and discards late descriptions, errors 
   const previous = session.listenerPeerRef.current!;
   act(() => session.requestRoomAudio());
   await act(async () => session.acceptOffer(admitted.hostId, offer));
-  const current = session.listenerPeerRef.current;
+  const current = session.listenerPeerRef.current!;
   expect(current).not.toBe(previous);
+  const iceError = Object.assign(new Event('icecandidateerror'), { errorCode: 701, errorText: 'private route' }) as RTCPeerConnectionIceErrorEvent;
   await act(async () => {
     previous.onicecandidate?.call(previous, { candidate: { toJSON: () => ({ candidate: 'obsolete' }) } } as unknown as RTCPeerConnectionIceEvent);
+    previous.onicecandidateerror?.(iceError);
     description.reject(new Error('Old peer closed'));
     await unfinished;
   });
   expect(session.error).toBeNull();
   expect(port.emit.mock.calls.map(([event]) => event)).not.toContain('webrtc:ice-candidate');
   expect(session.listenerPeerRef.current).toBe(current);
+  expect(port.emit.mock.calls.map(([event]) => event)).not.toContain('webrtc:diagnostic');
+  current.onicecandidateerror?.(iceError);
+  const diagnostics = port.emit.mock.calls.filter(([event]) => event === 'webrtc:diagnostic');
+  expect(diagnostics).toEqual([['webrtc:diagnostic', expect.objectContaining({ phase: 'listener:ice-candidate-error', errorCode: 701 })]]);
+  expect(JSON.stringify(diagnostics)).not.toContain(iceError.errorText);
 });
 
 it('only accepts offers from the admitted host, including the host’s new connection after resume', async () => {
@@ -1112,6 +1121,34 @@ it('drops a disconnected host capability and waits for resume before pairing the
   expect(session).toMatchObject({ sessionStatus: 'Live', error: null, listeners: [{ id: listener.listenerId, status: 'connected' }] });
 });
 
+it('resumes host pairing privately while an offline withdrawal waits for confirmation', async () => {
+  await hostRoom();
+  const discovery = session.hostDiscovery!;
+  port.request.mockImplementationOnce((_event, _input, _options, reply) => reply(null, { ok: true, expiresInMs: 90_000 }));
+  await discovery.start({ kind: 'worldwide' }, 5);
+  expect(discovery.snapshot().phase).toBe('active');
+
+  port.connected = false;
+  receive('disconnect', 'transport close');
+  discovery.stop();
+  port.connected = true;
+  port.id = 'returning-host';
+  receive('connect');
+  const resume = port.request.mock.lastCall!;
+  expect(resume.slice(0, 2)).toEqual(['room:resume', { roomId: hosted.roomId, hostResumeToken: hosted.hostResumeToken }]);
+  act(() => resume[3](null, { ...hosted, listeners: [], listenerCount: 0 }));
+  const withdrawal = port.request.mock.lastCall!;
+  expect(withdrawal[0]).toBe('nearby:off');
+  expect(session.hostDiscovery).toBe(discovery);
+  expect(discovery.snapshot().revocationPending).toBe(true);
+
+  await pair('listener:ready');
+  expect(port.emit).toHaveBeenCalledWith('webrtc:offer', { targetId: listener.listenerId, offer });
+  await act(async () => withdrawal[3](null, { ok: true }));
+  expect(discovery.snapshot().revocationPending).toBeUndefined();
+  expect(port.request.mock.calls.filter(([event]) => event === 'nearby:publish')).toHaveLength(1);
+});
+
 it.each(['resolved', 'rejected'])('discards a %s host ICE lookup after entering a guest room', async outcome => {
   await hostRoom();
   const lookup = deferred<RTCIceServer[]>();
@@ -1222,6 +1259,47 @@ it('ignores stale local descriptions and callbacks without touching the replacem
   expect(setTimer).not.toHaveBeenCalled();
   expect(clearTimer).not.toHaveBeenCalled();
   expect(session).toMatchObject({ error: null, listeners: [{ id: listener.listenerId, status: 'connecting' }] });
+});
+
+it('keeps the replacement listener connected when an ICE-only peer reports late statistics and callbacks', async () => {
+  await hostRoom();
+  class IceOnlyPeer extends TestPeer {
+    constructor() {
+      super();
+      Reflect.deleteProperty(this, 'connectionState');
+    }
+  }
+  window.RTCPeerConnection = IceOnlyPeer as unknown as typeof RTCPeerConnection;
+  const previous = await pair();
+  const report = deferred<RTCStatsReport>();
+  const getStats = vi.fn(() => report.promise);
+  Object.assign(previous, { iceConnectionState: 'completed', getStats });
+  const connected = vi.fn();
+  window.addEventListener('dotify:room-quality', event => {
+    if ((event as CustomEvent).detail.phase === 'peer-connected') connected();
+  });
+  await act(async () => previous.oniceconnectionstatechange?.(new Event('iceconnectionstatechange')));
+  expect(getStats).toHaveBeenCalledOnce();
+  const current = await pair('listener:ready');
+  Object.assign(current, { iceConnectionState: 'completed' });
+  await act(async () => current.oniceconnectionstatechange?.(new Event('iceconnectionstatechange')));
+  expect(connected).toHaveBeenCalledOnce();
+  // An empty report can trigger a second read after 250 ms. Drain that
+  // window before checking that only the replacement reported a connection.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await act(async () => report.resolve(new Map() as RTCStatsReport));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(getStats).toHaveBeenCalledOnce();
+  expect(connected).toHaveBeenCalledOnce();
+  await act(async () => {
+    Object.assign(previous, { iceConnectionState: 'failed' });
+    previous.oniceconnectionstatechange?.(new Event('iceconnectionstatechange'));
+  });
+  expect(session).toMatchObject({ sessionStatus: 'Live', error: null, listeners: [{ id: listener.listenerId, status: 'connected' }] });
 });
 
 it.each(['resolved', 'rejected'])('protects the new listener’s queued ICE from a %s previous answer', async outcome => {

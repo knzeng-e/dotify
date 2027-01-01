@@ -1,4 +1,4 @@
-import { withRoomCredit } from '../features/player/playbackPresentation';
+import { listeningRelease, withRoomCredit } from '../features/player/playbackPresentation';
 import { useAppCopy } from '../i18n/app';
 import { listeningTerms } from '../features/catalog/listeningTerms';
 import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET } from '../features/payments/paymentModel';
@@ -138,6 +138,10 @@ export function ListenerShell() {
   const nativePaymentSymbol = catalog.nativeRuntimePaymentAsset.symbol;
   const verifiedSymbol = catalog.nativeRuntimePaymentAsset === DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET ? '' : nativePaymentSymbol;
   const { catalogTracks, catalogAccessByTrackId, catalogPaidAccessByTrackId, artistReleaseIds, freshTerms } = catalog;
+  const roomTrack = useMemo(() => {
+    const track = isRoomGuest ? listeningRelease('listener', roomId, catalog.trackInfo, undefined, catalog.allCatalogTracks).currentTrack : catalog.trackInfo;
+    return withRoomCredit(track, session.roomArtist);
+  }, [isRoomGuest, roomId, catalog.trackInfo, catalog.allCatalogTracks, session.roomArtist]);
   const terms = useMemo(
     () =>
       Object.fromEntries(
@@ -488,6 +492,7 @@ export function ListenerShell() {
               artistName={publicArtistName}
               artistTrackId={artistTrackId}
               catalogTracks={catalog.catalogTracks}
+              allCatalogTracks={catalog.allCatalogTracks}
               openRooms={liveRooms}
               terms={terms}
               nativePaymentSymbol={nativePaymentSymbol}
@@ -510,7 +515,7 @@ export function ListenerShell() {
                     roomId
                       ? {
                           id: roomId,
-                          track: withRoomCredit(catalog.trackInfo, session.roomArtist),
+                          track: roomTrack,
                           host: roomHostDisplayName(session.hostName || (isRoomGuest ? '' : session.displayName)),
                           listing: discovery.rooms.find(room => room.roomId === roomId),
                           artistPresent: !!session.roomArtist,

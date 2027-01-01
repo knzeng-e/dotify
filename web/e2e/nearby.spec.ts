@@ -968,3 +968,173 @@ for (const product of [false, true]) {
     }
   });
 }
+
+// Preserve the normal socket handshake and real signaling. Only the
+// reconnection is delayed so the host can edit before authentication.
+for (const scope of ['Everyone', 'Nearby'] as const) {
+  test(`link only chosen offline revokes a held ${scope} listing on reconnect, with guest audio still available by link`, async ({ browser }) => {
+    test.setTimeout(75_000);
+    const hostContext = await browser.newContext({ geolocation: fix });
+    const guestContext = await browser.newContext({ geolocation: fix });
+    let resumePolling!: () => void;
+    const pending = new Promise<void>(resolve => {
+      resumePolling = resolve;
+    });
+    try {
+      const host = await hostContext.newPage();
+      const guest = await guestContext.newPage();
+      await grantFixtureLocation(guest);
+      if (scope === 'Nearby') await grantFixtureLocation(host);
+      let disconnected = false;
+      let closeConnection: (() => Promise<void>) | undefined;
+      let holdConfirmed = false;
+      let resumed = 0,
+        offered = 0,
+        withdrawn = 0;
+      const inspect = (message: string) => {
+        if (message.includes('"room:resume"')) {
+          resumed++;
+          if (message.includes('resumeDiscovery')) offered++;
+        }
+        if (message.includes('"nearby:off"')) withdrawn++;
+      };
+      await host.route('http://127.0.0.1:8789/socket.io/**', async route => {
+        if (disconnected) await pending;
+        inspect(route.request().postData() ?? '');
+        await route.continue();
+      });
+      await host.routeWebSocket('ws://127.0.0.1:8789/**', route => {
+        const server = route.connectToServer();
+        let acknowledgement: string | undefined;
+        route.onMessage(message => {
+          if (String(message) === '5') closeConnection = () => route.close();
+          const hold = String(message).match(/^42(\d+)\["nearby:hold"/);
+          if (hold) acknowledgement = '43' + hold[1] + '[';
+          inspect(String(message));
+          server.send(message);
+        });
+        server.onMessage(message => {
+          if (acknowledgement && String(message).startsWith(acknowledgement) && String(message).includes('"ok":true')) holdConfirmed = true;
+          route.send(message);
+        });
+      });
+      let keyRequests = 0;
+      guestContext.on('request', req => {
+        if (/\/api\/tracks\/.*key/.test(new URL(req.url()).pathname)) keyRequests++;
+      });
+      await startHosting(host, scope, 'synthetic');
+      const code = await host.getByTestId('room-code').innerText();
+      const status = host.getByRole('region', { name: 'Room visibility' });
+      await expect(status).toContainText(scope === 'Nearby' ? 'Visible nearby' : 'Visible worldwide');
+      await guest.goto('/?e2eRoom=listener');
+      const radar = await rooms(guest);
+      const listing = radar.getByRole('heading', { name: title });
+      await expect(listing.first()).toBeVisible();
+      await expect.poll(() => !!closeConnection).toBe(true);
+      await host.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect.poll(() => holdConfirmed).toBe(true);
+      disconnected = true;
+      await closeConnection!();
+      await expect(status).toContainText('Reconnecting visibility');
+      await editVisibility(host, 'Link only');
+      await expect(status).toContainText('90 seconds');
+      // Until the server can learn the choice, the old invitation can
+      // only show as reconnecting for the remainder of its grace period.
+      await expect(radar.locator('.room-reconnecting').first()).toBeVisible();
+      disconnected = false;
+      resumePolling();
+      await expect(status).toContainText('no longer visible', { timeout: 15_000 });
+      await expect(status).toContainText('Link only');
+      expect(resumed).toBeGreaterThan(0);
+      expect(offered).toBe(0);
+      expect(withdrawn).toBeGreaterThan(0);
+      await expect(listing).toHaveCount(0);
+      // A fresh observer cannot inherit a cached empty result.
+      await guest.reload();
+      const fresh = await rooms(guest);
+      await expect(fresh.locator('.radar-status')).toContainText('updating live');
+      await expect(fresh).toContainText('A little quiet here.');
+      await expect(fresh.getByRole('heading', { name: title })).toHaveCount(0);
+      const invited = await guestContext.newPage();
+      await invited.goto('/?e2eRoom=listener#/rooms/' + code);
+      await invited.getByLabel('Your name or nickname').fill('Invited guest');
+      await invited.getByRole('button', { name: 'Join and listen', exact: true }).click();
+      await expect(invited.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+      await expectLiveGuestStream(invited);
+      await expect(fresh.getByRole('heading', { name: title })).toHaveCount(0);
+      expect(keyRequests).toBe(0);
+      await expect(host.getByTestId('room-code')).toHaveText(code);
+      await expect(status).toContainText('Link only');
+    } finally {
+      resumePolling();
+      await Promise.all([hostContext.close(), guestContext.close()]);
+    }
+  });
+}
+
+test('a refused withdrawal distinguishes staying private from replacing the invitation on a small screen', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  let ws = false;
+  let deny = false;
+  let removals = 0,
+    publications = 0;
+  await grantFixtureLocation(page);
+  await page.context().setGeolocation(fix);
+  await page.routeWebSocket('ws://127.0.0.1:8789/**', route => {
+    const server = route.connectToServer();
+    route.onMessage(message => {
+      const text = String(message);
+      if (text === '5') ws = true;
+      if (text.includes('"nearby:publish"')) publications++;
+      const off = text.match(/^42(\d+)\["nearby:off"/);
+      if (off) {
+        removals++;
+        if (deny) {
+          route.send('43' + off[1] + '[{"ok":false,"code":"HOST_REQUIRED"}]');
+          return;
+        }
+      }
+      server.send(message);
+    });
+  });
+  await startHosting(page, 'Everyone', 'synthetic');
+  const status = page.locator('.nearby-panel-host');
+  await expect(status).toContainText('Visible worldwide');
+  await expect.poll(() => ws).toBe(true);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.getByRole('tab', { name: /People/ }).click();
+  const published = publications;
+  deny = true;
+  await editVisibility(page, 'Link only');
+  await expect(status).toContainText('Removal unconfirmed');
+  await expect(status).toContainText('90 seconds');
+  const first = removals;
+  await changeLanguage(page, 'fr');
+  const trigger = status.locator('.discovery-host-trigger');
+  await trigger.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('button', { name: 'Réessayer le retrait' })).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: info.outputPath('private-fr.png') });
+  await changeLanguage(page, 'en');
+  await sheet.getByRole('radio', { name: 'Nearby', exact: true }).check();
+  await sheet.getByRole('slider', { name: 'Visibility range' }).fill('6');
+  await sheet.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(status).toContainText('Removal unconfirmed');
+  expect(removals).toBe(first + 1);
+  expect(publications).toBe(published);
+  await trigger.click();
+  await expect(sheet.getByRole('button', { name: 'Retry visibility change' })).toBeVisible();
+  await changeLanguage(page, 'fr');
+  await expect(sheet).toContainText(/ancienne invitation/);
+  const retry = sheet.getByRole('button', { name: 'Réessayer la mise à jour' });
+  await retry.scrollIntoViewIfNeeded();
+  await expect(retry).toBeInViewport({ ratio: 0.99 });
+  await page.screenshot({ path: info.outputPath('replace-fr.png') });
+  deny = false;
+  await retry.click();
+  await changeLanguage(page, 'en');
+  await expect(status).toContainText('Visible nearby');
+  await expect(status).toContainText('6 km');
+  expect(removals).toBe(first + 2);
+  expect(publications).toBe(published + 1);
+});

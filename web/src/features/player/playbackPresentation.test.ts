@@ -60,6 +60,28 @@ describe('room release discovery', () => {
     expect(roomReleaseDetails(null, [first])).toBeNull();
     expect(roomReleaseDetails({ ...snapshot, title: '' }, [first])).toBeNull();
   });
+  it('keeps the host credit until both the room and catalog identify the same recording', () => {
+    const shared = { ...snapshot, runtimeAddress: undefined, artist: 'Lou', metadataRef: 'ipfs://Host/metadata.json' };
+    const a = { ...first, artist: 'Lou', metadataRef: 'ipfs://First/metadata.json' };
+    const b = { ...second, artist: 'Lou', metadataRef: 'ipfs://Second/metadata.json' };
+    const resolved = { ...shared, runtimeAddress: secondRuntime };
+    const guest = (info: TrackInfo, tracks: CatalogTrack[]) => listeningRelease('listener', 'ABC123', info, a, tracks);
+    for (const result of [guest(shared, [a]), guest(shared, [a, b]), guest(resolved, [a]), guest(resolved, [b, b])]) {
+      expect(result.currentTrack).toMatchObject({ title: room.title, artist: 'Lou' });
+      expect(result.roomDetailsTrack).toMatchObject({ title: room.title, artist: 'Lou', description: room.description });
+      expect(result.roomDetailsTrack).not.toHaveProperty('id');
+      expect(result.roomDetailsTrack?.metadataRef).toBeUndefined();
+      expect(result.favoriteTrack).toBeUndefined();
+    }
+    const result = guest(resolved, [a, b]);
+    expect(result.roomDetailsTrack).toBe(b);
+    expect(result.favoriteTrack).toBe(b);
+    expect(result.currentTrack).toMatchObject({ title: b.title, artist: b.artist, hash, duration: room.duration });
+    expect(result.currentTrack).not.toHaveProperty('id');
+    expect(result.currentTrack?.metadataRef).toBeUndefined();
+    expect(resolved.title).toBe(room.title);
+    expect(guest(shared, [b]).roomDetailsTrack?.title).toBe(room.title);
+  });
   it('saves the Room release for a guest and restores the local selection after leaving', () => {
     const tracks = [second, first];
     expect(listeningRelease('listener', 'ABC123', snapshot, second, tracks).favoriteTrack).toBe(first);
@@ -74,10 +96,17 @@ describe('room release discovery', () => {
     expect(guest(null)).toBeUndefined();
     const forged = { ...snapshot, runtimeAddress: undefined, id: second.id };
     expect(guest(forged)).toBeUndefined();
+    expect(listeningRelease('listener', 'ABC123', forged, first, [first]).currentTrack).not.toHaveProperty('id');
     expect(guest(snapshot, [second])).toBeUndefined();
     expect(guest(forged, [first])).toBeUndefined();
-    const local = { ...first, id: 'public-track' };
+    const local = { ...first, id: 'public-track', audioRef: 'dotify:local:public-track' };
     expect(guest(forged, [local])).toBe(local);
+    expect(guest(forged, [local, first])).toBeUndefined();
+    expect(roomReleaseDetails(forged, [local])).toBe(local);
+    expect(roomReleaseDetails(forged, [{ ...local, audioRef: 'ipfs://other' }])).not.toHaveProperty('id');
+    expect(roomReleaseDetails(snapshot, [{ ...first, active: false }])).not.toHaveProperty('id');
+    expect(roomReleaseDetails(snapshot, [first, { ...first, hash: '0x4' }])).not.toHaveProperty('id');
+    expect(roomReleaseDetails(forged, [local, first])).not.toHaveProperty('id');
   });
   it('keeps a useful host snapshot for missing or ambiguous catalog identity', () => {
     expect(roomReleaseDetails({ ...snapshot, runtimeAddress: undefined }, [first, second])?.title).toBe('Room track');
@@ -88,10 +117,11 @@ describe('room release discovery', () => {
     expect(roomReleaseDetails(extraFields, [])).not.toHaveProperty('id');
     expect(roomReleaseDetails(extraFields, [])).not.toHaveProperty('royaltySplits');
   });
-  it('does not follow arbitrary room-provided metadata URLs', () => {
+  it('never promotes room-provided metadata references to artist credits', () => {
     expect(roomReleaseDetails({ ...snapshot, metadataRef: 'https://private.test/key' }, [])?.metadataRef).toBeUndefined();
     const ref = `ipfs://bafy${'a'.repeat(50)}/release.json`;
-    expect(roomReleaseDetails({ ...snapshot, metadataRef: ref }, [])?.metadataRef).toBe(ref);
+    expect(roomReleaseDetails({ ...snapshot, metadataRef: ref }, [])?.metadataRef).toBeUndefined();
+    expect(roomReleaseDetails(snapshot, [{ ...first, metadataRef: ref }])?.metadataRef).toBe(ref);
   });
 });
 

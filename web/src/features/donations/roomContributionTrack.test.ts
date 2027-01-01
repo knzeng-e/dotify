@@ -53,102 +53,76 @@ describe('resolveRoomContributionTrack', () => {
     expect(result).toMatchObject({ state: 'ready', track: { title: 'CALL' } });
   });
 
-  it('offers host recovery when a legacy room hash has one catalog match', () => {
-    expect(resolveRoomContributionTrack([track()], roomTrack({ runtimeAddress: undefined }), true)).toMatchObject({
-      state: 'recoverable',
-      track: { id: `${runtime}:${hash}` }
-    });
+  const alternate = '0xB210b0EE476C3FA4A23B3fA88DAb38C593c02b85';
+  const other = track({ id: alternate + ':' + hash, artistAddress: alternate });
+
+  it.each([[track()], [track(), other], [track(), { ...other, active: false }], []].map(rows => ({ rows })))(
+    'requires the host’s explicit release even for a fresh but incomplete catalog %#',
+    ({ rows }) => {
+      const snapshot = roomTrack({ runtimeAddress: undefined });
+      expect(resolveRoomContributionTrack(rows, snapshot)).toEqual({ state: 'unavailable', reason: 'missing-runtime' });
+      expect(snapshot.runtimeAddress).toBeUndefined();
+      expect(resolveRoomContributionTrack(rows, snapshot, track())).toMatchObject({ state: 'unavailable' });
+    }
+  );
+
+  it('enables only the named release and holds while the host selects another', () => {
+    const rows = [track(), other];
+    const playing = roomTrack({ runtimeAddress: alternate });
+    expect(resolveRoomContributionTrack(rows, playing)).toEqual({ state: 'ready', track: other });
+    expect(resolveRoomContributionTrack(rows, playing, rows[0])).toEqual({ state: 'unavailable', reason: 'runtime-mismatch' });
+    expect(resolveRoomContributionTrack([track()], playing)).toMatchObject({ state: 'unavailable' });
+    expect(resolveRoomContributionTrack([track(), { ...other, active: false }], playing)).toMatchObject({ state: 'unavailable' });
+    expect(resolveRoomContributionTrack([track(), other, { ...other, active: false }], playing)).toMatchObject({ state: 'unavailable' });
   });
 
-  it('does not repair attribution from a provisional catalog', () => {
-    expect(resolveRoomContributionTrack([track()], roomTrack({ runtimeAddress: undefined }), false)).toEqual({
-      state: 'unavailable',
-      reason: 'catalog-unverified'
-    });
+  it.each([
+    { runtimeAddress: '0x0' },
+    { runtimeAddress: '0x' + '0'.repeat(40) },
+    { runtimeAddress: runtime + ' ' },
+    { hash: '0x' + '0'.repeat(64) },
+    { hash: hash.slice(0, -1) },
+    { hash: '0xabcg' }
+  ])('does not trust even a matching malformed pair %#', override => {
+    const current = roomTrack(override as Partial<TrackInfo>);
+    const candidate = track({ id: current.runtimeAddress + ':' + current.hash, hash: current.hash as typeof hash });
+    expect(resolveRoomContributionTrack([candidate], current).state).toBe('unavailable');
+    expect(resolvePlaybackContributionTrack([candidate], candidate.id, null).state).toBe('unavailable');
   });
 
-  it('fails closed when a hash maps to more than one runtime', () => {
-    const otherRuntime = '0xB210b0EE476C3FA4A23B3fA88DAb38C593c02b85';
-    const result = resolveRoomContributionTrack([track(), track({ id: `${otherRuntime}:${hash}` })], roomTrack({ runtimeAddress: undefined }), true);
-
-    expect(result).toEqual({ state: 'unavailable', reason: 'ambiguous-release' });
-  });
-
-  it('does not substitute a catalog runtime for a conflicting room runtime', () => {
-    expect(resolveRoomContributionTrack([track()], roomTrack({ runtimeAddress: '0x0000000000000000000000000000000000000001' }))).toEqual({
-      state: 'unavailable',
-      reason: 'runtime-mismatch'
-    });
+  it('rejects a conflicting hash, duplicate rows and local tracks', () => {
+    const current = roomTrack();
+    for (const rows of [
+      [track(), track()],
+      [track({ hash: '0x0' })],
+      [track({ source: 'seed' })],
+      [track({ id: 'local' })],
+      [track({ id: runtime + ':' + hash + ':0' })]
+    ]) {
+      expect(resolveRoomContributionTrack(rows, current).state).toBe('unavailable');
+      expect(resolvePlaybackContributionTrack(rows, rows[0].id, null).state).toBe('unavailable');
+    }
   });
 });
 
 describe('resolvePlaybackContributionTrack', () => {
   it('keeps the exact selected release as the contribution target', () => {
-    expect(resolvePlaybackContributionTrack([track()], `${runtime}:${hash}`, null)).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}` }
-    });
-
-    expect(resolvePlaybackContributionTrack([track()], `${runtime}:${hash}`, roomTrack())).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}` }
-    });
+    const selected = track();
+    expect(resolvePlaybackContributionTrack([selected], selected.id, null)).toEqual({ state: 'ready', track: selected });
+    expect(resolvePlaybackContributionTrack([selected], selected.id, roomTrack())).toEqual({ state: 'ready', track: selected });
+    expect(resolvePlaybackContributionTrack([track({ active: false })], selected.id, null).state).toBe('unavailable');
   });
-
-  it('recovers a Product playback snapshot when its selected id is stale', () => {
-    expect(resolvePlaybackContributionTrack([track()], 'stale-product-selection', roomTrack(), false)).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}` }
-    });
+  it('keeps a precise Product playback snapshot if its selected id has left the catalog', () => {
+    expect(resolvePlaybackContributionTrack([track()], 'stale-product-selection', roomTrack())).toEqual({ state: 'ready', track: track() });
   });
-
-  it('uses a unique authoritative hash when legacy playback metadata has no runtime', () => {
-    expect(resolvePlaybackContributionTrack([track()], '', roomTrack({ runtimeAddress: undefined }), true)).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}` }
-    });
-  });
-
-  it('keeps a uniquely selected hash when the playback snapshot has no runtime', () => {
-    expect(resolvePlaybackContributionTrack([track()], `${runtime}:${hash}`, roomTrack({ runtimeAddress: undefined }), false)).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}` }
-    });
-  });
-
-  it('does not let a refreshed fallback selection replace the playing work', () => {
-    const fallbackRuntime = '0xB210b0EE476C3FA4A23B3fA88DAb38C593c02b85';
-    const fallbackHash = `0x${'92'.repeat(32)}` as const;
-    const fallback = track({ id: `${fallbackRuntime}:${fallbackHash}`, hash: fallbackHash, title: 'Catalog fallback' });
-
-    expect(resolvePlaybackContributionTrack([fallback, track()], fallback.id, roomTrack(), true)).toMatchObject({
-      state: 'ready',
-      track: { id: `${runtime}:${hash}`, title: 'CALL' }
-    });
-    expect(resolvePlaybackContributionTrack([fallback], fallback.id, roomTrack(), true)).toEqual({
-      state: 'unavailable',
-      reason: 'runtime-mismatch'
-    });
-  });
-
-  it('does not guess from provisional or ambiguous playback metadata', () => {
-    expect(resolvePlaybackContributionTrack([track()], '', roomTrack({ runtimeAddress: undefined }), false)).toEqual({
-      state: 'unavailable',
-      reason: 'catalog-unverified'
-    });
-
-    const otherRuntime = '0xB210b0EE476C3FA4A23B3fA88DAb38C593c02b85';
-    expect(resolvePlaybackContributionTrack([track(), track({ id: `${otherRuntime}:${hash}` })], '', roomTrack({ runtimeAddress: undefined }), true)).toEqual({
-      state: 'unavailable',
-      reason: 'ambiguous-release'
-    });
-    expect(
-      resolvePlaybackContributionTrack(
-        [track(), track({ id: `${otherRuntime}:${hash}` })],
-        `${runtime}:${hash}`,
-        roomTrack({ runtimeAddress: undefined }),
-        true
-      )
-    ).toEqual({ state: 'unavailable', reason: 'ambiguous-release' });
+  it('never sends a tip to the fallback selection or a hash-only playback snapshot', () => {
+    const fallback = track({ id: '0x' + 'a'.repeat(40) + ':' + hash });
+    const rows = [track(), fallback];
+    expect(resolvePlaybackContributionTrack(rows, fallback.id, roomTrack()).state).toBe('unavailable');
+    for (const id of ['', track().id, fallback.id]) {
+      const current = roomTrack({ runtimeAddress: undefined });
+      expect(resolvePlaybackContributionTrack(rows, id, current).state).toBe('unavailable');
+      expect(resolvePlaybackContributionTrack([track()], id, current).state).toBe('unavailable');
+    }
   });
 });
