@@ -19,6 +19,28 @@ export const kinds = ['audio', 'cover', 'metadata'] as const;
 type Sources = Array<ConservationPlan['sources'][number] & { kind: (typeof kinds)[number] }>;
 export type Prepared = Awaited<ReturnType<typeof prepareRecording>>;
 
+// Keep the custody boundary in process. Plain data, even an exact copy of a
+// previous approval, must go through preparation again after a restart.
+const authenticated = new WeakSet<object>();
+export function assertPrepared(draft: Prepared) {
+  assert.ok(authenticated.has(draft), 'Expected a prepared recording');
+}
+
+// The journal schema reorders source fields when it validates a file.
+// Preserve the original approval's exact serialization across reopen.
+export function recordingIdentity(scope: Pick<StreamingScope, 'chainId' | 'runtimeAddress' | 'contentHash' | 'keyVersion'>, sources: Sources) {
+  const description = JSON.stringify(
+    sources.map(({ kind, id, root, blocks }) => ({
+      kind,
+      id,
+      root,
+      blocks: blocks.map(({ cid, bytes }) => ({ cid, bytes }))
+    }))
+  );
+  return fingerprint([scope.chainId, scope.runtimeAddress, scope.contentHash, scope.keyVersion, description]);
+}
+
+/** Reopen the exact final files, including the original release.json bytes. */
 export async function prepareRecording(
   expected: StreamingScope,
   files: { audio: PinataFile[]; cover: PinataFile[]; metadata: PinataFile[] },
@@ -77,10 +99,10 @@ export async function prepareRecording(
     return { kind, id: kind + ':' + scope.runtimeAddress + ':' + scope.contentHash, root: graph.root, blocks: parts };
   });
   const description = JSON.stringify(sources);
-  return Object.freeze({
+  const draft = Object.freeze({
     scope,
     refs: Object.freeze(refs),
-    id: fingerprint([scope.chainId, scope.runtimeAddress, scope.contentHash, scope.keyVersion, description]),
+    id: recordingIdentity(scope, sources),
     sources: (): Sources => JSON.parse(description),
     block(cid: string): BulletinBlock {
       const block = blocks.get(cid);
@@ -88,4 +110,6 @@ export async function prepareRecording(
       return { ...block, bytes: Uint8Array.from(block.bytes) };
     }
   });
+  authenticated.add(draft);
+  return draft;
 }
