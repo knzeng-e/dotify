@@ -113,86 +113,118 @@ test('active host sharing fails closed for missing or mismatched authority and s
     }
   }
 });
-test('a fresh unique catalog release repairs missing room attribution before quoting', async () => {
-  const client = {
-    getChainId: async () => 42,
-    getBlock: async () => ({ timestamp: 1700000000n }),
-    readContract: async ({ functionName }) =>
-      functionName === 'musicGiftPolicy'
-        ? { hostBps: 1000, startsAt: 0n, endsAt: 0n, roomAttestor: address }
-        : functionName === 'runtimeOf'
-          ? address
-          : { artist: address, active: true, title: 'Work' }
-  };
-  const requests = [];
-  const service = createRoomContributions(config, {
-    client,
-    signer: account,
-    fetch: async url => {
-      requests.push(url);
-      if (url.endsWith('/auth/identity')) return { ok: true, json: async () => ({ address, chainId: 42 }) };
-      return {
-        ok: true,
-        json: async () => ({ release: { hash, runtimeAddress: address, active: true }, meta: { state: 'fresh' } })
-      };
-    }
-  });
-  const room = { hostId: 'host', track: { hash } };
-  const input = { runtime: address, contentHash: hash, sender: address, intentId: hash, amount: '10' };
-  await service.bind(room, 'valid-token');
-
-  const proof = await service.quote(room, input);
-
-  assert.equal(room.track.runtimeAddress, address.toLowerCase());
-  assert.match(proof.proof, /^0x[\da-f]+$/i);
-  assert.deepEqual(requests, ['https://api.example/api/auth/identity', `https://api.example/api/catalog/releases/${hash}`]);
-});
-test('room attribution recovery fails closed for stale, inactive, mismatched and ambiguous catalog results', async () => {
-  const rejectedResponses = [
-    { ok: true, body: { release: { hash, runtimeAddress: address, active: true }, meta: { state: 'stale-cache' } } },
-    { ok: true, body: { release: { hash, runtimeAddress: address, active: false }, meta: { state: 'fresh' } } },
-    { ok: true, body: { release: { hash: zeroHash, runtimeAddress: address, active: true }, meta: { state: 'fresh' } } },
-    { ok: false, body: { error: { code: 'AMBIGUOUS_RELEASE' } } }
-  ];
-
-  for (const response of rejectedResponses) {
-    const service = createRoomContributions(config, {
-      client: {
-        getChainId: async () => 42,
-        readContract: async ({ functionName }) => (functionName === 'runtimeOf' ? address : { artist: address, active: true })
-      },
-      signer: account,
-      fetch: async () => ({ ok: response.ok, json: async () => response.body })
-    });
-    const room = { hostId: 'host', track: { hash } };
-    await assert.rejects(() => service.recoverTrack(room, room.track), /could not be verified/);
-    assert.equal(room.track.runtimeAddress, undefined);
-  }
-});
-test('room attribution recovery never overwrites a track that changed during verification', async () => {
-  let resolveCatalog;
-  const catalog = new Promise(resolve => {
-    resolveCatalog = resolve;
-  });
+test('an absent, malformed or zero Room release cannot authorize a quote, visit or public metadata lookup', async () => {
+  const { client, input } = setup();
+  const calls = [];
   const service = createRoomContributions(config, {
     client: {
-      getChainId: async () => 42,
-      readContract: async ({ functionName }) => (functionName === 'runtimeOf' ? address : { artist: address, active: true })
+      ...client,
+      getChainId: async () => {
+        calls.push('chain');
+        return 42;
+      },
+      readContract: async request => {
+        calls.push(request.functionName);
+        return client.readContract(request);
+      }
     },
-    signer: account,
-    fetch: async () => catalog
+    fetch: async url => {
+      calls.push(url);
+      return { ok: true, json: async () => ({ release: { hash, runtimeAddress: address, active: true }, meta: { state: 'fresh' } }) };
+    }
   });
-  const expectedTrack = { hash, title: 'First work' };
-  const room = { hostId: 'host', track: expectedTrack };
-  const recovery = service.recoverTrack(room, expectedTrack);
-  room.track = { hash: zeroHash, title: 'Next work' };
-  resolveCatalog({
-    ok: true,
-    json: async () => ({ release: { hash, runtimeAddress: address, active: true }, meta: { state: 'fresh' } })
-  });
+  for (const track of [
+    null,
+    { hash },
+    { runtimeAddress: address },
+    { hash, runtimeAddress: zeroAddress },
+    { hash: zeroHash, runtimeAddress: address },
+    { hash, runtimeAddress: address.slice(0, -1) },
+    { hash: hash.slice(0, -1), runtimeAddress: address },
+    { hash: hash + ' ', runtimeAddress: address },
+    { hash: [hash], runtimeAddress: address },
+    { hash, runtimeAddress: [address] }
+  ]) {
+    const room = { hostId: 'host', track };
+    const pair = { runtime: track?.runtimeAddress ?? address, contentHash: track?.hash ?? hash };
+    await assert.rejects(() => service.quote(room, { ...input, ...pair, shareInChat: true }), /track changed|release could not/);
+    await assert.rejects(() => service.quote(room, { ...pair, trackOnly: true }), /track changed|release could not/);
+    await assert.rejects(() => service.verifyArtist(room, 'valid'), /no release/);
+    assert.deepEqual(await service.publicTrackStatus(track), { status: 'invalid' });
+    assert.equal(room.track, track);
+    assert.equal(room.tipIntents, undefined);
+    assert.equal(room.tipScope, undefined);
+  }
+  assert.deepEqual(calls, []);
+});
 
-  assert.equal(await recovery, null);
-  assert.deepEqual(room.track, { hash: zeroHash, title: 'Next work' });
+test('same-hash runtime changes and host disconnects invalidate verification and pending signatures', { timeout: 5000 }, async () => {
+  for (const change of [
+    room => {
+      room.track = { hash, runtimeAddress: `0x${'33'.repeat(20)}` };
+    },
+    room => {
+      room.track = { hash };
+    },
+    room => {
+      room.hostId = null;
+    }
+  ]) {
+    const { client, room, input } = setup();
+    const registry = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    let reads = 0;
+    const service = createRoomContributions(config, {
+      client: {
+        ...client,
+        readContract: async request => {
+          if (request.functionName === 'runtimeOf') {
+            if (++reads === 2) started.resolve();
+            await registry.promise;
+          }
+          return client.readContract(request);
+        }
+      },
+      fetch: async () => ({ ok: true, json: async () => ({ address, chainId: 42 }) })
+    });
+    const visit = service.verifyArtist(room, 'valid');
+    const quote = service.quote(room, { ...input, shareInChat: true });
+    await started.promise;
+    change(room);
+    registry.resolve();
+    await assert.rejects(visit, /changed tracks/);
+    await assert.rejects(quote, /room changed/);
+    assert.equal(room.tipIntents, undefined);
+    assert.equal(room.tipScope, undefined);
+
+    const bound = setup().room;
+    bound.tipHost = address;
+    const signing = createRoomContributions(config, {
+      client,
+      signer: {
+        address,
+        signMessage: async () => {
+          change(bound);
+          return '0x1234';
+        }
+      }
+    });
+    await assert.rejects(() => signing.quote(bound, input), /room changed/);
+  }
+});
+
+test('an explicit Room release still requires an active recording registered to the runtime', async () => {
+  for (const [active, runtime] of [
+    [false, address],
+    [true, `0x${'33'.repeat(20)}`]
+  ]) {
+    const { client, room, input } = setup();
+    client.readContract = async ({ functionName }) => (functionName === 'runtimeOf' ? runtime : { artist: address, active });
+    const service = createRoomContributions(config, { client });
+    await assert.rejects(() => service.quote(room, input), /could not be verified/);
+    assert.deepEqual(await service.publicTrackStatus(room.track), { status: 'invalid' });
+    assert.equal(room.tipScope, undefined);
+  }
 });
 test('a host account change invalidates an in-flight quote and a stale identity binding', async () => {
   const { service, room, input, client } = setup();
@@ -276,6 +308,9 @@ test('an unbound host still permits a full artist tip and its exact room intent 
   assert.equal(quoted.host, zeroAddress);
   assert.equal(quoted.room, zeroHash);
   assert.equal(quoted.proof, '0x');
+  // The host can move on while a valid payment is finalizing. Reconcile
+  // the original intent and receipt without inferring the current release.
+  room.track = { hash };
   const id = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'bytes32' }], [address, shareIntent]));
   client.getTransactionReceipt = async () => ({
     status: 'success',

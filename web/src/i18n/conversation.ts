@@ -269,6 +269,11 @@ export const useConversationCopy = createCopy({
   'Finding your area…': 'Recherche de ta zone…',
   '{label} · unavailable': '{label} · indisponible',
   'Retry visibility': 'Réessayer de rendre la salle visible',
+  'Removal unconfirmed': 'Retrait non confirmé',
+  'Retry removal': 'Réessayer le retrait',
+  'Retry visibility change': 'Réessayer la mise à jour',
+  'Once the previous invitation is removed, Dotify will apply your visibility choice.':
+    'Une fois l’ancienne invitation retirée, Dotify appliquera le réglage choisi.',
   'ROOM VISIBILITY': 'VISIBILITÉ DE LA SALLE',
   'Close visibility settings': 'Fermer les réglages de visibilité',
   'Visibility range': 'Rayon de visibilité',

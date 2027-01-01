@@ -54,11 +54,12 @@ import { RoomChat } from '../components/RoomChat';
 import { RoomReactions } from '../components/RoomReactions';
 import { RoomQrCode } from '../components/RoomQrCode';
 import { Dialog } from '../components/Dialog';
+import { isLocalCatalogTrack } from '../features/catalog/trackModel';
 import { isPolicyManagedTrack, trackHasAccess } from '../features/access/accessPolicy';
 import { isChosenDisplayName } from '../features/identity/walletIdentity';
 import { roomHostDisplayName, roomListenerSyncLabel, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
 import { FavoriteButton } from '../features/catalog/Favorites';
-import { withRoomCredit, announcedOnTrack, listeningRelease, playbackTrack, playbackTrackDetails } from '../features/player/playbackPresentation';
+import { withRoomCredit, announcedOnTrack, listeningRelease, playbackTrackDetails } from '../features/player/playbackPresentation';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { nativeRuntimeAmountLabel } from '../features/payments/paymentModel';
 import { protectedPlaybackFailureCopy } from '../features/catalog/protectedPlaybackFailure';
@@ -100,12 +101,13 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const trackInfo = catalog.trackInfo;
   const {
     selectedTrack,
+    currentTrack,
     roomDetailsTrack: roomSnapshot,
     favoriteTrack
   } = useMemo(() => {
     const selectedTrack = catalog.allCatalogTracks.find(track => track.id === catalog.selectedTrackId);
-    return { selectedTrack, ...listeningRelease(session.mode, session.roomId, trackInfo, selectedTrack, catalog.catalogTracks) };
-  }, [session.mode, session.roomId, trackInfo, catalog.allCatalogTracks, catalog.selectedTrackId, catalog.catalogTracks]);
+    return { selectedTrack, ...listeningRelease(session.mode, session.roomId, trackInfo, selectedTrack, catalog.allCatalogTracks) };
+  }, [session.mode, session.roomId, trackInfo, catalog.allCatalogTracks, catalog.selectedTrackId]);
   const roomDetailsTrack = withRoomCredit(roomSnapshot, session.roomArtist);
   const coverSource = catalog.coverSource;
   const accessGate = catalog.accessGate;
@@ -125,31 +127,19 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     productHostWebRtcUnavailable,
     error
   } = session;
-  const roomContribution = useMemo(
-    () => resolveRoomContributionTrack(catalog.catalogTracks, trackInfo, catalog.catalogIsAuthoritative),
-    [catalog.catalogIsAuthoritative, catalog.catalogTracks, trackInfo]
+  const contribution = useMemo(
+    () =>
+      roomId
+        ? resolveRoomContributionTrack(catalog.allCatalogTracks, trackInfo, mode === 'host' ? selectedTrack : undefined)
+        : resolvePlaybackContributionTrack(catalog.allCatalogTracks, catalog.selectedTrackId, trackInfo),
+    [catalog.allCatalogTracks, catalog.selectedTrackId, mode, roomId, selectedTrack, trackInfo]
   );
-  const playbackContribution = useMemo(
-    () => resolvePlaybackContributionTrack(catalog.catalogTracks, catalog.selectedTrackId, trackInfo, catalog.catalogIsAuthoritative),
-    [catalog.catalogIsAuthoritative, catalog.catalogTracks, catalog.selectedTrackId, trackInfo]
-  );
-  const contribution = roomId ? roomContribution : playbackContribution;
   const contributionTrack = contribution.state === 'ready' ? contribution.track : null;
-  const tipStatus =
-    contribution.state === 'recoverable'
-      ? mode === 'host'
-        ? t('Verifying this track for room tips...')
-        : t('The host needs to refresh this track before a tip can be routed safely.')
-      : contribution.state === 'unavailable' && contribution.reason === 'ambiguous-release'
-        ? roomId
-          ? t('This track matches more than one catalog entry. Tips stay unavailable until the host refreshes it.')
-          : t('This track matches more than one catalog entry. Tips stay unavailable until the catalog is refreshed.')
-        : contribution.state === 'unavailable' && contribution.reason === 'catalog-unverified'
-          ? t('Checking the complete catalog before this track can receive tips.')
-          : contribution.state === 'unavailable' && contribution.reason === 'runtime-mismatch'
-            ? t('This playback does not match the verified track. Tips stay unavailable.')
-            : t('This track has no verified contribution route.');
-  const currentTrack = playbackTrack(mode, trackInfo, selectedTrack);
+  // A device-only song has no payout route. Don't put a disabled action
+  // and a failure message between its title and the transport.
+  const localSolo = !roomId && selectedTrack && isLocalCatalogTrack(selectedTrack) && !trackInfo?.runtimeAddress && selectedTrack.hash === trackInfo?.hash;
+  const showUnresolvedTip = trackInfo && !localSolo && contribution.state !== 'ready';
+  const tipStatus = t('Tips unavailable. We couldn’t confirm the recipient.');
   const roomLight = useRef<HTMLCanvasElement>(null);
   const swipe = useTrackSwipe(playback, roomId, currentTrack);
   useListeningCoverTransition(swipe.bind.ref, roomId, currentTrack?.hash ?? '');
@@ -173,9 +163,10 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
     if (!roomId && sessionAction !== 'idle') navigateToView('listen', sessionAction === 'joining' ? { replace: true, clearRoomLink: true } : undefined);
     else animatePlayerNavigation('close', () => navigateToView('listen'));
   };
-  const onOpenArtist = (name: string, id?: string) => {
-    openArtistProfile(name, id);
-  };
+  // The host's text and a verified visitor's display name are not profile ids.
+  const openPlayingArtist = roomId
+    ? favoriteTrack && (() => openArtistProfile(favoriteTrack.artist, favoriteTrack.id))
+    : () => openArtistProfile(streamArtist, selectedTrack?.id);
 
   const trackDetails = playbackTrackDetails(mode, trackInfo, selectedTrack);
   const effectiveAccessMode = trackDetails.accessMode;
@@ -777,19 +768,17 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
               {lagonEnabled && favoriteTrack && <FavoriteButton track={favoriteTrack} />}
             </div>
             <div className='track-attribution'>
-              {streamArtist && (
-                <button
-                  className='player-artist-link'
-                  type='button'
-                  onClick={() => onOpenArtist(streamArtist, roomId ? roomDetailsId : selectedTrack?.id)}
-                  title={t('View {name}', { name: streamArtist })}
-                >
-                  {streamArtist}
-                </button>
-              )}
+              {streamArtist &&
+                (openPlayingArtist ? (
+                  <button className='player-artist-link' type='button' onClick={openPlayingArtist} title={t('View {name}', { name: streamArtist })}>
+                    {streamArtist}
+                  </button>
+                ) : (
+                  <span className='player-artist-link'>{streamArtist}</span>
+                ))}
               {(roomId || !lagonEnabled) && ownerCredit}
               {contributionTrack && <ArtistDonationButton key={contributionTrack.id} track={contributionTrack} kind='tip' />}
-              {trackInfo && contribution.state !== 'ready' && (
+              {showUnresolvedTip && (
                 <button
                   className='secondary-action contribution-action contribution-action-unavailable'
                   data-kind='tip'
@@ -807,8 +796,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 </button>
               )}
             </div>
-            {trackInfo && contribution.state !== 'ready' && (
-              <p className='room-tip-status' id='tip-status' role='status'>
+            {showUnresolvedTip && (
+              <p className={roomId ? 'room-tip-status' : 'sr-only'} id='tip-status' role='status'>
                 {tipStatus}
               </p>
             )}
@@ -964,7 +953,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
                 <NearbyControls key={roomId} nearby={session.nearbyHost} />
               </div>
               <HostContributions key={roomId} />
-              <RoomProgramme track={roomContribution.state === 'ready' ? roomContribution.track : null} />
+              <RoomProgramme track={contributionTrack} />
             </>
           )}
 
@@ -1209,7 +1198,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           termsKnown={terms[detailsTrack.id]?.status === 'known'}
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setDetailsId(null)}
-          onOpenArtist={() => onOpenArtist(detailsTrack.artist, detailsTrack.id)}
+          onOpenArtist={() => openArtistProfile(detailsTrack.artist, detailsTrack.id)}
         />
       )}
       {!accessGateOpen && roomDetailsOpen && roomDetailsTrack && roomId && (
@@ -1220,10 +1209,7 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
           roomContext
           nativePaymentSymbol={nativePaymentAsset.symbol}
           onClose={() => setRoomDetailsOpen(false)}
-          onOpenArtist={() => {
-            setRoomDetailsOpen(false);
-            onOpenArtist(roomDetailsTrack.artist, roomDetailsId);
-          }}
+          onOpenArtist={openPlayingArtist}
         />
       )}
       {!accessGateOpen && shareOpen && roomId && sessionLink && (

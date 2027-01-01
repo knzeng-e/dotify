@@ -1,4 +1,5 @@
 import { exactKeys } from '../shared/nearby-v2.mjs';
+import { roomReleaseKey } from './room-track.mjs';
 // Public invitation text is optional and ephemeral. Only the room host writes it.
 export function roomProfile(value) {
   if (
@@ -18,14 +19,10 @@ export function roomProfile(value) {
 }
 export function currentRoomArtist(room) {
   const track = room.track;
-  if (!track?.runtimeAddress || !track.hash || !room.hostId) return null;
+  const release = roomReleaseKey(track?.runtimeAddress, track?.hash);
+  if (!release || !room.hostId) return null;
   const visit = [...(room.lifeMembers?.values() ?? [])].find(
-    member =>
-      member.socketId &&
-      room.listeners.has(member.socketId) &&
-      member.artist &&
-      member.artist.runtime.toLowerCase() === track.runtimeAddress.toLowerCase() &&
-      member.artist.hash.toLowerCase() === track.hash.toLowerCase()
+    member => member.socketId && room.listeners.has(member.socketId) && member.artist && roomReleaseKey(member.artist.runtime, member.artist.hash) === release
   );
   return visit?.artist ?? null;
 }

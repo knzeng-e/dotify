@@ -42,6 +42,23 @@ on a fresh browser profile. Check Rooms with location declined, then follow
 a direct link and test Worldwide. Use the [two-listener checks](../backlog/lagon.md#review-the-listening-journey)
 on matching Web and Product clients. No new environment setting is required.
 
+### Room credits and tips (#229, #532)
+
+Plan a matched delivery of signaling, Web and Product for the
+[Room attribution change](../explanation/listening-rooms.md#whose-credits-are-these).
+Earlier servers or host builds can choose a runtime from a hash alone.
+That inferred pair looks like an explicit selection on the wire. Replace
+both sides and start a fresh test Room. The event names, protocol version
+and environment settings stay the same.
+
+Check two publications of one recording. Without a publishing runtime,
+keep playing and confirm no artist announcement, new tip, artist link
+or remote bookmark. Send the second publication from the host, check
+the open sheet and both player views against that artist, then switch
+during a pending lookup. A late reply must not restore the former
+artist. Inspect the recipient before any approval. This check needs
+no payment. Roll back the matched set together if needed.
+
 ## Native price and NFT removal (#493)
 
 The [#493 candidate model](../reference/native-price-without-nft.md) changes
@@ -432,6 +449,11 @@ than copying an old release table.
 
 Every `VITE_*` value is public. Keep wallet secrets, upload credentials,
 content-key secrets and private worker tokens out of frontend builds and logs.
+For pilot room checks, distinguish a credential grant from the
+[path actually selected](../explanation/listening-rooms.md#quality-telemetry).
+The local relay rehearsal needs no deployment variables. Keep its process,
+test switch and one-run credentials off shared and deployed hosts.
+
 Use the [key-delivery threat model](../security/content-key-delivery-threat-model.md)
 for authority and revocation, and the [environment reference](../reference/environment-variables.md)
 for variable names and ownership. Preserve retained content-key versions needed
@@ -716,6 +738,31 @@ updating signaling. Rooms and chat use process memory. Follow the reviewed
 maintenance conditions and check active Rooms before a restart. An empty Room
 count does not by itself authorize deployment. Preserve the configured single
 signaling machine until shared-state scaling has been implemented and accepted.
+
+### Host visibility after reconnection
+
+The #274 candidate changes the v5 [host resume exchange](../reference/socket-events.md#roomresume).
+It adds no secrets, origins or settings. Deliver signaling first under the
+maintenance conditions above. Pair it with Web and Product, including the
+[final discovery check](https://github.com/knzeng-e/dotify/pull/596) after
+all artwork lookups. A previous client can still restore host control.
+Omitting the scope drops the old invitation. An older server can extend an
+old hold even after an offline withdrawal, so keep the new server when
+rolling back a client. If the server needs rollback, pause public discovery
+until the matched versions have passed this check.
+
+1. Run `npm run test:signal` and `npm run test:nearby` in `web`.
+2. On two devices, publish a test Room, background the host, disconnect,
+   select Link only and reconnect. Check both Nearby and Worldwide. A
+   detected loss can show Reconnecting briefly. Check that the invitation
+   leaves the other radar and remains absent after a fresh search.
+3. Join with the original link. Confirm guest audio, no key request and no
+   fresh location prompt on the host. Repeat after changing a location
+   grant to Ask or Denied. Record the platform and observed capture state.
+4. Refuse a withdrawal, change the radius, then choose Link only before
+   the next reply. Verify the warning, retry action and final removal.
+   Check the [permission limits](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host)
+   separately on a browser and a Product Host.
 
 ### Room preview candidate
 

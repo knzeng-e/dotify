@@ -18,6 +18,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Server } from 'socket.io';
+import { exactKeys } from '../shared/nearby-v2.mjs';
 import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
 import { createRoomContributions } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
@@ -80,8 +81,7 @@ export const defaultConfig = {
   // socket id. Generous by design: honest crowds arriving together stay well
   // under it. Best-effort dampening, not a hard identity guarantee.
   joinRateLimit: { limit: 15, windowMs: 10_000 },
-  // Room creation is keyed by network like joins; the cap bounds memory and
-  // the release lookups each creation can trigger.
+  // Room creation is keyed by network like joins to bound memory use.
   roomCreateRateLimit: { limit: 10, windowMs: 60_000 },
   maxRooms: 2_000,
   // Solo presence is a public aggregate: limit each socket and send at most
@@ -165,7 +165,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     maxListeners: config.maxListenersPerRoom,
     trustProxy: config.trustProxy
   });
-  const contributionTrackRecoveries = new WeakMap();
   const realtimeMembers = createRoomRealtimeMembers();
   const clockIdentity = randomBytes(16).toString('hex');
   // One ephemeral solo-listening declaration per connected socket. No wallet,
@@ -290,36 +289,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   }
   // There is deliberately no global rooms:updated broadcast. It always carried
   // an empty list, yet every playback tick sent it to every connected socket.
-
-  function recoverRoomContributionTrack(roomId, room, expectedTrack = room.track) {
-    if (!expectedTrack || expectedTrack.runtimeAddress) return;
-    const current = contributionTrackRecoveries.get(room);
-    if (current?.expectedTrack === expectedTrack) return;
-    const recovery = contributions.recoverTrack(room, expectedTrack);
-    contributionTrackRecoveries.set(room, { expectedTrack, recovery });
-    void recovery
-      .then(recoveredTrack => {
-        if (!recoveredTrack) return;
-        nearby.changed(roomId);
-        io.to(roomId).emit('room:track', recoveredTrack);
-        emitRoomArtist(roomId, room);
-        logEvent('room:track-attribution-recovered', {
-          roomId,
-          hash: recoveredTrack.hash,
-          runtimeAddress: recoveredTrack.runtimeAddress
-        });
-      })
-      .catch(error => {
-        logEvent('room:track-attribution-unavailable', {
-          roomId,
-          hash: expectedTrack.hash,
-          reason: error instanceof Error ? error.message : 'Release verification failed'
-        });
-      })
-      .finally(() => {
-        if (contributionTrackRecoveries.get(room)?.recovery === recovery) contributionTrackRecoveries.delete(room);
-      });
-  }
 
   function publicSoloPresence() {
     const counts = {};
@@ -659,7 +628,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         hostResumeToken: resumeCredential.token,
         expiresAt: room.createdAt + config.roomTtlMs
       });
-      recoverRoomContributionTrack(roomId, room);
     });
 
     onObject('room:resume', (payload = {}, reply) => {
@@ -679,12 +647,17 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         return;
       }
 
+      // Room authority alone cannot renew discovery. Reconcile the old lease
+      // before any roster update or host activity could expose or extend it.
+      const requested = exactKeys(payload, ['roomId', 'hostResumeToken', 'resumeDiscovery']) ? payload.resumeDiscovery : undefined;
+      const resumedDiscovery = nearby.resumeLease(roomId, requested);
       if (socket.data.role !== 'host' || socket.data.roomId !== roomId) leaveRoom(socket);
       room.hostId = socket.id;
+      room.lastHostSeenAt = Date.now();
       socket.data.roomId = roomId;
       socket.data.role = 'host';
       socket.join(roomId);
-      touchHost(room);
+      if (resumedDiscovery) nearby.changed(roomId);
 
       logEvent('room:resumed', { listenerCount: room.listeners.size, transport: socket.conn.transport.name });
       reply?.({
@@ -696,9 +669,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         chatHistory: room.chat,
         ...life.snapshot(room),
         lineup: room.lineup,
+        ...(resumedDiscovery ? { resumedDiscovery } : {}),
         expiresAt: room.createdAt + config.roomTtlMs
       });
-      nearby.resumed(roomId);
       io.to(roomId).emit('room:host-connection', { status: 'online' });
       emitRoomArtist(roomId, room);
       for (const listener of room.listeners.values()) {
@@ -708,7 +681,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
           listenerCount: room.listeners.size
         });
       }
-      recoverRoomContributionTrack(roomId, room);
     });
 
     onObject('room:join', async (payload = {}, reply) => {
@@ -815,7 +787,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
       io.to(roomId).emit('room:listener-count', { listenerCount });
       emitListenerRoster(roomId, room);
-      recoverRoomContributionTrack(roomId, room);
     });
 
     socket.on('room:track', track => {
@@ -825,7 +796,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       touchHost(room);
       const nextTrack = sanitizeTrack(track);
       const previousTrack = room.lastAnnouncedTrack ?? room.track;
-      // Canonical attribution may fill in an omitted runtime between captures.
+      // The host may supply an omitted runtime between captures.
       // A source recovery or a temporary null track is not a new selection.
       if (nextTrack && !sameRoomTrack(previousTrack, nextTrack)) {
         life.activity(socket.data.roomId, 'track', `Now playing: ${nextTrack.title} · ${nextTrack.artist}`);
@@ -840,7 +811,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       nearby.changed(socket.data.roomId);
       socket.to(socket.data.roomId).emit('room:track', room.track);
       emitRoomArtist(socket.data.roomId, room);
-      recoverRoomContributionTrack(socket.data.roomId, room, nextTrack);
     });
 
     socket.on('room:lineup', (payload = []) => {
