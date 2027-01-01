@@ -34,6 +34,33 @@ reply requires checking the original transaction before a new decision.
 This exercise measures signed calls. The number of real wallet prompts
 still needs measuring on each supported Host.
 
+### Check a recording request against the Product SDK
+
+With the locked dependencies installed in both `web` and `services/api`, run
+`npm run test:recording-host --prefix services/api` from the repository root.
+The check uses a disposable signer, the installed Product SignerManager,
+a memory TrUAPI transport and the independent writer verifier. It covers
+storage and starting or stopping automatic renewal. Nothing is submitted.
+
+Before calling `recordingApproval`, the caller must independently verify the
+registered artist, the chosen term, the exact next block in that recording,
+the account budget and the finalized anchor. Prepare the decision from
+those checks. Never copy the writer's request into the review. Bind the
+signer to that visit and abort the signal on any account or authority
+change, even if the same artist returns.
+
+Each decision admits one matching request for at most a minute. A late
+answer or a mismatched reply cannot produce a sendable envelope. The writer
+still verifies the signature and must recheck the account and finalized
+terms before recording its intent and sending. The offline exercise has
+no public entry point and grants no upload or renewal permission.
+
+The test reports both payload and frame sizes for a generated 256 KiB
+block. A physical Host must still accept these messages, present an
+understandable decision and recover cleanly after interruption. Check
+the number of confirmations and time to completion on each device.
+Do not log addresses, signing data, file contents or approvals.
+
 ## Follow one recording
 
 1. A trusted adapter must independently verify a signed-in session and a

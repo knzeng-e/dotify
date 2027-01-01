@@ -585,6 +585,9 @@ jobs:
       - name: Install loopback media fixture dependencies
         run: npm ci --prefix ../services/api
 
+      - name: Check Product Host recording requests against the API offline
+        run: npm run test:recording-host --prefix ../services/api
+
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api
 
