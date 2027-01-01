@@ -2,6 +2,43 @@
 
 **Decision.** Accept the [rehearsal](../../../reference/artist-month.md#make-and-pass-on-an-album) for local review. Keep [live settlement](../../product-cash-access-settlement.md) and real file delivery closed. See the [rights and transfer model](../../../design/artist-editions-2026-12-30.md) for what the experiments cover.
 
+## Scoped DEMO approvals
+
+At [ec075641](https://github.com/knzeng-e/dotify/commit/ec0756412e9dcab2ad3272169133066e41cb32c5),
+23 edition cases and the 137 standard contract tests passed locally.
+The new case failed on f093984f. It funds two separate treasuries for
+one listener against a common catalog. Both the album and the listening
+month require the intended treasury. Swapping the treasury or carrying
+either signature into the other order failed. The intended purchase
+produced one issue instruction on first acceptance and none on retry.
+The second balance, allocations and listening rights were untouched.
+No live settlement or protection against forks of a single treasury
+database was exercised.
+
+## File commitments and handoff
+
+Source `a6c56d2d55ce82b400e5e7d0fd4c7e5171257f07` on `6e1096a1`.
+The browser and Hardhat exercises use distinct test data. Neither can qualify
+a live sale. The [binding rules](../../../design/artist-editions-2026-12-30.md#the-file-the-artist-offered)
+explain why the original file must be fixed before purchase.
+
+* From `contracts/evm`, `npm run test:editions` passed 22 checks. A replacement
+  original, reordered or omitted inclusions, stale signed conditions, a changed
+  revenue split and a withdrawn registry entry are refused. Continuations
+  reread the holder version and proof requirement. `npm test` passed 137
+  ordinary tests and the normal formatting gate passed.
+* From `web`, `npm run test:unit -- --maxWorkers=2` passed 1,611 checks. Run
+  `npx playwright test --config playwright.artist-month.config.ts --workers=1`
+  for the 16 passing Chromium scenarios. The listener saw the album price,
+  inclusions and exclusions and could defer the Full check. An ineligible
+  visitor could not download the restricted recording. A new holder with
+  zero remaining downloads could still use an available concert entry.
+  French mobile and English desktop reviews covered the per-track counters.
+* Cancellation, blocked dispatch, a stalled save, changed session state and
+  a competing transfer were exercised with a generated tone. Rejection before
+  launch leaves the download counter untouched. Actual disk persistence and a
+  payment from a real wallet were outside these checks.
+
 ## Signed orders, protected segments and admission
 
 Reviewed `0fb8b5fcaa4ef138c3b6125543f99a00710d5647` with the merged #568 base `e2aff1e5`, Node 22.13.1 and the locked dependencies.

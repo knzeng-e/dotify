@@ -14,7 +14,8 @@ import { buildBulletinDirectoryGraph } from './bulletinGraph.js';
 import { buildBulletinCatalogPlan } from './bulletinCatalogPlan.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { inventoryBulletinDirectory } from './bulletinDirectoryInventory.js';
-import { conservationPlanSchema, type ConservationPlan } from './bulletinConservation.js';
+import { conservationPlanSchema, MAX_SOURCES, type ConservationPlan } from './bulletinConservation.js';
+import { artistInventory } from './artistConservation.js';
 
 const signal = new AbortController().signal;
 async function fixture(packed = false) {
@@ -97,6 +98,93 @@ for (const packed of [false, true]) {
     await assert.rejects(buildBulletinCatalogPlan(changed, catalog, read, signal), /historical/);
   });
 }
+
+test('a generated cover needs only audio and explicitly marked metadata, alone or with uploaded artwork', async () => {
+  const { template, catalog, item, graphs, indexes, read, reads } = await fixture(true);
+  const hash = '0x' + 'ab'.repeat(32);
+  const imageRef = 'dotify:cover:' + hash;
+  const generated = { ...item, hash, imageRef, coverVariants: [imageRef], active: true };
+  const key = item.runtimeAddress.toLowerCase() + ':' + hash;
+  const single = { ...catalog, items: [generated] };
+  const result = await buildBulletinCatalogPlan(template, single, read, signal);
+  assert.deepEqual(
+    result.sources.map(s => [s.id, s.kind, s.root]),
+    [
+      ['audio:' + key, 'audio', graphs.audio.root],
+      ['metadata-no-cover:' + key, 'metadata', graphs.metadata.root]
+    ]
+  );
+  const artwork = new Set(graphs.cover.blocks.map(b => b.cid));
+  assert.deepEqual(reads.sort(), [...indexes.keys()].filter(id => !artwork.has(id)).sort());
+  generated.coverVariants = [];
+  assert.deepEqual(await buildBulletinCatalogPlan(result, single, read, signal), result);
+  // Add a standard-layout track with uploaded artwork to the compact one.
+  const uploaded = await fixture();
+  for (const [cid, bytes] of uploaded.indexes) indexes.set(cid, bytes);
+  reads.length = 0;
+  const mixed = { items: [uploaded.item, generated], pagination: { total: 2, nextCursor: null } };
+  const combined = await buildBulletinCatalogPlan(result, mixed, read, signal);
+  assert.equal(combined.sources.length, 5);
+  assert.deepEqual(combined.sources.slice(0, 2), result.sources);
+  const inventory = artistInventory(combined);
+  assert.equal(inventory.get(key)?.hasCover, false);
+  assert.equal(inventory.get(uploaded.item.runtimeAddress.toLowerCase() + ':' + uploaded.item.hash)?.hasCover, true);
+  assert.deepEqual(new Set(reads), new Set(indexes.keys()));
+  assert.equal(reads.filter(id => id === uploaded.graphs.cover.root).length, 1);
+  mixed.items.reverse();
+  assert.deepEqual(await buildBulletinCatalogPlan(combined, mixed, read, signal), combined);
+});
+
+test('a mismatched generated cover or variant anywhere in the catalog fails before reading', async () => {
+  const { template, item, read, reads } = await fixture();
+  const hash = '0x' + 'ab'.repeat(32);
+  const imageRef = 'dotify:cover:' + hash;
+  const other = 'dotify:cover:' + item.hash;
+  const generated = { ...item, hash, imageRef, coverVariants: [] };
+  for (const fields of [
+    { imageRef: other },
+    { imageRef: 'dotify:cover:0x' + 'AB'.repeat(32) },
+    { imageRef: imageRef + '/' },
+    { coverVariants: [imageRef, imageRef] },
+    { coverVariants: [other] },
+    { coverVariants: [item.imageRef] },
+    { imageRef: item.imageRef, coverVariants: [imageRef] }
+  ]) {
+    const catalog = { items: [item, { ...generated, ...fields }], pagination: { total: 2, nextCursor: null } };
+    await assert.rejects(buildBulletinCatalogPlan(template, catalog, read, signal));
+  }
+  assert.deepEqual(reads, []);
+});
+
+test('conflicts with an earlier recording source stop the catalog before index reads', async () => {
+  const { template, catalog, item, read, reads } = await fixture();
+  const generated = { ...catalog, items: [{ ...item, imageRef: 'dotify:cover:' + item.hash, coverVariants: [] }] };
+  const uploaded = await buildBulletinCatalogPlan(template, catalog, read, signal);
+  const fallback = await buildBulletinCatalogPlan(template, generated, read, signal);
+  const [audio, cover, metadata] = uploaded.sources;
+  const marked = fallback.sources[1];
+  reads.length = 0;
+  for (const conflict of [
+    cover,
+    metadata,
+    { ...marked, kind: 'cover' as const },
+    { ...marked, id: marked.id.toUpperCase() },
+    { ...cover, id: 'old:' + cover.id },
+    { ...metadata, id: 'old:' + metadata.id.toUpperCase() },
+    { ...cover, id: audio.id, kind: audio.kind },
+    { ...cover, id: marked.id, kind: marked.kind }
+  ]) {
+    await assert.rejects(buildBulletinCatalogPlan({ ...template, sources: [conflict] }, generated, read, signal), /historical/);
+  }
+  await assert.rejects(buildBulletinCatalogPlan(uploaded, generated, read, signal), /historical/);
+  await assert.rejects(buildBulletinCatalogPlan(fallback, catalog, read, signal), /historical/);
+  const prior = Array.from({ length: MAX_SOURCES - 1 }, (_, n) => ({ ...metadata, id: 'historical-' + n }));
+  await assert.rejects(buildBulletinCatalogPlan({ ...template, sources: prior }, generated, read, signal), /too large/);
+  assert.deepEqual(reads, []);
+  const unrelated = { ...cover, id: 'old:' + cover.id.replace(item.runtimeAddress.toLowerCase(), '0x' + '1a'.repeat(20)) };
+  const retained = await buildBulletinCatalogPlan({ ...template, sources: [unrelated] }, generated, read, signal);
+  assert.ok(retained.sources.some(s => s.id === unrelated.id));
+});
 
 test('truncated pages, duplicates, unknown roots, extra references and wrong networks fail before reading', async () => {
   const { template, catalog, item, read, reads, graphs } = await fixture();

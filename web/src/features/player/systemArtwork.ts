@@ -2,7 +2,7 @@ import type { SystemArtworkObserver } from './systemArtworkObservation';
 import { drawSystemBrandedArtwork } from './systemBrandedArtwork';
 import { createCoverFallbackDataUri } from '../catalog/coverArtwork';
 import { getGatewayUrlsForAssetRef } from '../../services/pinata';
-import { artworkCacheKey, loadPublicArtwork } from '../../services/publicArtworkCache';
+import { artworkCacheKey, loadPublicArtwork, matchingArtworkSources } from '../../services/publicArtworkCache';
 
 export type SystemMediaTrack = { title: string; artist: string; imageRef?: string };
 
@@ -120,8 +120,10 @@ function pngArtwork(src: string, signal: AbortSignal, observe?: SystemArtworkObs
 }
 
 /** Public artwork only. Reuse bounded IPFS/Host cache; never read audio or keys. */
-export async function resolveSystemArtwork(track: SystemMediaTrack, signal: AbortSignal, observe?: SystemArtworkObserver): Promise<MediaImage[]> {
+export async function resolveSystemArtwork(input: SystemMediaTrack, signal: AbortSignal, observe?: SystemArtworkObserver): Promise<MediaImage[]> {
   signal.throwIfAborted();
+  // Keep the prepared pixels bound to the exact source chosen before decode.
+  const track = { ...input };
   const hit = preparedSystemArtwork(track);
   if (hit) {
     observe?.('prepared-hit', 'png');
@@ -135,7 +137,8 @@ export async function resolveSystemArtwork(track: SystemMediaTrack, signal: Abor
   };
   const candidates = systemArtworkCandidates(track.imageRef);
   if (candidates.length) {
-    if (!artworkCacheKey(candidates[0].src)) {
+    const urls = matchingArtworkSources(candidates.map(candidate => candidate.src));
+    if (!urls.length) {
       try {
         return await compose(candidates[0].src);
       } catch {
@@ -146,7 +149,7 @@ export async function resolveSystemArtwork(track: SystemMediaTrack, signal: Abor
     }
     try {
       observe?.('image-load-started');
-      const source = await loadPublicArtwork(candidates.map(candidate => candidate.src));
+      const source = await loadPublicArtwork(urls);
       signal.throwIfAborted();
       observe?.('image-ready');
       return await compose(source);

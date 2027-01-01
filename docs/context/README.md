@@ -12,6 +12,7 @@ It exists so human contributors and AI coding agents can preserve coherence acro
 | `dotify-technical-memory.md` | Current architecture, production risks, engineering priorities |
 | `dotify-philosophical-north-star.md` | Philosophical and social thread that must guide product details |
 | `dotify-agent-working-protocol.md` | How AI agents should work inside this repository |
+| [Product agent workflow](product-agent-workflow.md) | Match a Polkadot task to the Host, a project skill and an acceptance check |
 
 ## Canonical execution references
 

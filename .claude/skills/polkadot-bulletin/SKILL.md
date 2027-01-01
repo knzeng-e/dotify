@@ -1,5 +1,6 @@
 ---
 name: polkadot-bulletin
+disable-model-invocation: true
 description: >
   Use when uploading or retrieving data on the Polkadot Bulletin Chain, working with
   CID-based decentralized storage, IPFS gateway access, or the BulletinClient SDK.

@@ -116,7 +116,7 @@ const runtimeBootstrapSteps = [
   },
   {
     label: 'Keep your tracks up to date',
-    detail: 'Correct titles, stories, and artwork without publishing the music again.'
+    detail: 'Correct titles, stories, and credits without publishing the music again.'
   },
   {
     label: 'Own the artist space',
@@ -316,7 +316,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }, [releaseScope]);
   useLayoutEffect(() => () => releaseUpdates.reset(), [releaseUpdates, releaseScope]);
   const { rightsStatus, setRightsStatus, isRegistering, begin: beginPublication } = usePublicationSession(releaseScope);
-  const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, setTransactionFeedback, setRightsStatus);
+  const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, coverFile, setTransactionFeedback, setRightsStatus);
   const publication = usePublicationConfirmation({
     scope: releaseScope,
     tracks: artistTracks,
@@ -419,8 +419,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     if (!connectedWallet) throw new Error('Connect your artist account before uploading track assets.');
     const chainId = currentChainId ?? connectedWallet.chainId ?? (await resolveEvmChain(ethRpcUrl)).id;
     if (!preparation.ready()) return undefined;
-    if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner };
-    return { chainId, walletClient: await getActiveWalletClient() };
+    if (connectedWallet.keyRequestSigner) return { chainId, signer: connectedWallet.keyRequestSigner, isCurrent: preparation.ready };
+    return { chainId, walletClient: await getActiveWalletClient(), isCurrent: preparation.ready };
   }
 
   function releasePublicationTechnicalFacts(runtimeAddress: string | null = artistRuntimeAddress) {
@@ -1197,6 +1197,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const metadataCID = await uploadJsonToPinata(manifest, `${manifest.track.title}.json`, { app: 'dotify', type: 'track-metadata' }, uploadIdentity);
       if (!preparation.ready()) return;
       const ipfsMetadataRef = `ipfs://${metadataCID}`;
+      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
       timing.mark('details');
 
       if (isArtistPublishE2e) {
@@ -1238,7 +1239,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           personhoodLevel,
           royaltyBps: totalRoyaltyBps,
           audioCID: resolvedAudioCID,
-          coverCID: resolvedCoverCID,
+          imageRef: ipfsCoverRef,
           metadataCID
         });
         if (e2eScenario === 'catalog-delay' || e2eScenario === 'catalog-long-delay') {
@@ -1256,7 +1257,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
               personhoodLevel,
               royaltyBps: totalRoyaltyBps,
               audioCID: resolvedAudioCID,
-              coverCID: resolvedCoverCID,
+              imageRef: ipfsCoverRef,
               metadataCID
             })
           );
@@ -1334,7 +1335,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const targetRuntimeAddress = runtimeAddress;
       const runtimeWriter = getRuntimeWriter();
       const ipfsAudioRef = resolvedAudioRef || localAudioRef(fileHash);
-      const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
 
       setRightsStatus('Waiting for publication approval');
       publicationStage = 'registry';

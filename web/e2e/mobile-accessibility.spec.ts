@@ -43,7 +43,9 @@ for (const width of [390, 1440]) {
         await gift.click();
         await expect(page.locator('.artist-gift-dialog').getByLabel('Gift amount (PAS)')).toBeVisible();
       } else {
-        await page.goto(fixture);
+        // Use the fixture with an explicit publisher to exercise its real tip dialog.
+        const tipping = surface === 'tip';
+        await page.goto(tipping ? fixture.replace('e2eRoom=public', 'e2eRoom=protected-authorized') : fixture);
         await expect(page.getByTestId('track-card')).toHaveCount(13);
         if (surface === 'rooms') {
           await page
@@ -51,7 +53,7 @@ for (const width of [390, 1440]) {
             .getByRole('button', { name: 'Rooms', exact: true })
             .click();
         } else if (surface !== 'music') {
-          await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
+          await page.getByRole('button', { name: tipping ? /^Play E2E Protected Room Track by/ : /^Play E2E Public Room Track by/ }).click();
           if (['release', 'queue', 'tip'].includes(surface)) {
             await page.getByRole('button', { name: { release: 'Track info', queue: 'Queue', tip: 'Tip this track' }[surface], exact: true }).click();
             await expect(page.getByRole('dialog')).toBeVisible();

@@ -17,6 +17,9 @@ Current uploads still debit the music writer. App delivery remains separate.
 The [catalog check](evidence/artist-renewals-2026-12-30.md) puts *Adang Fobe*
 back in scope. Prioritize the two still-retained titles by earliest expiry
 while locating the authenticated backup and key for the missing track.
+First [match the audio, cover and metadata backups](../../operations/bulletin-track-backup.md)
+to that recording offline. Authentication, approved repair, renewed retention
+and cold playback each need separate evidence.
 
 The [local planning path](../../operations/artist-renewals.md#plan-a-track-in-studio) now checks the first and subsequent publication estimates, accepts a time-limited reservation and supports explicit extension. The artist sees reminders in Studio and on You in a signed-in session. Product storage and the native artist account still need independent verification.
 
@@ -34,7 +37,9 @@ later windows and reserve. Use it during the independent account checks.
    after interruption and another track sharing a cover. Observe a real cycle
    with the artist offline and the actual quota charged. Use the
    [two-artist rehearsal](../../operations/artist-funded-recordings.md)
-   to check the full graph first and measure Host approval counts on device.
+   to [compare both review periods](../../operations/artist-funded-recordings.md#compare-terms-before-a-store)
+   on the final files first, including a title with no artwork upload.
+   Measure Host approval counts on device.
    Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
    A separate signer funded by Dotify needs its own opt-in experiment.

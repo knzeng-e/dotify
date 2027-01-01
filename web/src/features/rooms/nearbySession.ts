@@ -1,5 +1,6 @@
 import { requiresExplicitProductRoomEntry } from '../productHost/productHost';
-import { NEARBY_RADII, NEARBY_REFRESH_MS } from '../../../shared/nearby-v2.mjs';
+import type { RoomDiscoveryScope } from '../../shared/types';
+import { NEARBY_RADII, NEARBY_REFRESH_MS, NEARBY_TTL_MS } from '../../../shared/nearby-v2.mjs';
 import type { RoomRealtimePort, RoomRequests } from './roomRealtimePort';
 import type { NearbyResult, NearbySearchReply } from './nearbyTypes';
 import { safeNearbyReply } from './nearbyTypes';
@@ -18,6 +19,7 @@ export type NearbyState = {
   retryInSeconds?: number;
   hiddenRooms?: { roomId: string; title: string }[];
   revocationPending?: boolean;
+  revocationRetryable?: boolean;
   locationIssue?: 'host-unavailable';
 };
 type Source = { kind: 'device' } | { kind: 'manual'; cell: string } | { kind: 'worldwide' };
@@ -60,7 +62,9 @@ export class NearbySession {
   private lastResults: NearbyResult[] = [];
   private watchListening = false;
   private watchStarted = false;
-  private pendingVisibilityScope: 'nearby' | 'worldwide' | null = null;
+  private pendingRemoval: { scope: RoomDiscoveryScope; confirmed: NearbyState; blocksPublication?: boolean } | null = null;
+  private hostReady = true;
+  private held = false;
   private radius = 5;
   private deviceSnapshotOnly = false;
   private reauthorizeOnRefresh = false;
@@ -136,7 +140,7 @@ export class NearbySession {
   }
   private request<K extends keyof RoomRequests>(event: K, payload: RoomRequests[K]['input']): Promise<RoomRequests[K]['output']> {
     return new Promise((resolve, reject) => {
-      if (!this.enabled || !this.port.connected) {
+      if (!this.enabled || !this.port.connected || !this.hostReady) {
         reject(new Error('DISCONNECTED'));
         return;
       }
@@ -148,6 +152,41 @@ export class NearbySession {
       });
     });
   }
+  /** A superseded Room must never issue an unscoped command on its successor's socket. */
+  retire() {
+    this.enabled = false;
+    this.pendingRemoval = null;
+    this.stop();
+  }
+
+  private async removeInvitation() {
+    const pending = this.pendingRemoval;
+    if (!pending || !this.hostReady || !this.port.connected) return;
+    const rev = this.revision;
+    let confirmed = false;
+    try {
+      confirmed = (await this.request('nearby:off', {})).ok === true;
+    } catch {
+      // A timeout leaves the same uncertainty as a refusal.
+    }
+    if (rev !== this.revision || pending !== this.pendingRemoval) return;
+    if (!confirmed) {
+      // Only a current, affirmative reply can clear the bounded-expiry warning.
+      pending.blocksPublication = true;
+      if (this.hostReady && this.port.connected) this.set({ ...this.state, revocationRetryable: true });
+      return;
+    }
+    this.pendingRemoval = null;
+    this.set(pending.confirmed);
+    if (pending.blocksPublication) await this.resume();
+  }
+
+  async retryRemoval() {
+    if (!this.state.revocationRetryable || !this.hostReady || !this.port.connected) return;
+    this.set({ ...this.state, revocationRetryable: false });
+    await this.removeInvitation();
+  }
+
   stop(message = '', phase: NearbyState['phase'] = 'off', preserveChoice = false) {
     if (!preserveChoice) {
       this.desiredSource = null;
@@ -155,6 +194,7 @@ export class NearbySession {
       this.hostLocationFailed = false;
     }
     this.backgrounded = false;
+    this.held = false;
     if (this.watchId && this.watchStarted && this.port.connected) this.port.emit('nearby:unwatch', { watchId: this.watchId });
     if (this.watchListening) this.port.off('nearby:updated', this.onUpdate);
     this.watchListening = false;
@@ -162,9 +202,9 @@ export class NearbySession {
     this.watchId = null;
     this.watchSequence = 0;
     this.lastResults = [];
-    const hadSource = this.source !== null || this.pendingVisibilityScope !== null;
-    const scope = this.pendingVisibilityScope ?? (this.source?.kind === 'worldwide' ? 'worldwide' : 'nearby');
-    const rev = ++this.revision;
+    const hadSource = this.source !== null || this.pendingRemoval !== null;
+    const scope = this.pendingRemoval?.scope ?? (this.source?.kind === 'worldwide' ? 'worldwide' : 'nearby');
+    ++this.revision;
     this.source = null;
     this.deviceSnapshotOnly = false;
     this.refreshDeferred = false;
@@ -176,27 +216,21 @@ export class NearbySession {
     clearTimeout(this.resultExpiry);
     this.leaseDeadline = 0;
     this.resultDeadlines.clear();
-    if (this.permission) this.permission.onchange = null;
-    this.permission = null;
-    if (this.host && hadSource) {
-      this.pendingVisibilityScope = scope;
+    this.observePermission(null);
+    if (this.host && this.enabled && hadSource) {
+      this.pendingRemoval = {
+        scope,
+        // A Link only edit supersedes the request, but cannot lift an existing wait for confirmation.
+        blocksPublication: this.pendingRemoval?.blocksPublication,
+        confirmed: {
+          phase,
+          message: preserveChoice ? message : message ? `${message} Your room is available by link only.` : `Your room is no longer visible ${scope}.`,
+          results: []
+        }
+      };
       const pending = `${message ? `${message} ` : ''}${preserveChoice ? 'The previous invitation' : `Visible ${scope} is off on this device. The room`} may remain discoverable for up to 90 seconds.`;
       this.set({ phase, message: pending, results: [], revocationPending: true });
-      void this.request('nearby:off', {})
-        .then(reply => {
-          // A refusal is not revocation. Preserve the expiry warning on both
-          // non-OK replies and transport failures, never claim link-only early.
-          if (rev !== this.revision || reply.ok !== true) return;
-          this.pendingVisibilityScope = null;
-          this.set({
-            phase,
-            message: preserveChoice ? message : message ? `${message} Your room is available by link only.` : `Your room is no longer visible ${scope}.`,
-            results: []
-          });
-        })
-        .catch(() => {
-          // The already-visible bounded-expiry warning remains authoritative.
-        });
+      void this.removeInvitation();
     } else this.set({ phase, message, results: [] });
   }
 
@@ -205,7 +239,18 @@ export class NearbySession {
     this.stop(message, phase, this.host);
   }
   async resume() {
-    if (!this.host || !this.desiredSource || this.permissionBlocked || this.hostLocationFailed || !this.port.connected || !this.env.visible()) return;
+    if (
+      !this.host ||
+      !this.hostReady ||
+      !this.desiredSource ||
+      this.pendingRemoval?.blocksPublication ||
+      this.permissionBlocked ||
+      this.hostLocationFailed ||
+      !this.port.connected ||
+      !this.env.visible()
+    )
+      return;
+    if (this.abort && !this.abort.signal.aborted) return;
     if ((this.backgrounded || this.state.phase === 'disconnected') && this.source) {
       this.backgrounded = false;
       await this.update(this.revision);
@@ -214,36 +259,109 @@ export class NearbySession {
     if (['locating', 'checking', 'active'].includes(this.state.phase)) return;
     await this.start(this.desiredSource, this.radius, true);
   }
+
+  private canContinueDevice() {
+    // Product has no silent observer. It rechecks the Host gate before the next foreground fix.
+    return !this.deviceSnapshotOnly && (this.permission ? this.permission.state === 'granted' : this.reauthorizeOnRefresh);
+  }
+
+  private requireContinuedConsent() {
+    if (this.source?.kind !== 'device' || this.canContinueDevice()) return true;
+    if (this.permission?.state === 'denied') this.failed('DENIED', copy.DENIED);
+    else this.failed('CONFIRM_LOCATION', 'Your Nearby choice is saved. Confirm location to make your room visible again.');
+    return false;
+  }
+
+  /** Only a settled publication may continue. A saved choice alone needs a fresh foreground publication. */
+  resumeDiscovery(): RoomDiscoveryScope | undefined {
+    if (
+      !this.enabled ||
+      !this.host ||
+      !this.source ||
+      this.source !== this.desiredSource ||
+      this.pendingRemoval ||
+      this.permissionBlocked ||
+      this.hostLocationFailed
+    )
+      return;
+    if (this.leaseDeadline <= performance.now()) return;
+    if (this.source.kind === 'device' && !this.canContinueDevice()) return;
+    return this.source.kind === 'worldwide' ? 'worldwide' : 'nearby';
+  }
+
+  /** Called only by the owning Room after a matching, authenticated resume. */
+  async hostResumed(requested: RoomDiscoveryScope | undefined, retained: RoomDiscoveryScope | undefined, requestedAt: number) {
+    if (!this.enabled || !this.host || this.hostReady || !this.port.connected) return;
+    this.hostReady = true;
+    if (this.pendingRemoval) {
+      // A foreground event can race this retry. Do not start a replacement
+      // scope until the previous invitation has been withdrawn.
+      this.pendingRemoval.blocksPublication = true;
+      await this.removeInvitation();
+      return;
+    }
+    if (!this.requireContinuedConsent()) return;
+    if (retained && (retained !== requested || retained !== this.resumeDiscovery())) {
+      this.suspend();
+      return;
+    }
+    this.leaseDeadline = retained ? requestedAt + NEARBY_TTL_MS : 0;
+    if (this.env.visible()) {
+      await this.resume();
+    } else if (this.source) {
+      // Re-arm the hold only after the server confirms the old lease survived.
+      // Never ask for a fix or publish a missing invitation behind a hidden page.
+      if (retained) {
+        this.backgrounded = false;
+        this.background();
+      } else {
+        this.backgrounded = true;
+        this.set({ phase: 'stale', message: 'Visibility paused. Your choice is saved.', results: [] });
+      }
+    }
+  }
+
   /** Transport loss is not opt-out. The server owns the short reconnect grace. */
   connectionLost() {
     if (!this.host) {
       this.suspend('Reconnect to update rooms.', 'disconnected');
       return;
     }
+    this.hostReady = false;
+    // A confirmed hold may have outlived its original publication. The server
+    // applies its shorter disconnect grace and confirms whether anything survived.
+    if (this.held) this.leaseDeadline = performance.now() + NEARBY_TTL_MS;
+    this.held = false;
     ++this.revision;
     this.abort?.abort();
     clearTimeout(this.refresh);
     clearTimeout(this.expiry);
+    if (this.state.revocationRetryable) this.set({ ...this.state, revocationRetryable: false });
+    if (!this.desiredSource || this.permissionBlocked || this.hostLocationFailed || this.pendingRemoval) return;
     this.set({ phase: 'disconnected', message: 'Reconnecting visibility. Your choice is saved.', results: [] });
   }
   /** Freeze the last consented area, not the room. No background location read. */
   background() {
-    if (this.backgrounded) return;
+    if (!this.hostReady || (this.host && (!this.source || !this.requireContinuedConsent())) || this.backgrounded) return;
     if (!this.host || !this.source || this.leaseDeadline <= performance.now()) {
       this.suspend('Visibility paused. Your choice is saved.');
       return;
     }
     this.backgrounded = true;
-    ++this.revision;
+    const rev = ++this.revision;
     this.abort?.abort();
     clearTimeout(this.refresh);
     clearTimeout(this.expiry);
     void this.request('nearby:hold', {})
       .then(reply => {
-        if (this.backgrounded && !reply.ok) this.suspend('Visibility could not stay connected. Your choice is saved.');
+        if (!this.backgrounded || rev !== this.revision || !this.requireContinuedConsent()) return;
+        if (reply.ok === true && this.source) {
+          this.held = true;
+          this.set({ phase: 'active', message: this.publicationMessage(this.source), results: [] });
+        } else this.suspend('Visibility could not stay connected. Your choice is saved.');
       })
       .catch(() => {
-        if (this.backgrounded) this.suspend('Reconnecting visibility. Your choice is saved.', 'disconnected');
+        if (this.backgrounded && rev === this.revision) this.suspend('Reconnecting visibility. Your choice is saved.', 'disconnected');
       });
   }
   private onUpdate = (update: { watchId: string; reply: NearbySearchReply }) => {
@@ -309,6 +427,15 @@ export class NearbySession {
     this.stop();
     if (!this.host) this.showCooldown();
   }
+  private observePermission(permission: PermissionStatus | null) {
+    if (this.permission) this.permission.onchange = null;
+    this.permission = permission;
+    if (permission)
+      permission.onchange = () => {
+        if (this.permission === permission && permission.state !== 'granted') this.failed('DENIED', copy.DENIED);
+      };
+  }
+
   async start(source: Source, radius: number, automatic = false) {
     if (source.kind === 'device' && this.passive) return;
     if (this.state.phase === 'locating' || this.state.phase === 'checking') return;
@@ -317,14 +444,26 @@ export class NearbySession {
       return;
     }
     if (!this.enabled || !NEARBY_RADII.includes(radius)) return;
+    if (this.pendingRemoval?.blocksPublication) {
+      // Editing a replacement during the retry changes only the saved choice.
+      // The current withdrawal still owns when a foreground fix may start.
+      this.desiredSource = source;
+      this.radius = radius;
+      this.permissionBlocked = false;
+      this.hostLocationFailed = false;
+      if (this.state.revocationRetryable) void this.retryRemoval();
+      else this.set(this.state);
+      return;
+    }
     this.stop();
     if (this.host) this.desiredSource = source;
     this.radius = radius;
+    if ((!this.hostReady || !this.port.connected || !this.env.visible()) && this.pendingRemoval) return;
     if (!this.env.visible()) {
       this.set({ phase: 'stale', message: 'Visibility paused while you were away. Your choice is saved.', results: [] });
       return;
     }
-    if (!this.port.connected) {
+    if (!this.hostReady || !this.port.connected) {
       this.set({ phase: 'disconnected', message: 'Reconnect, then try Nearby again.', results: [] });
       return;
     }
@@ -356,11 +495,7 @@ export class NearbySession {
         const permission = await this.env.permission(this.abort.signal);
         if (rev !== this.revision) return;
         if (permission && !['granted', 'prompt', 'denied'].includes(permission.state)) throw new Error('UNAVAILABLE');
-        this.permission = permission;
-        if (permission)
-          permission.onchange = () => {
-            if (permission.state !== 'granted') this.failed('DENIED', copy.DENIED);
-          };
+        this.observePermission(permission);
         if (permission?.state === 'denied') {
           this.failed('DENIED', copy.DENIED);
           return;
@@ -377,18 +512,27 @@ export class NearbySession {
     }
     await this.update(rev, true);
   }
+
+  private pauseIfHidden() {
+    if (this.env.visible()) return false;
+    if (this.host) this.background();
+    else this.suspend('Visibility paused while you were away. Your choice is saved.');
+    return true;
+  }
+
+  private publicationMessage(source: Source) {
+    if (source.kind === 'worldwide') return 'Visible worldwide. Anyone can discover this room.';
+    return source.kind === 'manual' ? `Visible around your chosen city centre · about ${this.radius} km` : `Visible nearby · about ${this.radius} km`;
+  }
+
   private async update(rev: number, explicit = false) {
     const source = this.source;
-    if (!source || rev !== this.revision) return;
+    if (!source || rev !== this.revision || !this.hostReady) return;
     if (source.kind === 'device' && this.passive) {
       this.refreshDeferred = true;
       return;
     }
-    if (!this.env.visible()) {
-      if (this.host) this.background();
-      else this.suspend('Visibility paused while you were away. Your choice is saved.');
-      return;
-    }
+    if (this.pauseIfHidden()) return;
     let acquiringLocation = source.kind === 'device';
     const controller = new AbortController();
     this.abort = controller;
@@ -399,10 +543,12 @@ export class NearbySession {
           if (!this.env.authorize) throw new Error('UNAVAILABLE');
           await this.env.authorize(signal);
         }
-        if (signal.aborted || rev !== this.revision) return;
+        if (signal.aborted || rev !== this.revision || this.pauseIfHidden()) return;
         const permission = await this.env.permission(signal);
         if (signal.aborted || rev !== this.revision) return;
         if (permission?.state === 'denied' || (!this.reauthorizeOnRefresh && permission?.state !== 'granted')) throw new Error('DENIED');
+        this.observePermission(permission);
+        if (this.pauseIfHidden()) return;
       }
       if (explicit)
         this.set({
@@ -413,8 +559,14 @@ export class NearbySession {
       const coarseFix = () => {
         if (rev === this.revision && this.state.phase === 'locating') this.set({ ...this.state, message: 'Waiting for a more precise location…' });
       };
+      // The first explicit fix can open a prompt. A previous grant reverting
+      // to prompt is a withdrawal, even before the browser delivers onchange.
+      const hadGrant = this.permission?.state === 'granted';
+      const grantLost = () => this.permission?.state === 'denied' || (hadGrant && this.permission?.state !== 'granted');
       const cell = source.kind === 'device' ? await this.env.locate(signal, coarseFix) : source.kind === 'manual' ? source.cell : null;
       if (signal.aborted || rev !== this.revision) return;
+      if (grantLost()) throw new Error('DENIED');
+      if (this.pauseIfHidden()) return;
       acquiringLocation = false;
       const area =
         source.kind === 'worldwide'
@@ -443,33 +595,32 @@ export class NearbySession {
         reply = await query();
       }
       if (signal.aborted || rev !== this.revision) return;
+      if (grantLost()) throw new Error('DENIED');
       if (!safeNearbyReply(reply, this.host)) throw new Error('UNAVAILABLE');
       if (!reply.ok) {
         if (reply.code === 'RATE_LIMITED' && !this.host) this.nextSearchAt = Date.now() + 60_000;
         throw new Error(reply.code);
       }
-      if (this.host) this.pendingVisibilityScope = null;
+      if (this.host) {
+        this.pendingRemoval = null;
+        this.held = false;
+      }
       if ('results' in reply) this.acceptResults(reply, requestedAt, rev);
       const results = this.state.results;
       this.set({
         phase: this.host || results.length ? 'active' : 'empty',
         results,
-        message:
-          source.kind === 'worldwide'
-            ? this.host
-              ? 'Visible worldwide. Anyone can discover this room.'
-              : results.length
-                ? 'Live rooms shared with the world'
-                : 'No worldwide rooms right now.'
-            : this.host
+        message: this.host
+          ? this.publicationMessage(source)
+          : source.kind === 'worldwide'
+            ? results.length
+              ? 'Live rooms shared with the world'
+              : 'No worldwide rooms right now.'
+            : results.length
               ? source.kind === 'manual'
-                ? `Visible around your chosen city centre · about ${this.radius} km`
-                : `Visible nearby · about ${this.radius} km`
-              : results.length
-                ? source.kind === 'manual'
-                  ? 'Live rooms around your chosen city centre'
-                  : `Scan complete · ${results.length} room${results.length === 1 ? '' : 's'} near your current location`
-                : this.emptyMessage()
+                ? 'Live rooms around your chosen city centre'
+                : `Scan complete · ${results.length} room${results.length === 1 ? '' : 's'} near your current location`
+              : this.emptyMessage()
       });
       if (!this.host) this.showCooldown();
       clearTimeout(this.expiry);

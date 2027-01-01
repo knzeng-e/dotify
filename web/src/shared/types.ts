@@ -186,10 +186,13 @@ export type SoloListeningByTrackHash = Record<string, number>;
 
 export type CreateRoomResponse = { ok: true; roomId: string; hostName: string; hostResumeToken: string; expiresAt?: number } | { ok: false; error: string };
 
+export type RoomDiscoveryScope = 'nearby' | 'worldwide';
+
 export type ResumeRoomResponse =
   | {
       ok: true;
       roomId: string;
+      resumedDiscovery?: RoomDiscoveryScope;
       hostName: string;
       listenerCount: number;
       listeners: RoomPresenceListener[];

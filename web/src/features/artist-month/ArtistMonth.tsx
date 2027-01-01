@@ -2,12 +2,15 @@ import { useArtistMonthCopy, localizedMonthStatus } from '../../i18n/artistMonth
 import { useState } from 'react';
 import { ArrowUpRight, BadgeCheck, Check, ChevronRight, Plus, ShieldCheck } from 'lucide-react';
 import { AlbumOffer } from './AlbumOffer';
-import { hasProof } from './editions';
+import { listeningProof, ownedListening } from './editions';
+import { useTransferCopy } from './transferCopy';
+import { currentOffer } from './EditionReview';
 import { ReviewDialog, type Review } from './ReviewDialog';
+import { SubscriptionCoverage } from './SubscriptionCoverage';
 import type { CatalogTrack } from '../../shared/types';
-import { access, activate, forSale, hasPurchase, periods, quote, reconcile, type Offer, type Release } from './month';
+import { access, activate, copyOrigin, forSale, hasPurchase, periods, quote, reconcile, reviewSingle, type Offer, type Release } from './month';
 import { pilotNow, usePilot, type Pilot } from './pilot';
-import { cash, date, toggle, useOperation } from './controls';
+import { cash, toggle, useOperation } from './controls';
 import './month.css';
 
 export function ArtistMonth({ artist, play }: { artist: string; play: (id: string) => void }) {
@@ -29,12 +32,13 @@ export function TrackOffer({ track }: { track: CatalogTrack }) {
   const offer = state?.offers.find(o => o.artist === track.artistAddress && track.id === o.runtime + ':' + track.hash);
   const release = offer?.releases.find(r => r.id === track.hash && r.active);
   if (!state || !offer || !release) return <p role='status'>{copy('This track is unavailable.')}</p>;
-  return <ArtistOffer state={state} offer={offer} track={release} />;
+  return <ArtistOffer key={state.book.payer} state={state} offer={offer} track={release} />;
 }
 
 // The player and artist page share the same review, confirmation and recovery path.
 function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; track?: Release }) {
   const copy = useArtistMonthCopy();
+  const transfer = useTransferCopy();
   const { run, status } = useOperation();
   const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState('');
@@ -45,6 +49,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
   const following = state.following.includes(offer.artist);
   const included = offer.releases.filter(r => r.active && r.mode === 'subscription');
   const pending = last && last.status !== 'active';
+  const trackProof = track && listeningProof(book, offer, track);
   const inspectMonth = () => {
     try {
       setReview({ kind: 'month', terms: quote(book, offer, pilotNow()) });
@@ -59,7 +64,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
       onClick={() =>
         run((s, t) => {
           if (last.status === 'pending') reconcile(s.book, { ...last, finality: 'final' });
-          else activate(s.book, offer, last.id, t);
+          else activate(s.book, currentOffer(s, offer), last.id, t);
         })
       }
     >
@@ -78,15 +83,23 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
   );
 
   const trackAction = (item: Release) => {
-    const proof = item.mode === 'human-free';
+    const level = listeningProof(book, offer, item);
+    const proof = level > 0;
     return (
       <button
         className={track && track.mode !== 'subscription' ? 'choice-action' : 'choice-action choice-alternate'}
         aria-haspopup='dialog'
-        onClick={() => setReview({ kind: proof ? 'proof' : 'single', release: item, revision: offer.revision })}
+        onClick={() => {
+          try {
+            setReview(level ? { kind: 'proof', release: item, level, payer: book.payer, revision: offer.revision } : reviewSingle(book, offer, item.id));
+            setError('');
+          } catch (e) {
+            setError((e as Error).message);
+          }
+        }}
       >
         {proof
-          ? track
+          ? track || item.mode !== 'human-free'
             ? copy('Verify access')
             : copy('Verify for free')
           : copy(track ? 'Buy · {price}' : 'Buy {title} · {price}', { title: item.title, price: cash(item.price) })}
@@ -107,8 +120,8 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
         <div className='listening-choice' data-testid='locked-player-state'>
           <div>
             <strong data-testid='player-access-price'>
-              {track.mode === 'human-free'
-                ? copy('Free with verification')
+              {trackProof
+                ? copy(track.mode === 'human-free' ? 'Free with verification' : 'Verify to listen with your copy')
                 : track.mode === 'classic'
                   ? copy('Keep this track')
                   : forSale(track)
@@ -116,7 +129,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                     : copy('A month with {artist}', { artist: offer.name })}
             </strong>
             <span className='choice-caption'>
-              {track.mode === 'human-free'
+              {trackProof
                 ? copy('Simulate a Polkadot check to play or host this track.')
                 : track.mode === 'subscription'
                   ? copy(forSale(track) ? 'Listen to {artist}’s selection or buy this track to keep it.' : 'Listen to {artist}’s selection for one month.', {
@@ -125,10 +138,10 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                   : copy('One purchase, no monthly renewal.')}
             </span>
           </div>
-          {track.mode === 'subscription' && paymentStatus}
+          {track.mode === 'subscription' && !trackProof && paymentStatus}
           <div className='choice-buttons'>
-            {track.mode === 'subscription' && monthAction}
-            {(track.mode === 'human-free' || forSale(track)) && trackAction(track)}
+            {track.mode === 'subscription' && !trackProof && monthAction}
+            {(!!trackProof || forSale(track)) && trackAction(track)}
           </div>
         </div>
       ) : (
@@ -161,7 +174,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                 : copy('No titles available this month.')}
             </p>
             {free.length > 0 && <p>{copy('Free for everyone · {titles}', { titles: free.map(r => r.title).join(', ') })}</p>}
-            {covered && <p>{copy('Active until {date} · Your paid selection stays included.', { date: date(last.end) })}</p>}
+            <SubscriptionCoverage book={book} offer={offer} now={now} />
             {paymentStatus}
             {monthAction}
             <small>{copy('{amount} available · You → Listening credit', { amount: cash(book.credit) })}</small>
@@ -169,7 +182,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
               .filter(o => o.artist === offer.artist && o.runtime === offer.runtime && o.status === 'refunded')
               .map(o => (
                 <p key={o.id} role='status'>
-                  {copy('Selection withdrawn before activation · {amount} returned to listening credit.', { amount: cash(o.price) })}
+                  {copy('Selection changed before activation · {amount} returned to listening credit.', { amount: cash(o.price) })}
                 </p>
               ))}
           </div>
@@ -177,21 +190,25 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
             <div className='track-column'>
               <h4>{copy('By the track')}</h4>
               {entries.map(r => {
-                const purchased = hasPurchase(book, offer, r) && access(book, offer, r.id, now);
-                const allowed = access(book, offer, r.id, now);
-                const proof = r.mode === 'human-free';
+                const origin = copyOrigin(book, offer, r);
+                const proof = !!listeningProof(book, offer, r);
+                // A paid month can play the track without satisfying the copy's own proof.
+                const allowed =
+                  origin && proof && (r.mode === 'classic' || r.mode === 'subscription') ? ownedListening(book, offer, r.id) : access(book, offer, r.id, now);
                 return (
                   <div key={r.id} className='month-line offer-item'>
                     <div>
                       <strong>{r.title}</strong>
                       <p>
-                        {purchased
-                          ? copy('Purchased · yours while the track is available')
+                        {origin
+                          ? !allowed
+                            ? copy('Verify to listen with your copy')
+                            : origin === 'Received'
+                              ? transfer('Received · listen without a subscription')
+                              : copy('Purchased · yours while the track is available')
                           : proof
                             ? allowed
-                              ? hasProof(book, r.level)
-                                ? copy('Verified')
-                                : copy('Included this month')
+                              ? copy('Verified')
                               : copy('Free with verification')
                             : allowed
                               ? copy('Included this month · buy to keep listening after expiry')
@@ -200,7 +217,7 @@ function ArtistOffer({ state, offer, track }: { state: Pilot; offer: Offer; trac
                                 : copy('Single purchase · no subscription required')}
                       </p>
                     </div>
-                    {purchased || (proof && allowed) ? <BadgeCheck aria-label={copy('Access confirmed')} /> : trackAction(r)}
+                    {allowed && (origin || proof) ? <BadgeCheck aria-label={copy('Access confirmed')} /> : trackAction(r)}
                   </div>
                 );
               })}

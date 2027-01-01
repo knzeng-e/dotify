@@ -81,3 +81,35 @@ it('does not renew identity on a service outage', async () => {
   expect(harness.ensure).toHaveBeenCalledOnce();
   expect(harness.clear).not.toHaveBeenCalled();
 });
+
+it('withdraws the old account only on this connection and waits for acknowledgement before signing', async () => {
+  let ack!: (error: Error | null, reply?: { ok: boolean }) => void;
+  request.mockImplementationOnce((_event, _payload, _options, reply) => {
+    ack = reply;
+  });
+  useHostTipBinding(input);
+  expect(request).toHaveBeenCalledWith('room:tip-bind', { token: '' }, expect.objectContaining({ connectedOnly: true }), expect.any(Function));
+  expect(harness.ensure).not.toHaveBeenCalled();
+  ack(new Error('Lost acknowledgement'));
+  await vi.waitFor(() => expect(harness.setState).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'release-unconfirmed' })));
+  expect(harness.ensure).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledOnce();
+});
+it('lets the host retry a rejected removal without a wallet', async () => {
+  request.mockImplementationOnce((_event, _payload, _options, reply) => reply(null, { ok: false }));
+  useHostTipBinding({ ...input, wallet: null });
+  await vi.waitFor(() => expect(harness.setState).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'release-unconfirmed' })));
+  expect(harness.ensure).not.toHaveBeenCalled();
+});
+it('never sends a pending identity into a replacement connection even before React receives the disconnect', async () => {
+  const moving = { ...socket, id: 'original' };
+  harness.ensure.mockImplementationOnce(async () => {
+    moving.id = 'new';
+    return 'old-identity';
+  });
+  useHostTipBinding({ ...input, socket: moving });
+  await vi.waitFor(() => expect(harness.ensure).toHaveBeenCalledOnce());
+  expect(request).toHaveBeenCalledOnce();
+  expect(request.mock.calls[0][1].token).toBe('');
+  expect(harness.setState).not.toHaveBeenCalledWith(expect.objectContaining({ status: 'ready' }));
+});
