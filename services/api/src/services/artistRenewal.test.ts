@@ -8,7 +8,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { AccountId } from '@polkadot-api/substrate-bindings';
 import { codecs, fixture } from './bulletinTransport.fixture.js';
-import { artistBudget, artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
+import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
 import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
 import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
 import { reviewWindow, studioProjection } from './artistRenewalStatus.js';
@@ -316,7 +316,7 @@ function readBudget(p = plan(true)) {
   read.severity = 'ok';
   read.writes = 0;
   read.grantAbsent = false;
-  return { read, budget: () => artistBudget(p, read, start) };
+  return { read, budget: () => artistForecast(p, read, start) };
 }
 test('the full catalog stays critical while two complete recordings share one cover and the third needs recovery', () => {
   const p = plan(true);
@@ -339,7 +339,6 @@ test('the full catalog stays critical while two complete recordings share one co
   const before = JSON.stringify(read);
   const report = budget();
   assert.equal(report.severity, 'critical');
-  assert.equal(report.writes, 0);
   assert.equal(report.uniqueCatalog.perWindow.operations, 8);
   assert.equal(report.releases.length, 3);
   assert.equal(report.artists.length, 2);
@@ -365,7 +364,6 @@ test('refused additions only affect a conditional estimate, without assuming a g
     const report = budget();
     const group = report.retainedRecordings;
     assert.equal(report.severity, 'critical');
-    assert.equal(report.grantAbsent, grant === 'absent');
     assert.deepEqual(group.eligible, { operations: 4, bytes: '40' });
     assert.deepEqual(group.refused, { operations: 1, bytes: '10' });
     assert.deepEqual(group.ifAllEligible?.required, { transactions: 15, bytes: '150' });

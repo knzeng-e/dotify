@@ -184,7 +184,14 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
     artists.set(artist, ids);
     return { key, ...forecast(cids) };
   });
+  const group = retainedBudget(tracks, read, byCid);
+  const gap = group.ifAllEligible?.shortfall;
+  // The aggregate may raise a capacity alert but can never clear the
+  // full-inventory alert or turn an existing registration into permission.
+  const covered =
+    group.excluded.length === 0 && group.refused.operations === 0 && gap?.dotifyOperations === 0 && gap.payerRenewBytes === '0' && gap.chainRenewBytes === '0';
   return {
+    severity: covered ? read.severity : 'critical',
     asOf: new Date(start).toISOString(),
     assumedBlockSeconds: 6,
     retentionBlocks: read.retention,
@@ -192,18 +199,11 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
     artists: [...artists].map(([runtime, ids]) => ({ runtime, ...forecast(ids) })),
     uniqueCatalog: forecast(new Set(byCid.keys())),
     minimumReserve: read.requiredRenewalReserve,
-    retainedRecordings: retainedBudget(tracks, read, byCid)
+    retainedRecordings: group
   };
 }
 
 export function artistBudget(plan: ConservationPlan, read: RenewalRead, start: number) {
-  const forecast = artistForecast(plan, read, start);
-  const group = forecast.retainedRecordings;
-  const gap = group.ifAllEligible?.shortfall;
-  // The aggregate may raise a capacity alert but can never clear the
-  // full-inventory alert or turn an existing registration into permission.
-  const covered =
-    group.excluded.length === 0 && group.refused.operations === 0 && gap?.dotifyOperations === 0 && gap.payerRenewBytes === '0' && gap.chainRenewBytes === '0';
   return {
     schema: 'dotify.artist-budget.v1',
     writes: 0,
@@ -214,8 +214,7 @@ export function artistBudget(plan: ConservationPlan, read: RenewalRead, start: n
     grant: read.authorization,
     grantAbsent: read.grantAbsent,
     checks: read.checks,
-    severity: covered ? read.severity : 'critical',
-    ...forecast
+    ...artistForecast(plan, read, start)
   };
 }
 
