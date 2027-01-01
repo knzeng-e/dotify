@@ -1,3 +1,4 @@
+import { PublicationCapacityError } from '../features/uploads/publicationCapacity';
 import type { RuntimeWritePort } from '../features/runtime/runtimePorts';
 import { decodeAccessMode, decodePersonhood, encodeAccessMode, encodeRequiredPersonhood } from '../features/runtime/accessEncoding';
 import type { Chain } from 'viem';
@@ -16,6 +17,7 @@ export type ArtistPublishE2eScenario =
   | 'happy'
   | 'missing-wallet'
   | 'network-mismatch'
+  | 'storage-check'
   | 'upload-failure'
   | 'animated-cover'
   | 'transaction-failure'
@@ -110,6 +112,7 @@ export function getArtistPublishE2eScenario(): ArtistPublishE2eScenario {
   if (
     requested === 'missing-wallet' ||
     requested === 'network-mismatch' ||
+    requested === 'storage-check' ||
     requested === 'upload-failure' ||
     requested === 'animated-cover' ||
     requested === 'transaction-failure' ||
@@ -189,6 +192,10 @@ export function recordArtistPublishUploadFailure() {
 }
 
 export function getArtistPublishE2eCid(kind: keyof ArtistPublishE2eState['uploadRequests'], file?: File) {
+  if (kind === 'audio' && getArtistPublishE2eScenario() === 'storage-check' && !getArtistPublishE2eState().uploadFailures) {
+    recordArtistPublishUploadFailure();
+    throw new PublicationCapacityError({ kind: 'preflight-unavailable' });
+  }
   recordArtistPublishUpload(kind);
   if (kind === 'cover' && getArtistPublishE2eScenario() === 'animated-cover' && file?.name === 'two-frames.gif') {
     recordArtistPublishUploadFailure();

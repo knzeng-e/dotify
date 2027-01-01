@@ -29,6 +29,22 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
+With the [early capacity check](../reference/request-limits.md#artist-upload-limits)
+candidate, **Publish this track** sends the file fingerprint and size first.
+If the shared writer cannot confirm space, keep this draft open. **Retry with
+this draft** checks again with the same file, price and payment split. The
+browser can lose a local draft on reload. A previous transfer may already
+have started if the artist space changed. Check for an existing preparation
+before starting over.
+
+For a matched rollout, use a test artist and a synthetic track. Confirm that
+a known slot refusal or unavailable read prevents the audio POST. Restore the
+writer and retry once. Check that the artist still reviews the same credits
+and that only one preparation starts. If another draft wins the last slot
+after the check, the actual reservation can still refuse this one. A bigger
+encoded graph can also need more space later. This check covers the shared
+writer only. It offers no artist-funded retention term.
+
 The registered-artist 0.1.106 delivery reserves the measured encrypted audio
 graph when it exceeds the base allowance. The matching 0.1.107 delivery
 extends this to the validated cover and metadata graphs, preserving the
