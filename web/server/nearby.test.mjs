@@ -5,6 +5,7 @@ import { createNearby } from './nearby.mjs';
 import { readConfigFromEnv, startSignalingServer } from './signaling.mjs';
 import { coarseNearbyCell, NEARBY_TTL_MS } from '../shared/nearby-v2.mjs';
 const area = (lat = 0, radiusKm = 5) => ({ schemaVersion: 2, cell: coarseNearbyCell(lat, 0), radiusKm });
+const release = { runtimeAddress: `0x${'ab'.repeat(20)}`, hash: `0x${'cd'.repeat(32)}` };
 
 test('Nearby is available by default, with an explicit operational disable', () => {
   assert.equal(readConfigFromEnv({}).nearbyEnabled, true);
@@ -192,7 +193,7 @@ test('v4 restores exact listener counts and canonical artwork without changing v
   const room = {
     hostId: 'host',
     hostName: 'Ada',
-    track: { title: 'Host title', imageRef: 'https://tracker.invalid', audioRef: 'private-source' },
+    track: { ...release, title: 'Host title', imageRef: 'https://tracker.invalid', audioRef: 'private-source' },
     listeners: new Map([
       ['one', {}],
       ['two', {}]
@@ -229,7 +230,7 @@ test('v4 restores exact listener counts and canonical artwork without changing v
 
 test('slow artwork cannot block visible rooms, and async enrichment respects host opt-out', async () => {
   let resolveArtwork;
-  const room = { hostId: 'host', hostName: 'Ada', track: { title: 'Song' }, listeners: new Map() };
+  const room = { hostId: 'host', hostName: 'Ada', track: { ...release, title: 'Song' }, listeners: new Map() };
   const rooms = new Map([['ABC234', room]]);
   const service = createNearby({
     enabled: true,
@@ -261,7 +262,7 @@ test('slow artwork cannot block visible rooms, and async enrichment respects hos
 
 test('v4 keeps rooms during capture metadata refreshes but drops an actual release change', async () => {
   let finish;
-  const track = { hash: 'same-release', title: 'Song', artist: 'Artist' };
+  const track = { ...release, title: 'Song', artist: 'Artist' };
   const room = { hostId: 'host', hostName: 'Host', track, listeners: new Map() };
   const service = createNearby({
     enabled: true,
@@ -284,8 +285,11 @@ test('v4 keeps rooms during capture metadata refreshes but drops an actual relea
   room.track = { ...track, duration: 240, updatedAt: Date.now() };
   finish({ title: 'Song' });
   assert.equal((await first).results.length, 1);
-  const changed = guest('nearby:search', { ...area(), schemaVersion: 4 });
-  room.track = { ...track, hash: 'different-release' };
-  finish({ title: 'Song' });
-  assert.deepEqual((await changed).results, []);
+  for (const change of [{ hash: `0x${'ef'.repeat(32)}` }, { runtimeAddress: `0x${'bc'.repeat(20)}` }, { runtimeAddress: undefined }]) {
+    room.track = track;
+    const changed = guest('nearby:search', { ...area(), schemaVersion: 4 });
+    room.track = { ...track, ...change };
+    finish({ title: 'Song' });
+    assert.deepEqual((await changed).results, []);
+  }
 });

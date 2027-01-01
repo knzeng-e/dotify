@@ -1,68 +1,33 @@
 import type { CatalogTrack, TrackInfo } from '../../shared/types';
-import { runtimeAddressFromTrackId } from '../catalog/trackModel';
+import { publishedRecording, runtimeAddressFromTrackId } from '../catalog/trackModel';
 
 export type RoomContributionTrackResolution =
   | { state: 'ready'; track: CatalogTrack }
-  | { state: 'recoverable'; track: CatalogTrack }
-  | {
-      state: 'unavailable';
-      reason: 'missing-track' | 'catalog-unverified' | 'missing-catalog-release' | 'ambiguous-release' | 'runtime-mismatch';
-    };
+  | { state: 'unavailable'; reason: 'missing-track' | 'missing-runtime' | 'runtime-mismatch' };
 
-export type PlaybackContributionTrackResolution = Exclude<RoomContributionTrackResolution, { state: 'recoverable' }>;
-
-function sameIdentity(left: string | undefined, right: string | undefined): boolean {
-  return Boolean(left && right && left.toLowerCase() === right.toLowerCase());
-}
-
-/**
- * Resolve the live room work without guessing a beneficiary. A unique hash can
- * repair legacy room metadata, but only the host may publish that canonical
- * runtime back to the room before a contribution becomes executable.
- */
+/** A room can share audio without a payout address. Never choose a recipient
+ * from a name, recording hash, or the guest's own catalog selection. */
 export function resolveRoomContributionTrack(
   tracks: CatalogTrack[],
   roomTrack: TrackInfo | null,
-  catalogIsAuthoritative = false
+  hostSelection?: CatalogTrack
 ): RoomContributionTrackResolution {
   if (!roomTrack?.hash) return { state: 'unavailable', reason: 'missing-track' };
-
-  const matches = tracks.filter(track => track.active !== false && sameIdentity(track.hash, roomTrack.hash));
-
-  if (roomTrack.runtimeAddress) {
-    const exact = matches.find(track => sameIdentity(runtimeAddressFromTrackId(track) ?? undefined, roomTrack.runtimeAddress));
-    return exact ? { state: 'ready', track: exact } : { state: 'unavailable', reason: 'runtime-mismatch' };
-  }
-
-  if (!catalogIsAuthoritative) return { state: 'unavailable', reason: 'catalog-unverified' };
-  if (matches.length === 0) return { state: 'unavailable', reason: 'missing-catalog-release' };
-  return matches.length === 1 ? { state: 'recoverable', track: matches[0] } : { state: 'unavailable', reason: 'ambiguous-release' };
+  if (!roomTrack.runtimeAddress) return { state: 'unavailable', reason: 'missing-runtime' };
+  const track = publishedRecording(tracks, roomTrack.runtimeAddress, roomTrack.hash);
+  if (!track || (hostSelection && hostSelection.id !== track.id)) return { state: 'unavailable', reason: 'runtime-mismatch' };
+  return { state: 'ready', track };
 }
 
-/**
- * Resolve a contribution target for local playback. Product hosts can retain a
- * valid TrackInfo snapshot while a catalog refresh replaces the selected id,
- * so exact id lookup is preferred but is not the only safe identity path.
- */
+/** A Product refresh can lose the selected id but keep the precise playing
+ * release. If a different card is already on screen, wait for the two to agree. */
 export function resolvePlaybackContributionTrack(
   tracks: CatalogTrack[],
   selectedTrackId: string,
-  currentTrack: TrackInfo | null,
-  catalogIsAuthoritative = false
-): PlaybackContributionTrackResolution {
-  const selectedTrack = tracks.find(track => track.id === selectedTrackId);
-  if (selectedTrack && !currentTrack) return { state: 'ready', track: selectedTrack };
-  if (selectedTrack && currentTrack && sameIdentity(selectedTrack.hash, currentTrack.hash)) {
-    if (currentTrack.runtimeAddress && sameIdentity(runtimeAddressFromTrackId(selectedTrack) ?? undefined, currentTrack.runtimeAddress)) {
-      return { state: 'ready', track: selectedTrack };
-    }
-    if (!currentTrack.runtimeAddress) {
-      const hashMatches = tracks.filter(track => track.active !== false && sameIdentity(track.hash, currentTrack.hash));
-      if (hashMatches.length === 1) return { state: 'ready', track: selectedTrack };
-    }
-  }
-
-  const resolution = resolveRoomContributionTrack(tracks, currentTrack, catalogIsAuthoritative);
-  if (resolution.state === 'recoverable') return { state: 'ready', track: resolution.track };
-  return resolution;
+  currentTrack: TrackInfo | null
+): RoomContributionTrackResolution {
+  const selected = tracks.find(track => track.id === selectedTrackId);
+  if (currentTrack) return resolveRoomContributionTrack(tracks, currentTrack, selected);
+  const track = selected && publishedRecording(tracks, runtimeAddressFromTrackId(selected), selected.hash);
+  return track ? { state: 'ready', track } : { state: 'unavailable', reason: 'missing-track' };
 }

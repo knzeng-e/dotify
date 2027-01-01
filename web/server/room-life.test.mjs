@@ -22,7 +22,7 @@ const deps = {
 const ack = (socket, event, payload) =>
   new Promise((resolve, reject) => socket.timeout(3000).emit(event, payload, (error, result) => (error ? reject(error) : resolve(result))));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-async function setup(t, contributions = deps) {
+async function setup(t, contributions = deps, initialTrack = track) {
   const server = startSignalingServer({ port: 0, host: '127.0.0.1', contributions: config, logger: () => {} }, { contributions });
   const port = await server.listen();
   const clients = [];
@@ -37,11 +37,90 @@ async function setup(t, contributions = deps) {
     return socket;
   }
   const host = await connect();
-  const { roomId, hostResumeToken } = await ack(host, 'room:create', { displayName: 'Host', track });
+  const { roomId, hostResumeToken } = await ack(host, 'room:create', { displayName: 'Host', track: initialTrack });
   return { server, port, host, roomId, hostResumeToken, connect };
 }
 
-test('now playing ignores recaptures, canonical attribution and null recovery, but announces real changes', async t => {
+test('only an explicit host update can identify a hash-only recording for discovery, artist visits and tips', { timeout: 10000 }, async t => {
+  const calls = [];
+  const hashOnly = { title: track.title, artist: track.artist, hash };
+  const { host, roomId, hostResumeToken, connect, server } = await setup(
+    t,
+    {
+      client: {
+        ...deps.client,
+        readContract: async request => {
+          calls.push(request.functionName);
+          if (request.functionName === 'runtimeOf') return request.args[0];
+          if (request.address === other) return { artist: other, active: true, title: 'Other publication', artistName: 'Other artist' };
+          return deps.client.readContract(request);
+        }
+      },
+      fetch: async (url, options) => {
+        calls.push(url);
+        if (url.endsWith('/auth/identity')) return deps.fetch(url, options);
+        // An apparently unique result may omit the release the host selected.
+        return { ok: true, json: async () => ({ release: { hash, runtimeAddress: other, active: true }, meta: { state: 'fresh' } }) };
+      }
+    },
+    hashOnly
+  );
+  const guest = await connect();
+  const joined = await ack(guest, 'room:join', { roomId });
+  assert.equal(joined.ok, true);
+  assert.equal(joined.track.runtimeAddress, undefined);
+  const state = once(guest, 'player:state');
+  host.emit('player:state', { playing: true, currentTime: 15, duration: 120 });
+  assert.equal((await state)[0].playing, true);
+  const disconnected = once(guest, 'room:host-connection');
+  host.disconnect();
+  await disconnected;
+  const resumed = await connect();
+  assert.equal((await ack(resumed, 'room:resume', { roomId, hostResumeToken })).ok, true);
+  const updated = once(guest, 'room:track');
+  resumed.emit('room:track', hashOnly);
+  assert.equal((await updated)[0].runtimeAddress, undefined);
+
+  guest.emit('room:track', track);
+  const quote = { runtime: other, contentHash: hash, trackOnly: true };
+  assert.equal((await ack(guest, 'room:tip-quote', quote)).ok, false);
+  const artist = await connect();
+  const announce = { roomId, artistToken: 'valid', announceArtist: true };
+  assert.equal((await ack(artist, 'room:join', announce)).ok, false);
+  assert.equal((await ack(resumed, 'nearby:publish', { schemaVersion: 2, worldwide: true })).ok, true);
+  const query = { schemaVersion: 5, worldwide: true, watchId: '00000000-0000-4000-a000-000000000001' };
+  const before = (await ack(guest, 'nearby:search', query)).results[0];
+  assert.equal(before.title, hashOnly.title);
+  assert.equal(before.artistPresent, false);
+  assert.equal(before.imageRef, null);
+  assert.equal(server.rooms.get(roomId).track.runtimeAddress, undefined);
+  assert.deepEqual(calls, []);
+
+  const identified = once(guest, 'room:track');
+  resumed.emit('room:track', track);
+  assert.equal((await identified)[0].runtimeAddress, address);
+  assert.equal((await ack(guest, 'room:tip-quote', quote)).ok, false);
+  const payment = { runtime: address, contentHash: hash, sender: other, intentId: hash, amount: '10' };
+  assert.equal((await ack(guest, 'room:tip-quote', payment)).ok, true);
+  assert.equal((await ack(artist, 'room:join', announce)).artistAnnounced, true);
+  const after = (await ack(guest, 'nearby:search', query)).results[0];
+  assert.equal(after.artist, 'Canonical artist');
+  assert.equal(after.title, 'Canonical title');
+  assert.equal(after.artistPresent, true);
+  const rotated = once(guest, 'room:track');
+  resumed.emit('room:track', { ...track, runtimeAddress: other });
+  await rotated;
+  assert.equal((await ack(guest, 'room:tip-quote', payment)).ok, false);
+  assert.equal((await ack(guest, 'room:tip-quote', quote)).ok, true);
+  const second = (await ack(guest, 'nearby:search', query)).results[0];
+  assert.equal(second.artistPresent, false);
+  assert.equal(second.artist, 'Other artist');
+  assert.equal(second.title, 'Other publication');
+  assert.ok(calls.includes('runtimeOf'));
+  assert.ok(!calls.some(call => call.includes('/catalog/')));
+});
+
+test('now playing ignores recaptures, host attribution and null recovery, but announces real changes', async t => {
   const { host, roomId, server } = await setup(t);
   const room = server.rooms.get(roomId);
   // The acknowledged pin request is an ordered barrier on this socket.

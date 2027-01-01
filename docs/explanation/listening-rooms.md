@@ -40,6 +40,39 @@ are reserved for local playback and hosting.
 
 ---
 
+## Whose credits are these?
+
+Two artists can publish the same recording. Their credits, terms and
+beneficiaries may differ. Even a fresh catalog may omit a publication.
+A name, a picture and a recording hash cannot decide who receives a tip.
+
+The Room carries the host's public description. For a registered work,
+the host also sends the publishing runtime and content hash. Dotify uses
+the pair to find one active publication in the available catalog. Until
+then, guests can keep listening and read what the host shared. The app
+withholds the artist link, bookmark and verified credits for that work.
+A unique device-only track can still be bookmarked locally. It cannot
+receive a tip.
+
+When the pair arrives, the open track sheet, player, Music and system
+media labels can update without replacing the audio stream. The artist
+profile follows the selected publication even if a namesake has a newer
+track. A metadata file must match the recording hash. For protected music
+it must also name the expected audio root or compact reference. A mismatch
+leaves the catalog description available and hides the extra details.
+
+These checks tie the displayed credit to a publication. They cannot
+establish who composed a song or compare the live audio with that song.
+The host can choose what to transmit. Displaying an artist's work never
+announces that person's presence. An artist visit needs its own explicit
+choice and registration check.
+
+A tip still requires separate verification of the active registered
+work and its recipients, a new quote and the listener's approval.
+If the host switches work during a check, review the new track. A
+missing identity prevents a new tip while keeping past receipt checks
+available. No guest receives the host's listening key.
+
 ## What listeners can and cannot do
 
 | Capability                         | Host | Listener          |
