@@ -165,8 +165,6 @@ function resolveRoyaltySplits(primaryRecipient: `0x${string}`, primaryBps: numbe
     const label = split.label.trim() || 'Rights holder';
     const recipient = split.recipient.trim();
     const bps = normalizeRoyaltyBps(split.bps, label);
-    const emptyDraft = !recipient && bps === 0;
-    if (emptyDraft) continue;
     if (!recipient) {
       throw new Error(studioText('{label} needs an EVM address.', { label }));
     }
@@ -1013,19 +1011,21 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits);
-    if (royaltySplitError) {
-      setRightsStatus(royaltySplitError);
-      setTransactionFeedback({
+    const checkPayments = (runtime: string | null, show: (feedback: TransactionFeedback) => void) => {
+      const issue = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits, runtime, activeEvmAddress);
+      if (!issue) return true;
+      setRightsStatus(issue);
+      show({
         operationKind: 'publication',
         tone: 'error',
         title: 'Payment split incomplete',
-        message: royaltySplitError,
-        technicalFacts: releasePublicationTechnicalFacts(),
+        message: issue,
+        technicalFacts: releasePublicationTechnicalFacts(runtime),
         steps: buildReleasePublicationRoadmap('assets')
       });
-      return;
-    }
+      return false;
+    };
+    if (!checkPayments(null, setTransactionFeedback)) return;
 
     const finishPublication = beginPublication();
     if (!finishPublication) return;
@@ -1089,6 +1089,15 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         }
         runtimeAddress = resolvedRuntime;
       }
+
+      // Resolve the payment recipients before any upload, including a
+      // second check against the artist space just read for this account.
+      if (runtimeAddress && !checkPayments(runtimeAddress, setPublicationFeedback)) return;
+      const {
+        recipients: royaltyRecipients,
+        shares: royaltyShares,
+        totalBps: totalRoyaltyBps
+      } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
 
       if (!isArtistPublishE2e && runtimeAddress) {
         assertClassicPrice(
@@ -1181,11 +1190,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       if (resolvedAudioCID) setAudioCID(resolvedAudioCID);
       if (resolvedCoverCID) setCoverCID(resolvedCoverCID);
 
-      const {
-        recipients: royaltyRecipients,
-        shares: royaltyShares,
-        totalBps: totalRoyaltyBps
-      } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
       const manifest = createRightsManifest(fileHash, royaltyRecipients, royaltyShares, resolvedAudioCID, resolvedCoverCID, resolvedAudioRef);
 
       setRightsStatus('Saving track details…');

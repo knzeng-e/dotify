@@ -297,6 +297,13 @@ export const studioMessages = {
   None: 'Aucun',
   Studio: 'Studio',
   'Add a title before publishing.': 'Ajoute un titre avant de publier.',
+  'Enter a positive share for each recipient or remove the row.': 'Indique une part positive pour chaque bénéficiaire ou retire la ligne.',
+  'A character in the title can’t be saved. Try retyping it.': 'Un caractère du titre est illisible. Essaie de le retaper.',
+  'A character in the artist name can’t be saved. Try retyping it.': 'Un caractère du nom d’artiste est illisible. Essaie de le retaper.',
+  'A character in the track note can’t be saved. Try retyping it.': 'Un caractère de la présentation du titre est illisible. Essaie de le retaper.',
+  'Enter the full payment address this person gave you.': 'Indique l’adresse de paiement complète que cette personne t’a donnée.',
+  'This address can’t receive a share. Use the recipient’s payment address.':
+    'Cette adresse ne peut pas recevoir de part. Indique l’adresse de paiement du bénéficiaire.',
   'Shorten the title before publishing.': 'Raccourcis le titre avant de publier.',
   'Add your artist name before publishing.': 'Ajoute ton nom d’artiste avant de publier.',
   'Shorten your artist name before publishing.': 'Raccourcis ton nom d’artiste avant de publier.',

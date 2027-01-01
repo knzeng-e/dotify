@@ -8,6 +8,21 @@ Use this procedure for [#407](../backlog/bulletin-publication-admission.md). It 
 2. Keep the approved reader and Studio builds identical across both runs. The controlled variable is standard versus compact audio storage on the service. Arrange independent reviewed writer profiles for that variable. Use one encoding, access policy and source format. Keep each of the duration, source size and cover size within 10% of the smaller value as a local comparison convention. Match network and device profiles across runs. Keep other work off the test devices.
 3. For device capture use a clean, committed QA build with the existing `VITE_DOTIFY_DEBUG_PANEL=true`. No test flags, mock accounts or demo media. Record the deployment CID and version for Product. A panel from a different build cannot attest the public release.
 
+## Check the draft before starting the timer
+
+Confirm the title, artist name and note against the prepared recording.
+For paid listening, enter a positive price the selected network can settle.
+French accepts the decimal comma. Changing language keeps the amount.
+Add each recipient with a valid payment address and a positive share.
+Check the artist's effective share, including any remainder. Finish or
+remove incomplete rows before approval. The review links take you back to
+the field to correct without clearing the other credits.
+
+Before offering to restore a prepared draft, Studio checks the captured
+terms and any network precision it knows locally. The live runtime still
+has to accept the price and split. A local demo can already have an upload
+by the time the artist enters these details.
+
 ## Check an interrupted approval
 
 Keep the same tab open. You can dismiss the progress window, listen and return

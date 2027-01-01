@@ -73,13 +73,11 @@ export function ListeningAccessFields({ mode, price, level, symbol, disabled, pr
           </span>
           <input
             className='field'
-            // A number field may discard the French decimal comma when
-            // the browser itself is English. Drafts always use a dot.
-            type={t.language === 'fr' ? 'text' : 'number'}
+            // Preserve a restored amount exactly across locales. Number
+            // inputs can discard a trailing dot or convert exponent notation.
+            type='text'
             inputMode='decimal'
             data-testid='release-price-input'
-            min={t.language === 'en' ? '0' : undefined}
-            step={t.language === 'en' ? 'any' : undefined}
             value={t.decimal(price)}
             aria-invalid={Boolean(priceError)}
             aria-describedby={priceError ? id + '-price-error' : undefined}
