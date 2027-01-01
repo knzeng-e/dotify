@@ -535,6 +535,12 @@ Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwo
 with its monitor and Studio reader. Older readers can reject a two-file
 report. Preserve the journal and receipts on rollback.
 
+Before rolling back a custody rehearsal that has archived a staged recording,
+stop the worker and keep the original private directory, key service, nonce
+ledger and [independent backup](bulletin-track-backup.md#retire-a-covered-preparation).
+Older workers lack the copy marker check and retirement safeguard. Resolve
+unfinished copies with the matching version first.
+
 ### Artist renewal worker
 
 For a shared database, provision the [private W36 catalog export](artist-renewals.md#export-the-committed-w36-catalog).

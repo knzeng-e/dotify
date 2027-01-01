@@ -8,21 +8,36 @@ inventory. Repeat for each artist runtime and recording hash.
 
 ## Save one completed recording before discarding its files
 
-In private custody, call `archiveCompletedRecording` from
-`services/api/src/services/artistPublication/localBackup.ts` with the enrolled
-`root`, `artist` and `bounds`, the authenticated `draft`, a fresh
-`destination` and an abort `signal`. The rehearsal uses
-`DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:local-recording-backup`
-in `services/api`. There is no public endpoint or automatic deletion.
+Use [the custody backup helpers](../../services/api/src/services/artistPublication/localBackup.ts)
+with the enrolled `root`, `artist`, `bounds` and a fresh `destination`. Choose
+the source that matches the completed recording.
+
+- With the authenticated original `draft`, call `archiveCompletedRecording`
+  with that draft and an abort `signal`. Use this path if a separate writer
+  published the same master under revised release details. Keep the approved
+  edition and its original files.
+- With a settled [Studio preparation](artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store),
+  call `archiveStagedRecording` with its exact `ticket`, `custody`
+  (`nonceDirectory` and `deriveKey`) and `port` (`session` and `registered`).
+  The worker checks the artist’s registration, reopens the enrolled files and
+  checks the same registration again before committing. A private
+  `recording-draft.copying` marker excludes another copy of that preparation
+  and prevents its removal while the account lock is released.
+
+Each copy has a six-minute budget. These operations have no public route
+and do not remove files. In `services/api` run `npm run test:local-recording-backup`
+and `npm run test:artist-preparation` with `DOTIFY_TEST_FFMPEG` set to the
+absolute path of FFmpeg.
 
 1. Complete [recording publication](artist-funded-recordings.md#follow-one-recording)
    and reconcile any open operation first. Keep the original prepared files
-   and the independent release key. A restart requires preparing the original
-   files again under the same key. Encoding the master again can change its
-   ciphertext and block addresses.
+   and the independent release key. After a restart, reopen the exact stored
+   files with the same key. Encoding again can change the ciphertext and
+   block addresses.
 2. Choose a **new directory** on independently protected, encrypted storage
-   outside the artist workspace and every archive. Use a canonical absolute
-   path and an existing private parent (0700). Require single-operator access
+   outside the artist workspace, nonce directory and every archive. Use a
+   canonical absolute path and an existing private parent (0700).
+   Require single-operator access
    and a filesystem supporting exclusive create, hard links and directory
    sync. The copy contains clear artwork and metadata. The helper cannot
    enforce disk encryption, independence or isolation from another process
@@ -191,8 +206,9 @@ Never rewrite the reference to try a different layout.
    identify the artist’s account. Never derive these pins from the recovery
    disk or from a new copy of the metadata.
 2. Use the pinned plan saved with this recording, including when it lists
-   just this title from a larger portfolio. Preserve source and block order. Uploaded artwork needs a v1 descriptor and three immutable
-   archives. For generated artwork, use v2 and the audio and metadata
+   just this title from a larger portfolio. Preserve source and block order.
+   Uploaded artwork needs a v1 descriptor and three immutable archives.
+   For generated artwork, use v2 and the audio and metadata
    archives. The approved inventory must carry `metadata-no-cover` and the
    original metadata must have an empty `coverCID`. A missing uploaded
    cover still requires restoration.
@@ -200,8 +216,9 @@ Never rewrite the reference to try a different layout.
    in private custody. Never pass the key as a command argument or log it.
 3. In the isolated custody process, call
    [`recoverArchivedRecording`](../../services/api/src/services/artistPublication/recordingArchive.ts)
-   with `descriptorFile`, `artist`, `bounds`, `approved` (binding and the
-   three track fields), `keyVersion`, `releaseKey` and an abort `signal`.
+   with `descriptorFile`, its independent `descriptorSha256`, `artist`,
+   `bounds`, `approved` (binding and the three track fields), `keyVersion`,
+   `releaseKey` and an abort `signal`.
    The caller owns the key buffer and clears it in a `finally` block.
    Use one recording at a time. Leave memory for both the reconstructed
    objects and their independently rebuilt graphs.
@@ -226,3 +243,27 @@ uploaded and generated artwork and rejects a modified final fragment
 even when all replacement inventory counts match. It decodes the reconstructed
 96, 160 and 320 kb/s renditions and checks for a signal in the first and
 last seconds. This does not test a browser, a physical device or a live chain.
+
+### Retire a covered preparation
+
+1. Keep the artifact under its final name, `recovery.json`, with `plan.json`
+   and the original role directories beside it. Use storage outside both
+   the working root and nonce directory. Keep it immutable during the check.
+   A `recovery.pending` sibling or an alternate descriptor name prevents
+   retirement. Inspection of a partial copy can still help a recovery.
+2. First run the isolated rebuild above with the working files unavailable.
+   Keep the source of the key independent. The operator verifies this
+   separation. Two paths on the same disk do not establish it.
+3. After the isolated check succeeds, repeat the rebuild inside custody
+   with the independently saved `descriptorSha256`. Call
+   `discard(ticket, restored)` explicitly on the artist’s preparation service
+   with that exact result. The service checks the enrollment, files and
+   artist again under the account lock. A serialized result, a copy of the
+   object or an approval from another account cannot authorize removal.
+   Repeat the check after a restart. Never pass the recovered files to the
+   browser or copy a key between processes in a message.
+4. Keep the verified backup, independent key and history. If a copy or
+   retirement stops partway through, stop the worker and preserve all
+   directories, including any marker or pending descriptor. Inspect the
+   journal, source and archive together. Do not clear the marker, promote
+   the copy or start an older worker to finish the deletion.
