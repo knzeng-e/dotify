@@ -8,6 +8,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { AccountId } from '@polkadot-api/substrate-bindings';
 import { codecs, fixture } from './bulletinTransport.fixture.js';
+import { portfolioReview } from './artistTermReviews.js';
 import { artistInventory, artistForecast, termEnd, type RenewalRead } from './artistConservation.js';
 import { renewalPolicySchema, initialJournal, enroll, decideRenewals, type Journal } from './artistRenewalPolicy.js';
 import { executeRenewal, renewalArgs, sendRenewal } from './artistRenewalExecution.js';
@@ -19,8 +20,7 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
-import { termReviews } from './artistTermReviews.js';
-import { projectRecordingCoverage, catalogBinding, recordingCoverage } from './recordingCoverage.js';
+import { catalogBinding, recordingCoverage } from './recordingCoverage.js';
 import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
 import { blankWatch, collectWatch, compareObservations, watchHealth, watchSchema } from './artistWatch.js';
@@ -752,7 +752,7 @@ test('period reviews price an extension from the existing end, keep the longest 
   const grant = read.authorization!;
   Object.assign(grant, { expiresAt: read.head + 182 * 14400 + 1, remainingTransactions: 139, remainingRenewBytes: '1390', remainingStoreBytes: '30' });
   const draft = { owner, runtime, operations: 18, storeBlocks: 3, bytes: 30, status: 'fits' as const, months: 6 as const, renewals: 25 };
-  const review = () => termReviews(policy, draft, read, start, projectRecordingCoverage(policy, terms, graph, read, snapshot));
+  const review = () => portfolioReview(policy, terms, graph, read, snapshot).forDraft(draft);
   // 26 subsequent charges each for the audio and metadata, 25 for
   // the prepaid shared cover, two first payments and 25 more charges
   // on each sibling-only block. All can keep renewing until stopped.
@@ -819,8 +819,8 @@ test('an ended title can still consume the allowance until its exclusive renewal
   }
   Object.assign(read.authorization!, { remainingTransactions: 5000, remainingRenewBytes: '50000', remainingStoreBytes: '30', expiresAt: 6000000 });
   const draft = { owner, runtime, operations: 16, storeBlocks: 3, bytes: 30, status: 'review' as const, months: 6 as const, renewals: 12 };
-  const calculate = () => projectRecordingCoverage(policy, terms, graph, read, snapshot);
-  const grant = () => termReviews(policy, draft, read, start, calculate());
+  const calculate = () => portfolioReview(policy, terms, graph, read, snapshot);
+  const grant = () => calculate().forDraft(draft);
   assert.equal(grant(), undefined);
   assert.equal(calculate().detail.budget, null);
   assert.equal(calculate().detail.tracks[second.split(':')[1]].all.scheduled, 3);

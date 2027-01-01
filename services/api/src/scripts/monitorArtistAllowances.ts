@@ -12,8 +12,8 @@ import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
 import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
-import { termReviews } from '../services/artistTermReviews.js';
-import { projectRecordingCoverage, type Coverage } from '../services/recordingCoverage.js';
+import { firstTermReview, portfolioReview } from '../services/artistTermReviews.js';
+import type { Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
@@ -116,7 +116,7 @@ async function run() {
           if (unmatched.length) draft.status = 'review';
           const offer = makeOffer(scope, draft, grant);
           if (offer && !unmatched.length) {
-            if (planning) offer.reviews = termReviews(scope, draft, grant, now);
+            if (planning) offer.reviews = firstTermReview(scope, draft, grant, now);
             offers[runtime] = offer;
           }
           drafts.push(draft);
@@ -135,7 +135,7 @@ async function run() {
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
         const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal, { activeTerms: terms.held });
         const report = inspectArtist(scope, terms, plan, read);
-        const portfolio = projectRecordingCoverage(scope, terms, plan, read, catalog);
+        const portfolio = portfolioReview(scope, terms, plan, read, catalog);
         const detail = portfolio.detail;
         if (unmatched.length || conflicts.size) detail.budget = null;
         coverage[runtime] = detail;
@@ -154,7 +154,7 @@ async function run() {
           obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
         if (offer && !unmatched.length && !conflicts.size) {
-          if (planning) offer.reviews = termReviews(scope, draft, read, now, portfolio);
+          if (planning) offer.reviews = portfolio.forDraft(draft);
           offers[runtime] = offer;
         }
         drafts.push(draft);

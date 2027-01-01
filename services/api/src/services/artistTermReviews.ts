@@ -3,16 +3,30 @@
 // reserves capacity, changes the term or authorizes payment.
 import assert from 'node:assert/strict';
 import type { Grant } from './artistAllowance.js';
-import { renewalCycles } from './artistConservation.js';
+import { renewalCycles, type RenewalRead } from './artistConservation.js';
 import type { Offer } from './artistPlans.js';
-import type { EnrollmentPolicy } from './artistRenewalPolicy.js';
+import type { Enrollment, EnrollmentPolicy } from './artistRenewalPolicy.js';
 import type { DraftStorage } from './artistRenewalStatus.js';
-import type { Coverage, projectRecordingCoverage } from './recordingCoverage.js';
+import type { ConservationPlan } from './bulletinConservation.js';
+import type { CatalogSnapshot } from './catalog/types.js';
+import { type Coverage, projectRecordingCoverage } from './recordingCoverage.js';
 
 type Budget = NonNullable<Coverage['budget']>;
 type Reviews = NonNullable<Offer['reviews']>;
 
-export function termReviews(
+export function firstTermReview(policy: EnrollmentPolicy, draft: DraftStorage, grant: Grant, now: number) {
+  return compare(policy, draft, grant, now);
+}
+
+// Keep the artist, inventory, observation time and finalized account
+// counters together throughout the assessment. Only the draft can vary.
+export function portfolioReview(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead, catalog: CatalogSnapshot) {
+  const projection = projectRecordingCoverage(policy, terms, plan, read, catalog);
+  const observedAt = terms.state.lastObserved;
+  return { detail: projection.detail, forDraft: (draft: DraftStorage) => compare(policy, draft, read, observedAt, projection) };
+}
+
+function compare(
   policy: EnrollmentPolicy,
   draft: DraftStorage,
   read: Grant,

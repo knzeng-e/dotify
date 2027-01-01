@@ -730,6 +730,75 @@ function storageOptions(start: number, estimates = true) {
   });
 }
 
+test('Studio extends an artist plan from its current date, keeping the allowance review separate from confirmation', async ({ page }, info) => {
+  const api = process.env.VITE_DOTIFY_API_URL;
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  await page.addInitScript(origin => {
+    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+  }, api!);
+  let observedAt = Date.now() - 1000;
+  const siblingUntil = observedAt + 60000;
+  const previousUntil = observedAt + 5 * 86400000;
+  const runtime = E2E_ARTIST_RUNTIME;
+  const options = storageOptions(previousUntil).map(o => ({ ...o, cycles: o.cycles + 1 }));
+  let hash = '';
+  const changes: unknown[] = [];
+  await page.route('**/api/artist/availability', async route => {
+    const plans = changes.length ? [{ hash, months: 12, until: options[1].until, accepted: true, holdUntil: null }] : [];
+    await route.fulfill({
+      json: {
+        observedAt,
+        tracks: [
+          { runtime, hash, until: previousUntil, status: 'scheduled', reviewWindow: 7 },
+          { runtime, hash: '0x' + 'bc'.repeat(32), until: siblingUntil, status: observedAt >= siblingUntil ? 'ended' : 'scheduled' }
+        ],
+        drafts: [{ runtime, status: 'shortfall', months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
+        choices: [{ runtime, plans, options: [], extensions: [{ hash, options }] }]
+      }
+    });
+  });
+  await page.route('**/api/artist/availability/plan', async route => {
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    changes.push(route.request().postDataJSON());
+    await route.fulfill({ json: {} });
+  });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: true });
+  await page.getByTestId('publish-release-button').click();
+  await expect(page.getByRole('dialog')).toContainText('Track published');
+  const before = (await readArtistPublishState(page))!;
+  hash = before.tracks[0].hash;
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.setViewportSize({ width: 320, height: 820 });
+  const panel = page.locator('.track-conservation');
+  await panel.getByRole('button', { name: 'Check renewal' }).click();
+  const confirm = panel.getByRole('button', { name: 'Extend my plan' });
+  await expect(confirm).toHaveAccessibleDescription('Your current allowance looks sufficient for 6 months.');
+  await panel.getByRole('button', { name: '12 months' }).click();
+  await expect(confirm).toHaveAccessibleDescription('Your allowance may not cover 12 months. Review it with Dotify.');
+  await expect(panel).toContainText('The extra time starts on your review date');
+  expect(changes).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.screenshot({ path: info.outputPath('extension-en.png') });
+  // A sibling reaches its date while this review is open. Retire the
+  // account estimate, despite the ten-minute observation still being fresh.
+  await page.clock.setFixedTime(new Date(siblingUntil));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(confirm).toHaveCount(0, { timeout: 3000 });
+  await expect(panel).not.toContainText('Your allowance may not cover');
+  expect(changes).toEqual([]);
+  observedAt = siblingUntil;
+  await panel.getByRole('button', { name: 'Check renewal' }).click();
+  await expect(confirm).toHaveAccessibleDescription('Your current allowance looks sufficient for 6 months.');
+  await panel.getByRole('button', { name: '12 months' }).click();
+  await confirm.click();
+  await expect(panel).toContainText('Planned through');
+  await expect(confirm).toHaveCount(0);
+  expect(changes).toEqual([{ action: 'extend', months: 12, runtime, hash, previousUntil, observedAt }]);
+  expect((await readArtistPublishState(page))?.uploadRequests).toEqual(before.uploadRequests);
+});
+
 test('Studio holds an artist budget for this recording, then releases it without an upload', async ({ page }, info) => {
   const api = process.env.VITE_DOTIFY_API_URL;
   test.skip(!api || process.env.VITE_DOTIFY_ARTIST_ALLOWANCE !== 'true' || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
@@ -867,75 +936,6 @@ test('Studio holds an artist budget for this recording, then releases it without
   expect(sessions).toBe(0);
   expect(actions).toEqual(['reserve', 'release', 'reserve']);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
-});
-
-test('Studio extends an artist plan from its current date, keeping the allowance review separate from confirmation', async ({ page }, info) => {
-  const api = process.env.VITE_DOTIFY_API_URL;
-  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
-  await page.addInitScript(origin => {
-    const key = 'dotify:session:v2:' + encodeURIComponent(origin) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
-    localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
-  }, api!);
-  let observedAt = Date.now() - 1000;
-  const siblingUntil = observedAt + 60000;
-  const previousUntil = observedAt + 5 * 86400000;
-  const runtime = E2E_ARTIST_RUNTIME;
-  const options = storageOptions(previousUntil).map(o => ({ ...o, cycles: o.cycles + 1 }));
-  let hash = '';
-  const changes: unknown[] = [];
-  await page.route('**/api/artist/availability', async route => {
-    const plans = changes.length ? [{ hash, months: 12, until: options[1].until, accepted: true, holdUntil: null }] : [];
-    await route.fulfill({
-      json: {
-        observedAt,
-        tracks: [
-          { runtime, hash, until: previousUntil, status: 'scheduled', reviewWindow: 7 },
-          { runtime, hash: '0x' + 'bc'.repeat(32), until: siblingUntil, status: observedAt >= siblingUntil ? 'ended' : 'scheduled' }
-        ],
-        drafts: [{ runtime, status: 'shortfall', months: 6, bytes: 30100000, operations: 124, renewals: 12 }],
-        choices: [{ runtime, plans, options: [], extensions: [{ hash, options }] }]
-      }
-    });
-  });
-  await page.route('**/api/artist/availability/plan', async route => {
-    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
-    changes.push(route.request().postDataJSON());
-    await route.fulfill({ json: {} });
-  });
-  await createArtistProfile(page);
-  await completeReleaseDraft(page, { hosted: true });
-  await page.getByTestId('publish-release-button').click();
-  await expect(page.getByRole('dialog')).toContainText('Track published');
-  const before = (await readArtistPublishState(page))!;
-  hash = before.tracks[0].hash;
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.setViewportSize({ width: 320, height: 820 });
-  const panel = page.locator('.track-conservation');
-  await panel.getByRole('button', { name: 'Check renewal' }).click();
-  const confirm = panel.getByRole('button', { name: 'Extend my plan' });
-  await expect(confirm).toHaveAccessibleDescription('Your current allowance looks sufficient for 6 months.');
-  await panel.getByRole('button', { name: '12 months' }).click();
-  await expect(confirm).toHaveAccessibleDescription('Your allowance may not cover 12 months. Review it with Dotify.');
-  await expect(panel).toContainText('The extra time starts on your review date');
-  expect(changes).toEqual([]);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-  await panel.screenshot({ path: info.outputPath('extension-en.png') });
-  // A sibling reaches its date while this review is open. Retire the
-  // account estimate, despite the ten-minute observation still being fresh.
-  await page.clock.setFixedTime(new Date(siblingUntil));
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await expect(confirm).toHaveCount(0, { timeout: 3000 });
-  await expect(panel).not.toContainText('Your allowance may not cover');
-  expect(changes).toEqual([]);
-  observedAt = siblingUntil;
-  await panel.getByRole('button', { name: 'Check renewal' }).click();
-  await expect(confirm).toHaveAccessibleDescription('Your current allowance looks sufficient for 6 months.');
-  await panel.getByRole('button', { name: '12 months' }).click();
-  await confirm.click();
-  await expect(panel).toContainText('Planned through');
-  await expect(confirm).toHaveCount(0);
-  expect(changes).toEqual([{ action: 'extend', months: 12, runtime, hash, previousUntil, observedAt }]);
-  expect((await readArtistPublishState(page))?.uploadRequests).toEqual(before.uploadRequests);
 });
 
 test('a published track explains the whole recording, shared storage and a failed recheck', async ({ page }, info) => {

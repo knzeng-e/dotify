@@ -14,7 +14,7 @@ import { load, save } from './bulletinMediaState.js';
 import { blankWatch, watchFile, watchHealth } from './artistWatch.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
 import { deriveProductAccountH160 } from './signatures.js';
-import { termReviews } from './artistTermReviews.js';
+import { firstTermReview } from './artistTermReviews.js';
 import { artistScope, monitorSchema } from './artistAllowance.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { initialJournal, enroll } from './artistRenewalPolicy.js';
@@ -821,7 +821,7 @@ test('only the artist sees a review for the chosen period, invalidated immediate
 test('period reviews compare the whole draft to both counters and expiry, with one first prepayment', () => {
   const { scope, draft } = setup();
   const review = (remainingTransactions: number, remainingRenewBytes: number, expiresAt = 6000000) =>
-    termReviews(
+    firstTermReview(
       scope,
       draft,
       {
