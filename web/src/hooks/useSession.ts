@@ -39,6 +39,7 @@ import {
   type ProductHostRoomPermissionResult
 } from '../features/productHost/productHost';
 import { isChosenDisplayName, sanitizeDisplayName, storeDisplayName } from '../features/identity/walletIdentity';
+import { roomCredits, sameLineup } from '../features/rooms/hostPlayback';
 import { nextCaptureAttempt, shouldReuseCapture, type CaptureAttempt } from '../features/rooms/streamCapture';
 import { RoomCreationController } from '../features/rooms/roomCreation';
 import { queuePendingIce } from '../features/rooms/pendingIce';
@@ -119,7 +120,8 @@ type WebRtcDiagnosticDetails = {
 type HostListener = { offer?: symbol };
 type HostVisit = {
   id: symbol;
-  pendingTrack?: TrackInfo | null;
+  credits?: TrackInfo | null;
+  pendingLineup?: RoomLineupItem[];
 };
 type HostConnection = {
   socket: RoomRealtimePort;
@@ -578,7 +580,7 @@ export function useSession(deps: UseSessionDeps) {
     if (!visit || visit.id !== hostVisit) return;
     // Denial invalidates the source immediately, before React commits the
     // empty player. A transport interruption alone must keep the capture.
-    visit.pendingTrack = undefined;
+    visit.credits = undefined;
     audioSourceRef.current = null;
     setLocalStreamReady(false);
     disconnectHostPeers();
@@ -854,7 +856,14 @@ export function useSession(deps: UseSessionDeps) {
     });
     socket.on('room:track', (track: TrackInfo | null) => setTrackInfo(track));
     socket.on('room:lineup', (lineup: RoomLineupItem[]) => {
-      setRoomLineup(Array.isArray(lineup) ? lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT) : []);
+      if (!Array.isArray(lineup)) return;
+      const visit = hostVisitRef.current;
+      if (modeRef.current === 'host') {
+        if (!visit || currentHost()?.socket !== socket) return;
+        if (visit.pendingLineup && !sameLineup(visit.pendingLineup, lineup)) return;
+        visit.pendingLineup = undefined;
+      }
+      setRoomLineup(lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT));
     });
     socket.on('player:state', (state: PlayerState | null) => setPlayerState(state));
     socket.on('room:playback-mode', (payload: { playbackMode?: 'full' | 'preview' }) => {
@@ -1247,9 +1256,14 @@ export function useSession(deps: UseSessionDeps) {
     const host = currentHost();
     // A catalogue selection alone does not establish a playable capture.
     // An explicit clear, however, supersedes any pending credits.
-    if (event === 'room:track' && args[0] === null) {
-      closeHostPeers();
-      if (!host) visit.pendingTrack = null;
+    if (event === 'room:track') {
+      const track = args[0];
+      if (track === null) {
+        closeHostPeers();
+        visit.credits = null;
+        host?.socket.emit('room:track', null);
+      } else if ('title' in track) host?.socket.emit('room:track', roomCredits(track));
+      return;
     }
     if (host) host.socket.emit(event, ...args);
   };
@@ -1336,12 +1350,13 @@ export function useSession(deps: UseSessionDeps) {
       captureStartedPausedRef.current = audio.paused;
       setLocalStreamReady(true);
       setTrackInfo(track);
+      const credits = roomCredits(track);
+      if (visit) visit.credits = credits;
       const host = currentHost();
       if (host) {
         setSessionStatus('Live');
-        host.socket.emit('room:track', track);
-      } else if (visit) visit.pendingTrack = track;
-      else if (!roomIdRef.current) setSessionStatus('Audio ready');
+        host.socket.emit('room:track', credits);
+      } else if (!roomIdRef.current) setSessionStatus('Audio ready');
       emitPlayerState(true);
 
       await publishLocalStreamToListeners(stream);
@@ -1915,7 +1930,12 @@ export function useSession(deps: UseSessionDeps) {
     let socketId: string | undefined;
     emitAckWhenConnected(
       'room:create',
-      { displayName: chosenDisplayName, track: currentTrackInfo, playbackMode, ...(options.profile ? { profile: options.profile } : {}) },
+      {
+        displayName: chosenDisplayName,
+        track: currentTrackInfo && roomCredits(currentTrackInfo),
+        playbackMode,
+        ...(options.profile ? { profile: options.profile } : {})
+      },
       (response: CreateRoomResponse) => {
         if (!roomCreationRef.current.finish(creationSignal)) return;
         const socket = socketRef.current;
@@ -2196,19 +2216,23 @@ export function useSession(deps: UseSessionDeps) {
       }
 
       hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
-      // Signaling resets player state on a new track and sends listener:ready
-      // immediately after this reply. Restore the retained capture's credits first.
-      const pending = visit.pendingTrack;
-      visit.pendingTrack = undefined;
+      // Socket emission does not prove delivery. Restore only this visit's
+      // playable capture or explicit clear before the clock and guest pairing.
       const retainedCaptureReady = hasReusableLocalCapture();
-      if (pending === null || (pending && retainedCaptureReady)) socket.emit('room:track', pending);
+      if (visit.credits === null || (visit.credits && retainedCaptureReady)) socket.emit('room:track', visit.credits);
+      const lineup = response.lineup ?? [];
+      if (visit.pendingLineup && !sameLineup(visit.pendingLineup, lineup)) {
+        socket.emit('room:lineup', visit.pendingLineup);
+      } else {
+        visit.pendingLineup = undefined;
+        setRoomLineup(lineup);
+      }
       emitPlayerState(true);
       setHostName(response.hostName);
       applyListenerRoster(response.listeners);
       setChatMessages(response.chatHistory ?? []);
       setRoomActivity(response.activity ?? []);
       setPinnedMessage(response.pinnedMessage ?? null);
-      setRoomLineup(response.lineup ?? []);
       setLocalStreamReady(retainedCaptureReady);
       setSessionStatus(retainedCaptureReady ? 'Live' : 'Room open');
       setError(null);
@@ -2416,11 +2440,12 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function updateRoomLineup(lineup: RoomLineupItem[]) {
-    const host = currentHost();
-    if (!host || hostVisitRef.current?.id !== hostVisit) return;
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit || modeRef.current !== 'host') return;
     const next = lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT);
+    visit.pendingLineup = next;
     setRoomLineup(next);
-    host.socket.emit('room:lineup', next);
+    currentHost()?.socket.emit('room:lineup', next);
   }
 
   function destroySession() {

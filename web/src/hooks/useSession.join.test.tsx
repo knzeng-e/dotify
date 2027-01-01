@@ -750,7 +750,61 @@ it('keeps playback private until resume, then sends the latest capture’s credi
   expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toHaveLength(1);
   const again = reconnectHost();
   act(() => again(null, resumed));
-  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toHaveLength(0);
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toEqual([['room:track', credits]]);
+});
+
+it('keeps content references local through room creation, a new track and repeated reconnects', async () => {
+  const runtimeAddress = '0x1111111111111111111111111111111111111111';
+  const track = { ...nextTrack, runtimeAddress, audioRef: 'private-audio', metadataRef: 'private-manifest', bulletinRef: 'private-publication' } as const;
+  const credits = expect.objectContaining({ title: nextTrack.title, runtimeAddress, hash: nextTrack.hash, bulletinRef: '' });
+  await act(async () => session.createSession(track, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  expect(port.request.mock.lastCall![1]).toMatchObject({ track: credits });
+  expect(JSON.stringify(port.request.mock.lastCall![1])).not.toContain('private-');
+  act(() => port.request.mock.lastCall![3](null, hosted));
+  session.socketEmit('room:track', track);
+  await act(async () => session.prepareLocalStream('blob:host', track));
+  expect(deps.setTrackInfo.mock.lastCall![0]).toMatchObject({ audioRef: track.audioRef, metadataRef: track.metadataRef });
+  expect(port.emit).toHaveBeenCalledWith('room:track', credits);
+  expect(JSON.stringify(port.emit.mock.calls)).not.toContain('private-');
+  for (let count = 0; count < 2; count++) {
+    const resume = reconnectHost();
+    act(() => resume(null, resumed));
+    expect(port.emit).toHaveBeenCalledWith('room:track', credits);
+    expect(JSON.stringify(port.emit.mock.calls)).not.toContain('private-');
+  }
+});
+
+it('restores a clear sent just before a disconnect without offering the retired capture', async () => {
+  await hostRoom();
+  act(() => session.socketEmit('room:track', null));
+  const resume = reconnectHost();
+  act(() => resume(null, resumed));
+  await pair('listener:ready');
+  expect(port.emit).toHaveBeenCalledWith('room:track', null);
+  expect(createOffer).not.toHaveBeenCalled();
+});
+
+it('keeps the latest queue consumption in this visit while waiting for the host acknowledgement', async () => {
+  await hostRoom();
+  const tail = [{ ...lineup[0], title: 'Sunday', trackId: 'third' }];
+  const all = [...lineup, ...tail];
+  act(() => session.updateRoomLineup(all));
+  receive('room:lineup', all);
+  const resume = reconnectHost();
+  act(() => session.updateRoomLineup(tail));
+  receive('room:lineup', all);
+  expect(session.roomLineup).toEqual(tail);
+  expect(port.emit).not.toHaveBeenCalled();
+  act(() => resume(null, { ...resumed, lineup: all }));
+  expect(session.roomLineup).toEqual(tail);
+  expect(port.emit.mock.calls.filter(([event]) => event === 'room:lineup')).toEqual([['room:lineup', tail]]);
+  receive('room:lineup', tail);
+  const again = reconnectHost();
+  act(() => session.updateRoomLineup([]));
+  expect(port.emit).not.toHaveBeenCalled();
+  act(() => again(null, { ...resumed, lineup: tail }));
+  expect(session.roomLineup).toEqual([]);
+  expect(port.emit).toHaveBeenCalledWith('room:lineup', []);
 });
 
 it('only the current host can change the lineup, even after switching rooms', async () => {
@@ -761,9 +815,8 @@ it('only the current host can change the lineup, even after switching rooms', as
   const resume = reconnectHost();
   act(() => session.updateRoomLineup(lineup));
   expect(port.emit).not.toHaveBeenCalled();
-  expect(session.roomLineup).toEqual([]);
+  expect(session.roomLineup).toEqual(lineup);
   act(() => resume(null, resumed));
-  act(() => session.updateRoomLineup(lineup));
   expect(port.emit).toHaveBeenCalledWith('room:lineup', lineup);
   expect(session.roomLineup).toEqual(lineup);
   act(() => session.leaveSession());

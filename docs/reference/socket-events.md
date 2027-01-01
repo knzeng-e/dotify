@@ -303,11 +303,12 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
-On a host reconnect, the client waits for the server to accept the same
-visit. If a new capture finished while the host was offline, its credits
-go out once before the playback clock and before pairing listeners.
-An explicit clear sends `null`. A failed capture or a callback from
-another visit cannot supply the resumed room's audio.
+The host sends only public credits and an empty `bulletinRef` on room creation,
+track changes and recovery. Each accepted reconnect sends the latest playable
+capture's credits once, before the clock and before pairing listeners. The last
+packet may have been lost before disconnect. An explicit clear sends `null`.
+Neither a failed capture nor a callback from another visit can supply the
+resumed room's audio.
 
 The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
@@ -332,8 +333,11 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
-Clients discard edits made while waiting for the host to resume. The
-server's snapshot stays authoritative.
+The host keeps its latest unconfirmed order in memory for that visit,
+including an empty queue. No edits leave the device while rejoining.
+After the server accepts the same visit, the host resends the order only
+if it differs from the returned queue. A matching echo confirms it. This
+keeps a song played during the interruption from coming up twice.
 
 ```typescript
 type RoomLineupItem = {

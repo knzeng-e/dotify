@@ -308,6 +308,67 @@ test('only host swipes change the shared track and a guest keeps their draft', a
   }
 });
 
+test('reconnect restores the captured song and consumed queue when the last host packets never arrived', async ({ browser }) => {
+  test.setTimeout(60_000);
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  try {
+    const host = await hostContext.newPage();
+    let loseUpdates = false;
+    let disconnect: (() => Promise<void>) | undefined;
+    let missedTrack = false;
+    let missedQueue = false;
+    await host.routeWebSocket(/\/socket\.io\//, route => {
+      const server = route.connectToServer();
+      route.onMessage(message => {
+        const frame = String(message);
+        if (frame === '5') disconnect = () => route.close();
+        // Simulate heartbeat expiry just before the app observes disconnect.
+        // Leave the actual guest, reconnect handshake and WebRTC intact.
+        if (loseUpdates && frame.startsWith('42["room:track"')) {
+          if (frame.includes('Second room track')) missedTrack = true;
+          return;
+        }
+        if (loseUpdates && frame.startsWith('42["room:lineup"')) {
+          missedQueue = true;
+          return;
+        }
+        server.send(message);
+      });
+    });
+    const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { captureMode: 'web-audio', catalogSequence: true, autoplay: true, sync: true });
+    await expect.poll(() => !!disconnect).toBe(true);
+    await host.getByRole('button', { name: 'Queue', exact: true }).click();
+    for (const title of ['Second room track', PROTECTED_TITLE]) {
+      await host.getByRole('textbox', { name: 'Find a track to add next' }).fill(title);
+      await host.getByRole('button', { name: `Add to queue ${title} by Dotify Room Host` }).click();
+    }
+    const guest = await joinAsListener(guestContext, roomId, { storedDisplayName: 'Echo' });
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
+    await guest.getByRole('button', { name: 'Queue', exact: true }).click();
+    await expect(guest.locator('.host-lineup summary')).toContainText('Second room track');
+    loseUpdates = true;
+    const advance = () => host.locator('audio.native-player-source').first().dispatchEvent('ended');
+    await advance();
+    await expect.poll(() => missedTrack && missedQueue).toBe(true);
+    await expect(host.locator('.track-copy h2')).toHaveText('Second room track');
+    await expect(guest.locator('.track-copy h2')).toHaveText(PUBLIC_TITLE);
+    await disconnect!();
+    loseUpdates = false;
+    await expect(guest.locator('.track-copy h2')).toHaveText('Second room track', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest);
+    for (const page of [host, guest]) await expect(page.locator('.host-lineup summary')).toContainText(PROTECTED_TITLE);
+    await advance();
+    await expect(guest.locator('.track-copy h2')).toHaveText(PROTECTED_TITLE, { timeout: 15_000 });
+    await expect(guest.locator('.host-lineup summary')).toContainText('Nothing queued');
+    await expect(guest.getByTestId('room-code')).toHaveText(roomId);
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
+  }
+});
+
 test('rapid host Next commands consume distinct lineup entries', async ({ browser }) => {
   const hostContext = await browser.newContext();
   try {
