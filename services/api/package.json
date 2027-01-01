@@ -47,6 +47,7 @@
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
     "test:recording-archive": "node --import tsx --test --test-concurrency=1 scripts/research/recordingArchive.test.mjs",
     "test:track-backup": "node --import tsx --test src/services/bulletinTrackBackup.test.ts",
+    "test:local-recording-backup": "node --import tsx --test --test-concurrency=1 scripts/research/localBackup.test.mjs",
     "bulletin:check-track-backup": "node dist/scripts/bulletinTrackBackup.js",
     "bulletin:authenticate-published": "node dist/scripts/authenticatePublishedBulletin.js"
   },

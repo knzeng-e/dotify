@@ -6,6 +6,50 @@ blocks. An audio archive can also be intact while the cover or metadata belongs
 to another recording. Check each required archive against the same trusted
 inventory. Repeat for each artist runtime and recording hash.
 
+## Save one completed recording before discarding its files
+
+In private custody, call `archiveCompletedRecording` from
+`services/api/src/services/artistPublication/localBackup.ts` with the enrolled
+`root`, `artist` and `bounds`, the authenticated `draft`, a fresh
+`destination` and an abort `signal`. The rehearsal uses
+`DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:local-recording-backup`
+in `services/api`. There is no public endpoint or automatic deletion.
+
+1. Complete [recording publication](artist-funded-recordings.md#follow-one-recording)
+   and reconcile any open operation first. Keep the original prepared files
+   and the independent release key. A restart requires preparing the original
+   files again under the same key. Encoding the master again can change its
+   ciphertext and block addresses.
+2. Choose a **new directory** on independently protected, encrypted storage
+   outside the artist workspace and every archive. Use a canonical absolute
+   path and an existing private parent (0700). Require single-operator access
+   and a filesystem supporting exclusive create, hard links and directory
+   sync. The copy contains clear artwork and metadata. The helper cannot
+   enforce disk encryption, independence or isolation from another process
+   running as its owner.
+3. The worker selects only this title, including shared artwork. It writes the
+   plan and role archives, verifies them offline and checks the journal again
+   before publishing `recovery.json`. The full graph read runs outside the
+   artist lock. File identities and change times guard the interval before
+   commit. On cancellation, timeout or **any** error, keep the working copy,
+   quarantine the destination and retry elsewhere. A pending file can pass
+   a standalone check. A late sync or lock failure can leave a final file.
+   Neither establishes success.
+4. On success save `approved`, `keyVersion`, `descriptorSha256`, `planSha256`
+   and `manifests` in a separate trusted private record. Only `counts` are for
+   status reporting. Keep the receipt history and release key separate.
+   Compare the returned identity with the original approval before using it.
+5. Check the descriptor and archives below from a read-only snapshot, then
+   prove the approved recording can be recovered with its independent key
+   before considering any cleanup. The descriptor uses **absolute paths**.
+   If a copy moves, rebuild the descriptor for the new locations with the
+   original plan and manifest pins, record its new digest and verify with the
+   original storage unavailable. Simply copying the descriptor can recheck
+   the source instead.
+
+This local copy makes no request to a signer or peer. It establishes no
+current retention, registration, credit or permission to republish.
+
 ## Prepare independent inputs
 
 1. Recover the reviewed [conservation plan](bulletin-conservation.md) for the

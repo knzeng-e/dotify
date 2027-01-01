@@ -155,6 +155,11 @@ original backup. A generated cover cannot replace a missing uploaded file.
    monitoring while the artist is away. An elapsed review date cannot
    turn off an existing on-chain registration.
 
+Before removing working files, [save and check a private copy of the completed
+recording](bulletin-track-backup.md#save-one-completed-recording-before-discarding-its-files).
+A portfolio lists dependencies. Rebuilding the original title also needs the
+matching bytes and an independently recoverable key.
+
 ## Read the budget
 
 A studio should show how much publication spends today, what stays in
