@@ -1,7 +1,8 @@
 // Offline inventory only. The operator pins the plan and each required manifest
 // independently of the archives. No key, writer, or network fallback.
 import assert from 'node:assert/strict';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { lstat } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { CID } from 'multiformats/cid';
 import { z } from 'zod';
 import { canonicalCheckpointDirectory, checkpointHash, checkpointMetadata } from './bulletinCheckpointFiles.js';
@@ -42,6 +43,20 @@ async function privateInput(path: string, maximum: number, signal: AbortSignal) 
   return checkpointMetadata(path, maximum, signal);
 }
 
+// Inspection and recovery may use a relocated descriptor. Retiring the
+// working copy requires the completed layout and a separate, trusted pin.
+async function assertCommitted(descriptorFile: string) {
+  const directory = dirname(descriptorFile);
+  assert.equal(descriptorFile, join(directory, 'recovery.json'), 'Expected the committed recovery descriptor');
+  try {
+    await lstat(join(directory, 'recovery.pending'));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw error;
+  }
+  throw new Error('Uncommitted backup');
+}
+
 // JSON.parse keeps the last value for duplicate keys. Accept the serializer
 // used by the plan and archive writers, plus a two-space operator copy. A
 // replacement character in a filename must never mask invalid source bytes.
@@ -74,10 +89,36 @@ export async function checkBulletinTrackBackup(descriptorFile: string, owner: Ab
 
 // Private offline consumers must finish inside all archive guards. Keep
 // readers scoped to this call. No result leaves until the final file checks.
-export async function withVerifiedBulletinTrackBackup<T>(descriptorFile: string, owner: AbortSignal, consume: (track: VerifiedTrack) => Promise<T>) {
+export async function withVerifiedBulletinTrackBackup<T>(
+  descriptorFile: string,
+  owner: AbortSignal,
+  consume: (track: VerifiedTrack) => Promise<T>,
+  { outside = [], descriptorSha256 }: { outside?: readonly string[]; descriptorSha256?: string } = {}
+) {
   const signal = AbortSignal.any([owner, AbortSignal.timeout(360_000)]);
   const descriptor = await privateInput(descriptorFile, 64 * 1024, signal);
+  if (descriptorSha256 !== undefined) assert.equal(checkpointHash(descriptor), descriptorSha256, 'Backup descriptor differs from the independent pin');
   const { schema, planFile, expectedPlanSha256, runtimeAddress, hash, archives } = descriptorSchema.parse(checkedJson(descriptor));
+  if (outside.length) {
+    // Apply placement checks to all referenced inputs, even when the
+    // descriptor itself has been safely moved out of working storage.
+    const inputs = [descriptorFile, planFile, ...archives.map(a => resolve(a.directory))];
+    for (const root of outside) {
+      await canonicalCheckpointDirectory(root);
+      assert.ok(
+        inputs.every(path => path !== root && !path.startsWith(root + sep)),
+        'Expected independent backup storage'
+      );
+    }
+    assert.ok(descriptorSha256, 'An independent backup pin is required');
+    const directory = dirname(descriptorFile);
+    assert.equal(planFile, join(directory, 'plan.json'), 'Expected the committed plan');
+    assert.ok(
+      archives.every(a => a.directory === join(directory, a.kind)),
+      'Expected committed archives'
+    );
+    await assertCommitted(descriptorFile);
+  }
   const rawPlan = await privateInput(planFile, 2 * 1024 * 1024, signal);
   assert.ok(checkpointHash(rawPlan) === expectedPlanSha256, 'Conservation plan changed');
   const plan = conservationPlanSchema.parse(checkedJson(rawPlan));
@@ -150,6 +191,7 @@ export async function withVerifiedBulletinTrackBackup<T>(descriptorFile: string,
   const value = await visit(0);
   assert.ok(rawPlan.equals(await privateInput(planFile, 2 * 1024 * 1024, signal)), 'Plan changed during verification');
   assert.ok(descriptor.equals(await privateInput(descriptorFile, 64 * 1024, signal)), 'Descriptor changed during verification');
+  if (outside.length) await assertCommitted(descriptorFile);
   signal.throwIfAborted();
   const summary = {
     audioBlocks: counts.audio,

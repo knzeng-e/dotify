@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { artistHost, cap, recordingInput } from './recordingFixture.mjs';
 import { discardDraft } from '../../src/services/artistPublication/draftFiles.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { configuration, exclusive } from '../../src/services/artistPublication/ledger.ts';
 import { archiveStagedRecording } from '../../src/services/artistPublication/localBackup.ts';
@@ -232,4 +233,69 @@ test('only the registered artist can archive a completed preparation from the or
   assert.equal(network.mock.callCount(), 0);
   assert.equal(transcode.mock.callCount(), 1);
   for (const { result } of deriveKey.mock.calls) assert.ok(result.every(byte => byte === 0));
+  await t.test('refuse retirement if the verified archive is lost during final artist confirmation', async () => {
+    const receipt = await capture('final');
+    const descriptorFile = join(parent, 'final', 'recovery.json');
+    const audio = join(parent, 'final', 'audio');
+    const restore = descriptorSha256 =>
+      recoverArchivedRecording({
+        descriptorFile,
+        descriptorSha256,
+        artist,
+        bounds: cap,
+        approved: receipt.approved,
+        keyVersion: receipt.keyVersion,
+        releaseKey: key,
+        signal: port.session
+      });
+    const copy = await restore(receipt.descriptorSha256);
+    let checks = 0;
+    const registered = async () => {
+      if (++checks === 3) await rename(audio, audio + '.missing');
+      return artist;
+    };
+    const delayed = artistPreparation(root, artist, cap, { ...host.port, ...recovery, transcode, registered }, clock);
+    try {
+      await assert.rejects(delayed.discard(ticket, copy), /preparation unavailable/);
+      assert.equal(checks, 3);
+      assert.equal((await preparation.pending()).ticket, ticket);
+    } finally {
+      if (checks >= 3) await rename(audio + '.missing', audio);
+    }
+    const pending = join(parent, 'final', 'recovery.pending');
+    let reads = 0;
+    const markPending = async () => {
+      if (++reads === 3) await writeFile(pending, 'interrupted', { flag: 'wx', mode: 0o600 });
+      return artist;
+    };
+    const interrupted = artistPreparation(root, artist, cap, { ...host.port, ...recovery, transcode, registered: markPending }, clock);
+    try {
+      await assert.rejects(interrupted.discard(ticket, copy), /preparation unavailable/);
+      assert.equal(reads, 3);
+      assert.equal((await preparation.pending()).ticket, ticket);
+    } finally {
+      await rm(pending, { force: true });
+    }
+    await assert.rejects(restore('0'.repeat(64)), /Could not verify/);
+    const unpinned = await restore(undefined);
+    await assert.rejects(preparation.discard(ticket, unpinned), /preparation unavailable/);
+
+    const descriptor = await readFile(descriptorFile);
+    const moved = JSON.parse(descriptor);
+    moved.planFile = join(parent, 'same-plan.json');
+    await writeFile(moved.planFile, await readFile(join(parent, 'final', 'plan.json')), { flag: 'wx', mode: 0o600 });
+    await writeFile(descriptorFile, JSON.stringify(moved));
+    // The alternate location passes an ordinary inventory. It was never
+    // approved as a reason to delete the artist's only working copy.
+    assert.deepEqual(await checkBulletinTrackBackup(descriptorFile, port.session), receipt.counts);
+    await assert.rejects(preparation.discard(ticket, copy), /preparation unavailable/);
+    await writeFile(descriptorFile, descriptor);
+    assert.equal((await preparation.pending()).ticket, ticket);
+    await preparation.discard(ticket, copy);
+    assert.equal(await preparation.pending(), null);
+    assert.equal(state.signed, signed);
+    assert.equal(state.actions.length, actions);
+    assert.equal(transcode.mock.callCount(), 1);
+    assert.equal(network.mock.callCount(), 0);
+  });
 });
