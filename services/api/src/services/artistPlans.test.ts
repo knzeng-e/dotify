@@ -14,6 +14,7 @@ import { load, save } from './bulletinMediaState.js';
 import { blankWatch, watchFile, watchHealth } from './artistWatch.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
 import { deriveProductAccountH160 } from './signatures.js';
+import { termReviews } from './artistTermReviews.js';
 import { artistScope, monitorSchema } from './artistAllowance.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { initialJournal, enroll } from './artistRenewalPolicy.js';
@@ -184,7 +185,11 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
     }))
   };
   let now = start;
-  const run = async (remaining: number, mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' = 'registered') => {
+  const run = async (
+    remaining: number,
+    mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' = 'registered',
+    grant?: { expiresAt: number; remainingTransactions: number; remainingRenewBytes: string; remainingStoreBytes: string }
+  ) => {
     now++;
     const entries = Object.fromEntries(
       config.artists.map(({ account }, i) => {
@@ -199,7 +204,9 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
           head,
           blockHash: '0x' + head.toString(16).padStart(64, '0'),
           authorization:
-            mode === 'unconfirmed' && i === 1 ? null : { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' },
+            mode === 'unconfirmed' && i === 1
+              ? null
+              : (grant ?? { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' }),
           grantAbsent: false,
           blocks: plan?.sources.map(({ root }, j) => {
             const pending = mode === 'pending' && i === 0 && j === 0;
@@ -727,4 +734,151 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     final.agreements.map(p => p.accepted),
     [true, false]
   );
+});
+
+test('only the artist sees a review for the chosen period, invalidated immediately by a hold or extension', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const terms = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: terms.state });
+  const observe = (operations = 54, bytes = 520) =>
+    run(500, 'registered', { expiresAt: 6000000, remainingTransactions: operations, remainingRenewBytes: String(bytes), remainingStoreBytes: '30' });
+  const initial = await observe();
+  let time = initial.view.observedAt;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(
+      model,
+      dir,
+      async token => ({ valid: true, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' }),
+      config.planningDirectory
+    )
+  );
+  const url = '/api/artist/availability';
+  const headers = (token: string) => ({ authorization: 'Bearer ' + token });
+  const get = async (token = 'a') => {
+    const reply = await api.inject({ url, headers: headers(token) });
+    assert.equal(reply.statusCode, 200);
+    assert.equal(reply.headers['cache-control'], 'private, no-store');
+    for (const hidden of [
+      a.scope.payer,
+      b.scope.payer,
+      'chainFree',
+      'remainingTransactions',
+      'remainingRenewBytes',
+      'reviews',
+      token === 'a' ? b.draft.runtime : a.draft.runtime
+    ])
+      assert.ok(!reply.body.includes(hidden));
+    return reply.json().choices[0];
+  };
+  const flags = (options: Array<{ reviewGrant?: boolean }>) => options.map(o => o.reviewGrant);
+  const choice = await get();
+  assert.deepEqual(flags(choice.options), [true, true]);
+  assert.deepEqual(flags(choice.extensions[0].options), [false, true]);
+  const second = await get('b');
+  assert.deepEqual(flags(second.options), [false, true]);
+  assert.doesNotMatch(JSON.stringify(initial.report), /"(?:six|year|reviewGrant|extensions)":/);
+  const post = async (input: object) => {
+    const reply = await api.inject({ url: url + '/plan', method: 'POST', headers: headers('a'), payload: input });
+    assert.equal(reply.statusCode, 200);
+    assert.ok(!reply.body.includes('reviewGrant'));
+  };
+  // Unlike the empty second account, this artist has three scheduled
+  // blocks with twelve later cycles each through the six-month review.
+  for (const [operations, bytes, short] of [
+    [89, 880, true],
+    [90, 879, true],
+    [90, 880, false]
+  ] as const) {
+    time = (await observe(operations, bytes)).view.observedAt;
+    assert.deepEqual(flags((await get()).options), [short, true]);
+  }
+  const next = { ...a.request, observedAt: time, hash: '0x' + 'ab'.repeat(32) };
+  await post(next);
+  assert.deepEqual(flags((await get()).extensions[0].options), [undefined, undefined]);
+  await post({ ...next, action: 'release' });
+  time = (await observe()).view.observedAt;
+  assert.deepEqual(flags((await get()).extensions[0].options), [false, true]);
+  await post({ ...a.request, action: 'extend', observedAt: time, previousUntil: initial.view.tracks[0].until });
+  // Even a write at the exact observation time makes the portfolio estimate stale.
+  const changed = await get();
+  assert.deepEqual(flags(changed.options), [undefined, undefined]);
+  assert.deepEqual(flags(changed.extensions[0].options), [undefined, undefined]);
+  assert.deepEqual(flags((await get('b')).options), [false, true]);
+  const refreshed = await observe();
+  time = refreshed.view.observedAt;
+  assert.deepEqual(flags((await get()).options), [true, true]);
+  const altered = structuredClone(refreshed.view);
+  altered.offers![a.draft.runtime].reviews!.draft!.six = false;
+  await save(dir, 'availability.json', altered);
+  assert.equal((await api.inject({ url, headers: headers('a') })).statusCode, 409);
+});
+
+test('period reviews compare the whole draft to both counters and expiry, with one first prepayment', () => {
+  const { scope, draft } = setup();
+  const review = (remainingTransactions: number, remainingRenewBytes: number, expiresAt = 6000000) =>
+    termReviews(
+      scope,
+      draft,
+      {
+        genesis: scope.genesis,
+        renewalAccount: scope.payer,
+        remainingChainRenewBytes: '160',
+        grantAbsent: false,
+        head: 1000,
+        retention: 201600,
+        authorization: { remainingTransactions, remainingRenewBytes: String(remainingRenewBytes), remainingStoreBytes: '30', expiresAt }
+      },
+      start
+    )?.draft;
+  // 3 stores, 13 or 27 renewals of each of those blocks (including
+  // one spare window), plus the existing reserve of 12 ops and 130 bytes.
+  assert.deepEqual(review(54, 520, 2607401), { six: false, year: true });
+  assert.equal(review(53, 520)?.six, true);
+  assert.equal(review(54, 519)?.six, true);
+  assert.equal(review(54, 520, 2607400)?.six, true);
+  assert.deepEqual(review(96, 940, 5257001), { six: false, year: false });
+  assert.equal(review(95, 940)?.year, true);
+  assert.equal(review(96, 939)?.year, true);
+  assert.equal(review(96, 940, 5257000)?.year, true);
+});
+
+test('a review date inside the observation window retires only that artist’s estimate', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const terms = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  const deadline = start + 1000;
+  Object.values(terms.state.terms)[0].until = deadline;
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: terms.state });
+  await run(500, 'registered', { expiresAt: 6000000, remainingTransactions: 90, remainingRenewBytes: '880', remainingStoreBytes: '30' });
+  let time = deadline - 1;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(
+      model,
+      dir,
+      async token => ({ valid: true, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' }),
+      config.planningDirectory
+    )
+  );
+  const get = async (token: string) => {
+    const reply = await api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer ' + token } });
+    assert.equal(reply.statusCode, 200);
+    return reply.json();
+  };
+  const flags = (r: { choices: { options: { reviewGrant?: boolean }[] }[] }) => r.choices[0].options.map(o => o.reviewGrant);
+  assert.deepEqual(flags(await get('a')), [false, true]);
+  time = deadline;
+  const after = await get('a');
+  assert.equal(after.tracks[0].status, 'ended');
+  assert.deepEqual(after.choices[0].extensions, []);
+  assert.deepEqual(flags(after), [undefined, undefined]);
+  assert.deepEqual(flags(await get('b')), [false, true]);
 });

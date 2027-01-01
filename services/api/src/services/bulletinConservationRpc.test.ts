@@ -323,3 +323,39 @@ test('caller cancellation settles a non-cooperative RPC without a healthy report
   controller.abort();
   await result;
 });
+
+test('only the artist monitor checks the end of a registration at the same head as a lost position', async () => {
+  for (const state of ['missing', 'expired'] as const) {
+    const f = rehearsal();
+    if (state === 'missing') {
+      const position = codecs.builder.buildStorage('TransactionStorage', 'TransactionByContentHash').keys.enc(f.digest);
+      f.state.values.delete(position);
+    } else f.state.head = fixture.receipt.expiresAt;
+    const key = f.registration.keys.enc(f.digest);
+    const calls = () => f.calls.filter(c => c.method === 'state_getStorage' && c.params[0] === key);
+    const read = (activeTerms: Map<string, number>, rpc = f.request) => checkBulletinRenewal(f.input, f.payer, rpc, signal(), { activeTerms });
+    const ordinary = await f.check();
+    assert.equal(ordinary.blocks[0].state, state);
+    assert.ok(!Object.hasOwn(ordinary.blocks[0], 'absenceConfirmed'));
+    await read(new Map([[fixture.query.cid, 1]]));
+    assert.deepEqual(calls(), []);
+    const cleared = await read(new Map());
+    assert.equal(cleared.blocks[0].absenceConfirmed, true);
+    assert.equal(cleared.blocks[0].renewal, 'not-retained');
+    assert.deepEqual(
+      calls().map(c => c.params[1]),
+      [cleared.blockHash]
+    );
+    for (const value of [bulletinHex(f.registration.value.enc({ account: f.payer, paid: true, recurring: true })), '0x00']) {
+      f.state.values.set(key, value);
+      assert.ok(!(await read(new Map())).blocks[0].absenceConfirmed);
+    }
+    const failed = await read(new Map(), (method, params, s) => {
+      if (params[0] === key) throw Error('private provider detail');
+      return f.request(method, params, s);
+    });
+    assert.ok(!failed.blocks[0].absenceConfirmed);
+    assert.equal(failed.blocks[0].state, state);
+    assert.deepEqual(f.control.hashes, []);
+  }
+});

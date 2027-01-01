@@ -19,7 +19,8 @@ import type { ConservationPlan } from './bulletinConservation.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 import type { CatalogReadModel } from './catalog/readModel.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
-import { catalogBinding, recordingCoverage } from './recordingCoverage.js';
+import { termReviews } from './artistTermReviews.js';
+import { projectRecordingCoverage, catalogBinding, recordingCoverage } from './recordingCoverage.js';
 import { monitorSchema, artistScope, capacity, draftStorage, inspectArtist } from './artistAllowance.js';
 import { deriveProductAccountH160 } from './signatures.js';
 import { blankWatch, collectWatch, compareObservations, watchHealth, watchSchema } from './artistWatch.js';
@@ -729,4 +730,119 @@ test('Studio returns only the verified owner’s status and fails closed on stal
   report.observedAt -= 610000;
   await save(dir, 'availability.json', report);
   assert.equal((await query('mine')).statusCode, 503);
+});
+
+test('period reviews price an extension from the existing end, keep the longest shared horizon and include unpaid siblings once', () => {
+  const { graph, terms, read, snapshot } = coverageFixture(true);
+  const day = 86400000;
+  const firstEnd = start + day,
+    otherEnd = start + 10 * day;
+  terms.state.terms[key].until = firstEnd;
+  terms.state.terms[second].until = otherEnd;
+  for (const block of read.blocks) {
+    const onlyFirst = block.cid === cid(0) || block.cid === cid(2);
+    terms.held.set(block.cid, onlyFirst ? firstEnd : otherEnd);
+    block.expiresAt = read.head + 5 * 14400;
+    if (onlyFirst || block.cid === cid(1)) {
+      block.renewal = 'registered';
+      block.registration = { ...owned, paid: !onlyFirst };
+    }
+  }
+  read.retention = 7 * 14400;
+  const grant = read.authorization!;
+  Object.assign(grant, { expiresAt: read.head + 182 * 14400 + 1, remainingTransactions: 139, remainingRenewBytes: '1390', remainingStoreBytes: '30' });
+  const draft = { owner, runtime, operations: 18, storeBlocks: 3, bytes: 30, status: 'fits' as const, months: 6 as const, renewals: 25 };
+  const review = () => termReviews(policy, draft, read, start, projectRecordingCoverage(policy, terms, graph, read, snapshot));
+  // 26 subsequent charges each for the audio and metadata, 25 for
+  // the prepaid shared cover, two first payments and 25 more charges
+  // on each sibling-only block. All can keep renewing until stopped.
+  // Allow another 10 operations for the rolling reserve.
+  const six = () => review()?.extensions.find(t => t.hash === hash)?.six;
+  assert.deepEqual(
+    review()?.extensions.find(t => t.hash === hash),
+    { hash, previousUntil: firstEnd, six: false, year: true }
+  );
+  assert.equal(six(), false);
+  grant.remainingTransactions--;
+  assert.equal(six(), true);
+  grant.remainingTransactions++;
+  grant.remainingRenewBytes = '1389';
+  assert.equal(six(), true);
+  grant.remainingRenewBytes = '1390';
+  grant.expiresAt--;
+  assert.equal(six(), true);
+  grant.expiresAt += 5000000;
+  assert.equal(six(), false);
+  // A new draft includes all outstanding titles plus its own initial
+  // store and prepaid renewal, then the subsequent renewal windows.
+  grant.remainingTransactions = 220;
+  grant.remainingRenewBytes = '2170';
+  assert.equal(review()?.draft?.six, false);
+  grant.remainingTransactions--;
+  assert.equal(review()?.draft?.six, true);
+  grant.remainingTransactions++;
+  grant.remainingRenewBytes = '2169';
+  assert.equal(review()?.draft?.six, true);
+  // A much later existing deadline extends the exposure of the new
+  // recording too, even with a six-month choice.
+  terms.state.terms[second].until = start + 280 * day;
+  for (const block of read.blocks) {
+    if (terms.held.get(block.cid) === otherEnd) terms.held.set(block.cid, terms.state.terms[second].until);
+  }
+  // 18 opening + 197 subsequent (40+40+39+39+39) + 3*39 draft.
+  grant.remainingTransactions = 332;
+  grant.remainingRenewBytes = '3290';
+  assert.equal(review()?.draft?.six, false);
+  grant.remainingTransactions--;
+  assert.equal(review()?.draft?.six, true);
+  grant.remainingTransactions++;
+  grant.remainingRenewBytes = '3289';
+  assert.equal(review()?.draft?.six, true);
+  // No reassuring estimate for an unrelated missing sibling or stale data.
+  read.blocks.at(-1)!.state = 'missing';
+  assert.equal(review(), undefined);
+  assert.equal(terms.held.get(cid(1)), start + 280 * day);
+  assert.equal(terms.state.terms[key].until, firstEnd);
+});
+
+test('an ended title can still consume the allowance until its exclusive renewals have stopped', () => {
+  const { graph, terms, read, snapshot } = coverageFixture(true);
+  const liveUntil = start + 86400000;
+  terms.state.terms[key].until = start;
+  terms.state.terms[second].until = liveUntil;
+  const endedOnly = new Set([cid(0), cid(2)]);
+  for (const block of read.blocks) {
+    if (endedOnly.has(block.cid)) terms.held.delete(block.cid);
+    else terms.held.set(block.cid, liveUntil);
+    block.registration = { ...owned, paid: true };
+    block.renewal = 'registered';
+  }
+  Object.assign(read.authorization!, { remainingTransactions: 5000, remainingRenewBytes: '50000', remainingStoreBytes: '30', expiresAt: 6000000 });
+  const draft = { owner, runtime, operations: 16, storeBlocks: 3, bytes: 30, status: 'review' as const, months: 6 as const, renewals: 12 };
+  const calculate = () => projectRecordingCoverage(policy, terms, graph, read, snapshot);
+  const grant = () => termReviews(policy, draft, read, start, calculate());
+  assert.equal(grant(), undefined);
+  assert.equal(calculate().detail.budget, null);
+  assert.equal(calculate().detail.tracks[second.split(':')[1]].all.scheduled, 3);
+  for (const block of read.blocks.filter(b => endedOnly.has(b.cid))) {
+    block.registration = null;
+    block.renewal = 'eligible';
+  }
+  assert.equal(grant()?.extensions[0]?.six, false);
+  assert.equal(calculate().detail.budget?.distinct, 3);
+  read.blocks[0].renewal = 'unknown';
+  assert.equal(grant(), undefined);
+  for (const state of ['unknown', 'invalid', 'missing', 'expired'] as const) {
+    // When the position cannot be interpreted the reader never reaches
+    // the registration lookup. "not-retained" is not a stop receipt.
+    Object.assign(read.blocks[0], { state, renewal: 'not-retained', expiresAt: state === 'expired' ? read.head : null });
+    assert.equal(grant(), undefined);
+    assert.equal(calculate().detail.budget, null);
+    read.blocks[0].absenceConfirmed = true;
+    if (state === 'expired' || state === 'missing') {
+      assert.equal(grant()?.extensions[0]?.six, false);
+      assert.equal(calculate().detail.budget?.distinct, 3);
+    } else assert.equal(grant(), undefined);
+    delete read.blocks[0].absenceConfirmed;
+  }
 });

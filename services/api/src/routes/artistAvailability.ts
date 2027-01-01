@@ -2,7 +2,16 @@ import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { catalogBinding } from '../services/recordingCoverage.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { choosePlan, PlanConflict, plannedTerms, planRequest, previewAvailability, previewPlan, withObservedPlans } from '../services/artistPlans.js';
+import {
+  choosePlan,
+  currentReviews,
+  PlanConflict,
+  plannedTerms,
+  planRequest,
+  previewAvailability,
+  previewPlan,
+  withObservedPlans
+} from '../services/artistPlans.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { reviewWindow, statusSchema } from '../services/artistRenewalStatus.js';
 import type { CatalogReadModel } from '../services/catalog/readModel.js';
@@ -31,11 +40,23 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
         if (age < 0 || age >= 600000 || data.chainId !== snapshot.chainId || data.directoryAddress !== snapshot.directoryAddress.toLowerCase())
           throw new Error();
         const owner = session.address.toLowerCase();
+        // A date crossing changes the entire account estimate, including
+        // drafts and other titles. Only a new observation can determine
+        // which recurring registrations actually stopped.
+        const crossed = new Set<string>();
+        let nextReview = Infinity;
+        for (const track of data.tracks) {
+          if (track.owner !== owner || !track.until || track.until <= data.observedAt) continue;
+          if (track.until <= now) crossed.add(track.runtime);
+          else nextReview = Math.min(nextReview, track.until);
+        }
         const stillCurrent = async () => {
           const current = await verify(token);
           if (!current.valid || current.chainId !== session.chainId || current.jti !== session.jti || current.address.toLowerCase() !== owner)
             throw new SessionChanged();
-          const elapsed = Date.now() - data.observedAt;
+          const checkedAt = Date.now();
+          if (checkedAt < now || checkedAt >= nextReview) throw new Error();
+          const elapsed = checkedAt - data.observedAt;
           if (elapsed < 0 || elapsed >= 600000 || !isDeepStrictEqual(snapshot, catalog.getSnapshot()) || state !== catalog.getMetadata().state)
             throw new Error();
         };
@@ -53,7 +74,7 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           )
             throw new Error();
           if (status === 'scheduled' && track.all.scheduled !== track.all.total) throw new Error();
-          const showBudget = until && until > now && record.budget && record.budget.until >= until;
+          const showBudget = !crossed.has(runtime) && until && until > now && record.budget && record.budget.until >= until;
           return { coverage: { ...track, head: record.head, grantEnd: record.grantEnd, budget: showBudget ? record.budget : null } };
         };
         const tracks = data.tracks
@@ -121,14 +142,18 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
                 if (!offer) return [];
                 const view = previewAvailability(plans, d, offer, data.observedAt, now);
                 current.set(d.runtime, view);
-                const options = (previous: number | null) => ([6, 12] as const).map(m => previewPlan(offer, data.observedAt, previous, m, d));
+                const reviews = crossed.has(d.runtime) ? undefined : currentReviews(plans, offer, d.runtime, data.observedAt, now);
+                const options = (previous: number | null, hash?: string) => {
+                  const review = previous === null ? reviews?.draft : reviews?.extensions.find(t => t.hash === hash && t.previousUntil === previous);
+                  return ([6, 12] as const).map(m => previewPlan(offer, data.observedAt, previous, m, d, review));
+                };
                 const extensions = tracks.flatMap(t =>
                   view.extend &&
                   t.runtime === d.runtime &&
                   t.status === 'scheduled' &&
                   t.reviewWindow &&
                   snapshot.releases.some(r => r.active && r.runtimeAddress.toLowerCase() === d.runtime && r.hash.toLowerCase() === t.hash)
-                    ? [{ hash: t.hash, options: options(t.until) }]
+                    ? [{ hash: t.hash, options: options(t.until, t.hash) }]
                     : []
                 );
                 return [{ runtime: d.runtime, options: view.reserve ? options(null) : [], extensions, plans: plannedTerms(plans, d.runtime, owner, now) }];

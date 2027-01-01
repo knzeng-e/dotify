@@ -12,7 +12,8 @@ import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
 import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
-import { recordingCoverage, type Coverage } from '../services/recordingCoverage.js';
+import { termReviews } from '../services/artistTermReviews.js';
+import { projectRecordingCoverage, type Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
@@ -114,7 +115,10 @@ async function run() {
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
           const offer = makeOffer(scope, draft, grant);
-          if (offer && !unmatched.length) offers[runtime] = offer;
+          if (offer && !unmatched.length) {
+            if (planning) offer.reviews = termReviews(scope, draft, grant, now);
+            offers[runtime] = offer;
+          }
           drafts.push(draft);
           reports.push({
             runtime,
@@ -129,9 +133,10 @@ async function run() {
         let terms = enroll(scope, old, plan, now, inactive);
         const conflicts = plans ? applyPlans(plans, scope, plan, old, terms.state, now) : new Set<string>();
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
-        const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
+        const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal, { activeTerms: terms.held });
         const report = inspectArtist(scope, terms, plan, read);
-        const detail = recordingCoverage(scope, terms, plan, read, catalog);
+        const portfolio = projectRecordingCoverage(scope, terms, plan, read, catalog);
+        const detail = portfolio.detail;
         if (unmatched.length || conflicts.size) detail.budget = null;
         coverage[runtime] = detail;
         passes.push(compareObservations(scope, previous, read, terms.held, now, plan.warningBlocks, plan.criticalBlocks));
@@ -148,7 +153,10 @@ async function run() {
           remaining: read.remainingChainRenewBytes,
           obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
-        if (offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
+        if (offer && !unmatched.length && !conflicts.size) {
+          if (planning) offer.reviews = termReviews(scope, draft, read, now, portfolio);
+          offers[runtime] = offer;
+        }
         drafts.push(draft);
         prior[runtime] = terms.state;
         tracks.push(...report.status);

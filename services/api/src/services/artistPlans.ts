@@ -30,6 +30,15 @@ const choice = z
 export const planRequest = choice.extend({ action: z.enum(['reserve', 'extend', 'release']) }).strict();
 export type Request = z.infer<typeof planRequest>;
 
+const reviewPair = z.object({ six: z.boolean(), year: z.boolean() }).strict();
+const reviews = z
+  .object({
+    draft: reviewPair.optional(),
+    extensions: z.array(reviewPair.extend({ hash, previousUntil: positive }).strict()).max(64)
+  })
+  .strict()
+  .refine(r => r.extensions.length === new Set(r.extensions.map(t => t.hash)).size);
+
 // Each projected offer accounts for existing registrations, one full rolling
 // reserve and all three publication parts. The shared chain cap is independent.
 export const offerSchema = z
@@ -39,7 +48,8 @@ export const offerSchema = z
     chainFree: z.string().regex(/^(0|[1-9][0-9]{0,19})$/),
     held: positive,
     grantUntil: positive,
-    head: positive
+    head: positive,
+    reviews: reviews.optional()
   })
   .strict();
 export type Offer = z.infer<typeof offerSchema>;
@@ -184,7 +194,21 @@ export function poolOffers(
   }
   return balance >= 0n;
 }
-export function previewPlan(offer: Offer, observedAt: number, previousUntil: number | null, term: 6 | 12, draft?: DraftStorage) {
+export function currentReviews(plans: Plans, offer: Offer, runtime: string, observedAt: number, now: number) {
+  // A pending hold has not entered the inventory. An extension accepted
+  // after this pass has changed the portfolio, even in the same millisecond.
+  if (ongoing(plans, now).some(a => a.runtime === runtime && (!a.accepted || a.observedAt >= observedAt))) return;
+  return offer.reviews;
+}
+
+export function previewPlan(
+  offer: Offer,
+  observedAt: number,
+  previousUntil: number | null,
+  term: 6 | 12,
+  draft?: DraftStorage,
+  review?: z.infer<typeof reviewPair>
+) {
   const { until, cycles } = renewalCycles(previousUntil ?? observedAt, term, offer.retention);
   // An extension has no new initial store window.
   return {
@@ -193,6 +217,7 @@ export function previewPlan(offer: Offer, observedAt: number, previousUntil: num
     cycles: previousUntil === null ? cycles : Math.ceil((until - previousUntil) / (offer.retention * 6000)),
     reviewBlock: offer.grantUntil,
     observedBlock: offer.head,
+    ...(review ? { reviewGrant: term === 6 ? review.six : review.year } : {}),
     ...(previousUntil === null && draft?.storeBlocks
       ? {
           // Future renewals, including one extra cycle. This is a forecast,
