@@ -605,6 +605,19 @@ still offer a cancelled plan after the artist leaves Review and returns.
 Verify this round trip and a second artist’s view before reopening choices.
 An expired hold or a failed change requires a new check in Studio.
 
+The optional [period comparison](artist-renewals.md#compare-the-two-periods)
+adds private per-period flags to `availability.json`. Upgrade the planning
+API before enabling the updated monitor. Earlier strict readers reject
+the new projection. The owner response adds only an optional
+`reviewGrant` boolean to each available period. An older projection
+leaves the estimate unavailable. Verify both periods, including a change
+after a new observation, with two distinct owners. For rollback, pause
+requests, preserve both journals and complete a matching observation
+with the prior monitor before reopening the prior API. Budget one extra
+read per missing or expired block outside all active terms. Confirm an
+unavailable registration lookup withholds the estimate without hiding
+the file counts.
+
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 
 ### Artist runtime inventory

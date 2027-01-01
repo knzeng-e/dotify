@@ -24,8 +24,8 @@ The optional planning service is for one monitored development installation. [Co
 
 For a new installation set `planningDirectory` and `statusDirectory` before using `--init` below. For an existing read-only monitor, first back up the monitor, stop it and add the two paths. Run `npm run bulletin:artist-monitor -- "$MONITOR" --init-plans` once. The command checks the existing terms and refuses to replace an existing plan directory. Resume with `--observe`.
 
-1. In **Review**, check the estimate. Select six months or a year. Read the UTC end date, estimated renewals and the separate grant reminder. Dates run from the displayed observation. The planner uses the audio, cover and metadata ceilings. Its estimate covers the projected renewal cycles plus one extra. The initial storage and rolling minimum are separate. A larger graph needs another review. The planner uses the lowest chain headroom in a pass and subtracts each active artist’s reserve and pending registrations before admitting new holds. Use a single planner for a shared budget.
-2. Select **Reserve this budget**. An authenticated owner can hold one draft per artist for 24 hours. An unchanged request reuses the same hold. Releasing it requires a fresh observation before booking again. Another artist can continue within their own allowance and the remaining shared chain budget.
+1. In **Review**, check the estimate. Select six months or a year. Read the UTC end date, estimated renewals and the allowance estimate for that period. Dates run from the displayed observation. The planner uses the audio, cover and metadata ceilings. Its estimate covers the projected renewal cycles plus one extra. The initial storage and rolling minimum are separate. A larger graph needs another review. The planner uses the lowest chain headroom in a pass and subtracts each active artist’s reserve and pending registrations before admitting new holds. Use a single planner for a shared budget.
+2. Select **Reserve for 24 hours**. An authenticated owner can hold one draft per artist for 24 hours. An unchanged request reuses the same hold. Releasing it requires a fresh observation before booking again. Another artist can continue within their own allowance and the remaining shared chain budget.
 3. Publish through the usual Studio approval. A reservation takes effect only after the monitor finds the registered recording and its complete finalized inventories. It checks the measured graph against the reserved ceiling. A hold expires if the monitor cannot match it in time. Ordinary monitoring still applies. A planned period alone does not mean recurring renewal is active.
 4. On **You**, an artist with a valid existing session can see a reminder when opening the page. Studio shows the exact date. For a scheduled, active track within 30 days, **Extend my plan** adds time after the last agreed date. Review again within seven days. The local plan never stops a network charge. Check any remaining registrations at term end.
 
@@ -50,6 +50,40 @@ replacing the status file, a prior budget could count a newly committed
 reservation as free. A planning request against that older budget is refused.
 Let the monitor finish a fresh `--observe` pass and reload before deciding.
 An observation cannot change the artist's consent.
+
+### Compare the two periods
+
+Read the note immediately above the confirmation button each time you
+change the period. If a period may exceed the current allowance, review
+the account with Dotify or choose another duration. A warning leaves the
+decision with the artist. A reservation sets aside the opening budget only.
+The artist still approves any recurring registration separately.
+
+The monitor compares the artist’s remaining operations, renewal bytes and
+grant expiry with their active titles and the selected period. It counts
+each distinct block once per renewal window. When comparing periods,
+assume that every current or proposed registration can continue until
+the **last** review date on the account. This allows for earlier titles
+whose recurring charges have yet to stop. A new track adds its initial
+stores and projected renewals, including the first prepayment and one
+spare cycle. An extension reuses existing registrations and prepaid time.
+Both estimates keep one rolling reserve. The calculation assumes six
+seconds per block. Future network capacity and changes to other
+commitments can affect delivery.
+
+An outstanding hold, a newly accepted extension or an unresolved charge
+on a past title can leave the estimate unavailable. A review date on
+any of the artist’s titles retires the previous allowance assessment.
+Check outstanding registrations and repeat the check after the monitor
+observes the change. A track can still be scheduled while the budget
+for a longer period is unknown.
+
+For a missing or expired block used only by ended titles, the artist
+monitor also looks up its renewal registration at the same finalized
+block. A late sweep can still charge the artist. Only an explicit empty
+result clears this check. A failed read or an existing registration
+leaves the estimate unavailable. The extra lookup never reads audio or
+changes the registration.
 
 ## Observe artist accounts without signing
 
