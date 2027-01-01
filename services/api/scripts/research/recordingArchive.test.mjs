@@ -12,7 +12,7 @@ import { checkpointHash } from '../../src/services/bulletinCheckpointFiles.ts';
 import { capturePublishedBulletinArchive } from '../../src/services/bulletinPublishedArchive.ts';
 import { checkBulletinTrackBackup, withVerifiedBulletinTrackBackup } from '../../src/services/bulletinTrackBackup.ts';
 import { readPublicAsset, measurePublicAssetGraph } from '../../src/services/bulletinPublicAssets.ts';
-import { readBulletinMediaPath } from '../../src/services/bulletinGraph.ts';
+import { readBulletinMediaPath, verifyBulletinBlock } from '../../src/services/bulletinGraph.ts';
 
 const signal = new AbortController().signal;
 const save = async (file, value) => {
@@ -90,21 +90,33 @@ test('reopen the exact completed recording from private archives without the pub
   const { pins, descriptor, journal, original, metadataHash, manifestHash, release, scope } = await publish(dir);
   t.after(() => pins.releaseKey.fill(0));
   const { approved, descriptorFile } = pins;
-  const before = await readdir(dir, { recursive: true });
+  const before = (await readdir(dir, { recursive: true })).sort();
   await t.test('fresh preparation preserves every CID and the two original manifests', async () => {
     const draft = await recoverArchivedRecording(pins);
     assert.deepEqual(draft.scope, scope);
     assert.equal(draft.id, approved.id);
     assert.deepEqual(draft.sources(), approved.sources);
-    for (const source of approved.sources) for (const { cid, bytes } of source.blocks) assert.equal(draft.block(cid).bytes.length, bytes);
+    for (const source of approved.sources)
+      for (const { cid, bytes } of source.blocks) {
+        const block = draft.block(cid);
+        assert.equal(block.cid, cid);
+        assert.equal(block.bytes.length, bytes);
+        assert.equal(verifyBulletinBlock(cid, block.bytes).code, block.codec);
+      }
     const get = async cid => draft.block(cid).bytes;
     const root = kind => approved.sources.find(s => s.kind === kind).root;
     assert.equal(checkpointHash(await readBulletinMediaPath(get, root('audio'), 'manifest.json', 256 * 1024, signal)), manifestHash);
     const { bytes } = await readPublicAsset(get, root('metadata'), 'release.json', signal);
     assert.equal(checkpointHash(bytes), metadataHash);
     assert.deepEqual(JSON.parse(bytes), release);
-    assert.ok(!JSON.stringify(draft).includes(pins.releaseKey.toString('hex')));
-    assert.deepEqual(await readdir(dir, { recursive: true }), before);
+    const refs = {
+      audio: release.assets.audioCID,
+      cover: release.assets.coverCID,
+      metadata: 'ipfs://' + root('metadata') + '/release.json'
+    };
+    const surface = JSON.parse(JSON.stringify(draft));
+    assert.deepEqual(surface, { id: approved.id, scope, refs, ...('canRegister' in surface ? { canRegister: true } : {}) });
+    assert.deepEqual((await readdir(dir, { recursive: true })).sort(), before);
   });
   const denied = async changes => assert.rejects(recoverArchivedRecording({ ...pins, ...changes }), { message: 'Could not verify the archived recording' });
   await t.test('wrong identity, key, key version or approval cannot select the same recording', async () => {
@@ -132,6 +144,7 @@ test('reopen the exact completed recording from private archives without the pub
     const expectedPlanSha256 = await save(planFile, plan);
     const other = join(dir, 'foreign.json');
     await save(other, { ...descriptor, planFile, expectedPlanSha256 });
+    await denied({ descriptorFile: other });
     await denied({ artist, descriptorFile: other });
   });
   await t.test('private cancellation reasons never escape', async () => {
@@ -154,6 +167,23 @@ test('reopen the exact completed recording from private archives without the pub
       if (failed) await assert.rejects(active, /test refusal/);
       else await active;
       await assert.rejects(graph.readBlock(graph.root, signal), { name: 'AbortError' });
+    }
+  });
+  await t.test('a changed archive after the last read suppresses an otherwise valid result', async () => {
+    const file = join(descriptor.archives[0].directory, 'archive.json');
+    const original = await readFile(file);
+    try {
+      await assert.rejects(
+        withVerifiedBulletinTrackBackup(descriptorFile, signal, async backup => {
+          const graph = backup.graphs.get(descriptor.archives[0].kind);
+          await graph.readBlock(graph.root, signal);
+          await writeFile(file, Buffer.concat([original, Buffer.from(' ')]));
+          return true;
+        }),
+        /Published archive manifest changed/
+      );
+    } finally {
+      await writeFile(file, original);
     }
   });
   await t.test('a substituted price has a complete, internally coherent archive but a different approved identity', async () => {
