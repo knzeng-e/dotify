@@ -1479,7 +1479,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                       run: () => {
                         void registrationError.discard!()
                           .then(() => {
-                            if (!artistIdentity.isCurrent()) return;
+                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
                             audioUploadRef.current = null;
                             setRightsStatus('Ready to prepare your music again');
                             setPublicationFeedback({
@@ -1488,7 +1488,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                               message: 'Your track draft is unchanged. Publish again to prepare your music.'
                             });
                           })
-                          .catch((error: unknown) =>
+                          .catch((error: unknown) => {
+                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                            if (error instanceof Error && error.name === 'AbortError') {
+                              setPublicationFeedback({
+                                tone: 'error',
+                                title: 'Check preparation',
+                                message: 'Preparation may continue in the background. Review your draft before publishing.'
+                              });
+                              return;
+                            }
                             setPublicationFeedback({
                               tone: 'error',
                               title: 'Preparation is still saved',
@@ -1496,8 +1505,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                                 (error as { code?: string } | null)?.code === 'STREAMING_RECOVERY_REQUIRED'
                                   ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
                                   : 'The failed preparation could not be removed. Reconnect your artist account and try again.'
-                            })
-                          );
+                            });
+                          });
                       }
                     }
                   }

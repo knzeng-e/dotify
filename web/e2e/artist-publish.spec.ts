@@ -1529,7 +1529,7 @@ test('hosted Studio checks space over HTTP before the first audio transfer', asy
         id: '11111111-1111-4111-8111-111111111111',
         state: 'ready',
         result: {
-          ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y',
+          ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
           runtimeAddress: E2E_ARTIST_RUNTIME,
           contentHash: hash,
           keyVersion: 'dotify-content-key-v2'
@@ -1569,4 +1569,73 @@ test('hosted Studio checks space over HTTP before the first audio transfer', asy
   );
   expect(result).toEqual({ first: 'PublicationCapacityError', before: [], after: ['send', 'accepted'], accepted: hash });
   expect(calls).toEqual(['/api/uploads/authorize', '/api/uploads/authorize', '/api/uploads/audio']);
+});
+
+test('hosted Studio checks space on a saved job only while the same visit is active', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
+  test.skip(!api, 'Uses the configured local API origin with intercepted responses');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const hash = '0x' + 'ab'.repeat(32);
+  const calls: string[] = [];
+  const base = '/api/uploads/audio/jobs/' + id;
+  await page.route('**/api/uploads/**', async route => {
+    const req = route.request();
+    expect(req.headers().authorization).toBe('Bearer artist-session');
+    const url = new URL(req.url());
+    expect(url.origin).toBe(api);
+    calls.push(req.method() + ' ' + url.pathname);
+    if (calls.length === 1) await page.evaluate(() => window.dispatchEvent(new Event('end-draft-visit')));
+    if (req.method() === 'GET')
+      return route.fulfill({ json: { id, state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true } });
+    expect(url.pathname).toBe(base + '/retry');
+    await route.fulfill({
+      json: {
+        id,
+        state: 'ready',
+        result: {
+          ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+          runtimeAddress: E2E_ARTIST_RUNTIME,
+          contentHash: hash,
+          keyVersion: 'dotify-content-key-v2'
+        }
+      }
+    });
+  });
+  await openArtistScenario(page, 'happy');
+  const result = await page.evaluate(
+    async ({ api, id, hash }) => {
+      const path = '/src/services/pinata.ts';
+      const { uploadAudioToBackend } = await import(/* @vite-ignore */ path);
+      const address = '0x' + '11'.repeat(20);
+      const chainId = 420420417;
+      const saved = 'dotify.audio-preparation.v1:' + api + ':' + chainId + ':' + address + ':' + hash;
+      localStorage.setItem(saved, id);
+      localStorage.setItem(
+        'dotify:session:v2:' + encodeURIComponent(api) + ':' + address + ':' + chainId + ':eip191',
+        JSON.stringify({ token: 'artist-session', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+      );
+      const submit = () => {
+        const visit = new AbortController();
+        window.addEventListener('end-draft-visit', () => visit.abort(), { once: true, signal: visit.signal });
+        return uploadAudioToBackend(new File(['abc'], 'music.wav'), hash, {
+          chainId,
+          signer: {
+            address,
+            signMessage: () => {
+              throw new Error('Unexpected signature');
+            }
+          },
+          preflightSignal: visit.signal,
+          isCurrent: () => !visit.signal.aborted
+        });
+      };
+      const first = await submit().catch((error: Error) => error.name);
+      const paused = localStorage.getItem(saved);
+      const returned = await submit();
+      return { first, paused, accepted: returned.contentHash, remaining: localStorage.getItem(saved) };
+    },
+    { api: api!, id, hash }
+  );
+  expect(result).toEqual({ first: 'AbortError', paused: id, accepted: hash, remaining: null });
+  expect(calls).toEqual(['GET ' + base, 'GET ' + base, 'POST ' + base + '/retry']);
 });

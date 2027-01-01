@@ -23,7 +23,8 @@ import {
 // ---------------------------------------------------------------------------
 
 import { getArtistPublishE2eCid, getArtistPublishE2eScenario, isArtistPublishE2e, recordArtistPublishUploadFailure } from '../e2e/artistPublishMock';
-import { contentKeyVersionForAudioRef, encryptedRefToCID, normalizeEncryptedAudioRef } from '../shared/utils/protectedAudio';
+import { contentKeyVersionForAudioRef, encryptedRefToCID, normalizeEncryptedAudioRef, streamingReference } from '../shared/utils/protectedAudio';
+import { normalizeIpfsCid } from '../shared/utils/ipfsCid';
 import { fetchThroughGateways } from './gatewayRace';
 import { loadPublicArtwork } from './publicArtworkCache';
 import { API_URL, GATEWAY, isRetiredGateway, PINATA_PUBLIC_GATEWAY, PUBLIC_GATEWAYS, READ_GATEWAYS } from './publicAssetGateways';
@@ -190,7 +191,7 @@ export type BackendUploadIdentity = {
   chainId: number;
   // Signed sessions and grants can outlive the Studio visit that requested them.
   isCurrent?: () => boolean;
-  // Leaving the draft cancels its early check, never a submitted job.
+  // Leaving stops new requests, never a job the service has accepted.
   preflightSignal?: AbortSignal;
   onAudioPreparation?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
   onAudioTransfer?: (stage: 'send' | 'accepted') => void;
@@ -340,6 +341,18 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   if (!API_URL) throw new Error('Backend API is not configured (VITE_DOTIFY_API_URL).');
   const principal = identity?.signer?.address ?? identity?.walletClient?.account?.address;
   const storageKey = `dotify.audio-preparation.v1:${API_URL}:${identity?.chainId}:${principal?.toLowerCase()}:${contentHash.toLowerCase()}`;
+  const saved = readPreparationId(storageKey);
+  let held = saved !== null;
+  const assertCurrent = (id: string) => {
+    identity?.preflightSignal?.throwIfAborted();
+    assertUploadCurrent(identity);
+    const savedId = readPreparationId(storageKey);
+    // Once a handle exists, removal in another tab also ends this visit.
+    // A fresh job still works when the browser has no storage at all.
+    if (savedId ? savedId !== id : held)
+      throw new DOMException('Preparation may continue in the background. Review your draft before publishing.', 'AbortError');
+    held = savedId !== null;
+  };
   const requestJob = async (id: string, retry: boolean | 'discard' = false): Promise<unknown> => {
     if (!identity) throw new Error('Connect your artist account to resume audio preparation.');
     const session = () =>
@@ -348,61 +361,99 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
         : identity.walletClient
           ? ensureDotifySession(identity.walletClient, identity.chainId)
           : Promise.resolve(null);
+    // A resumed job can spend another writer attempt. A stale poll must
+    // not refresh a session, retry preparation or discard a newer draft.
+    assertCurrent(id);
     let token = await session();
     if (!token) throw new Error('Sign in to resume preparing your music.');
-    const send = (value: string) =>
-      fetch(`${API_URL}/api/uploads/audio/jobs/${id}${retry === 'discard' ? '/discard' : retry ? '/retry' : ''}`, {
+    const send = (value: string) => {
+      assertCurrent(id);
+      return fetch(`${API_URL}/api/uploads/audio/jobs/${id}${retry === 'discard' ? '/discard' : retry ? '/retry' : ''}`, {
         method: retry ? 'POST' : 'GET',
         headers: { Authorization: `Bearer ${value}` },
+        redirect: 'error',
+        cache: 'no-store',
         signal: AbortSignal.timeout(15_000)
       });
+    };
     let response = await send(token);
+    assertCurrent(id);
     if (response.status === 401 && principal) {
       clearStoredSession(principal, token);
       token = await session();
       if (token) response = await send(token);
+      assertCurrent(id);
     }
     if (!response.ok) {
       const body = (await response.json().catch(() => null)) as BackendUploadErrorBody | null;
+      assertCurrent(id);
       throw Object.assign(backendUploadError(body, 'Audio preparation could not be checked. Please try again.'), {
         status: response.status,
         code: typeof body?.code === 'string' ? body.code : undefined
       });
     }
-    return response.status === 204 ? null : response.json();
+    const body: unknown = response.status === 204 ? null : await response.json();
+    assertCurrent(id);
+    return body;
   };
   const discard = async (id: string) => {
     await requestJob(id, 'discard');
+    assertCurrent(id);
     try {
       localStorage.removeItem(storageKey);
     } catch {
       /* No secret is stored. */
     }
   };
-  const saved = readPreparationId(storageKey);
+  const complete = async (job: unknown, resumeId?: string): Promise<ProtectedAudioUpload> => {
+    const data = await waitForAudioPreparation({
+      job,
+      resumeId,
+      retryFailed: Boolean(resumeId),
+      storageKey,
+      request: requestJob,
+      assertCurrent,
+      onProgress: identity?.onAudioPreparation,
+      discard,
+      assertReady: result => {
+        if (typeof result.runtimeAddress !== 'string' || !isAddress(result.runtimeAddress))
+          throw new Error('The backend returned an invalid audio upload runtime.');
+        // Validate the same reference Studio will publish before retiring
+        // the saved handle. A prefix alone cannot establish the layout.
+        const audio = streamingReference(result.ref);
+        if (
+          !audio ||
+          normalizeIpfsCid(audio.root) !== audio.root ||
+          (result.keyVersion !== undefined && result.keyVersion !== audio.keyVersion) ||
+          typeof result.contentHash !== 'string' ||
+          !/^0x[0-9a-fA-F]{64}$/.test(result.contentHash) ||
+          result.contentHash.toLowerCase() !== contentHash.toLowerCase()
+        )
+          throw new Error('Prepared audio does not match this release.');
+      }
+    });
+    return {
+      ref: data.ref,
+      runtimeAddress: getAddress(data.runtimeAddress),
+      contentHash: data.contentHash.toLowerCase() as `0x${string}`,
+      ...(typeof data.keyVersion === 'string' && data.keyVersion.trim() ? { keyVersion: data.keyVersion } : {})
+    };
+  };
   if (saved) {
     try {
-      const ready = await waitForAudioPreparation({
-        job: await requestJob(saved),
-        storageKey,
-        request: requestJob,
-        onProgress: identity?.onAudioPreparation,
-        discard,
-        retryFailed: true
-      });
-      if (!isAddress(ready.runtimeAddress) || ready.contentHash.toLowerCase() !== contentHash.toLowerCase())
-        throw new Error('Prepared audio does not match this release.');
-      return { ...ready, runtimeAddress: getAddress(ready.runtimeAddress), contentHash: ready.contentHash.toLowerCase() as `0x${string}` };
+      return await complete(await requestJob(saved), saved);
     } catch (error) {
-      // A stale local hint after expiry/reset is safe to discard. A transport
-      // failure is not proof that a durable job disappeared.
-      if ((error as { status?: number }).status === 404) {
-        try {
-          localStorage.removeItem(storageKey);
-        } catch {
-          /* Storage can be unavailable. */
-        }
-      } else throw error;
+      // Only a scoped job lookup can confirm expiry. A generic proxy 404
+      // must not erase the handle or send a second copy of the recording.
+      const reply = error as { status?: number; code?: string } | null;
+      if (reply?.status !== 404 || reply.code !== 'STREAMING_JOB_NOT_FOUND') throw error;
+      assertCurrent(saved);
+      try {
+        localStorage.removeItem(storageKey);
+        held = false;
+      } catch {
+        /* Storage can be unavailable. */
+      }
     }
   }
   const authorization = await requestUploadAuthorization(identity, { purpose: 'audio', bytes: rawFile.size, contentHash: contentHash.toLowerCase() });
@@ -426,23 +477,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   const responseBody: unknown = await res.json();
   if (res.status !== 202) throw new Error('The backend returned an unsupported audio preparation response.');
   identity?.onAudioTransfer?.('accepted');
-  const prepared = await waitForAudioPreparation({ job: responseBody, storageKey, request: requestJob, onProgress: identity?.onAudioPreparation, discard });
-  const data = prepared as { ref?: unknown; runtimeAddress?: unknown; contentHash?: unknown; keyVersion?: unknown };
-  if (typeof data.ref !== 'string' || !data.ref.trim()) {
-    throw new Error('The backend returned an invalid audio upload response.');
-  }
-  if (typeof data.runtimeAddress !== 'string' || !isAddress(data.runtimeAddress)) {
-    throw new Error('The backend returned an invalid audio upload runtime.');
-  }
-
-  return {
-    ref: data.ref,
-    runtimeAddress: getAddress(data.runtimeAddress),
-    ...(typeof data.contentHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(data.contentHash)
-      ? { contentHash: data.contentHash.toLowerCase() as `0x${string}` }
-      : {}),
-    ...(typeof data.keyVersion === 'string' && data.keyVersion.trim() ? { keyVersion: data.keyVersion } : {})
-  };
+  return complete(responseBody);
 }
 
 /**

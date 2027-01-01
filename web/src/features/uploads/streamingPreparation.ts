@@ -54,6 +54,9 @@ export function readPreparationId(key: string): string | null {
 }
 export async function waitForAudioPreparation(input: {
   job: unknown;
+  resumeId?: string;
+  assertCurrent?: (id: string) => void;
+  assertReady?: (result: NonNullable<Job['result']>) => void;
   storageKey: string;
   request: (id: string, retry?: boolean) => Promise<unknown>;
   onProgress?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
@@ -66,18 +69,23 @@ export async function waitForAudioPreparation(input: {
   const started = now();
   const sleep = input.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   let job = input.job as Job;
-  let id: string | null = null;
+  let id = input.resumeId;
   let previous: string | undefined;
   let lastChange = started;
   for (;;) {
     if (!job || typeof job.id !== 'string' || !/^[0-9a-f-]{36}$/.test(job.id) || !phases.includes(job.state) || (id && job.id !== id))
       throw new Error('Invalid audio preparation response.');
-    id = job.id;
-    try {
-      localStorage.setItem(input.storageKey, id);
-    } catch {
-      /* Server job remains durable when local storage is unavailable. */
+    // Retain a new 202 acknowledgment even after leaving Studio. Never
+    // replace another attempt's handle or revive it from a late poll.
+    if (!id) {
+      id = job.id;
+      try {
+        if (!readPreparationId(input.storageKey)) localStorage.setItem(input.storageKey, id);
+      } catch {
+        /* Server job remains durable when local storage is unavailable. */
+      }
     }
+    input.assertCurrent?.(id);
     const progress = job.progress;
     if (
       progress &&
@@ -92,11 +100,14 @@ export async function waitForAudioPreparation(input: {
     const checkpoint = `${job.state}:${progress?.storedBlocks ?? ''}:${progress?.totalBlocks ?? ''}`;
     if (checkpoint !== previous) {
       input.onProgress?.(job.state, progress);
+      input.assertCurrent?.(id);
       previous = checkpoint;
       lastChange = now();
     }
     if (job.state === 'ready') {
-      if (!job.result || !job.result.ref.startsWith('dotify:enc:v3:key-v')) throw new Error('The prepared audio reference is missing.');
+      if (!job.result || typeof job.result.ref !== 'string' || !job.result.ref.startsWith('dotify:enc:v3:key-v'))
+        throw new Error('The prepared audio reference is missing.');
+      input.assertReady?.(job.result);
       try {
         localStorage.removeItem(input.storageKey);
       } catch {
@@ -112,6 +123,7 @@ export async function waitForAudioPreparation(input: {
         try {
           job = (await input.request(id, true)) as Job;
         } catch (error) {
+          input.assertCurrent?.(id);
           if (error instanceof PublicationCapacityError) throw error;
           const code = (error as { code?: string })?.code ?? '';
           throw new AudioPreparationError(
@@ -152,6 +164,7 @@ export async function waitForAudioPreparation(input: {
         failure = undefined;
         break;
       } catch (error) {
+        input.assertCurrent?.(id);
         failure = error;
         if (attempt < 2) await sleep(1000 * (attempt + 1));
       }

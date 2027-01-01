@@ -232,6 +232,8 @@ export const studioMessages = {
     'La publication est en pause. La protection du compte artiste n’a pas été vérifiée pour cette version de Paseo. L’écoute, les salles et la gestion des titres restent disponibles.',
   'Audio ready': 'Son prêt',
   'Import interrupted. Check your draft before continuing.': 'Import interrompu. Vérifie ton brouillon avant de continuer.',
+  'Preparation may continue in the background. Review your draft before publishing.':
+    'La préparation peut continuer en arrière-plan. Vérifie ton brouillon avant de publier.',
   'Preparation paused. Review your draft before publishing.': 'Préparation en pause. Vérifie ton brouillon avant de publier.',
   Untitled: 'Sans titre',
   'Check visibility': 'Vérifier la visibilité',

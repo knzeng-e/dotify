@@ -414,7 +414,7 @@ describe('backend upload authorization', () => {
             id: '11111111-1111-4111-8111-111111111111',
             state: 'ready',
             result: {
-              ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y',
+              ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
               runtimeAddress,
               contentHash,
               keyVersion: 'dotify-content-key-v2'
@@ -433,7 +433,7 @@ describe('backend upload authorization', () => {
 
     expect(onAudioTransfer.mock.calls).toEqual([['send'], ['accepted']]);
     expect(upload).toMatchObject({
-      ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y',
+      ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
       runtimeAddress,
       contentHash,
       keyVersion: 'dotify-content-key-v2'
@@ -457,7 +457,7 @@ describe('backend upload authorization', () => {
           JSON.stringify({
             id: '11111111-1111-4111-8111-111111111111',
             state: 'ready',
-            result: { ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y' }
+            result: { ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH' }
           }),
           { status: 202 }
         )
@@ -553,4 +553,266 @@ it('exposes a typed prepared-release offer on 409 without retrying or accepting 
   }
   expect(fetchMock).toHaveBeenCalledTimes(4);
   expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/metadata'))).toHaveLength(2);
+});
+
+describe('saved audio preparation and the Studio visit', () => {
+  const url = 'https://api.test';
+  const id = '11111111-1111-4111-8111-111111111111';
+  const other = '22222222-2222-4222-8222-222222222222';
+  const signer = { address: '0x1111111111111111111111111111111111111111' as const, signMessage: vi.fn() };
+  const chainId = 420420417;
+  const contentHash = '0x' + 'ab'.repeat(32);
+  const key = `dotify.audio-preparation.v1:${url}:${chainId}:${signer.address}:${contentHash}`;
+  const statusUrl = `${url}/api/uploads/audio/jobs/${id}`;
+  const failed = { id, state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true };
+  const ready = {
+    id,
+    state: 'ready',
+    result: {
+      contentHash,
+      ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+      runtimeAddress: signer.address,
+      keyVersion: 'dotify-content-key-v2'
+    }
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function visit() {
+    const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: url });
+    const data = new Map([[key, id]]);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => data.set(k, v),
+      removeItem: (k: string) => data.delete(k)
+    });
+    let current = true;
+    const controller = new AbortController();
+    const onAudioTransfer = vi.fn();
+    const onAudioPreparation = vi.fn();
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    const session = sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('first');
+    const start = () =>
+      uploadAudioToBackend(new File(['track'], 'draft.mp3'), contentHash, {
+        signer,
+        chainId,
+        isCurrent: () => current,
+        preflightSignal: controller.signal,
+        onAudioTransfer,
+        onAudioPreparation
+      });
+    return {
+      start,
+      fetch,
+      session,
+      data,
+      onAudioTransfer,
+      onAudioPreparation,
+      leave: () => {
+        current = false;
+      },
+      abort: () => controller.abort()
+    };
+  }
+
+  it('resumes the exact preparation once without an upload on a current visit', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json(failed)).mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).resolves.toEqual(ready.result);
+    expect(v.fetch.mock.calls.map(([u, o]) => [u, o?.method])).toEqual([
+      [statusUrl, 'GET'],
+      [statusUrl + '/retry', 'POST']
+    ]);
+    expect(v.onAudioTransfer).not.toHaveBeenCalled();
+    expect(v.data.has(key)).toBe(false);
+  });
+
+  it.each(['leave', 'abort'] as const)('does not requeue after a delayed failure on %s', async end => {
+    const v = await visit();
+    const response = Response.json(failed);
+    vi.spyOn(response, 'json').mockImplementation(async () => {
+      v[end]();
+      return failed;
+    });
+    v.fetch.mockResolvedValueOnce(response).mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.session).toHaveBeenCalledTimes(1);
+    expect(v.onAudioTransfer).not.toHaveBeenCalled();
+    expect(v.onAudioPreparation).not.toHaveBeenCalled();
+    expect(v.data.get(key)).toBe(id);
+  });
+
+  it('rechecks the visit before using a refreshed session on a retry', async () => {
+    const v = await visit();
+    v.session
+      .mockResolvedValueOnce('first')
+      .mockResolvedValueOnce('first')
+      .mockImplementationOnce(async () => {
+        v.leave();
+        return 'fresh';
+      });
+    v.fetch
+      .mockResolvedValueOnce(Response.json(failed))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).rejects.toThrow(/paused/);
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+    expect(v.session).toHaveBeenCalledTimes(3);
+    expect(v.data.get(key)).toBe(id);
+  });
+
+  it.each([401, 404, 200])('ignores a late %i job response without renewing a session or clearing its saved ID', async status => {
+    const v = await visit();
+    v.fetch
+      .mockImplementationOnce(async () => {
+        v.leave();
+        return Response.json(ready, { status });
+      })
+      .mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(sessionMocks.clearStoredSession).not.toHaveBeenCalled();
+    expect(v.session).toHaveBeenCalledTimes(1);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.data.get(key)).toBe(id);
+  });
+
+  it('declines a response for a different preparation before any retry or state change', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json({ ...failed, id: other })).mockResolvedValueOnce(Response.json({ ...ready, id: other }));
+    await expect(v.start()).rejects.toThrow(/preparation response/i);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.data.get(key)).toBe(id);
+  });
+
+  it('does not ask for a new session to discard after the artist changes drafts', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3 })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    const error = (await v.start().catch((e: unknown) => e)) as { discard: () => Promise<void> };
+    expect(error.discard).toBeTypeOf('function');
+    v.leave();
+    await expect(error.discard()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.session).toHaveBeenCalledTimes(1);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.data.get(key)).toBe(id);
+  });
+
+  it.each([undefined, other])('keeps the accepted job handle after leaving, respecting a newer handle %s', async replacement => {
+    const v = await visit();
+    v.data.delete(key);
+    v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' })).mockImplementationOnce(async () => {
+      v.leave();
+      if (replacement) v.data.set(key, replacement);
+      return Response.json(ready, { status: 202 });
+    });
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.data.get(key)).toBe(replacement ?? id);
+    expect(v.onAudioPreparation).not.toHaveBeenCalled();
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['replace', 'remove'])('ignores a late response if another tab can %s this job', async action => {
+    const v = await visit();
+    v.fetch.mockImplementationOnce(async () => {
+      if (action === 'replace') v.data.set(key, other);
+      else v.data.delete(key);
+      return Response.json(failed);
+    });
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.data.get(key)).toBe(action === 'replace' ? other : undefined);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the saved ID after leaving while a retry is already accepted', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json(failed)).mockImplementationOnce(async () => {
+      v.leave();
+      return Response.json(ready);
+    });
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.data.get(key)).toBe(id);
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+    v.fetch.mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+    expect(v.session).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes one expired session on the same saved job and preserves its owner', async () => {
+    const v = await visit();
+    v.session.mockResolvedValueOnce('first').mockResolvedValueOnce('first').mockResolvedValueOnce('second');
+    v.fetch
+      .mockResolvedValueOnce(Response.json(failed))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json(ready));
+    await expect(v.start()).resolves.toEqual(ready.result);
+    expect(v.fetch.mock.calls.map(([u, o]) => [u, o?.method, new Headers(o?.headers).get('Authorization')])).toEqual([
+      [statusUrl, 'GET', 'Bearer first'],
+      [statusUrl + '/retry', 'POST', 'Bearer first'],
+      [statusUrl + '/retry', 'POST', 'Bearer second']
+    ]);
+    expect(sessionMocks.clearStoredSession).toHaveBeenCalledExactlyOnceWith(signer.address, 'first');
+    expect(v.onAudioTransfer).not.toHaveBeenCalled();
+    expect(v.data.has(key)).toBe(false);
+  });
+
+  it('keeps the saved ID after a generic proxy 404 without sending the audio', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(new Response('temporarily unavailable', { status: 404 }));
+    await expect(v.start()).rejects.toMatchObject({ status: 404 });
+    expect(v.data.get(key)).toBe(id);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.onAudioTransfer).not.toHaveBeenCalled();
+  });
+
+  it('starts fresh only for a confirmed expired job on the current visit', async () => {
+    const v = await visit();
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ code: 'STREAMING_JOB_NOT_FOUND' }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+      .mockResolvedValueOnce(Response.json({ ...ready, id: other }, { status: 202 }));
+    await expect(v.start()).resolves.toEqual(ready.result);
+    expect(v.fetch.mock.calls.map(([u]) => u)).toEqual([statusUrl, url + '/api/uploads/authorize', url + '/api/uploads/audio']);
+    expect(v.onAudioTransfer.mock.calls).toEqual([['send'], ['accepted']]);
+    expect(v.data.has(key)).toBe(false);
+  });
+
+  it.each([true, false])('rejects a ready result for different audio without losing its handle (saved=%s)', async resumed => {
+    const v = await visit();
+    if (!resumed) {
+      v.data.delete(key);
+      v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }));
+    }
+    v.fetch.mockResolvedValueOnce(
+      Response.json({ ...ready, result: { ...ready.result, contentHash: '0x' + 'ef'.repeat(32) } }, { status: resumed ? 200 : 202 })
+    );
+    await expect(v.start()).rejects.toThrow('Prepared audio does not match this release.');
+    expect(v.data.get(key)).toBe(id);
+    expect(v.fetch).toHaveBeenCalledTimes(resumed ? 1 : 2);
+  });
+
+  it.each([
+    { ref: 'dotify:enc:v3:key-v2:ipfs://fixture' },
+    { ref: 'dotify:enc:v3:key-v2:ipfs://Qm9pe721AGhy1HnzTKFfRSF6ojKtWutEC5MEkeYWAhQh1Y' },
+    { ref: 'dotify:enc:v3:key-v2:bulletin-pack-v1://bafybeihfnbn5rtueym6lnvuinguh6z7bsnt56j4zbklcnjwxvclbf6zibq' },
+    { keyVersion: 'dotify-content-key-v3' }
+  ])('keeps the handle for an inconsistent streaming reference %o', async error => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json({ ...ready, result: { ...ready.result, ...error } }));
+    await expect(v.start()).rejects.toThrow('Prepared audio does not match this release.');
+    expect(v.data.get(key)).toBe(id);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a compact job and its matching rotated key version', async () => {
+    const v = await visit();
+    const result = {
+      ...ready.result,
+      ref: 'dotify:enc:v3:key-v3:bulletin-pack-v1://bafykbzaceairceirceirceirceirceirceirceirceirceirceirceirceirc',
+      keyVersion: 'dotify-content-key-v3'
+    };
+    v.fetch.mockResolvedValueOnce(Response.json({ ...ready, result }));
+    await expect(v.start()).resolves.toEqual(result);
+    expect(v.data.has(key)).toBe(false);
+  });
 });

@@ -24,7 +24,7 @@ export function useDraftPreparation(
       preparing.current = null;
       attempt.preflight.abort();
       setFeedback(previous => (previous?.operationId === attempt.id ? null : previous));
-      setStatus('Preparation paused. Review your draft before publishing.');
+      setStatus('Preparation may continue in the background. Review your draft before publishing.');
     };
   }, [visit, setFeedback, setStatus]);
 
