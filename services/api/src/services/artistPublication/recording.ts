@@ -1,6 +1,7 @@
 // The custody worker prepares ciphertext and authenticates it before any
 // artist signature. Its key and plaintext never enter the writer's journal.
 import assert from 'node:assert/strict';
+import { canRegister } from './registrationTerms.js';
 import { createHash } from 'node:crypto';
 import { blake2b } from '@noble/hashes/blake2';
 import { CID } from 'multiformats/cid';
@@ -180,6 +181,7 @@ async function prepare(
     refs: Object.freeze(refs),
     id: recordingIdentity(scope, sources),
     sources: (): Sources => JSON.parse(description),
+    canRegister: canRegister(metadata[0].bytes, scope),
     block(cid: string): BulletinBlock {
       const block = blocks.get(cid);
       assert.ok(block, 'Block outside approved recording');
