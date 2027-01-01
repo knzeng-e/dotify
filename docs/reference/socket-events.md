@@ -333,11 +333,12 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
-The host keeps its latest unconfirmed order in memory for that visit,
+The host keeps its latest chosen order in memory for that visit,
 including an empty queue. No edits leave the device while rejoining.
 After the server accepts the same visit, the host resends the order only
-if it differs from the returned queue. A matching echo confirms it. This
-keeps a song played during the interruption from coming up twice.
+if it differs from the returned queue. Echoes carry normalized display
+fields but no edit ID. An earlier echo cannot put a consumed or removed
+song back in the queue, even when two edits had the same order.
 
 ```typescript
 type RoomLineupItem = {

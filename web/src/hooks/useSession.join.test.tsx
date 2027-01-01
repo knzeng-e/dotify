@@ -807,6 +807,27 @@ it('keeps the latest queue consumption in this visit while waiting for the host 
   expect(port.emit).toHaveBeenCalledWith('room:lineup', []);
 });
 
+it('cannot restore a removed song from an older echo with the same final order', async () => {
+  await hostRoom();
+  const both = [...lineup, { ...lineup[0], title: 'Sunday', trackId: 'third' }];
+  act(() => {
+    session.updateRoomLineup(lineup);
+    session.updateRoomLineup(both);
+    session.updateRoomLineup(lineup);
+  });
+  // Only the first edit echoed before the connection dropped. The server
+  // saw the second edit and missed the removal.
+  receive('room:lineup', lineup);
+  const resume = reconnectHost();
+  act(() => resume(null, { ...resumed, lineup: both }));
+  expect(session.roomLineup).toEqual(lineup);
+  expect(port.emit.mock.calls.filter(([event]) => event === 'room:lineup')).toEqual([['room:lineup', lineup]]);
+  receive('room:lineup', lineup);
+  const again = reconnectHost();
+  act(() => again(null, { ...resumed, lineup }));
+  expect(port.emit.mock.calls.filter(([event]) => event === 'room:lineup')).toHaveLength(0);
+});
+
 it('only the current host can change the lineup, even after switching rooms', async () => {
   await hostRoom();
   const oldUpdate = session.updateRoomLineup;

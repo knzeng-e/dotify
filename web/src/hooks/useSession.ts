@@ -121,7 +121,9 @@ type HostListener = { offer?: symbol };
 type HostVisit = {
   id: symbol;
   credits?: TrackInfo | null;
-  pendingLineup?: RoomLineupItem[];
+  // Echoes have no edit ID. After A → A+B → A the first echo can equal
+  // the latest choice, even though the last packet never arrived.
+  chosenLineup?: RoomLineupItem[];
 };
 type HostConnection = {
   socket: RoomRealtimePort;
@@ -860,8 +862,7 @@ export function useSession(deps: UseSessionDeps) {
       const visit = hostVisitRef.current;
       if (modeRef.current === 'host') {
         if (!visit || currentHost()?.socket !== socket) return;
-        if (visit.pendingLineup && !sameLineup(visit.pendingLineup, lineup)) return;
-        visit.pendingLineup = undefined;
+        if (visit.chosenLineup && !sameLineup(visit.chosenLineup, lineup)) return;
       }
       setRoomLineup(lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT));
     });
@@ -2221,10 +2222,9 @@ export function useSession(deps: UseSessionDeps) {
       const retainedCaptureReady = hasReusableLocalCapture();
       if (visit.credits === null || (visit.credits && retainedCaptureReady)) socket.emit('room:track', visit.credits);
       const lineup = response.lineup ?? [];
-      if (visit.pendingLineup && !sameLineup(visit.pendingLineup, lineup)) {
-        socket.emit('room:lineup', visit.pendingLineup);
+      if (visit.chosenLineup && !sameLineup(visit.chosenLineup, lineup)) {
+        socket.emit('room:lineup', visit.chosenLineup);
       } else {
-        visit.pendingLineup = undefined;
         setRoomLineup(lineup);
       }
       emitPlayerState(true);
@@ -2443,7 +2443,7 @@ export function useSession(deps: UseSessionDeps) {
     const visit = hostVisitRef.current;
     if (!visit || visit.id !== hostVisit || modeRef.current !== 'host') return;
     const next = lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT);
-    visit.pendingLineup = next;
+    visit.chosenLineup = next;
     setRoomLineup(next);
     currentHost()?.socket.emit('room:lineup', next);
   }
