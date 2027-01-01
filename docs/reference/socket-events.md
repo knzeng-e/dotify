@@ -398,6 +398,12 @@ socket.on('room:playback-mode', (payload: { playbackMode?: 'full' | 'preview' })
 listener in the same room. Outsiders, cross-room targets, listener-to-listener
 targets, and protocol-invalid directions are dropped.
 
+The client also binds these four events, `listener:ready`, `room:stream-ready`
+and `host:heartbeat` to the current connection. If its heartbeat expires
+before or during a send, the packet stays out of the reconnect queue.
+After admission the peers negotiate again. A busy polling transport can
+still send on the same live connection.
+
 ---
 
 ### `host:heartbeat`
@@ -476,7 +482,12 @@ one socket can never count as both solo and in-room presence.
 Declares the bytes32 hash currently playing outside a room. `null` clears the
 declaration. Invalid hashes fail closed to a clear. New declarations are
 limited per socket (default 6 per 10 seconds) and excess ones are dropped
-silently; clearing is always accepted.
+silently. Clearing is always accepted.
+
+This aggregate is visible even at a count of one. The client sends changes
+only on the current live connection. If a heartbeat expires and the listener
+pauses offline, there is no queued declaration to flush on reconnect. If
+playback continues, the reconnect handler declares only the current track.
 
 ```typescript
 socket.emit('presence:solo', { trackHash: `0x${string}` | null });
@@ -629,7 +640,11 @@ socket.on('player:state', (state: PlayerState | null) => { ... });
 
 The host is the only accepted publisher. Clients send transient samples only
 while connected. Forced transitions use reliable emission even when a connected
-transport is busy; periodic samples remain volatile. Forced transitions include
+transport is busy. Periodic samples remain volatile. The client drops both
+kinds of update on an expired heartbeat. Track credits, playback mode,
+lineup and diagnostics follow the same connection boundary. A resumed
+Room uses fresh playback state and the server's lineup. Offline edits have
+no guarantee of replay. Forced transitions include
 fresh snapshots after room creation/resume and track publication. A changed track clears the previous clock with a `null` payload
 on the existing `player:state` event.
 
@@ -652,7 +667,37 @@ the song position. See [playback synchronization](../explanation/room-playback-s
 
 ## WebRTC signalling events
 
-These four events relay SDP and ICE negotiation messages between peers via the server. The server routes them by `targetId` (when emitting) and replaces it with `from` (when receiving).
+The offer, answer, candidate and peer connection events use `targetId` when
+sent. The server verifies membership and supplies `from` when forwarding.
+The separate diagnostic below stays at the server.
+
+### Bounded room diagnostics
+
+In the candidate, `webrtc:diagnostic` is an optional failure report from a
+current participant. The client drops it while offline or when the socket
+heartbeat has expired. The server checks membership again, derives the role
+from the session and never forwards the diagnostic to another participant.
+
+Both endpoints use [the same field rules](../../web/shared/room-diagnostic.mjs).
+A recognized failure phase for the participant's role is required. Optional
+fields consist of fixed connection, ICE gathering, ICE connection and
+signaling states, plus three booleans for peer support, relay availability
+and embedding. Only an ICE candidate error may carry a recognized numeric
+[STUN code](https://www.iana.org/assignments/stun-parameters/stun-parameters.xhtml)
+or [WebRTC code 701](https://www.w3.org/TR/webrtc/#dom-rtcpeerconnectioniceerrorevent-errorcode).
+Browser exception text and server replies can include identifying details.
+They stay out of this payload.
+
+The [signaling logger](../../web/server/signaling-log.mjs) independently
+selects fields per event before serialization. It records server time,
+application and event names and, where applicable, bounded counts, roles,
+states or fixed reasons. A routed event uses `peerEvent` inside `peer:route`.
+There is no room code, socket identifier or substitute tracking key in
+these application log entries. Timing can still distinguish quiet sessions.
+
+Signaling still needs the actual invitation and routing data in memory.
+The peer protocol, authorized private QA reports and infrastructure logs
+have separate data boundaries. See [rollout checks](../operations/deployment-configuration.md#signaling-log-check).
 
 ### `webrtc:offer`
 
