@@ -30,6 +30,15 @@ The check uses a disposable signer, the installed Product SignerManager,
 a memory TrUAPI transport and the independent writer verifier. It covers
 storage and starting or stopping automatic renewal. Nothing is submitted.
 
+To follow a generated recording through the same SDK and the durable writer,
+set `DOTIFY_TEST_FFMPEG` to the reviewed FFmpeg executable and run
+`npm run test:recording-host-journal --prefix services/api`. This check
+prepares the first block review independently. A declined request, denied
+permission and a reply after leaving the visit all leave the reservation
+unspent. It drops a simulated store acknowledgement and reopens the journal
+with signing disabled. The exact finalized receipt advances the recording.
+Enabling renewal for that block still requires a separate approval.
+
 Before calling `recordingApproval`, the caller must independently verify the
 registered artist, the chosen term, the exact next block in that recording,
 the account budget and the finalized anchor. Prepare the decision from
