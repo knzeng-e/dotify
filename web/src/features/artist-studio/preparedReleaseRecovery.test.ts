@@ -1,3 +1,4 @@
+import { getAddress } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { matchesPreparedRelease, parsePreparedRelease, preparedReleaseForm } from './preparedReleaseRecovery';
 import { preparedReleaseFixture as fixture } from './preparedReleaseRecovery.fixture';
@@ -38,6 +39,46 @@ describe('prepared release recovery', () => {
       royalties: [{ recipient: fixture.owner, bps: form.royaltyBps }],
       settlement: { target: 'evm', royaltyBps: form.royaltyBps, pricePlanck: dotToPlanck(form.priceDot).toString() }
     }).toEqual(fixture.manifest);
+  });
+  it('checks exact native precision for the known network without imposing it on another chain', () => {
+    const value = structuredClone(fixture);
+    value.manifest.track.priceDot = '.00000000001';
+    value.manifest.settlement.pricePlanck = '10000000';
+    expect(parse(value)).toBeNull();
+    value.chainId = 31_337;
+    expect(parsePreparedRelease(value, value.manifest, value.owner, value.chainId)?.manifest).toEqual(value.manifest);
+  });
+  it.each(['.00000000010', '.5', '1.', ' 1. ', '0001.20', '1.230000000000000000'])('keeps the approved spelling of an exact Classic price %s', price => {
+    const value = structuredClone(fixture);
+    value.manifest.track.priceDot = price;
+    value.manifest.settlement.pricePlanck = dotToPlanck(price).toString();
+    const recovered = parse(value);
+    expect(recovered?.manifest).toEqual(value.manifest);
+    expect(preparedReleaseForm(recovered!).priceDot).toBe(price);
+  });
+
+  it.each([
+    ['0', '0'],
+    ['0.5000000000000000000', '500000000000000000'],
+    ['4' + '0'.repeat(20), '4' + '0'.repeat(38)],
+    ['.5', '0500000000000000000']
+  ])('rejects a nonpayable or inconsistent Classic amount %s', (price, amount) => {
+    const value = structuredClone(fixture);
+    value.manifest.track.priceDot = price;
+    value.manifest.settlement.pricePlanck = amount;
+    expect(parse(value)).toBeNull();
+  });
+
+  it.each(['\0', '\ud800', '\udfff'])('rejects a public credit that cannot be reproduced by the catalog (%j)', control => {
+    const value = structuredClone(fixture);
+    value.manifest.track.artistName += control + 'a';
+    expect(parse(value)).toBeNull();
+  });
+
+  it.each(['0x' + '00'.repeat(20), fixture.runtimeAddress])('refuses a recipient the runtime cannot pay %s', recipient => {
+    const value = structuredClone(fixture);
+    value.manifest.royalties[0].recipient = getAddress(recipient);
+    expect(parse(value)).toBeNull();
   });
   it('ignores malformed, unsupported or differently scoped snapshots instead of partially applying them', () => {
     const variants = [null, {}, { ...fixture, chainId: 1 }, { ...fixture, owner: '0x' + '11'.repeat(20) }, { ...fixture, runtimeAddress: 'bad' }];

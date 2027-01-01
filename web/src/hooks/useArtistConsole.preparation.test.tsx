@@ -1,6 +1,7 @@
 import { act, StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { releaseScopeFor } from '../features/artist-studio/releaseDraft';
+import { RuntimeTransactionReverted } from '../features/runtime/runtimePorts';
 import { deployments } from '../shared/config/deployments';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,8 +12,10 @@ import { PublicationCapacityError } from '../features/uploads/publicationCapacit
 import { AudioPreparationError, AudioPreparationPending } from '../features/uploads/streamingPreparation';
 import { createEmptyReleaseMetadata } from '../features/catalog/releaseMetadata';
 
-import type { TransactionFeedback } from '../shared/types';
+import type { CatalogTrack, TransactionFeedback } from '../shared/types';
 import type { BackendUploadIdentity, ProtectedAudioUpload } from '../services/pinata';
+const receipt = vi.hoisted(() => vi.fn());
+vi.mock('../features/runtime/publicationReceipt', () => ({ readPublicationReceipt: receipt }));
 const runtime = vi.hoisted(() => ({
   getNativeTokenDecimals: vi.fn(async () => 10),
   ensureContract: vi.fn(async () => true),
@@ -221,50 +224,118 @@ describe('publication preparation ownership', () => {
     expect(uploads.metadata).not.toHaveBeenCalled();
     expect(runtime.registerTrack).not.toHaveBeenCalled();
   });
-  it.each([{ artistName: '   ' }, { title: '' }, { description: '  ' }, { artistName: '🎶'.repeat(201) }])(
-    'rejects invalid text before upload and retains prepared music: %j',
-    async invalid => {
-      const deps = publicationDeps(invalid);
-      const audio = Promise.resolve('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
-      const cover = Promise.resolve('cover-cid');
-      deps.audioUploadRef.current = audio;
-      deps.coverUploadRef.current = cover;
+  it('keeps a newer approval visible when a refreshed artist space cannot receive a share', async () => {
+    const other: TransactionFeedback = { tone: 'pending', title: 'Payment', message: 'Other task' };
+    let panel: TransactionFeedback | null = null;
+    const deps = publicationDeps({
+      factoryAddress: deployments.factory,
+      directoryAddress: deployments.directory,
+      royaltyBps: 7500,
+      additionalRoyaltySplits: [{ id: 'piano', label: 'Piano', recipient: '0x0000000000000000000000000000000000000002', bps: 2500 }],
+      setTransactionFeedback: value => {
+        panel = typeof value === 'function' ? value(panel) : value;
+      }
+    });
+    let complete!: (value: string) => void;
+    const delay = new Promise<string>(resolve => {
+      complete = resolve;
+    });
+    runtime.resolveArtistRuntime.mockImplementationOnce(() => delay);
+    const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
+    function Harness() {
+      captured.current = useArtistConsole(deps);
+      return null;
+    }
+    renderToStaticMarkup(<Harness />);
+    const checking = captured.current!.registerRights();
+    expect(panel).toMatchObject({ operationKind: 'publication', tone: 'pending' });
+    panel = other;
+    complete('0x0000000000000000000000000000000000000002');
+    await checking;
+    expect(panel).toBe(other);
+    expect(uploads.audio).not.toHaveBeenCalled();
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+  });
+  it.each(['0x' + '00'.repeat(20), '0x0000000000000000000000000000000000000002', 'wrong', ''])(
+    'blocks an invalid payment recipient before using the artist quota (%s)',
+    async recipient => {
+      let feedback: TransactionFeedback | null = null;
+      const deps = publicationDeps({
+        setTransactionFeedback: value => {
+          feedback = typeof value === 'function' ? value(feedback) : value;
+        },
+        factoryAddress: '0x0000000000000000000000000000000000000003',
+        directoryAddress: '0x0000000000000000000000000000000000000004',
+        royaltyBps: 7500,
+        additionalRoyaltySplits: [{ id: 'piano', label: 'Piano', recipient, bps: recipient ? 2500 : 0 }]
+      });
       const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
       function Harness() {
         captured.current = useArtistConsole(deps);
         return null;
       }
       renderToStaticMarkup(<Harness />);
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      try {
-        await captured.current!.registerRights();
-        expect(deps.setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', title: 'Complete your track details' }));
-        expect(fetchSpy).not.toHaveBeenCalled();
-        expect(runtime.ensureContract).not.toHaveBeenCalled();
-        expect(runtime.resolveArtistRuntime).not.toHaveBeenCalled();
-        expect(runtime.registerTrack).not.toHaveBeenCalled();
-        expect(uploads.audio).not.toHaveBeenCalled();
-        expect(uploads.cover).not.toHaveBeenCalled();
-        expect(uploads.metadata).not.toHaveBeenCalled();
-        expect(deps.audioUploadRef.current).toBe(audio);
-        expect(deps.coverUploadRef.current).toBe(cover);
-        Object.assign(deps, { title: ' Signal ', artistName: ' Thot Nzeng ', description: ' A release note. ' });
-        renderToStaticMarkup(<Harness />);
-        uploads.metadata.mockResolvedValue('metadata-cid');
-        await captured.current!.registerRights();
-        expect(uploads.audio).not.toHaveBeenCalled();
-        expect(uploads.cover).not.toHaveBeenCalled();
-        expect(uploads.metadata).toHaveBeenCalledWith(
-          expect.objectContaining({ track: expect.objectContaining({ title: 'Signal', artistName: 'Thot Nzeng', description: 'A release note.' }) }),
-          expect.any(String),
-          expect.any(Object),
-          undefined
-        );
-      } finally {
-        fetchSpy.mockRestore();
-      }
+      await captured.current!.registerRights();
+      expect(uploads.audio).not.toHaveBeenCalled();
+      expect(uploads.cover).not.toHaveBeenCalled();
+      expect(uploads.metadata).not.toHaveBeenCalled();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+      expect(feedback).toMatchObject({ tone: 'error', title: 'Payment split incomplete' });
     }
   );
+  it.each([
+    { title: 'A\0B' },
+    { description: 'Caption\ud800' },
+    { title: 'T'.repeat(201) },
+    { description: 'D'.repeat(2001) },
+    { artistName: 'B'.repeat(201) },
+    { artistName: '   ' },
+    { title: '' },
+    { description: '  ' },
+    { artistName: '🎶'.repeat(201) }
+  ])('rejects invalid text before upload and retains prepared music: %j', async invalid => {
+    const deps = publicationDeps(invalid);
+    const audio = Promise.resolve('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
+    const cover = Promise.resolve('cover-cid');
+    deps.audioUploadRef.current = audio;
+    deps.coverUploadRef.current = cover;
+    const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
+    function Harness() {
+      captured.current = useArtistConsole(deps);
+      return null;
+    }
+    renderToStaticMarkup(<Harness />);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      await captured.current!.registerRights();
+      expect(deps.setTransactionFeedback).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', title: 'Complete your track details' }));
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(runtime.ensureContract).not.toHaveBeenCalled();
+      expect(runtime.resolveArtistRuntime).not.toHaveBeenCalled();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+      expect(uploads.audio).not.toHaveBeenCalled();
+      expect(uploads.cover).not.toHaveBeenCalled();
+      expect(uploads.metadata).not.toHaveBeenCalled();
+      expect(deps.audioUploadRef.current).toBe(audio);
+      expect(deps.coverUploadRef.current).toBe(cover);
+      Object.assign(deps, { title: ' Signal ', artistName: ' Thot Nzeng ', description: ' A release note. ' });
+      renderToStaticMarkup(<Harness />);
+      uploads.metadata.mockResolvedValue('metadata-cid');
+      await captured.current!.registerRights();
+      expect(uploads.audio).not.toHaveBeenCalled();
+      expect(uploads.cover).not.toHaveBeenCalled();
+      expect(uploads.metadata).toHaveBeenCalledWith(
+        expect.objectContaining({ track: expect.objectContaining({ title: 'Signal', artistName: 'Thot Nzeng', description: 'A release note.' }) }),
+        expect.any(String),
+        expect.any(Object),
+        undefined
+      );
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
   it('submits exactly the normalized name and text saved in public metadata', async () => {
     const deps = publicationDeps({
       factoryAddress: '0x0000000000000000000000000000000000000003',
@@ -292,7 +363,8 @@ describe('publication preparation ownership', () => {
         title: manifest.track.title,
         artistName: manifest.track.artistName,
         description: manifest.track.description
-      })
+      }),
+      expect.any(Function)
     );
   });
 
@@ -640,6 +712,226 @@ async function mountedStudio(
     vi.unstubAllGlobals();
   }
 }
+
+function approvedDraft() {
+  const account = '0x0000000000000000000000000000000000000001';
+  const address = '0x0000000000000000000000000000000000000002';
+  const audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44);
+  const finished = vi.fn();
+  let feedback: TransactionFeedback | null = null;
+  const refresh = vi.fn<UseArtistConsoleDeps['refreshCatalogFromRegistry']>();
+  const first = publicationDeps({
+    directoryAddress: deployments.directory,
+    factoryAddress: deployments.factory,
+    coverFile: null,
+    title: ' After  rain ',
+    accessMode: 'classic',
+    priceDot: '0.5',
+    audioUploadRef: { current: Promise.resolve(audioRef) },
+    refreshCatalogFromRegistry: refresh,
+    onReleasePublished: finished,
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  const hash = first.draftAudio!.hash;
+  const exact: CatalogTrack = {
+    id: `${address}:${hash}`,
+    hash,
+    active: true,
+    source: 'artist',
+    artistAddress: account,
+    zone: 'Registry',
+    durationLabel: 'ready',
+    bulletinRef: '',
+    encrypted: true,
+    title: 'After  rain',
+    artist: first.artistName,
+    description: first.description,
+    audioRef,
+    imageRef: `dotify:cover:${hash}`,
+    metadataRef: 'ipfs://metadata-cid',
+    artistContractRef: `dotify:self-certified:${hash}`,
+    accessMode: 'classic',
+    priceDot: '0.5',
+    pricePlanck: 500000000000000000n,
+    personhoodLevel: 'DIM1',
+    royaltyBps: 10000,
+    royaltySplits: [{ recipient: account, label: 'Artist', bps: 10000 }]
+  };
+  first.artistTracks = [exact];
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+  vi.stubGlobal('document', new EventTarget());
+  return { first, account, address, hash, exact, refresh, finished, audioRef, feedback: () => feedback } as const;
+}
+
+it('confirms only the submitted recording after an account round trip, without another upload or signature', async () => {
+  const { first, account, address, hash, exact, refresh, finished, audioRef, feedback } = approvedDraft();
+  let resolve!: (value: CatalogTrack[]) => void;
+  refresh
+    .mockReturnValueOnce(
+      new Promise(done => {
+        resolve = done;
+      })
+    )
+    .mockResolvedValueOnce([{ ...exact, imageRef: 'ipfs://different' }])
+    .mockResolvedValueOnce([exact]);
+  runtime.registerTrack.mockResolvedValueOnce('0x1234');
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    expect(runtime.registerTrack).toHaveBeenCalledWith(
+      address,
+      expect.objectContaining({
+        contentHash: hash,
+        title: exact.title,
+        audioRef,
+        imageRef: exact.imageRef,
+        metadataRef: exact.metadataRef,
+        artistContractRef: exact.artistContractRef,
+        accessMode: 1,
+        pricePlanck: exact.pricePlanck
+      }),
+      expect.any(Function)
+    );
+    expect(refresh).toHaveBeenCalledWith(undefined, { fresh: true, confirmPublication: { runtime: address, account } });
+    expect(finished).not.toHaveBeenCalled();
+    const second = await visit({ ...first, activeEvmAddress: address, connectedWallet: { method: 'extension', label: 'B', evmAddress: address } });
+    expect(second.publicationVisibility).toBeNull();
+    expect(feedback()).toBeNull();
+    await visit(first);
+    await act(async () => resolve([exact]));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(finished).not.toHaveBeenCalled();
+    expect(feedback()).toMatchObject({ tone: 'pending', message: expect.stringContaining('without resubmitting') });
+    const pending = await visit(first);
+    await act(async () => pending.registerRights());
+    await act(async () => pending.publicationVisibility!.check());
+    expect(finished).toHaveBeenCalledExactlyOnceWith(account, hash, true);
+    expect(feedback()).toMatchObject({ tone: 'success', title: 'Track published' });
+    expect(refresh).toHaveBeenCalledTimes(3);
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).toHaveBeenCalledOnce();
+    expect(uploads.metadata).toHaveBeenCalledOnce();
+    expect(uploads.audio).not.toHaveBeenCalled();
+    expect(uploads.cover).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['reference', 'no reference'] as const)('checks a lost publication response with %s without another write', async kind => {
+  const { first, exact, refresh, finished, feedback } = approvedDraft();
+  const tx = '0x' + '77'.repeat(32);
+  if (kind === 'reference') {
+    runtime.registerTrack.mockResolvedValueOnce(tx);
+    runtime.waitForTransaction.mockRejectedValueOnce(new Error('private receipt failure'));
+    receipt.mockResolvedValueOnce('unknown').mockResolvedValueOnce('confirmed');
+  } else {
+    runtime.registerTrack.mockImplementationOnce(async (_space, _registration, submitting) => {
+      submitting();
+      throw new Error('private host failure');
+    });
+  }
+  refresh.mockResolvedValueOnce([{ ...exact, artistContractRef: 'different' }]).mockResolvedValueOnce([exact]);
+  await mountedStudio(async visit => {
+    const initial = await visit(first);
+    await act(async () => initial.registerRights());
+    const waiting = await visit(first);
+    expect(feedback()).toMatchObject({ tone: 'pending', publicationVisibility: 'unconfirmed', recoveryAction: { label: 'Check again', disabled: false } });
+    expect(feedback()?.txHash).toBe(kind === 'reference' ? tx : undefined);
+    expect(feedback()?.publicationCheck).toBeUndefined();
+    expect(JSON.stringify(feedback())).not.toContain('private');
+    expect(waiting.publicationVisibility?.schedule).toBeNull();
+    expect(waiting.isRegistering).toBe(true);
+    expect(refresh).not.toHaveBeenCalled();
+    await act(async () => {
+      waiting.publicationVisibility!.check();
+      waiting.publicationVisibility!.check();
+      await waiting.registerRights();
+      await initial.registerRights();
+    });
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(finished).not.toHaveBeenCalled();
+    expect(feedback()?.message).toContain('without signing');
+    const other = '0x0000000000000000000000000000000000000003';
+    const b = await visit({ ...first, activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } });
+    expect(b.publicationVisibility).toBeNull();
+    expect(feedback()).toBeNull();
+    await act(async () => waiting.publicationVisibility!.check());
+    expect(refresh).toHaveBeenCalledOnce();
+    const returned = await visit(first);
+    expect(returned.isRegistering).toBe(true);
+    expect(feedback()?.txHash).toBe(kind === 'reference' ? tx : undefined);
+    await act(async () => feedback()?.recoveryAction?.run());
+    expect(feedback()).toMatchObject({ tone: 'success', title: kind === 'reference' ? 'Track published' : 'Track visible' });
+    if (kind === 'no reference') expect(feedback()?.steps).toBeUndefined();
+    if (kind === 'reference') expect(receipt).toHaveBeenCalledWith(first.ethRpcUrl, tx);
+    expect(receipt).toHaveBeenCalledTimes(kind === 'reference' ? 2 : 0);
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).toHaveBeenCalledTimes(kind === 'reference' ? 1 : 0);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(finished).toHaveBeenCalledExactlyOnceWith(first.activeEvmAddress, exact.hash, true);
+    expect(uploads.metadata).toHaveBeenCalledOnce();
+  });
+});
+
+it('shows a verified listing without treating its unconfirmed reference as proof', async () => {
+  const { first, refresh, exact, feedback } = approvedDraft();
+  runtime.registerTrack.mockResolvedValueOnce('0x' + '33'.repeat(32));
+  runtime.waitForTransaction.mockRejectedValueOnce(new Error('timeout'));
+  receipt.mockResolvedValueOnce('unknown');
+  refresh.mockResolvedValueOnce([exact]);
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    await act(async () => feedback()?.recoveryAction?.run());
+    expect(feedback()).toMatchObject({ tone: 'success', title: 'Track visible' });
+    expect(feedback()?.txHash).toBeUndefined();
+    expect(feedback()?.steps).toBeUndefined();
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+  });
+});
+
+it('keeps the original proof until a deliberate receipt check confirms a revert', async () => {
+  const { first, refresh, finished, feedback } = approvedDraft();
+  const tx = '0x' + '88'.repeat(32);
+  runtime.registerTrack.mockResolvedValueOnce(tx);
+  runtime.waitForTransaction.mockRejectedValueOnce(new Error('receipt timeout'));
+  receipt.mockResolvedValueOnce('reverted');
+  await mountedStudio(async visit => {
+    const initial = await visit(first);
+    await act(async () => initial.registerRights());
+    const waiting = await visit(first);
+    expect(waiting.publicationVisibility).not.toBeNull();
+    await act(async () => waiting.publicationVisibility!.check());
+    expect(feedback()).toMatchObject({ tone: 'error', txHash: tx });
+    expect(feedback()?.recoveryAction).toBeUndefined();
+    expect((await visit(first)).isRegistering).toBe(false);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+  });
+});
+
+it.each(['declined', 'preparation', 'dry run', 'reverted'] as const)('allows review after a definite %s result', async stage => {
+  const { first, refresh, finished, feedback } = approvedDraft();
+  runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
+    if (stage === 'preparation') throw new Error('configuration error');
+    submitting();
+    if (stage === 'dry run') throw Object.assign(new Error('administrative refusal'), { name: 'ContractDryRunFailedError' });
+    if (stage === 'reverted') throw new RuntimeTransactionReverted('Track rejected');
+    throw Object.assign(new Error('Rejected by artist'), { code: 4001 });
+  });
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    expect(feedback()).toMatchObject({ tone: 'error' });
+    const next = await visit(first);
+    expect(next.isRegistering).toBe(false);
+    expect(next.publicationVisibility).toBeNull();
+    expect(finished).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
 
 it.each(['signing', 'confirming'])('stops profile setup during %s before it can prompt another account', async phase => {
   const other = '0x0000000000000000000000000000000000000002';
@@ -1065,7 +1357,7 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
         expect(posts).toEqual(['/api/uploads/cover', '/api/uploads/metadata']);
         expect(first.setCoverCID).toHaveBeenCalledWith('cover-cid');
         expect(runtime.registerTrack).toHaveBeenCalledOnce();
-        expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234');
+        expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234', 'publication');
       } else {
         expect(authorizations).toEqual(expected);
         expect(signIn).toHaveBeenCalledTimes(expected.length);

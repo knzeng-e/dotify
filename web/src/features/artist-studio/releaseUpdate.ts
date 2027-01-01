@@ -1,5 +1,6 @@
 import { studioText } from '../../i18n/studio';
 import type { Dispatch, SetStateAction } from 'react';
+import type { CatalogRefreshOptions } from '../../hooks/useCatalog';
 import { dotToPlanck } from '../../shared/utils/format';
 import type { AccessMode, CatalogTrack, PersonhoodLevel, TransactionFeedback } from '../../shared/types';
 import { priceDotForAccessMode, runtimeAddressFromTrackId } from '../catalog/trackModel';
@@ -8,7 +9,7 @@ import { RuntimeTransactionReverted, type RuntimeWritePort } from '../runtime/ru
 
 type Update = { kind: 'access'; mode: AccessMode; priceDot: string; level: PersonhoodLevel } | { kind: 'active'; active: boolean };
 type Hash = `0x${string}`;
-export type RefreshRelease = (hash?: Hash, options?: { fresh?: boolean; confirmRelease?: CatalogTrack }) => Promise<CatalogTrack[]>;
+export type RefreshRelease = (hash?: Hash, options?: CatalogRefreshOptions) => Promise<CatalogTrack[]>;
 type Retry = () => void;
 type ReleaseWriter = Pick<RuntimeWritePort, 'setAccessMode' | 'setReleaseActive' | 'waitForTransaction' | 'contributionConfirmationMode'>;
 export type ReleaseUpdateState = { releaseActionId: string | null; retries: ReadonlyMap<string, Retry> };

@@ -122,10 +122,21 @@ async function completeTrackDetails(page: Page, royaltySharePercent: string) {
   await page.getByTestId('release-price-input').fill('0.75');
   await page.getByTestId('release-royalty-input').fill(royaltySharePercent);
 
-  await page.getByRole('button', { name: 'Continue' }).click();
+  if (royaltySharePercent === '0') {
+    await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await expect(page.locator('.royalty-split-editor')).toContainText('Add at least 0.01%');
+    await page.locator('.release-stepper button').last().click();
+  } else {
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    // Move focus off the edited field before locating the pointer target.
+    // The form keeps the focused field in view while the keyboard settles.
+    await next.focus();
+    await next.click();
+  }
+  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   const reviewPanel = page.locator('.release-review');
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
-  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
   await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
@@ -369,6 +380,8 @@ test('an existing artist can repair a missing name before saving release metadat
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 0 });
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
   await page.getByRole('button', { name: 'Complete track details' }).click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/Add your artist name/);
   await name.fill(' Thot Nzeng ');
   await expect(page.locator('.studio-id h1')).toHaveText('E2E Artist');
   expect(await page.evaluate(() => localStorage.getItem('dotify:artist-name:0x000000000000000000000000000000000000a711'))).toBe('E2E Artist');
@@ -526,6 +539,13 @@ test('a returning artist can use their registered credit on another device and e
   await expect(field).toHaveValue('Name on this device');
 });
 
+async function setStudioLanguage(page: Page, code: 'fr' | 'en') {
+  await page.evaluate(async language => {
+    const path = '/src/i18n/language.ts';
+    (await import(/* @vite-ignore */ path)).setLanguage(language);
+  }, code);
+}
+
 for (const width of [320, 390, 1280, 1440]) {
   test(`French Studio keeps artist text intact across language changes and catalog confirmation at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });
@@ -571,15 +591,10 @@ for (const width of [320, 390, 1280, 1440]) {
     await page.getByTestId('release-title-input').fill('Music');
     await page.getByTestId('release-description-input').fill('Check visibility');
     await capture('fr-credit');
-    const setLanguage = (code: 'fr' | 'en') =>
-      page.evaluate(async language => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage(language);
-      }, code);
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(field).toHaveValue('Gift');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await next.click();
     await expect(next).toBeDisabled();
     await expect(page.getByTestId('release-access-select').locator('option:checked')).toHaveText('Choisir l’accès');
@@ -591,14 +606,21 @@ for (const width of [320, 390, 1280, 1440]) {
     const price = page.getByTestId('release-price-input');
     await price.fill('0,7.5');
     await expect(price).toHaveAttribute('aria-invalid', 'true');
+    await price.fill('1,');
+    await expect(price).toHaveAttribute('aria-invalid', 'false');
+    await setStudioLanguage(page, 'en');
+    await expect(price).toHaveValue('1.');
+    await setStudioLanguage(page, 'fr');
+    await expect(price).toHaveValue('1,');
     await price.fill('0,75');
     await expect(price).toHaveAttribute('aria-invalid', 'false');
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(price).toHaveValue('0.75');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await expect(price).toHaveValue('0,75');
     await capture('fr-listening');
-    await next.click();
+    if (info.project.use.hasTouch) await next.tap();
+    else await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
     await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
@@ -1111,11 +1133,7 @@ for (const fr of [true, false]) {
     await page.setViewportSize(fr ? { width: 375, height: 812 } : { width: 1280, height: 840 });
     await createArtistProfile(page, 'animated-cover');
     await completeReleaseDraft(page, { hosted: true, animatedCover: true });
-    if (fr)
-      await page.evaluate(async () => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage('fr');
-      });
+    if (fr) await setStudioLanguage(page, 'fr');
     const button = (en: string, french: string) => page.getByRole('button', { name: fr ? french : en, exact: true });
     const modal = page.getByRole('dialog');
     const publish = page.getByTestId('publish-release-button');
@@ -1196,9 +1214,65 @@ test('artist publish surfaces transaction failure after successful uploads', asy
   expect(state?.registerTrackTransactions).toBe(0);
 });
 
+test('payment address and exact decimal feedback stays in the listening step', async ({ page }) => {
+  await createArtistProfile(page);
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { royaltySharePercent: '75', hosted });
+  await page.locator('.release-stepper button').nth(2).click();
+  const price = page.getByTestId('release-price-input');
+  await price.fill('1.');
+  await expect(price).toHaveValue('1.');
+  await expect(price).toHaveAttribute('aria-invalid', 'false');
+  await price.fill('.5');
+  await expect(price).toHaveValue('.5');
+  await expect(price).toHaveAttribute('aria-invalid', 'false');
+  await price.fill('1e3');
+  await expect(price).toHaveAttribute('aria-invalid', 'true');
+  await price.fill('0.50');
+  await page.getByRole('button', { name: 'Add recipient' }).click();
+  const row = page.locator('.royalty-split-row').last();
+  const address = row.getByRole('textbox', { name: 'Payment address', exact: true });
+  await address.fill('0x' + '00'.repeat(20));
+  await row.getByLabel('Share (%)', { exact: true }).fill('25');
+  await expect(address).toHaveAccessibleDescription(/payment address/);
+  await setStudioLanguage(page, 'fr');
+  const frenchAddress = row.getByRole('textbox', { name: 'Adresse de paiement', exact: true });
+  await expect(frenchAddress).toHaveAccessibleDescription(/ne peut pas recevoir de part/);
+  await expect(price).toHaveValue('0,50');
+  await setStudioLanguage(page, 'en');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('payment-address.png'), fullPage: true, animations: 'disabled' });
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.locator('.release-stepper button').last().click();
+  await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit payment address', exact: true }).click();
+  await expect(address).toBeFocused();
+  await address.fill('0x' + '24'.repeat(20));
+  await expect(address).toHaveAttribute('aria-invalid', 'false');
+  await expect(price).toHaveValue('0.50');
+  await page.getByRole('button', { name: 'Add recipient' }).click();
+  await row.getByLabel('Label').fill('Never lose this credit');
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.locator('.release-stepper button').last().click();
+  await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit payment address', exact: true }).click();
+  await expect(address).toBeFocused();
+  await row.getByRole('button', { name: 'Remove Never lose this credit' }).click();
+  await expect(address).toHaveValue('0x' + '24'.repeat(20));
+  await expect(row.getByLabel('Share (%)', { exact: true })).toHaveValue('25');
+  await expect(page.locator('.royalty-split-total strong')).toHaveText('100% assigned');
+  await expect(page.locator('.royalty-primary-row strong')).toHaveText('75%');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByTestId('publish-release-button')).toBeEnabled();
+  const state = await readArtistPublishState(page);
+  expect(state?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
+  expect(state?.registerTrackTransactions).toBe(0);
+});
+
 test('a paid draft needs a positive price even when jumping straight to review', async ({ page }) => {
   await createArtistProfile(page);
-  await completeReleaseDraft(page);
+  await completeReleaseDraft(page, { hosted: Boolean(process.env.VITE_DOTIFY_API_URL) });
   await page.locator('.release-stepper button').nth(2).click();
   const price = page.getByTestId('release-price-input');
   await price.fill('0');
@@ -1207,6 +1281,7 @@ test('a paid draft needs a positive price even when jumping straight to review',
   await page.locator('.release-stepper button').last().click();
   await expect(page.getByTestId('publish-release-button')).toBeDisabled();
   await page.getByRole('button', { name: 'Edit price', exact: true }).click();
+  await expect(price).toBeFocused();
   await expect(price).toHaveValue('0');
   await price.fill('0.75');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1234,9 +1309,28 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
   await page.getByTestId('publish-release-button').click();
 
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Publication needs attention');
-  await expect(dialog).toContainText('confirmation did not finish');
-  await expect(dialog).toContainText('check your account activity');
+  await expect(dialog).toContainText('Waiting for confirmation');
+  await expect(dialog).toContainText('without signing again');
+  await expect(dialog).toContainText('Approval unconfirmed');
+  await expect(dialog).toContainText('Visibility pending');
+  await dialog.getByText('Technical details').click();
+  await expect(dialog.getByText('Transaction reference', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View transaction' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View proof' })).toHaveCount(0);
+  await dialog.getByText('Technical details').click();
+  await expect(dialog).not.toContainText('Publication approved');
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
+  await expect(dialog).not.toContainText('automatically');
+  const check = dialog.getByRole('button', { name: 'Check again', exact: true });
+  await check.click();
+  await expect(dialog).toContainText('We still can’t confirm publication.');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const next = page.getByTestId('publish-release-button');
+  await expect(next).toHaveText('Check again');
+  await next.click();
+  await page.getByRole('button', { name: 'View publication status: Waiting for confirmation', exact: true }).click();
+  await expect(check).toBeEnabled();
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
 
   const roadmapStatuses = await dialog.locator('.transaction-roadmap li').evaluateAll(items => items.map(item => item.getAttribute('data-status')));
   expect(roadmapStatuses).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
@@ -1484,7 +1578,7 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
   const mode = page.getByRole('combobox', { name: 'Who can listen', exact: true });
-  const price = page.getByRole('spinbutton', { name: /^Price / });
+  const price = page.getByRole('textbox', { name: /^Price / });
   const save = page.getByRole('button', { name: 'Save access', exact: true });
   await mode.selectOption('free');
   await save.click();

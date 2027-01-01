@@ -64,6 +64,71 @@ describe('fetchCatalog', () => {
     expect(fetch.mock.calls.every(call => call[1].cache === 'no-store')).toBe(true);
     expect(fetch.mock.calls[0][1].headers.has('If-None-Match')).toBe(false);
   });
+  it.each(['exclusion', 'new total', 'unavailable', 'outage', 'same id', 'invalid empty'] as const)(
+    'cannot confirm a publication across pages with %s',
+    async fault => {
+      const first = response();
+      first.meta.state = 'fresh';
+      first.items = [{ id: 'first' } as CatalogApiResponse['items'][number]];
+      first.pagination = { limit: 1, nextCursor: 'revision:1', total: fault === 'new total' ? 3 : 2 };
+      const second = response();
+      second.meta.state = fault === 'invalid empty' ? 'empty' : 'fresh';
+      if (fault === 'exclusion') Object.assign(second.meta, { excludedRuntimeCount: 1 });
+      if (fault === 'unavailable') second.meta.cacheAvailable = false;
+      if (fault === 'outage') second.meta.lastErrorCode = 'CATALOG_INDEXER_UNAVAILABLE';
+      second.items = [{ id: fault === 'same id' ? 'FIRST' : 'published' } as CatalogApiResponse['items'][number]];
+      second.pagination.total = 2;
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce(new Response(JSON.stringify(first)))
+          .mockResolvedValueOnce(new Response(JSON.stringify(second)))
+      );
+      const result = await fetchCatalog({ apiUrl: 'https://api.example', storage: null, fresh: true, allPages: true });
+      expect(isAuthoritativeCatalogResponse(result)).toBe(false);
+    }
+  );
+  it.each(['fresh', 'empty', 'fresh with omissions'] as const)('uses the recovered index health on 304 (%s)', async scenario => {
+    const data = response();
+    data.meta.state = 'rpc-outage';
+    data.meta.lastErrorCode = 'CHAIN_RPC_UNAVAILABLE';
+    const state = scenario === 'empty' ? 'empty' : 'fresh';
+    if (state === 'fresh') {
+      data.items = [{ id: 'confirmed' } as CatalogApiResponse['items'][number]];
+      data.pagination.total = 1;
+    }
+    if (scenario === 'fresh with omissions') data.meta.excludedReleaseCount = 1;
+    const storage = memoryStorage();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify(data), { headers: { etag: 'W/"catalog"' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 304, headers: { 'x-catalog-state': state } }))
+    );
+    const options = { apiUrl: 'https://api.example', storage };
+    const outage = await fetchCatalog(options);
+    expect(isAuthoritativeCatalogResponse(outage)).toBe(false);
+    const recovered = await fetchCatalog(options);
+    expect(recovered.meta.lastErrorCode).toBeNull();
+    expect(recovered.meta.excludedReleaseCount).toBe(data.meta.excludedReleaseCount);
+    expect(isAuthoritativeCatalogResponse(recovered)).toBe(scenario !== 'fresh with omissions');
+  });
+
+  it('refuses a cached 304 on a required fresh post-write read', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response(JSON.stringify(response()), { headers: { etag: 'W/"catalog"' } }))
+        .mockResolvedValueOnce(new Response(null, { status: 304, headers: { 'x-catalog-state': 'fresh' } }))
+    );
+    const options = { apiUrl: 'https://api.example', storage };
+    await fetchCatalog(options);
+    await expect(fetchCatalog({ ...options, fresh: true })).rejects.toMatchObject({ code: 'INVALID_CATALOG_RESPONSE' });
+  });
   it.each(['rpc-outage', 'indexer-outage', 'unexpected', null, 'fresh'])('uses current catalog health on 304 (%s)', async state => {
     const data = response();
     data.meta.state = 'fresh';
@@ -162,6 +227,18 @@ describe('isAuthoritativeCatalogResponse', () => {
     expect(isAuthoritativeCatalogResponse(fresh)).toBe(true);
   });
 
+  it.each([
+    { excludedRuntimeCount: 1 },
+    { excludedReleaseCount: 1 },
+    { excludedRuntimeCount: -1 },
+    { excludedReleaseCount: null },
+    { cacheAvailable: false },
+    { lastErrorCode: 'CHAIN_RPC_UNAVAILABLE' }
+  ])('an incomplete index cannot certify absence (%o)', metadata => {
+    const snapshot = response();
+    Object.assign(snapshot.meta, metadata);
+    expect(isAuthoritativeCatalogResponse(snapshot)).toBe(false);
+  });
   it('rejects stale, outage, and incomplete catalog pages', () => {
     const stale = response();
     stale.meta.state = 'stale-cache';
