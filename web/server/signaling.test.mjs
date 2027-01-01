@@ -1,13 +1,14 @@
 // Integration tests for the Dotify signaling server (Ticket 04).
 // Run with: npm run test:signal
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { SIGNAL_LIMITS, boundedDescription, boundedCandidate } from './signaling-boundaries.mjs';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { Fetch as EngineFetch } from 'engine.io-client';
 import { io as ioClient } from 'socket.io-client';
 import { isSignalingOriginAllowed, readConfigFromEnv, startSignalingServer } from './signaling.mjs';
+import { projectSignalingEvent } from './signaling-log.mjs';
 import { coarseNearbyCell } from '../shared/nearby-v2.mjs';
 import {
   clientKey,
@@ -155,33 +156,79 @@ describe('signaling server', () => {
     });
   }
 
-  it('preserves the chosen Nearby publication through a brief authenticated host reconnect', async () => {
-    const host = connectClient();
-    const created = await createRoom(host);
-    const observer = connectClient();
-    await once(observer, 'connect');
-    const area = { schemaVersion: 2, cell: coarseNearbyCell(0, 0), radiusKm: 5 };
-    assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
-    assert.equal((await emitAck(observer, 'nearby:search', area)).results.length, 1);
-    await new Promise(resolve => {
-      server.io.sockets.sockets.get(host.id).once('disconnect', resolve);
+  const nearby = { schemaVersion: 2, cell: coarseNearbyCell(0, 0), radiusKm: 5 };
+  const worldwide = { schemaVersion: 2, worldwide: true };
+  for (const [scope, area] of Object.entries({ nearby, worldwide })) {
+    it(`only the authenticated host can retain or withdraw a ${scope} listing on reconnect`, async () => {
+      const host = connectClient();
+      const { roomId, hostResumeToken } = await createRoom(host);
+      const observer = connectClient();
+      await once(observer, 'connect');
+      assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
+      const [initial] = (await emitAck(observer, 'nearby:search', area)).results;
+      assert.equal((await emitAck(observer, 'room:resume', { roomId, hostResumeToken })).code, 'HOST_ALREADY_CONNECTED');
+      const disconnected = once(server.io.sockets.sockets.get(host.id), 'disconnect');
       host.disconnect();
+      await disconnected;
+      const spoof = await emitAck(observer, 'room:resume', { roomId, hostResumeToken: 'invalid'.repeat(6) });
+      assert.equal(spoof.code, 'INVALID_HOST_RESUME_TOKEN');
+      assert.deepEqual(await emitAck(observer, 'nearby:off', {}), { ok: false, code: 'HOST_REQUIRED' });
+      assert.deepEqual((await emitAck(observer, 'nearby:search', area)).results, []);
+      const watch = { ...area, schemaVersion: 5, watchId: randomUUID() };
+      assert.equal((await emitAck(observer, 'nearby:search', watch)).results[0].connection, 'reconnecting');
+
+      const returning = connectClient();
+      await once(returning, 'connect');
+      const response = await emitAck(returning, 'room:resume', { roomId, hostResumeToken, resumeDiscovery: scope });
+      assert.equal(response.ok, true);
+      assert.equal(response.resumedDiscovery, scope);
+      assert.doesNotMatch(JSON.stringify(response), /hostResumeToken|cell|radiusKm|discoveryId/);
+      const [retained] = (await emitAck(observer, 'nearby:search', watch)).results;
+      assert.equal(retained.connection, 'online');
+      assert.equal(retained.discoveryId, initial.discoveryId);
+      assert.equal((await emitAck(observer, 'nearby:search', area)).results[0].roomId, roomId);
+      assert.deepEqual(await new Promise(resolve => observer.emit('rooms:list', resolve)), []);
+      assert.equal((await emitAck(observer, 'room:join', { roomId })).ok, true);
+      assert.deepEqual(await emitAck(observer, 'nearby:off', {}), { ok: false, code: 'HOST_REQUIRED' });
+      assert.deepEqual(await emitAck(returning, 'nearby:off', {}), { ok: true });
+      assert.deepEqual(await emitAck(returning, 'nearby:off', {}), { ok: true });
     });
-    const returning = connectClient();
-    await once(returning, 'connect');
-    assert.equal(
-      (
-        await emitAck(returning, 'room:resume', {
-          roomId: created.roomId,
-          hostResumeToken: created.hostResumeToken
-        })
-      ).ok,
-      true
-    );
-    assert.equal((await emitAck(observer, 'nearby:search', area)).results[0].roomId, created.roomId);
-    assert.deepEqual(await new Promise(resolve => observer.emit('rooms:list', resolve)), []);
-    assert.equal((await emitAck(observer, 'room:join', { roomId: created.roomId })).ok, true);
-  });
+  }
+
+  for (const [reason, area, extra] of [
+    ['missing', nearby, {}],
+    ['missing for Worldwide', worldwide, {}],
+    ['malformed', nearby, { resumeDiscovery: ['nearby'] }],
+    ['accompanied by extra fields', nearby, { resumeDiscovery: 'nearby', radiusKm: 42 }],
+    ['switched to Worldwide', nearby, { resumeDiscovery: 'worldwide' }],
+    ['switched to Nearby', worldwide, { resumeDiscovery: 'nearby' }]
+  ]) {
+    it(`resumes the Room privately when discovery consent is ${reason}`, async () => {
+      const host = connectClient();
+      const { roomId, hostResumeToken } = await createRoom(host);
+      assert.equal((await emitAck(host, 'nearby:publish', area)).ok, true);
+      assert.equal((await emitAck(host, 'nearby:hold', {})).ok, true);
+      const disconnected = once(server.io.sockets.sockets.get(host.id), 'disconnect');
+      host.disconnect();
+      await disconnected;
+      const returning = connectClient();
+      await once(returning, 'connect');
+      const resumed = await emitAck(returning, 'room:resume', { roomId, hostResumeToken, ...extra });
+      assert.equal(resumed.ok, true);
+      assert.equal(Object.hasOwn(resumed, 'resumedDiscovery'), false);
+      returning.emit('host:heartbeat');
+      assert.equal((await emitAck(returning, 'nearby:hold', {})).ok, false);
+      const observer = connectClient();
+      await once(observer, 'connect');
+      for (const query of [nearby, worldwide]) {
+        for (const schemaVersion of [2, 3, 4, 5]) {
+          const search = { ...query, schemaVersion, ...(schemaVersion === 5 ? { watchId: randomUUID() } : {}) };
+          assert.deepEqual((await emitAck(observer, 'nearby:search', search)).results, []);
+        }
+      }
+      assert.equal((await emitAck(observer, 'room:join', { roomId })).ok, true);
+    });
+  }
 
   it('issues relay proof only to current room participants', async () => {
     const outsider = connectClient();
@@ -799,48 +846,153 @@ function collect(socket, event, ms = 150) {
   return new Promise(resolve => setTimeout(() => resolve(received), ms));
 }
 
-describe('peer signaling authorization', () => {
-  it('logs sanitized WebRTC diagnostics only for room participants', async () => {
+describe('private signaling logs', () => {
+  const startup = { event: 'server:listening', allowMissingOrigin: false };
+
+  async function captureLogs(overrides = {}) {
     await server.close();
     const lines = [];
-    server = startSignalingServer({ port: 0, host: '127.0.0.1', logger: line => lines.push(JSON.parse(line)) });
+    server = startSignalingServer({ port: 0, host: '127.0.0.1', ...overrides, logger: line => lines.push(line) });
     port = await server.listen();
+    return () =>
+      lines.map(line => {
+        const { app, at, ...entry } = JSON.parse(line);
+        assert.equal(app, 'dotify-signal');
+        assert.equal(new Date(at).toISOString(), at);
+        return entry;
+      });
+  }
 
+  it('allows only event-specific fields and never serializes a release verification error', () => {
+    const fields = {
+      event: 'webrtc:offer',
+      roomId: 'SECRET',
+      hash: `0x${'a1'.repeat(32)}`,
+      runtimeAddress: `0x${'b2'.repeat(20)}`,
+      reason: 'failed to fetch https://private.invalid/?key=secret',
+      listenerCount: 1,
+      transport: 'websocket',
+      source: 'fly-client-ip'
+    };
+    assert.equal(projectSignalingEvent('SECRET', fields), null);
+    assert.equal(projectSignalingEvent('constructor', fields), null);
+    for (const event of ['socket:invalid-handler', 'room:track-attribution-recovered', 'room:track-attribution-unavailable']) {
+      assert.deepEqual(projectSignalingEvent(event, fields), { event });
+    }
+    assert.deepEqual(projectSignalingEvent('room:host-disconnected', fields), { event: 'room:host-disconnected', listenerCount: 1, transport: 'websocket' });
+    const identity = { source: '192.0.2.1', clientMatchesPeer: 'false' };
+    assert.deepEqual(projectSignalingEvent('network:client-identity', identity), { event: 'network:client-identity' });
+    for (const listenerCount of ['1', -1, 0.5, 65_536, 1_790_000_000_000, [1]]) {
+      assert.deepEqual(projectSignalingEvent('room:joined', { listenerCount }), { event: 'room:joined' });
+    }
+  });
+
+  it('rejects a handshake without logging the origin, headers or query', async () => {
+    const logs = await captureLogs({ origins: ['https://allowed.invalid'] });
+    const response = await fetch(`http://127.0.0.1:${port}/socket.io/?EIO=4&transport=polling&room=SECRET`, {
+      headers: { origin: 'https://denied.invalid', referer: 'https://private.invalid/room/SECRET', 'user-agent': 'private device' }
+    });
+    await response.text();
+    assert.equal(response.status, 403);
+    assert.deepEqual(logs(), [startup, { event: 'origin:rejected' }]);
+  });
+
+  it('keeps only role-matched WebRTC evidence from current room participants', async () => {
+    const logs = await captureLogs();
     const host = connectClient();
     const created = await createRoom(host);
     const listener = connectClient();
     await once(listener, 'connect');
-    await emitAck(listener, 'room:join', { roomId: created.roomId, displayName: 'Guest' });
-
-    listener.emit('webrtc:diagnostic', {
-      phase: 'listener:create-peer-failed',
-      errorName: 'NotAllowedError',
-      message: `WebRTC blocked ${'x'.repeat(400)}`,
+    const evidence = {
+      phase: 'listener:ice-candidate-error',
       errorCode: 701,
       peerConnectionAvailable: true,
       turnRelayAvailable: true,
-      protocol: 'polkadot:',
-      embedded: true,
+      embedded: false,
       connectionState: 'failed',
-      candidate: 'must-not-be-logged'
+      iceConnectionState: 'checking',
+      iceGatheringState: 'complete',
+      signalingState: 'stable'
+    };
+    // Socket order puts the same valid diagnostic outside membership on both sides.
+    listener.emit('webrtc:diagnostic', evidence);
+    assert.equal((await emitAck(listener, 'room:join', { roomId: created.roomId, displayName: 'Guest' })).ok, true);
+    listener.emit('webrtc:diagnostic', {
+      ...evidence,
+      sourceRole: 'host',
+      event: 'room:closed',
+      at: 'client time',
+      app: 'client app',
+      errorName: created.hostResumeToken,
+      message: `Connect to ${created.roomId} from 192.0.2.1`,
+      protocol: 'private:',
+      candidate: 'private candidate',
+      diagnostic: { phase: 'host:connection-timeout' }
     });
-
-    const outsider = connectClient();
-    await once(outsider, 'connect');
-    outsider.emit('webrtc:diagnostic', { phase: 'outsider', message: 'must-not-be-logged' });
-    await new Promise(resolve => setTimeout(resolve, 50));
-
-    const diagnostics = lines.filter(line => line.event === 'webrtc:diagnostic');
-    assert.equal(diagnostics.length, 1);
-    assert.equal(diagnostics[0].roomId, created.roomId);
-    assert.equal(diagnostics[0].sourceRole, 'listener');
-    assert.equal(diagnostics[0].phase, 'listener:create-peer-failed');
-    assert.equal(diagnostics[0].errorName, 'NotAllowedError');
-    assert.equal(diagnostics[0].message.length, 240);
-    assert.equal(diagnostics[0].candidate, undefined);
-    assert.equal(JSON.stringify(diagnostics).includes('must-not-be-logged'), false);
+    listener.emit('webrtc:diagnostic', { ...evidence, phase: created.roomId });
+    listener.emit('webrtc:diagnostic', { ...evidence, phase: 'host:connection-timeout', sourceRole: 'host' });
+    listener.emit('webrtc:diagnostic', { phase: 'listener:ice-candidate-error', errorCode: '701', embedded: 'false', connectionState: ['failed'] });
+    listener.emit('room:leave');
+    listener.emit('webrtc:diagnostic', evidence);
+    await listener.timeout(2000).emitWithAck('rooms:list');
+    host.emit('webrtc:diagnostic', { phase: 'host:ice-candidate-error', errorCode: 1_790_000_000_000, iceConnectionState: 'stable' });
+    await host.timeout(2000).emitWithAck('rooms:list');
+    assert.deepEqual(logs(), [
+      startup,
+      { event: 'room:created', transport: 'websocket' },
+      { event: 'room:joined', listenerCount: 1 },
+      { event: 'webrtc:diagnostic', sourceRole: 'listener', ...evidence },
+      { event: 'webrtc:diagnostic', sourceRole: 'listener', phase: 'listener:ice-candidate-error' },
+      { event: 'room:left', listenerCount: 0 },
+      { event: 'webrtc:diagnostic', sourceRole: 'host', phase: 'host:ice-candidate-error' }
+    ]);
   });
 
+  it('keeps lifecycle counts and route outcomes through disconnect and resume without identifying the room or peers', async () => {
+    const logs = await captureLogs();
+    const host = connectClient();
+    const { roomId, hostResumeToken } = await createRoom(host, { displayName: 'Private host', track: { title: 'Private song', artist: 'Private artist' } });
+    const listener = connectClient();
+    await once(listener, 'connect');
+    assert.equal((await emitAck(listener, 'room:join', { roomId, displayName: 'Private guest' })).ok, true);
+    const ready = once(host, 'listener:ready');
+    listener.emit('listener:ready');
+    assert.equal((await ready).listenerId, listener.id);
+    const delivered = once(listener, 'webrtc:offer');
+    const offer = { type: 'offer', sdp: 'private session description' };
+    host.emit('webrtc:offer', { targetId: listener.id, offer });
+    assert.deepEqual(await delivered, { from: host.id, offer });
+
+    const oldHost = host.id;
+    const reconnecting = once(listener, 'room:host-connection');
+    server.io.sockets.sockets.get(oldHost).disconnect();
+    assert.equal((await reconnecting).status, 'reconnecting');
+    listener.emit('webrtc:answer', { targetId: oldHost, answer: { type: 'answer', sdp: 'late answer' } });
+    await listener.timeout(2000).emitWithAck('rooms:list');
+    const returning = connectClient();
+    await once(returning, 'connect');
+    assert.equal((await emitAck(returning, 'room:resume', { roomId, hostResumeToken })).ok, true);
+    const closed = once(listener, 'room:closed');
+    returning.emit('room:leave');
+    await closed;
+    listener.emit('peer:connected', { targetId: returning.id });
+    await listener.timeout(2000).emitWithAck('rooms:list');
+    assert.deepEqual(logs(), [
+      startup,
+      { event: 'room:created', transport: 'websocket' },
+      { event: 'room:joined', listenerCount: 1 },
+      { event: 'listener:ready', listenerCount: 1 },
+      { event: 'peer:route', peerEvent: 'webrtc:offer', sourceRole: 'host' },
+      { event: 'room:host-disconnected', listenerCount: 1, transport: 'websocket', reason: 'server namespace disconnect' },
+      { event: 'peer:route-dropped', peerEvent: 'webrtc:answer', sourceRole: 'listener', reason: 'target-not-in-room' },
+      { event: 'room:resumed', listenerCount: 1, transport: 'websocket' },
+      { event: 'room:closed', listenerCount: 1, reason: 'Host left the room' },
+      { event: 'peer:route-dropped', peerEvent: 'peer:connected', reason: 'invalid-source' }
+    ]);
+  });
+});
+
+describe('peer signaling authorization', () => {
   it('relays protocol-valid WebRTC messages only between a room host and listener', async () => {
     const host = connectClient();
     const created = await createRoom(host);
@@ -1505,6 +1657,29 @@ describe('clientKey', () => {
 });
 
 describe('sanitizeTrack', () => {
+  it('only broadcasts a runtime for an explicit, full nonzero pair, before sanitizing display text', () => {
+    const runtimeAddress = `0x${'ab'.repeat(20)}`;
+    const hash = `0x${'cd'.repeat(32)}`;
+    const exact = sanitizeTrack({ runtimeAddress: runtimeAddress.toUpperCase(), hash: hash.toUpperCase() });
+    assert.equal(exact.runtimeAddress, runtimeAddress);
+    assert.equal(exact.hash, hash);
+    for (const invalid of [
+      { runtimeAddress: undefined },
+      { runtimeAddress: `0x${'0'.repeat(40)}` },
+      { runtimeAddress: runtimeAddress + ' ' },
+      { runtimeAddress: [runtimeAddress] },
+      { hash: undefined },
+      { hash: `0x${'0'.repeat(64)}` },
+      { hash: hash.slice(0, -1) },
+      { hash: ' ' + hash },
+      { hash: [hash] }
+    ]) {
+      const result = sanitizeTrack({ runtimeAddress, hash, title: 'Still playing', ...invalid });
+      assert.equal(result.title, 'Still playing');
+      assert.equal(Object.hasOwn(result, 'runtimeAddress'), false);
+    }
+  });
+
   it('preserves every supported access mode and strips source-bearing references', () => {
     for (const accessMode of ['free', 'classic', 'human-free', 'subscription']) {
       const track = sanitizeTrack({

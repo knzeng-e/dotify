@@ -267,11 +267,18 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
-test('the host repairs legacy tip metadata while browsing outside the player', async ({ page, browser }) => {
+test('a browsing host never guesses a tip recipient from a recording hash', async ({ page, browser }) => {
   let hostSocket: WebSocketRoute | undefined;
+  let hostWire: WebSocketRoute | undefined;
+  const hostUpdates: string[] = [];
   await page.routeWebSocket('**/socket.io/**', socket => {
     hostSocket = socket;
-    socket.connectToServer();
+    const wire = socket.connectToServer();
+    hostWire = wire;
+    socket.onMessage(message => {
+      if (typeof message === 'string' && message.startsWith('42["room:track",')) hostUpdates.push(message);
+      wire.send(message);
+    });
   });
   await page.goto('/?e2eRoom=protected-authorized&e2eSync=on');
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
@@ -293,23 +300,30 @@ test('the host repairs legacy tip metadata while browsing outside the player', a
     await expect(page.getByRole('button', { name: 'Tip this track', exact: true })).toHaveCount(0);
     await expect.poll(() => Boolean(hostSocket)).toBe(true);
 
-    // Restore a legacy snapshot to the host via its real session event handler.
-    // The mounted session must repair/broadcast it without a PlayerView effect.
-    hostSocket!.send(
-      `42${JSON.stringify([
-        'room:track',
-        {
-          title: 'Recovered live room work',
-          artist: 'Dotify Room Host',
-          hash: '0xb0b0000000000000000000000000000000000000000000000000000000000001',
-          duration: 60,
-          updatedAt: Date.now(),
-          bulletinRef: ''
-        }
-      ])}`
-    );
-    await expect(guest.getByRole('heading', { name: 'Recovered live room work', exact: true })).toBeVisible();
+    // An old snapshot reaches the minimized host and its Room. The guest has
+    // one visible publication, but this recording can belong to another artist.
+    const snapshot = {
+      title: 'Unconfirmed live room work',
+      artist: 'Dotify Room Host',
+      hash: '0xb0b0000000000000000000000000000000000000000000000000000000000001',
+      duration: 60,
+      updatedAt: Date.now(),
+      bulletinRef: ''
+    };
+    const legacy = '42' + JSON.stringify(['room:track', snapshot]);
+    hostUpdates.length = 0;
+    hostSocket!.send(legacy);
+    hostWire!.send(legacy);
+    await expect(guest.getByRole('heading', { name: snapshot.title, exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Tip this track unavailable', exact: true })).toBeDisabled();
+    await expect(guest.locator('button.player-artist-link')).toHaveCount(0);
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    expect(hostUpdates).toEqual([]);
+
+    // A precise release identity from the host, never an index guess, restores tips.
+    hostWire!.send('42' + JSON.stringify(['room:track', { ...snapshot, runtimeAddress: '0x000000000000000000000000000000000000b0b0' }]));
     const tip = guest.getByRole('button', { name: 'Tip this track', exact: true });
+    await expect(guest.getByRole('heading', { name: 'E2E Protected Room Track', exact: true })).toBeVisible();
     await expect(tip).toBeEnabled();
     await tip.click();
     await expect(contributionDialog(guest)).toContainText('E2E Protected Room Track');
@@ -358,7 +372,7 @@ test('a legacy room keeps the tip location visible while attribution is unavaila
     const unavailable = page.getByRole('button', { name: 'Tip this track unavailable', exact: true });
     await expect(unavailable).toBeVisible();
     await expect(unavailable).toBeDisabled();
-    await expect(page.locator('#tip-status')).toContainText('no verified contribution route');
+    await expect(page.locator('#tip-status')).toContainText('Tips unavailable. We couldn’t confirm the recipient.');
     expect(
       await page
         .locator('.player-transport')

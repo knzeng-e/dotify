@@ -1,5 +1,5 @@
 import { useSystemMediaSession } from '../../features/player/useSystemMediaSession';
-import { playbackTrack, withRoomCredit } from '../../features/player/playbackPresentation';
+import { listeningRelease, withRoomCredit } from '../../features/player/playbackPresentation';
 // Playback provider - wraps the usePlayback hook (media elements + transport
 // state that survives tab changes) and owns the three cross-domain handlers it
 // and PersistentAudio need: open a track (catalog select/open + route to the
@@ -66,7 +66,8 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     // Both paths still run the very same access and source checks in selectTrack.
     const choose = source === 'catalog' ? catalog.openTrack : catalog.selectTrack;
     void choose(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, showAccessGateOnDenied, {
-      forRoomCapture: Boolean(session.roomId)
+      forRoomCapture: showAccessGateOnDenied,
+      currentAudience: () => session.modeRef.current === 'host' && session.roomIdRef.current === session.roomId
     });
   }
 
@@ -92,15 +93,19 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     lineup: session.roomLineup,
     onLineupChange: session.updateRoomLineup,
     onOpenTrack: handleOpenTrack,
-    onPrepareKeys: catalog.prepareQueuedContentKeys,
+    onPrepareKeys: (tracks, signal) => catalog.prepareQueuedContentKeys(tracks, signal, session.roomId ? 'room_host' : 'individual'),
     onPrepareNext: catalog.prepareNextPlayback,
     onEmitPlayerState: session.emitPlayerState
   });
 
-  const selectedTrack = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
+  const mediaTrack = useMemo(() => {
+    const selected = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
+    const { currentTrack } = listeningRelease(session.mode, session.roomId, catalog.trackInfo, selected, catalog.allCatalogTracks);
+    return withRoomCredit(currentTrack, session.roomArtist);
+  }, [session.mode, session.roomId, session.roomArtist, catalog.trackInfo, catalog.selectedTrackId, catalog.catalogTracks, catalog.allCatalogTracks]);
   useSystemMediaSession(
     playback,
-    withRoomCredit(playbackTrack(session.mode, catalog.trackInfo, selectedTrack), session.roomArtist),
+    mediaTrack,
     (playback.canUseTransport || catalog.trackSelectionPending || catalog.audioSourcePending) &&
       (session.mode === 'listener' || !catalog.playbackFailure) &&
       (!playerDismissed || Boolean(session.roomId))

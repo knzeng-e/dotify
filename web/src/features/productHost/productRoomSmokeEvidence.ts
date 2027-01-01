@@ -1,11 +1,23 @@
-import type { RoomQualityTelemetrySnapshot } from '../rooms/roomQualityTelemetry';
+import { isProductGuestOrigin } from '../../../shared/product-guest-origin.mjs';
+import type { RoomQualityPhase, RoomQualityTelemetrySnapshot } from '../rooms/roomQualityTelemetry';
 import type { Mode } from '../../shared/types';
+import type { HostedGuest } from './hostedGuest';
 import type { ProductHostStatus } from './productHost';
 import { normalizeIpfsCid } from '../../shared/utils/ipfsCid';
 
 export const PRODUCT_ROOM_SMOKE_STORAGE_KEY = 'dotify:product-room-smoke-evidence:v1';
+export const PRODUCT_ROOM_GUEST_CONSENT =
+  'With the guest’s consent, confirm on their device that no account is connected, they hear the music and the player shows ‘In sync’.';
 
 export type ProductRoomHostSurface = 'product-desktop' | 'product-web-gateway';
+
+export function validProductHostVersion(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{1,4}(?:\.\d{1,4}){1,3}$/.test(value);
+}
+
+export function validProductRoomCode(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-HJ-NP-Z2-9]{6}$/.test(value);
+}
 
 export type ProductRoomSmokeContext = {
   buildSha: string | null;
@@ -18,6 +30,8 @@ export type ProductRoomSmokeContext = {
   roomId: string;
   sessionLink: string;
   listenerCount: number;
+  // The host supplies a new in-memory token for each uninterrupted, sole guest.
+  liveGuest: HostedGuest | null;
   localStreamReady: boolean;
 };
 
@@ -35,6 +49,13 @@ export type ProductRoomSmokeDraft = {
   hostVersion: string;
   guestOrigin: string;
   hostSharedCanonicalUrl: boolean;
+};
+
+// These confirmations belong to the visible panel only. Neither identifier is
+// part of the stored draft or the exported report.
+export type ProductRoomGuestCheck = {
+  connection: HostedGuest['connection'];
+  connectedEvent: string;
   guestWalletlessObserved: boolean;
   guestHeardAudio: boolean;
   guestInSync: boolean;
@@ -53,7 +74,7 @@ export type ProductRoomSmokeEvidence = {
   candidate: ProductRoomSmokeCandidate;
   hostSurface: ProductRoomHostSurface | null;
   hostOrigin: string;
-  hostVersion: string;
+  hostVersion: string | null;
   guestOrigin: string;
   canonicalRoomUrl: string;
   hostSharedCanonicalUrl: boolean;
@@ -70,6 +91,8 @@ export type ProductRoomSmokeEvidence = {
 };
 
 type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+const failedResets = new WeakSet<StorageLike>();
+const peerTransitions = new Set<RoomQualityPhase>(['peer-connected', 'peer-disconnected', 'peer-failed', 'connection-timeout', 'offer-sent']);
 
 const FULL_SHA = /^[0-9a-f]{40}$/i;
 const PRODUCT_VERSION = /^\[\d+(?:,\s*\d+)*\]$/;
@@ -118,33 +141,59 @@ function normalizeDraft(value: unknown): ProductRoomSmokeDraft | null {
   return {
     candidate,
     startedAt,
-    roomId: cleanText(draft.roomId, 12).toUpperCase() || null,
+    roomId: validProductRoomCode(draft.roomId) ? draft.roomId : null,
     hostSurface,
     hostVersion: cleanText(draft.hostVersion, 120),
-    guestOrigin: cleanText(draft.guestOrigin, 240),
-    hostSharedCanonicalUrl: draft.hostSharedCanonicalUrl === true,
-    guestWalletlessObserved: draft.guestWalletlessObserved === true,
-    guestHeardAudio: draft.guestHeardAudio === true,
-    guestInSync: draft.guestInSync === true
+    guestOrigin: isProductGuestOrigin(draft.guestOrigin) ? draft.guestOrigin : '',
+    hostSharedCanonicalUrl: draft.hostSharedCanonicalUrl === true
   };
 }
 
-function writeDraft(draft: ProductRoomSmokeDraft, storage: StorageLike | null): ProductRoomSmokeDraft {
-  storage?.setItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY, JSON.stringify(draft));
-  return draft;
+function writeDraft(draft: ProductRoomSmokeDraft, storage: StorageLike | null): ProductRoomSmokeDraft | null {
+  if (!storage) return null;
+  try {
+    const raw = JSON.stringify(draft);
+    storage.setItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY, raw);
+    if (storage.getItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY) === raw) {
+      failedResets.delete(storage);
+      return draft;
+    }
+  } catch {
+    // As with an ignored write, the previous capture may still be present.
+  }
+  clearProductRoomSmokeDraft(storage);
+  return null;
 }
 
 export function readProductRoomSmokeDraft(storage: StorageLike | null = sessionStorageOrNull()): ProductRoomSmokeDraft | null {
   try {
-    const raw = storage?.getItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY);
-    return raw ? normalizeDraft(JSON.parse(raw)) : null;
+    if (!storage || failedResets.has(storage)) return null;
+    const raw = storage.getItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    const draft = normalizeDraft(saved);
+    // Drop legacy guest marks and any fields outside the current allowlist.
+    // Older versions also saved the entire origin input, including credentials.
+    if (draft && saved.guestOrigin !== draft.guestOrigin) return writeDraft({ ...draft, hostSharedCanonicalUrl: false }, storage);
+    if (draft && JSON.stringify(draft) !== raw) return writeDraft(draft, storage);
+    return draft;
   } catch {
     return null;
   }
 }
 
-export function clearProductRoomSmokeDraft(storage: StorageLike | null = sessionStorageOrNull()): void {
-  storage?.removeItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY);
+export function clearProductRoomSmokeDraft(storage: StorageLike | null = sessionStorageOrNull()): boolean {
+  if (!storage) return false;
+  // Never restore previous observations after a failed edit or reset.
+  failedResets.add(storage);
+  try {
+    storage.removeItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY);
+    if (storage.getItem(PRODUCT_ROOM_SMOKE_STORAGE_KEY) !== null) return false;
+    failedResets.delete(storage);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function bindProductRoomSmokeCandidate(
@@ -165,74 +214,115 @@ export function bindProductRoomSmokeCandidate(
       hostSurface: null,
       hostVersion: '',
       guestOrigin: '',
-      hostSharedCanonicalUrl: false,
-      guestWalletlessObserved: false,
-      guestHeardAudio: false,
-      guestInSync: false
+      hostSharedCanonicalUrl: false
     },
     storage
   );
 }
 
 export function updateProductRoomSmokeDraft(
-  patch: Partial<Omit<ProductRoomSmokeDraft, 'candidate' | 'startedAt'>>,
+  patch: Partial<Omit<ProductRoomSmokeDraft, 'candidate' | 'startedAt' | 'roomId'>>,
   storage: StorageLike | null = sessionStorageOrNull()
 ): ProductRoomSmokeDraft | null {
   const current = readProductRoomSmokeDraft(storage);
   if (!current) return null;
   const next = normalizeDraft({ ...current, ...patch });
-  return next ? writeDraft(next, storage) : null;
+  if (!next) return null;
+  if (next.hostSurface !== current.hostSurface || next.hostVersion !== current.hostVersion || next.guestOrigin !== current.guestOrigin) {
+    return writeDraft({ ...next, hostSharedCanonicalUrl: false }, storage);
+  }
+  return writeDraft(next, storage);
 }
 
 export function bindCurrentProductRoom(roomId: string, storage: StorageLike | null = sessionStorageOrNull()): ProductRoomSmokeDraft | null {
   const current = readProductRoomSmokeDraft(storage);
-  if (!current) return null;
-  const normalizedRoomId = cleanText(roomId, 12).toUpperCase();
-  if (!normalizedRoomId) return null;
+  if (!current || !validProductRoomCode(roomId)) return null;
   return writeDraft(
     {
       ...current,
-      roomId: normalizedRoomId,
-      hostSharedCanonicalUrl: false,
-      guestWalletlessObserved: false,
-      guestHeardAudio: false,
-      guestInSync: false
+      roomId,
+      hostSharedCanonicalUrl: false
     },
     storage
   );
 }
 
-function isHttpsOrigin(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && url.origin === value.replace(/\/$/, '');
-  } catch {
-    return false;
+function validProductOrigin(context: ProductRoomSmokeContext, surface: ProductRoomHostSurface | null): boolean {
+  const { hostOrigin, productId } = context;
+  if (!productId.endsWith('.dot') || !isProductGuestOrigin(`https://${productId}`)) return false;
+  const name = productId.slice(0, -4);
+  if (surface === 'product-desktop' && (hostOrigin === `polkadot://${productId}` || hostOrigin === `polkadot://app.${productId}`)) return true;
+  return (
+    isProductGuestOrigin(hostOrigin) &&
+    [`https://${productId}`, `https://${name}.dev-dot.li`, `https://${name}.app.dev-dot.li`, `https://${name}.app.dot.li`].includes(hostOrigin)
+  );
+}
+
+function hostTransport(snapshot: RoomQualityTelemetrySnapshot, context: ProductRoomSmokeContext, startedAt: number, capturedAt: number) {
+  // Stats can arrive out of order. Preserve event order for equal timestamps.
+  const events = snapshot.events
+    .filter(event => event.role === 'host' && event.roomId === context.roomId && event.timestamp >= startedAt && event.timestamp <= capturedAt)
+    .sort((a, b) => a.timestamp - b.timestamp);
+  const liveId = context.liveGuest?.peerId;
+  let connected: string | null = null;
+  let roomCreated = false;
+  let streamReady = false;
+  for (const [index, event] of events.entries()) {
+    const { phase, peerId, connectionState, listenerCount } = event;
+    if (phase === 'room-created' || phase === 'room-closed') {
+      roomCreated = phase === 'room-created';
+      streamReady = false;
+      connected = null;
+    }
+    if (!roomCreated) continue;
+    if (phase === 'stream-ready') streamReady = true;
+    if (phase === 'host-reconnecting' || (phase === 'listener-ready' && (listenerCount === 1 || peerId === liveId))) connected = null;
+    if (!peerTransitions.has(phase)) continue;
+    // A departed peer can remain in telemetry after leaving the roster.
+    if (peerId !== undefined && peerId !== liveId) continue;
+    // Redacted telemetry can corroborate an active visit only in a one-guest room.
+    const attributable = Boolean(liveId) && (peerId === liveId || (peerId === undefined && listenerCount === 1));
+    connected =
+      attributable && phase === 'peer-connected' && (connectionState === undefined || connectionState === 'connected') ? `${event.timestamp}/${index}` : null;
   }
+  return { roomCreated, streamReady, connected };
 }
 
-function hasHostMetric(snapshot: RoomQualityTelemetrySnapshot, roomId: string, startedAt: number, phase: string): boolean {
-  return snapshot.events.some(event => event.role === 'host' && event.phase === phase && event.roomId === roomId && event.timestamp >= startedAt);
-}
-
-export function buildProductRoomSmokeEvidence(
+export function captureProductRoomSmoke(
   context: ProductRoomSmokeContext,
   draft: ProductRoomSmokeDraft,
   snapshot: RoomQualityTelemetrySnapshot,
+  previous: ProductRoomGuestCheck | null,
   capturedAt = new Date()
-): ProductRoomSmokeEvidence {
+): { evidence: ProductRoomSmokeEvidence; guest: ProductRoomGuestCheck | null } {
   const startedAt = Date.parse(draft.startedAt);
-  const activeRoom = context.mode === 'host' && Boolean(draft.roomId) && context.roomId === draft.roomId;
-  const canonicalRoomUrl = activeRoom ? context.sessionLink : '';
-  const expectedPrefix = context.publicAppUrl ? `${context.publicAppUrl.replace(/\/$/, '')}/#/rooms/${draft.roomId ?? ''}` : '';
-  const hostRoomCreated = activeRoom && hasHostMetric(snapshot, context.roomId, startedAt, 'room-created');
-  const hostPeerConnected = activeRoom && hasHostMetric(snapshot, context.roomId, startedAt, 'peer-connected');
-  const hostStreamReady = activeRoom && context.localStreamReady && (hostPeerConnected || hasHostMetric(snapshot, context.roomId, startedAt, 'stream-ready'));
-  const hostListenerCount = activeRoom ? Math.max(0, context.listenerCount) : 0;
-  const guestJoined = hostPeerConnected && hostListenerCount > 0;
-  const hostSurfaceReady = Boolean(
-    draft.hostSurface && draft.hostVersion && context.hostOrigin && (draft.hostSurface === 'product-web-gateway' || context.productHostStatus === 'available')
-  );
+  const activeRoom = context.mode === 'host' && validProductRoomCode(draft.roomId) && context.roomId === draft.roomId;
+  const expectedUrl = isProductGuestOrigin(context.publicAppUrl) ? `${context.publicAppUrl}/#/rooms/${draft.roomId}` : '';
+  const canonicalRoomUrl = activeRoom && context.sessionLink === expectedUrl ? expectedUrl : '';
+  const guestOrigin = isProductGuestOrigin(draft.guestOrigin) ? draft.guestOrigin : '';
+  const transport = hostTransport(snapshot, context, startedAt, capturedAt.getTime());
+  const hostRoomCreated = activeRoom && transport.roomCreated;
+  const hostListenerCount = activeRoom && Number.isSafeInteger(context.listenerCount) ? Math.max(0, context.listenerCount) : 0;
+  const hostPeerConnected = hostListenerCount === 1 && context.liveGuest?.connection.active === true && Boolean(transport.connected);
+  const hostStreamReady = activeRoom && context.localStreamReady && (hostPeerConnected || transport.streamReady);
+  const guestJoined = hostPeerConnected;
+  const hostSurfaceReady =
+    context.productHostStatus === 'available' &&
+    (draft.hostSurface === 'product-desktop' || draft.hostSurface === 'product-web-gateway') &&
+    validProductHostVersion(draft.hostVersion) &&
+    validProductOrigin(context, draft.hostSurface);
+
+  let guest: ProductRoomGuestCheck | null = null;
+  if (guestJoined && hostStreamReady && hostSurfaceReady && guestOrigin && context.liveGuest && transport.connected) {
+    const { connection } = context.liveGuest;
+    // The local handle owns the visit. Snapshots can clone events and omit IDs.
+    // Order fences reconnections at the same timestamp. Losing earlier history
+    // can require fresh confirmation.
+    guest =
+      previous?.connection === connection && previous.connectedEvent === transport.connected
+        ? previous
+        : { connection, connectedEvent: transport.connected, guestWalletlessObserved: false, guestHeardAudio: false, guestInSync: false };
+  }
 
   const checks: ProductRoomSmokeCheck[] = [
     {
@@ -245,8 +335,11 @@ export function buildProductRoomSmokeEvidence(
       id: 'surface',
       label: 'Product host surface',
       tone: hostSurfaceReady ? 'ok' : 'warning',
-      detail:
-        draft.hostSurface && draft.hostVersion ? `${draft.hostSurface} · ${draft.hostVersion}` : 'Choose the Product surface and record its visible version.'
+      detail: hostSurfaceReady
+        ? `${draft.hostSurface} · ${draft.hostVersion}`
+        : !draft.hostSurface || !validProductHostVersion(draft.hostVersion)
+          ? 'Choose the tested surface and enter the numeric Host version from the payment check.'
+          : 'This capture cannot verify a Product Desktop or Web journey.'
     },
     {
       id: 'room',
@@ -265,47 +358,61 @@ export function buildProductRoomSmokeEvidence(
       label: 'Browser guest',
       tone: guestJoined ? 'ok' : 'warning',
       detail: guestJoined
-        ? `${hostListenerCount} browser listener${hostListenerCount === 1 ? '' : 's'} connected to the media peer.`
-        : 'Join from the shared link in an ordinary browser.'
+        ? 'The host observed a connected media peer.'
+        : hostListenerCount > 1
+          ? 'Check with one guest at a time. Anyone can decline.'
+          : 'Join from the shared link in an ordinary browser.'
     },
     {
       id: 'canonical-link',
       label: 'Shared room link',
-      tone: expectedPrefix && canonicalRoomUrl === expectedPrefix && draft.hostSharedCanonicalUrl ? 'ok' : 'warning',
+      tone: canonicalRoomUrl && draft.hostSharedCanonicalUrl ? 'ok' : 'warning',
       detail: canonicalRoomUrl || 'No canonical room link is active.'
     },
     {
       id: 'guest-observation',
       label: 'Audible and in sync',
-      tone: draft.guestWalletlessObserved && draft.guestHeardAudio && draft.guestInSync && isHttpsOrigin(draft.guestOrigin) ? 'ok' : 'warning',
-      detail: 'Confirm on the guest device: no account connected, audio heard, and player shown in sync.'
+      tone: guest?.guestWalletlessObserved && guest.guestHeardAudio && guest.guestInSync ? 'ok' : 'warning',
+      detail: guestOrigin ? PRODUCT_ROOM_GUEST_CONSENT : 'Enter a public HTTPS domain without a port, path, query, fragment or credentials.'
     }
   ];
 
-  return {
+  const evidence: ProductRoomSmokeEvidence = {
     schemaVersion: 2,
     capturedAt: capturedAt.toISOString(),
     candidate: draft.candidate,
-    hostSurface: draft.hostSurface,
-    hostOrigin: context.hostOrigin,
-    hostVersion: draft.hostVersion,
-    guestOrigin: draft.guestOrigin,
+    hostSurface: hostSurfaceReady ? draft.hostSurface : null,
+    hostOrigin: validProductOrigin(context, draft.hostSurface) ? context.hostOrigin : '',
+    hostVersion: hostSurfaceReady ? draft.hostVersion : null,
+    guestOrigin,
     canonicalRoomUrl,
     hostSharedCanonicalUrl: draft.hostSharedCanonicalUrl,
-    guestAccountConnected: draft.guestWalletlessObserved ? false : null,
+    guestAccountConnected: guest?.guestWalletlessObserved ? false : null,
     guestJoined,
-    guestHeardAudio: draft.guestHeardAudio,
-    guestInSync: draft.guestInSync,
+    guestHeardAudio: guest?.guestHeardAudio ?? false,
+    guestInSync: guest?.guestInSync ?? false,
     hostRoomCreated,
     hostStreamReady,
     hostPeerConnected,
     hostListenerCount,
     checks,
     limitations: [
+      'The operator enters the tested Host surface and version from the payment check. This does not authenticate a device.',
       'Guest audibility, sync, and account state are explicit operator observations on the guest device.',
       'This artifact contains no wallet address, SDP, ICE candidate, IP address, content key, signature, or audio.'
     ]
   };
+  return { evidence, guest };
+}
+
+export function buildProductRoomSmokeEvidence(
+  context: ProductRoomSmokeContext,
+  draft: ProductRoomSmokeDraft,
+  snapshot: RoomQualityTelemetrySnapshot,
+  capturedAt = new Date(),
+  guest: ProductRoomGuestCheck | null = null
+): ProductRoomSmokeEvidence {
+  return captureProductRoomSmoke(context, draft, snapshot, guest, capturedAt).evidence;
 }
 
 export function productRoomSmokeComplete(evidence: ProductRoomSmokeEvidence): boolean {

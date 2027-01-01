@@ -53,11 +53,12 @@ another actually hearing the same track in sync, with no wallet friction for the
 - Any case where audio did not start (note whether a "Start audio" tap was required -
    browsers can block autoplay until the listener interacts).
 - Any sync drift beyond a couple of seconds.
-- The room code and local timestamp for a failed Product Mobile attempt. With
-  executable `[0, 1, 10]` or later, the operator can correlate these with
-  `flyctl logs -a dotify-signal --no-tail`: an offer without an answer is
-  followed by a metadata-only `webrtc:diagnostic` identifying the failing
-  listener phase. No SDP or ICE candidate is logged.
+- In an isolated test, note the time window, transport and failed step.
+  Keep invitation links, codes and raw network traces private. In candidate
+  [signaling logs](../reference/socket-events.md#bounded-room-diagnostics),
+  look for the `webrtc:diagnostic` phase and role. A missing event can mean
+  the connection failed before a report could be sent. Concurrent attempts
+  cannot be matched reliably to a specific Room from these logs.
 - For executable `[0, 1, 11]` or later, verify that a Product Mobile runtime with no
   `RTCPeerConnection` shows **Continue in browser**, opens the same
   `#/rooms/<id>` URL externally, and does not keep sending retry offers.

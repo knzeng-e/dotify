@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildFirstSoundReadinessReport, validateFirstSoundEvidence } from '../first-sound-readiness.mjs';
+import { timestamp } from './evidence-time.mjs';
+import { isPilotPlaybackProfile } from '../../shared/pilot-playback-profile.mjs';
+export { timestamp } from './evidence-time.mjs';
 import { normalizeIpfsCid } from './ipfs-cid.mjs';
 
 export const ENTRY_VERSION = 1;
@@ -12,11 +15,6 @@ export const object = v => v !== null && typeof v === 'object' && !Array.isArray
 export const fields = (record, keys) => object(record) && Object.keys(record).every(key => keys.includes(key));
 const exact = (record, keys) => fields(record, keys) && keys.every(key => Object.hasOwn(record, key));
 const version = v => (typeof v === 'string' && /^\[\s*\d+,\s*\d+,\s*\d+\s*\]$/.test(v) ? v.replace(/\s/g, '') : null);
-export function timestamp(v) {
-  if (typeof v !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{3})?Z$/.test(v)) return null;
-  const n = Date.parse(v);
-  return Number.isFinite(n) && new Date(n).toISOString() === v.replace(/(\d{2}:\d{2}:\d{2})Z$/, '$1.000Z') ? n : null;
-}
 
 export function readEntryBinding(root) {
   const read = path => readFileSync(resolve(root, path));
@@ -113,6 +111,8 @@ function playback(files, entry, ctx) {
     return result('fail', 'Invalid, empty or incompatible first-sound export.');
   for (const item of files) {
     const { candidate, profile } = item;
+    if (!isPilotPlaybackProfile(profile))
+      return result('fail', 'A first-sound surface conflicts with its recorded device, OS or browser. Check the original profile.');
     const product = profile.surface.startsWith('product-');
     const capture = timestamp(item.capturedAt);
     if (

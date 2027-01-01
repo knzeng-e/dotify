@@ -2,7 +2,9 @@ import { currentLanguage } from '../i18n/language';
 import { guestPermissionMessage, hostPermissionMessage, usePlayerCopy } from '../i18n/player';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isProductionReadinessPanelEnabled } from '../features/observability/productionReadiness';
+import { HostedGuestObserver, type HostedGuest } from '../features/productHost/hostedGuest';
 import { RoomRequestNotSent, type RoomRealtimePort, type RoomRequests, type RoomTrackEmitter } from '../features/rooms/roomRealtimePort';
 import type { RoomTyping, RoomActivity, RoomArtist } from '../shared/types';
 import {
@@ -22,11 +24,12 @@ import {
 import { buildSessionLink, getInitialRoomCode, listenerPeerState, roomHostDisplayName } from '../features/rooms/roomState';
 import {
   publishRoomQualityMetric,
-  summarizeRoomPeerStats,
+  publishCurrentPeerQuality,
   type RoomQualityMetric,
   type RoomQualityPhase,
   type RoomQualityRole
 } from '../features/rooms/roomQualityTelemetry';
+import { safeRoomDiagnostic } from '../../shared/room-diagnostic.mjs';
 import { createRoomRealtime, describeSignalConnectError, publishPlayerState } from '../features/rooms/signalClient';
 import { useRoomRealtimeObservation } from './useRoomRealtimeObservation';
 import { diagnoseSignalFailure } from '../features/rooms/signalDiagnostics';
@@ -37,8 +40,10 @@ import {
   type ProductHostRoomPermissionResult
 } from '../features/productHost/productHost';
 import { isChosenDisplayName, sanitizeDisplayName, storeDisplayName } from '../features/identity/walletIdentity';
+import { roomCredits, sameLineup } from '../features/rooms/hostPlayback';
 import { nextCaptureAttempt, shouldReuseCapture, type CaptureAttempt } from '../features/rooms/streamCapture';
 import { RoomCreationController } from '../features/rooms/roomCreation';
+import { HostRoomSession } from '../features/rooms/hostRoomSession';
 import { queuePendingIce } from '../features/rooms/pendingIce';
 import {
   pauseHostAudio,
@@ -115,6 +120,15 @@ type WebRtcDiagnosticDetails = {
 };
 
 type HostListener = { offer?: symbol };
+type HostVisit = {
+  id: symbol;
+  creationSignal: AbortSignal;
+  onAdmissionCommit?: () => void;
+  credits?: TrackInfo | null;
+  // Echoes have no edit ID. After A → A+B → A the first echo can equal
+  // the latest choice, even though the last packet never arrived.
+  chosenLineup?: RoomLineupItem[];
+};
 type HostConnection = {
   socket: RoomRealtimePort;
   socketId: string | undefined;
@@ -225,7 +239,7 @@ export function useSession(deps: UseSessionDeps) {
 
   const productHostWebRtcUnavailable = isProductHostWebRtcUnavailable();
 
-  const [roomId, setRoomId] = useState('');
+  const [{ roomId, hostVisit }, setRoom] = useState<{ roomId: string; hostVisit?: symbol }>({ roomId: '' });
   const [hostName, setHostName] = useState('');
   const [listeners, setListeners] = useState<ListenerRecord[]>([]);
   const [listenerCount, setListenerCount] = useState(0);
@@ -256,6 +270,13 @@ export function useSession(deps: UseSessionDeps) {
   const [joinCode, setJoinCode] = useState('');
   const [displayName, setDisplayName] = useState('Listener');
   const [localStreamReady, setLocalStreamReady] = useState(false);
+  const [liveGuest, setLiveGuest] = useState<HostedGuest | null>(null);
+  const [guestObservation] = useState(() =>
+    isProductionReadinessPanelEnabled({ VITE_DOTIFY_DEBUG_PANEL: import.meta.env.VITE_DOTIFY_DEBUG_PANEL }) ||
+    import.meta.env.VITE_E2E_READINESS_PANEL === 'true'
+      ? new HostedGuestObserver(setLiveGuest)
+      : null
+  );
   const pendingJoinRef = useRef<{ controller: AbortController; sentOn?: number } | null>(null);
   const unsentArtistJoin = useRef<AbortController | null>(null);
   const [isRefreshingRooms, setIsRefreshingRooms] = useState(false);
@@ -283,7 +304,7 @@ export function useSession(deps: UseSessionDeps) {
 
   const roomIdRef = useRef('');
   const hostIdRef = useRef('');
-  const hostResumeTokenRef = useRef('');
+  const hostRoomRef = useRef<HostRoomSession | null>(null);
   const modeRef = useRef<Mode>(mode);
   const listenersRef = useRef<ListenerRecord[]>([]);
   const socketRef = useRef<RoomRealtimePort | null>(null);
@@ -293,6 +314,11 @@ export function useSession(deps: UseSessionDeps) {
   const listenerOfferRef = useRef<symbol | null>(null);
   const hostRequestRef = useRef<symbol | null>(null);
   const hostConnectionRef = useRef<HostConnection | null>(null);
+  // Audio belongs to one creation, even across a transport interruption.
+  // Never reuse it for a new visit that happens to have the same room code.
+  const hostVisitRef = useRef<HostVisit | null>(null);
+  // The host can skip while the server is admitting this particular visit.
+  const openingCredits = useRef(new WeakMap<AbortSignal, TrackInfo>());
   const hostPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const listenerConnectionTimerRef = useRef<number | null>(null);
@@ -315,7 +341,7 @@ export function useSession(deps: UseSessionDeps) {
   // fallback.
   const capturedAudioElementRef = useRef<HTMLAudioElement | null>(null);
   const capturedSourceRef = useRef<string | null>(null);
-  const captureReads = useRef(new WeakSet<HTMLAudioElement>());
+  const captureReads = useRef(new WeakMap<HTMLAudioElement, { source: string; owner: AbortSignal | undefined }>());
   const captureStartedPausedRef = useRef(false);
   // Counts consecutive capture attempts that produced no live track for a
   // source, so a genuinely trackless asset (unsupported codec, silent file)
@@ -324,10 +350,21 @@ export function useSession(deps: UseSessionDeps) {
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const lastPlayerStateEmitRef = useRef(0);
 
-  useEffect(() => {
+  // Capture and resume callbacks can run before passive effects on a new element.
+  useLayoutEffect(() => {
     audioSourceRef.current = audioSource;
     trackInfoRef.current = trackInfo;
   }, [audioSource, trackInfo]);
+
+  // The old render declines callbacks as soon as the server admits us.
+  // Reconcile once after the new handlers and audio refs have committed.
+  useLayoutEffect(() => {
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit) return;
+    const reconcile = visit.onAdmissionCommit;
+    delete visit.onAdmissionCommit;
+    reconcile?.();
+  }, [hostVisit]);
 
   function monotonicNow() {
     return typeof performance === 'undefined' ? Date.now() : performance.now();
@@ -352,24 +389,19 @@ export function useSession(deps: UseSessionDeps) {
     });
   }
 
-  async function publishPeerRoomQuality(
+  function publishPeerRoomQuality(
     phase: RoomQualityPhase,
     role: RoomQualityRole,
-    peer: RTCPeerConnection | null,
-    details: Partial<Omit<RoomQualityMetric, 'phase' | 'role' | 'timestamp' | 'stats'>> = {}
+    peer: RTCPeerConnection,
+    details: Pick<RoomQualityMetric, 'elapsedMs' | 'listenerCount'> & { peerId: string }
   ) {
-    let stats: RoomQualityMetric['stats'];
-    try {
-      stats = peer && peer.connectionState !== 'closed' ? summarizeRoomPeerStats(await peer.getStats(), role) : undefined;
-    } catch {
-      stats = undefined;
-    }
-    publishRoomQuality(phase, role, {
-      connectionState: peer?.connectionState,
-      iceConnectionState: peer?.iceConnectionState,
-      stats,
-      ...details
-    });
+    const roomId = roomIdRef.current;
+    const { peerId, ...timing } = details;
+    return publishCurrentPeerQuality(
+      { phase, role, roomId, timestamp: Date.now(), socketTransport: socketTransportName(), ...timing },
+      peer,
+      () => Boolean(roomId) && roomIdRef.current === roomId && (role === 'host' ? ownsHostPeer(peerId, peer) : listenerPeerRef.current === peer)
+    );
   }
 
   function upsertListener(listener: ListenerRecord) {
@@ -432,23 +464,21 @@ export function useSession(deps: UseSessionDeps) {
     return iceServers;
   }
 
-  function emitWebRtcDiagnostic(phase: string, error?: unknown, details: WebRtcDiagnosticDetails = {}) {
-    const described = error === undefined ? { errorName: '', message: '' } : describeWebRtcError(error);
-    const peer = details.peer;
-    socketRef.current?.emit('webrtc:diagnostic', {
+  function emitWebRtcDiagnostic(phase: string, { peer, errorCode }: WebRtcDiagnosticDetails = {}) {
+    const port = socketRef.current;
+    if (!port?.connected || !roomIdRef.current) return;
+    const diagnostic = safeRoomDiagnostic(modeRef.current, {
       phase,
-      errorName: described.errorName,
-      message: described.message,
-      errorCode: details.errorCode,
+      errorCode,
       peerConnectionAvailable: typeof window.RTCPeerConnection === 'function',
       turnRelayAvailable: turnRelayAvailableRef.current,
-      protocol: window.location.protocol,
       embedded: window.self !== window.top,
       connectionState: peer?.connectionState,
       iceConnectionState: peer?.iceConnectionState,
       iceGatheringState: peer?.iceGatheringState,
       signalingState: peer?.signalingState
     });
+    if (diagnostic.phase) port.emit('webrtc:diagnostic', diagnostic);
   }
 
   function createRoomPeerConnection(iceServers: RTCIceServer[]) {
@@ -522,9 +552,14 @@ export function useSession(deps: UseSessionDeps) {
     setRemoteStreamVersion(version => version + 1);
   }
 
+  function setRoomId(roomId: string) {
+    setRoom({ roomId, hostVisit: hostVisitRef.current?.id });
+  }
+
   function currentHost() {
     const host = hostConnectionRef.current;
     return host &&
+      hostVisitRef.current &&
       modeRef.current === 'host' &&
       roomIdRef.current === host.roomId &&
       socketRef.current === host.socket &&
@@ -540,6 +575,10 @@ export function useSession(deps: UseSessionDeps) {
 
   function closeHostPeer(listenerId: string) {
     const peer = hostPeersRef.current.get(listenerId);
+    // A denied track or failed offer retires the observation, but the same
+    // visitor can get a new peer without another signaling join.
+    const host = currentHost();
+    if (peer && host?.listeners.has(listenerId)) guestObservation?.pairing(listenerId, host.listeners.size);
     hostPeersRef.current.delete(listenerId);
     clearHostConnectionTimer(listenerId);
     hostPeerStartedAtRef.current.delete(listenerId);
@@ -548,6 +587,17 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function closeHostPeers() {
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit) return;
+    // Denial invalidates the source immediately, before React commits the
+    // empty player. A transport interruption alone must keep the capture.
+    visit.credits = undefined;
+    audioSourceRef.current = null;
+    setLocalStreamReady(false);
+    disconnectHostPeers();
+  }
+
+  function disconnectHostPeers() {
     // Access denial also closes the peers. Keep those listeners in the room
     // for the next playable track, but retire all work on the old capture.
     const host = hostConnectionRef.current;
@@ -559,9 +609,10 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function closeHostConnection() {
+    guestObservation?.reset();
     hostRequestRef.current = null;
     hostConnectionRef.current = null;
-    closeHostPeers();
+    disconnectHostPeers();
   }
 
   function retireCapturedAudioElement(audio: HTMLAudioElement, stream: MediaStream | null) {
@@ -578,6 +629,7 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function closeAllPeers() {
+    hostVisitRef.current = null;
     closeHostConnection();
     closeListenerPeer();
     const placeholderStream = placeholderAudioStreamRef.current?.stream ?? null;
@@ -619,12 +671,14 @@ export function useSession(deps: UseSessionDeps) {
     unsentArtistJoin.current = null;
     browserRequest.current = null;
     cancelPendingCreation();
+    hostVisitRef.current = null;
     if (options.closePeers !== false) {
       closeAllPeers();
     }
     roomIdRef.current = '';
     hostIdRef.current = '';
-    hostResumeTokenRef.current = '';
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setRoomId('');
     setRoomArtist(null);
     // Outside a room, transport belongs to the local source again. Keeping
@@ -686,8 +740,9 @@ export function useSession(deps: UseSessionDeps) {
         socket.emit('presence:solo', { trackHash: soloTrackHashRef.current });
       }
 
-      if (modeRef.current === 'host' && roomIdRef.current && hostResumeTokenRef.current) {
+      if (modeRef.current === 'host' && roomIdRef.current && hostRoomRef.current?.port === socket) {
         closeHostConnection();
+        if (!hostVisitRef.current) return;
         setSessionStatus('Reconnecting room');
         resumeHostedRoom();
         return;
@@ -709,8 +764,6 @@ export function useSession(deps: UseSessionDeps) {
       const unavailable = 'Room service unavailable.';
       setError(unavailable);
       console.error('Dotify signaling connection failed', {
-        origin: window.location.origin,
-        signalUrl,
         reason: describeSignalConnectError(connectError)
       });
       if (diagnosisStarted) return;
@@ -735,6 +788,7 @@ export function useSession(deps: UseSessionDeps) {
       setSocketStatus('offline');
       setRoomArtist(null);
       if (modeRef.current === 'host' && roomIdRef.current) {
+        if (hostRoomRef.current?.port === socket) hostRoomRef.current.disconnected();
         closeHostConnection();
         setSessionStatus('Reconnecting room');
         setError('The room connection was interrupted. Reconnecting...');
@@ -764,18 +818,20 @@ export function useSession(deps: UseSessionDeps) {
     function pairListener(payload: { listenerId: string; displayName: string; listenerCount: number }, joined: boolean) {
       const host = currentHost();
       if (!host) return;
+      guestObservation?.pairing(payload.listenerId, payload.listenerCount);
       publishRoomQuality('listener-ready', 'host', {
         peerId: payload.listenerId,
         listenerCount: payload.listenerCount,
         detail: joined ? 'joined' : undefined
       });
+      const ready = hasReusableLocalCapture();
       upsertListener({
         id: payload.listenerId,
         displayName: payload.displayName,
-        status: localStreamRef.current ? 'connecting' : 'waiting'
+        status: ready ? 'connecting' : 'waiting'
       });
       setListenerCount(payload.listenerCount);
-      setSessionStatus(localStreamRef.current ? 'Pairing listener' : 'Room open');
+      setSessionStatus(ready ? 'Pairing listener' : 'Room open');
       void pairListenerOrPrepareStream(host, payload.listenerId);
     }
     socket.on('listener:joined', payload => pairListener(payload, true));
@@ -785,6 +841,7 @@ export function useSession(deps: UseSessionDeps) {
       if (!host) return;
       host.listeners.delete(payload.listenerId);
       closeHostPeer(payload.listenerId);
+      guestObservation?.reset();
       removeListener(payload.listenerId);
       setListenerCount(payload.listenerCount);
     });
@@ -796,18 +853,27 @@ export function useSession(deps: UseSessionDeps) {
       });
     });
     socket.on('room:listeners', (payload: { listenerCount: number; listeners: RoomPresenceListener[] }) => {
-      applyListenerRoster(Array.isArray(payload.listeners) ? payload.listeners : []);
+      const roster = Array.isArray(payload.listeners) ? payload.listeners : [];
+      if (currentHost()) guestObservation?.roster(roster, payload.listenerCount, hostPeersRef.current);
+      applyListenerRoster(roster);
       setListenerCount(payload.listenerCount);
     });
     socket.on('host:renamed', (payload: { displayName: string }) => {
       setHostName(payload.displayName);
     });
     socket.on('room:listener-count', (payload: { listenerCount: number }) => {
+      if (payload.listenerCount !== 1) guestObservation?.reset();
       setListenerCount(payload.listenerCount);
     });
     socket.on('room:track', (track: TrackInfo | null) => setTrackInfo(track));
     socket.on('room:lineup', (lineup: RoomLineupItem[]) => {
-      setRoomLineup(Array.isArray(lineup) ? lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT) : []);
+      if (!Array.isArray(lineup)) return;
+      const visit = hostVisitRef.current;
+      if (modeRef.current === 'host') {
+        if (!visit || currentHost()?.socket !== socket) return;
+        if (visit.chosenLineup && !sameLineup(visit.chosenLineup, lineup)) return;
+      }
+      setRoomLineup(lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT));
     });
     socket.on('player:state', (state: PlayerState | null) => setPlayerState(state));
     socket.on('room:playback-mode', (payload: { playbackMode?: 'full' | 'preview' }) => {
@@ -1110,7 +1176,7 @@ export function useSession(deps: UseSessionDeps) {
   function hasReusableLocalCapture(): boolean {
     const audio = localAudioRef.current;
     const source = audioSourceRef.current;
-    if (!audio || !source) return false;
+    if (!audio || !source || !ownsCaptureSource(audio, source)) return false;
     return shouldReuseCapture(
       capturedSourceRef.current,
       source,
@@ -1163,7 +1229,13 @@ export function useSession(deps: UseSessionDeps) {
     return modeRef.current === 'host' && localAudioRef.current === audio && audio.getAttribute('src') === source;
   }
 
-  async function ensureCapturableAudioSource(audio: HTMLAudioElement, source: string) {
+  // The intent spans permission, preparation and admission. A new room with
+  // the same code, song and DOM element still has a different owner.
+  function captureOwner() {
+    return hostVisitRef.current?.creationSignal ?? roomCreationRef.current.pendingSignal;
+  }
+
+  async function ensureCapturableAudioSource(audio: HTMLAudioElement, source: string, owner: AbortSignal | undefined, stillCurrent: () => boolean) {
     if (!shouldMaterializeRemoteSource(source)) {
       return source;
     }
@@ -1171,30 +1243,52 @@ export function useSession(deps: UseSessionDeps) {
     // loadedmetadata, play and playing can all arrive before the first
     // download finishes. Only the first call may replace this element.
     // A replay of the same URL on a new element owns a separate attempt.
-    if (captureReads.current.has(audio)) return null;
-    captureReads.current.add(audio);
+    const previous = captureReads.current.get(audio);
+    if (previous?.source === source && previous.owner === owner) return null;
+    const read = { source, owner };
+    captureReads.current.set(audio, read);
     const cachedSource = resolvedAudioSourcesRef.current?.get(source);
-    if (cachedSource) {
-      return cachedSource;
+    if (cachedSource) return cachedSource;
+    let replaced = false;
+    try {
+      const response = await fetch(source);
+      if (!response.ok) throw new Error(`Unable to load audio source (${response.status})`);
+      const blob = await response.blob();
+      if (captureReads.current.get(audio) !== read || !stillCurrent()) return null;
+      const objectUrl = URL.createObjectURL(blob);
+      objectUrlsRef.current?.add(objectUrl);
+      resolvedAudioSourcesRef.current?.set(source, objectUrl);
+      replaced = true;
+      return objectUrl;
+    } finally {
+      if (!replaced && captureReads.current.get(audio) === read) captureReads.current.delete(audio);
     }
-
-    const response = await fetch(source);
-    if (!response.ok) {
-      throw new Error(`Unable to load audio source (${response.status})`);
-    }
-
-    const blob = await response.blob();
-    if (!ownsCaptureSource(audio, source)) {
-      captureReads.current.delete(audio);
-      return null;
-    }
-    const objectUrl = URL.createObjectURL(blob);
-    objectUrlsRef.current?.add(objectUrl);
-    resolvedAudioSourcesRef.current?.set(source, objectUrl);
-    return objectUrl;
   }
 
-  async function prepareLocalStream(currentAudioSource: string | null, currentTrackInfo: TrackInfo | null) {
+  const socketEmit: RoomTrackEmitter = (event, ...args) => {
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit) return;
+    const host = currentHost();
+    // A catalogue selection alone does not establish a playable capture.
+    // An explicit clear, however, supersedes any pending credits.
+    if (event === 'room:track') {
+      const track = args[0];
+      if (track === null) {
+        closeHostPeers();
+        visit.credits = null;
+        host?.socket.emit('room:track', null);
+      } else if ('title' in track) host?.socket.emit('room:track', roomCredits(track));
+      return;
+    }
+    if (host) host.socket.emit(event, ...args);
+  };
+
+  function prepareLocalStream(source: string | null, info: TrackInfo | null) {
+    if (hostVisitRef.current?.id !== hostVisit) return Promise.resolve();
+    return prepareCurrentStream(source, info);
+  }
+
+  async function prepareCurrentStream(currentAudioSource: string | null, currentTrackInfo: TrackInfo | null) {
     const audio = localAudioRef.current;
     if (!audio) return;
     const previousCapturedAudio = capturedAudioElementRef.current;
@@ -1207,14 +1301,14 @@ export function useSession(deps: UseSessionDeps) {
     }
     if (!currentAudioSource || !ownsCaptureSource(audio, currentAudioSource)) return;
 
+    const owner = captureOwner();
+    const stillCurrent = () =>
+      owner === captureOwner() && (!owner || audioSourceRef.current === currentAudioSource) && ownsCaptureSource(audio, currentAudioSource);
+    if (!stillCurrent()) return;
     try {
-      const capturableSource = await ensureCapturableAudioSource(audio, currentAudioSource);
+      const capturableSource = await ensureCapturableAudioSource(audio, currentAudioSource, owner, stillCurrent);
       // A slow fetch must never publish a source superseded by another Next.
-      if (!capturableSource) return;
-      if (!ownsCaptureSource(audio, currentAudioSource)) {
-        captureReads.current.delete(audio);
-        return;
-      }
+      if (!capturableSource || !stillCurrent()) return;
       if (capturableSource !== currentAudioSource) {
         setSessionStatus('Preparing source');
         setAudioSource(capturableSource);
@@ -1268,8 +1362,15 @@ export function useSession(deps: UseSessionDeps) {
       captureStartedPausedRef.current = audio.paused;
       setLocalStreamReady(true);
       setTrackInfo(track);
-      setSessionStatus(roomIdRef.current ? 'Live' : 'Audio ready');
-      socketRef.current?.emit('room:track', track);
+      const credits = roomCredits(track);
+      const visit = hostVisitRef.current;
+      if (visit) visit.credits = credits;
+      else if (owner) openingCredits.current.set(owner, credits);
+      const host = currentHost();
+      if (host) {
+        setSessionStatus('Live');
+        host.socket.emit('room:track', credits);
+      } else if (!roomIdRef.current) setSessionStatus('Audio ready');
       emitPlayerState(true);
 
       await publishLocalStreamToListeners(stream);
@@ -1283,8 +1384,7 @@ export function useSession(deps: UseSessionDeps) {
       // generations may already be retired by PersistentAudio; this cleanup
       // also covers captures that outlive a mode transition.
     } catch (streamError) {
-      captureReads.current.delete(audio);
-      if (!ownsCaptureSource(audio, currentAudioSource)) return;
+      if (!stillCurrent()) return;
       setError(streamError instanceof Error ? streamError.message : 'Audio capture unavailable in this browser');
       setSessionStatus('Capture unavailable');
     }
@@ -1303,18 +1403,18 @@ export function useSession(deps: UseSessionDeps) {
       listeners.map(async ([id, listener]) => {
         const peer = hostPeersRef.current.get(id);
         const sender = peer?.getSenders().find(candidate => candidate.track?.kind === 'audio');
-        if (peer && sender && peer.connectionState !== 'closed') {
+        if (peer && sender && listenerPeerState(peer) !== 'closed') {
           try {
             if (sender.track !== audioTrack) {
               await sender.replaceTrack(audioTrack);
               if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
               if (isRoomJoinE2e) recordRoomJoinE2eReplaceTrack();
             }
-            upsertListenerStatus(id, getPeerStatus(peer.connectionState));
+            upsertListenerStatus(id, getPeerStatus(listenerPeerState(peer)));
             return;
-          } catch (replaceError) {
+          } catch {
             if (!ownsStream(id, listener) || !ownsHostPeer(id, peer)) return;
-            console.warn('replaceTrack failed; renegotiating listener stream', replaceError);
+            console.warn('Could not replace the room track. Reconnecting audio.');
           }
         }
 
@@ -1343,10 +1443,14 @@ export function useSession(deps: UseSessionDeps) {
       return;
     }
 
-    if (!audioSourceRef.current) return;
+    const audio = localAudioRef.current;
+    const source = audioSourceRef.current;
+    if (!audio || !source || !ownsCaptureSource(audio, source)) return;
     setSessionStatus('Preparing audio');
-    await prepareLocalStream(audioSourceRef.current, trackInfoRef.current);
-    if (currentHost() === host && host.listeners.get(listenerId) === listener && !listener.offer) {
+    await prepareCurrentStream(source, trackInfoRef.current);
+    // A trackless attempt retains the previous stream only for cleanup.
+    if (localStreamRef.current && localStreamRef.current !== placeholderAudioStreamRef.current?.stream && !hasReusableLocalCapture()) return;
+    if (currentHost() === host && host.listeners.get(listenerId) === listener && !listener.offer && ownsCaptureSource(audio, source)) {
       await createOfferForListener(listenerId, { allowPlaceholder: true });
     }
   }
@@ -1373,7 +1477,8 @@ export function useSession(deps: UseSessionDeps) {
     };
 
     setPlayerState(state);
-    publishPlayerState(socketRef.current, state, force);
+    const host = currentHost();
+    if (host) publishPlayerState(host.socket, state, force);
   }
 
   function startHostConnectionTimeout(listenerId: string, peer: RTCPeerConnection) {
@@ -1381,7 +1486,8 @@ export function useSession(deps: UseSessionDeps) {
     const timer = window.setTimeout(() => {
       if (hostConnectionTimersRef.current.get(listenerId) !== timer || !ownsHostPeer(listenerId, peer)) return;
       hostConnectionTimersRef.current.delete(listenerId);
-      if (peer.connectionState === 'connected' || peer.connectionState === 'closed') return;
+      const state = listenerPeerState(peer);
+      if (state === 'connected' || state === 'closed') return;
       upsertListenerStatus(listenerId, 'disconnected');
       setSessionStatus('Listener audio blocked');
       setError(webRtcConnectionFailureMessage(turnRelayAvailableRef.current));
@@ -1390,7 +1496,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         listenerCount: listenersRef.current.length
       });
-      emitWebRtcDiagnostic('host:connection-timeout', undefined, { peer });
+      emitWebRtcDiagnostic('host:connection-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
     hostConnectionTimersRef.current.set(listenerId, timer);
   }
@@ -1439,7 +1545,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current),
         detail: listenerOfferReceivedRef.current ? 'connection-timeout' : 'offer-timeout'
       });
-      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', undefined, { peer });
+      emitWebRtcDiagnostic(listenerOfferReceivedRef.current ? 'listener:connection-timeout' : 'listener:offer-timeout', { peer });
     }, WEBRTC_CONNECTION_TIMEOUT_MS);
   }
 
@@ -1447,6 +1553,7 @@ export function useSession(deps: UseSessionDeps) {
     hostPeerStartedAtRef.current.set(listenerId, monotonicNow());
     const peer = createRoomPeerConnection(iceServers);
     hostPeersRef.current.set(listenerId, peer);
+    guestObservation?.listen(listenerId, peer);
 
     if (stream) {
       for (const track of stream.getAudioTracks()) {
@@ -1465,21 +1572,22 @@ export function useSession(deps: UseSessionDeps) {
         });
         return;
       }
-      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && peer.connectionState !== 'closed') {
+      if (!emittedIceCandidate && !hasIceCandidate(peer.localDescription) && listenerPeerState(peer) !== 'closed') {
         setSessionStatus('WebRTC permission blocked');
         setError('The Product host did not expose a WebRTC network route. Confirm that WebRTC permission is allowed for Dotify.');
       }
     };
     peer.onicecandidateerror = event => {
       if (!ownsHostPeer(listenerId, peer)) return;
-      emitWebRtcDiagnostic('host:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+      emitWebRtcDiagnostic('host:ice-candidate-error', {
         errorCode: event.errorCode,
         peer
       });
     };
-    peer.onconnectionstatechange = () => {
+    const onHostConnectionChange = () => {
       if (!ownsHostPeer(listenerId, peer)) return;
-      const status = getPeerStatus(peer.connectionState);
+      const state = listenerPeerState(peer);
+      const status = getPeerStatus(state);
       upsertListenerStatus(listenerId, status);
       if (status === 'connected') {
         clearHostConnectionTimer(listenerId);
@@ -1490,13 +1598,13 @@ export function useSession(deps: UseSessionDeps) {
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'failed') {
+      } else if (state === 'failed') {
         void publishPeerRoomQuality('peer-failed', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
           listenerCount: listenersRef.current.length
         });
-      } else if (peer.connectionState === 'disconnected') {
+      } else if (state === 'disconnected') {
         void publishPeerRoomQuality('peer-disconnected', 'host', peer, {
           peerId: listenerId,
           elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
@@ -1505,6 +1613,8 @@ export function useSession(deps: UseSessionDeps) {
       }
     };
 
+    if (peer.connectionState) peer.onconnectionstatechange = onHostConnectionChange;
+    else peer.oniceconnectionstatechange = onHostConnectionChange;
     return peer;
   }
 
@@ -1569,7 +1679,7 @@ export function useSession(deps: UseSessionDeps) {
         elapsedMs: elapsedSince(hostPeerStartedAtRef.current.get(listenerId) ?? null),
         detail: 'create-offer-failed'
       });
-      emitWebRtcDiagnostic('host:create-offer-failed', offerError);
+      emitWebRtcDiagnostic('host:create-offer-failed');
       closeHostPeer(listenerId);
     }
   }
@@ -1641,7 +1751,7 @@ export function useSession(deps: UseSessionDeps) {
       };
       peer.onicecandidateerror = event => {
         if (!ownsOffer()) return;
-        emitWebRtcDiagnostic('listener:ice-candidate-error', new Error(event.errorText || 'ICE candidate gathering failed'), {
+        emitWebRtcDiagnostic('listener:ice-candidate-error', {
           errorCode: event.errorCode,
           peer
         });
@@ -1668,7 +1778,7 @@ export function useSession(deps: UseSessionDeps) {
             peerId: from,
             elapsedMs: elapsedSince(listenerConnectionStartedAtRef.current)
           });
-          emitWebRtcDiagnostic('listener:connection-failed', undefined, { peer });
+          emitWebRtcDiagnostic('listener:connection-failed', { peer });
         } else if (state === 'disconnected') {
           setSessionStatus('Reconnecting audio');
           void publishPeerRoomQuality('peer-disconnected', 'listener', peer, {
@@ -1705,7 +1815,7 @@ export function useSession(deps: UseSessionDeps) {
     } catch (answerError) {
       if (!ownsOffer()) return;
       clearListenerConnectionTimer();
-      emitWebRtcDiagnostic(`listener:${phase}-failed`, answerError, { peer });
+      emitWebRtcDiagnostic(`listener:${phase}-failed`, { peer });
       const detail = describeWebRtcError(answerError).message;
       setError(`Live audio could not start on this device (${phase}): ${detail}`);
       setSessionStatus('WebRTC error');
@@ -1746,9 +1856,9 @@ export function useSession(deps: UseSessionDeps) {
       if (!isCurrent()) return;
       try {
         await peer.addIceCandidate(candidate);
-      } catch (candidateError) {
+      } catch {
         if (!isCurrent()) return;
-        console.warn('ICE candidate rejected', candidateError);
+        console.warn('ICE candidate rejected');
       }
     }
   }
@@ -1766,9 +1876,9 @@ export function useSession(deps: UseSessionDeps) {
 
     try {
       await peer.addIceCandidate(candidate);
-    } catch (candidateError) {
+    } catch {
       if (hosting ? !ownsHostPeer(from, peer) : listenerPeerRef.current !== peer) return;
-      console.warn('ICE candidate rejected', candidateError);
+      console.warn('ICE candidate rejected');
     }
   }
 
@@ -1837,7 +1947,12 @@ export function useSession(deps: UseSessionDeps) {
     let socketId: string | undefined;
     emitAckWhenConnected(
       'room:create',
-      { displayName: chosenDisplayName, track: currentTrackInfo, playbackMode, ...(options.profile ? { profile: options.profile } : {}) },
+      {
+        displayName: chosenDisplayName,
+        track: currentTrackInfo && roomCredits(currentTrackInfo),
+        playbackMode,
+        ...(options.profile ? { profile: options.profile } : {})
+      },
       (response: CreateRoomResponse) => {
         if (!roomCreationRef.current.finish(creationSignal)) return;
         const socket = socketRef.current;
@@ -1855,14 +1970,31 @@ export function useSession(deps: UseSessionDeps) {
         }
 
         roomIdRef.current = response.roomId;
-        hostResumeTokenRef.current = response.hostResumeToken;
+        hostRoomRef.current?.close();
+        hostRoomRef.current = new HostRoomSession(socket, response.roomId, response.hostResumeToken);
         hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
+        const selected = options.audioSourceHint;
+        const retainedCaptureReady = hasReusableLocalCapture();
+        const credits = retainedCaptureReady ? openingCredits.current.get(creationSignal) : undefined;
+        openingCredits.current.delete(creationSignal);
+        hostVisitRef.current = {
+          id: request,
+          creationSignal,
+          credits,
+          onAdmissionCommit() {
+            const source = audioSourceRef.current;
+            if (!selected || !source || (localAudioRef.current?.readyState ?? 0) < 1 || hasReusableLocalCapture()) return;
+            if (source !== selected && source !== resolvedAudioSourcesRef.current?.get(selected)) return;
+            void prepareCurrentStream(source, currentTrackInfo);
+          }
+        };
         publishRoomQuality('room-created', 'host', {
           roomId: response.roomId,
           elapsedMs: elapsedSince(hostRoomStartedAtRef.current),
           listenerCount: 0
         });
         setRoomId(response.roomId);
+        if (credits) socket.emit('room:track', credits);
         options.onCreated?.(response.roomId);
         emitPlayerState(true);
         setHostName(response.hostName);
@@ -1877,7 +2009,6 @@ export function useSession(deps: UseSessionDeps) {
         setReactionFeed([]);
         setRequestQueue([]);
         setRoomLineup([]);
-        const retainedCaptureReady = hasReusableLocalCapture();
         setLocalStreamReady(retainedCaptureReady);
         setSessionStatus(retainedCaptureReady ? 'Live' : 'Room open');
         requestOpenRooms();
@@ -1929,12 +2060,17 @@ export function useSession(deps: UseSessionDeps) {
     // not recorded. A silent reconnect goes through rejoinRoom, not here.
     storeDisplayName(identityAddress, joinDisplayName);
     setDisplayName(joinDisplayName);
+    // Joining can stall at a permission prompt before signaling leaves the old Room.
+    hostRoomRef.current?.nearby?.stop();
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     setSessionAction('joining');
     // Replace the invitation entry so Back cannot restore a failed link or
     // open the location radar the person never selected.
     navigateToView('player', { replace: Boolean(getInitialRoomCode()) });
     setError(null);
     setSessionStatus('Joining room');
+    hostVisitRef.current = null;
     closeHostConnection();
     closeListenerPeer();
     listenerJoinStartedAtRef.current = monotonicNow();
@@ -2086,19 +2222,33 @@ export function useSession(deps: UseSessionDeps) {
   // remains alive. The opaque token proves continuity to the server without a
   // wallet prompt or public identifier; it is kept in memory for this room only.
   function resumeHostedRoom() {
-    const socket = socketRef.current;
-    const targetRoomId = roomIdRef.current;
-    const hostResumeToken = hostResumeTokenRef.current;
-    if (!socket?.connected || !targetRoomId || !hostResumeToken) return;
-
+    const host = hostRoomRef.current;
+    if (!host || host.port !== socketRef.current || host.roomId !== roomIdRef.current || !host.port.connected) return;
+    const socket = host.port;
+    const socketId = socket.id;
     const request = Symbol();
     hostRequestRef.current = request;
-    const socketId = socket.id;
-    socket.request('room:resume', { roomId: targetRoomId, hostResumeToken }, { timeoutMs: SIGNAL_ACK_TIMEOUT_MS, connectedOnly: true }, (error, response) => {
+
+    host.resume(SIGNAL_ACK_TIMEOUT_MS, response => {
       if (hostRequestRef.current !== request) return;
       hostRequestRef.current = null;
-      if (!socket.connected || socket.id !== socketId || hostResumeTokenRef.current !== hostResumeToken || roomIdRef.current !== targetRoomId) return;
-      if (error || !response) {
+      if (
+        modeRef.current !== 'host' ||
+        hostRoomRef.current !== host ||
+        roomIdRef.current !== host.roomId ||
+        socketRef.current !== socket ||
+        !socket.connected ||
+        socket.id !== socketId
+      )
+        return;
+      if (!response) {
+        setSessionStatus('Reconnecting room');
+        setError('The room connection is still recovering.');
+        return;
+      }
+      const visit = hostVisitRef.current;
+      if (!visit || socketRef.current !== socket || modeRef.current !== 'host') return;
+      if (response.ok && response.roomId !== roomIdRef.current) {
         setSessionStatus('Reconnecting room');
         setError('The room connection is still recovering.');
         return;
@@ -2108,17 +2258,25 @@ export function useSession(deps: UseSessionDeps) {
         return;
       }
 
-      roomIdRef.current = response.roomId;
       hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
-      setRoomId(response.roomId);
+      // Socket emission does not prove delivery. Restore only this visit's
+      // playable capture or explicit clear before the clock and guest pairing.
+      const retainedCaptureReady = hasReusableLocalCapture();
+      if (visit.credits === null || (visit.credits && retainedCaptureReady)) socket.emit('room:track', visit.credits);
+      const lineup = response.lineup ?? [];
+      if (visit.chosenLineup && !sameLineup(visit.chosenLineup, lineup)) {
+        socket.emit('room:lineup', visit.chosenLineup);
+      } else {
+        setRoomLineup(lineup);
+      }
       emitPlayerState(true);
       setHostName(response.hostName);
       applyListenerRoster(response.listeners);
       setChatMessages(response.chatHistory ?? []);
       setRoomActivity(response.activity ?? []);
       setPinnedMessage(response.pinnedMessage ?? null);
-      setRoomLineup(response.lineup ?? []);
-      setSessionStatus(localStreamRef.current ? 'Live' : 'Room open');
+      setLocalStreamReady(retainedCaptureReady);
+      setSessionStatus(retainedCaptureReady ? 'Live' : 'Room open');
       setError(null);
       publishRoomQuality('host-online', 'host', {
         roomId: response.roomId,
@@ -2218,7 +2376,7 @@ export function useSession(deps: UseSessionDeps) {
   useRoomRealtimeObservation({
     roomId,
     port: socketRef.current,
-    isHosting: mode === 'host' && Boolean(hostResumeTokenRef.current),
+    isHosting: mode === 'host' && Boolean(hostRoomRef.current),
     online: socketStatus === 'online' && sessionAction === 'idle',
     listenerCount
   });
@@ -2255,10 +2413,6 @@ export function useSession(deps: UseSessionDeps) {
       await copySessionLink();
     }
   }
-
-  const socketEmit: RoomTrackEmitter = (event, ...args) => {
-    socketRef.current?.emit(event, ...args);
-  };
 
   function setSoloListeningTrack(trackHash: string | null) {
     const normalized = typeof trackHash === 'string' && /^0x[0-9a-fA-F]{64}$/.test(trackHash) ? trackHash.toLowerCase() : null;
@@ -2328,16 +2482,20 @@ export function useSession(deps: UseSessionDeps) {
   }
 
   function updateRoomLineup(lineup: RoomLineupItem[]) {
-    if (modeRef.current !== 'host' || !roomIdRef.current) return;
+    const visit = hostVisitRef.current;
+    if (!visit || visit.id !== hostVisit || modeRef.current !== 'host') return;
     const next = lineup.slice(0, ROOM_LINEUP_CLIENT_LIMIT);
+    visit.chosenLineup = next;
     setRoomLineup(next);
-    socketRef.current?.emit('room:lineup', next);
+    currentHost()?.socket.emit('room:lineup', next);
   }
 
   function destroySession() {
     releaseMembership();
     listenerVisitRef.current = null;
     pendingRenameRef.current = null;
+    hostRoomRef.current?.close();
+    hostRoomRef.current = null;
     socketRef.current?.disconnect();
     closeAllPeers();
   }
@@ -2346,8 +2504,13 @@ export function useSession(deps: UseSessionDeps) {
     // State
     roomId,
     hostName,
+    hostDiscovery: hostRoomRef.current?.nearby ?? null,
     listeners,
     listenerCount,
+    liveGuest:
+      mode === 'host' && roomId && socketStatus === 'online' && listenerCount === 1 && listeners.length === 1 && listeners[0].id === liveGuest?.peerId
+        ? liveGuest
+        : null,
     sessionStatus: entryFailure?.status ?? sessionStatus,
     setSessionStatus,
     sessionAction,

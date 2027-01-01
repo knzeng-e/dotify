@@ -2,12 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { installMediaSessionProbe } from './fixtures/mediaSessionProbe';
 
+test.beforeEach(async ({ page }) => {
+  // The neighbouring fixture has a synthetic IPFS reference. Its prefetch
+  // must not involve a public gateway in a local audio test.
+  await page.route('https://**', route => route.abort());
+});
+
 async function instrumentOutput(page: Page) {
   await page.addInitScript(() => {
     const captures: { context: AudioContext; input: AudioNode; rms: () => number; frequency: () => number }[] = [];
     Reflect.set(window, '__hostOutputs', captures);
-    const connect = AudioNode.prototype.connect;
-    AudioNode.prototype.connect = function (...args: Parameters<AudioNode['connect']>) {
+    // Parameters<AudioNode['connect']> alone keeps only the AudioParam overload.
+    type Connection = [AudioNode, number?, number?] | [AudioParam, number?];
+    const connect = AudioNode.prototype.connect as (this: AudioNode, ...args: Connection) => AudioNode | void;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: Connection) {
       const destination = args[0];
       if (this instanceof MediaElementAudioSourceNode && destination instanceof AudioNode) {
         const context = this.context as AudioContext;
@@ -131,7 +139,7 @@ test('mobile host silences residual audio, switches while paused and resumes the
   await expect(page.locator('.track-copy h2')).toHaveText('Second room track');
   await expect.poll(frequency).toBeGreaterThan(630);
   expect(await frequency()).toBeLessThan(690);
-  await audio.evaluate(element => {
+  await audio.evaluate((element: HTMLAudioElement) => {
     element.currentTime = 1;
   });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
@@ -216,16 +224,16 @@ for (const pause of ['transport', 'native'] as const)
     const audio = page.locator('audio.native-player-source').first();
     await expect(audio).toHaveJSProperty('paused', false);
     if (pause === 'transport') await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    else await audio.evaluate(element => element.pause());
+    else await audio.evaluate((element: HTMLAudioElement) => element.pause());
     await expect(audio).toHaveJSProperty('paused', true);
-    const position = await audio.evaluate(element => element.currentTime);
+    const position = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
     await page.getByRole('button', { name: 'Open a room', exact: true }).click();
     await page.getByLabel('Your name or nickname').fill('Paused host');
     await page.getByRole('button', { name: 'Open the room', exact: true }).click();
     await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
     await expect(audio).toHaveJSProperty('paused', true);
     await page.waitForTimeout(250);
-    expect(await audio.evaluate(element => element.currentTime)).toBeCloseTo(position, 1);
+    expect(await audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeCloseTo(position, 1);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(audio).toHaveJSProperty('paused', false);
   });
@@ -247,9 +255,9 @@ for (const pause of ['system', 'native'] as const)
     const audio = page.locator('audio.native-player-source').first();
     await expect(audio).toHaveJSProperty('paused', false);
     if (pause === 'system') await page.evaluate(() => Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.pause({ action: 'pause' }));
-    else await audio.evaluate(element => element.pause());
+    else await audio.evaluate((element: HTMLAudioElement) => element.pause());
     await expect(audio).toHaveJSProperty('paused', true);
-    const position = await audio.evaluate(element => element.currentTime);
+    const position = await audio.evaluate((element: HTMLAudioElement) => element.currentTime);
     // Controlled Host fault: foreground completion attempts play without a new
     // registered Play command. This does not claim to emulate iOS locking.
     await page.evaluate(async () => {
@@ -262,7 +270,7 @@ for (const pause of ['system', 'native'] as const)
     });
     await expect(audio).toHaveJSProperty('paused', true);
     await page.waitForTimeout(250);
-    expect(await audio.evaluate(element => element.currentTime)).toBeCloseTo(position, 1);
+    expect(await audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeCloseTo(position, 1);
     await page.evaluate(() => Reflect.get(window, '__TEST_MUSIC_SESSION__').handlers.play({ action: 'play' }));
     await expect(audio).toHaveJSProperty('paused', false);
 
@@ -342,6 +350,20 @@ for (const paused of [false, true]) {
   test(`closing a room preserves the host's ${paused ? 'paused' : 'playing'} source and solo output`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await instrumentOutput(page);
+    // Let admission finish before the capture copy on one of the two paths.
+    // WebKit can label both the element and fetch requests as "other".
+    if (paused) {
+      await page.addInitScript(() => {
+        const request = window.fetch.bind(window);
+        const admitted = new Promise<void>(resolve => {
+          Reflect.set(window, '__admitCapture', resolve);
+        });
+        window.fetch = async (...args) => {
+          if (args[0] === '/__dotify_e2e__/room-sequence.wav') await admitted;
+          return request(...args);
+        };
+      });
+    }
     // Exercise the existing compressed fixture through the real normalization graph.
     // PCM data-URL capture is not a reliable energy probe on WebKit.
     await page.route('**/__dotify_e2e__/room-sequence.wav', route =>
@@ -361,6 +383,7 @@ for (const paused of [false, true]) {
     await page.getByLabel('Your name or nickname').fill('Continuing host');
     await page.getByRole('button', { name: 'Open the room', exact: true }).click();
     await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
+    if (paused) await page.evaluate(() => Reflect.get(window, '__admitCapture')());
     const audio = page.locator('audio.native-player-source').first();
     const rms = () => page.evaluate(() => Reflect.get(window, '__hostOutputs').at(-1)?.rms() ?? -1);
     await expect.poll(rms).toBeGreaterThan(0.01);
@@ -368,6 +391,7 @@ for (const paused of [false, true]) {
     // handoff finishes. Compare the source owned by the ready Room, not that
     // deliberately replaced preparation node (particularly on CI WebKit).
     await expect(page.locator('.cover')).toHaveAttribute('data-live', 'true');
+    await expect(audio).toHaveAttribute('src', /^blob:/);
     await audio.evaluate((element: HTMLAudioElement) => {
       element.currentTime = 3;
       Reflect.set(window, '__continuingAudio', element);

@@ -7,11 +7,14 @@
 // Product CDM host smoke panel. It never signs, broadcasts, reads secrets, or
 // treats missing live evidence as a pass.
 
+import { observedRecovery } from '../shared/observed-recovery.mjs';
+import { isProductGuestOrigin } from '../shared/product-guest-origin.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { timestamp as parseDateMs } from './lib/evidence-time.mjs';
 import { normalizeIpfsCid } from './lib/ipfs-cid.mjs';
 import { PRODUCT_DEPLOY_PROFILE } from './product-deploy-environment-check.mjs';
 
@@ -33,8 +36,7 @@ export const EXPECTED_PRODUCT_DEVNET = {
   productDeployCli: PRODUCT_DEPLOY_PROFILE.cliVersion
 };
 
-const REQUIRED_PRODUCT_ORIGINS = [
-  'https://muzinga.netlify.app',
+const PRODUCT_HOST_ORIGINS = [
   'https://dotify-test01.dev-dot.li',
   'https://dotify-test01.app.dev-dot.li',
   'https://dotify-test01.app.dot.li',
@@ -42,6 +44,31 @@ const REQUIRED_PRODUCT_ORIGINS = [
   'polkadot://dotify-test01.dot',
   'polkadot://app.dotify-test01.dot'
 ];
+const REQUIRED_PRODUCT_ORIGINS = ['https://muzinga.netlify.app', ...PRODUCT_HOST_ORIGINS];
+const PRODUCT_SURFACES = ['product-desktop', 'product-web-gateway'];
+const SHARED_EXPORT_FIELDS = ['schemaVersion', 'capturedAt', 'candidate', 'hostSurface', 'hostVersion', 'checks', 'limitations'];
+const PAYMENT_FIELDS = new Set([...SHARED_EXPORT_FIELDS, 'context', 'events', 'summary']);
+const ROOM_FIELDS = new Set([
+  ...SHARED_EXPORT_FIELDS,
+  'hostOrigin',
+  'guestOrigin',
+  'canonicalRoomUrl',
+  'hostSharedCanonicalUrl',
+  'guestAccountConnected',
+  'guestJoined',
+  'guestHeardAudio',
+  'guestInSync',
+  'hostRoomCreated',
+  'hostStreamReady',
+  'hostPeerConnected',
+  'hostListenerCount'
+]);
+
+function attributedHost(evidence) {
+  return (
+    PRODUCT_SURFACES.includes(evidence?.hostSurface) && typeof evidence.hostVersion === 'string' && /^\d{1,4}(?:\.\d{1,4}){1,3}$/.test(evidence.hostVersion)
+  );
+}
 
 const FORBIDDEN_EVIDENCE_KEYS = ['contentKey', 'signature', 'nonce', 'sessionToken', 'token'];
 const FORBIDDEN_ROOM_EVIDENCE_KEYS = [
@@ -148,12 +175,6 @@ function isFullGitSha(value) {
   return typeof value === 'string' && /^[0-9a-f]{40}$/i.test(value);
 }
 
-function parseDateMs(value) {
-  if (typeof value !== 'string') return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 function versionText(appVersion) {
   if (Array.isArray(appVersion) && appVersion.every(part => Number.isInteger(part) && part >= 0)) return `[${appVersion.join(', ')}]`;
   if (typeof appVersion === 'string' && /^\[\d+(?:, \d+)*\]$/.test(appVersion.trim())) return appVersion.trim();
@@ -181,7 +202,7 @@ function checkPackage(gates, lockfile, packageName, expectedVersion) {
   if (installed === expectedVersion) {
     pass(gates, `package:${packageName}`, packageName, `Installed ${installed}.`);
   } else {
-    fail(gates, `package:${packageName}`, packageName, `Expected ${expectedVersion}, found ${installed ?? 'missing'}.`);
+    fail(gates, `package:${packageName}`, packageName, `Expected ${expectedVersion}.`);
   }
 }
 
@@ -248,7 +269,7 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
       gates,
       'host-wire-compatibility',
       'Product TrUAPI dependency pin',
-      `Expected TruAPI override and lockfile resolution ${EXPECTED_PRODUCT_DEVNET.truapi}; found ${truapiOverride ?? 'no override'} and ${truapiVersion ?? 'no resolution'}.`,
+      `Expected TruAPI override and lockfile resolution ${EXPECTED_PRODUCT_DEVNET.truapi}.`,
       'web/package.json and web/package-lock.json'
     );
   }
@@ -322,31 +343,19 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
   if (env.VITE_DOTIFY_HOST_MODE === 'required') {
     pass(gates, 'host-mode', 'Product host mode', 'Product profile requires the host.', 'web/.env.product-devnet');
   } else {
-    fail(gates, 'host-mode', 'Product host mode', `Expected required, found ${env.VITE_DOTIFY_HOST_MODE || 'missing'}.`, 'web/.env.product-devnet');
+    fail(gates, 'host-mode', 'Product host mode', 'Product host mode must be required.', 'web/.env.product-devnet');
   }
 
   if (env.VITE_DOTIFY_PRODUCT_ID === EXPECTED_PRODUCT_DEVNET.productId) {
     pass(gates, 'product-id', 'Product ID', env.VITE_DOTIFY_PRODUCT_ID, 'web/.env.product-devnet');
   } else {
-    fail(
-      gates,
-      'product-id',
-      'Product ID',
-      `Expected ${EXPECTED_PRODUCT_DEVNET.productId}, found ${env.VITE_DOTIFY_PRODUCT_ID || 'missing'}.`,
-      'web/.env.product-devnet'
-    );
+    fail(gates, 'product-id', 'Product ID', `Expected ${EXPECTED_PRODUCT_DEVNET.productId}.`, 'web/.env.product-devnet');
   }
 
   if (env.VITE_PUBLIC_APP_URL === EXPECTED_PRODUCT_DEVNET.publicAppUrl) {
     pass(gates, 'public-app-url', 'Canonical room URL origin', env.VITE_PUBLIC_APP_URL, 'web/.env.product-devnet');
   } else {
-    fail(
-      gates,
-      'public-app-url',
-      'Canonical room URL origin',
-      `Expected ${EXPECTED_PRODUCT_DEVNET.publicAppUrl}, found ${env.VITE_PUBLIC_APP_URL || 'missing'}.`,
-      'web/.env.product-devnet'
-    );
+    fail(gates, 'public-app-url', 'Canonical room URL origin', `Expected ${EXPECTED_PRODUCT_DEVNET.publicAppUrl}.`, 'web/.env.product-devnet');
   }
 
   for (const [id, key] of [
@@ -355,22 +364,22 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
     ['pinata-gateway', 'VITE_PINATA_GATEWAY']
   ]) {
     const value = env[key] ?? '';
-    if (isHttpsUrl(value)) {
+    if (isProductGuestOrigin(value)) {
       pass(gates, id, key, value, 'web/.env.product-devnet');
     } else {
-      fail(gates, id, key, `Expected an https URL, found ${value || 'missing'}.`, 'web/.env.product-devnet');
+      fail(gates, id, key, 'Expected a public HTTPS origin without a path, credentials or port.', 'web/.env.product-devnet');
     }
   }
 
   const ethRpcUrl = env.VITE_ETH_RPC_URL ?? '';
   if (isExpectedProductDevnetRpcUrl(ethRpcUrl)) {
-    pass(gates, 'asset-hub-rpc', 'VITE_ETH_RPC_URL', `${ethRpcUrl} (Product DevNet chain ${EXPECTED_PRODUCT_DEVNET.chainId}).`, 'web/.env.product-devnet');
+    pass(gates, 'asset-hub-rpc', 'VITE_ETH_RPC_URL', `Product DevNet Asset Hub for chain ${EXPECTED_PRODUCT_DEVNET.chainId}.`, 'web/.env.product-devnet');
   } else {
     fail(
       gates,
       'asset-hub-rpc',
       'VITE_ETH_RPC_URL',
-      `Expected Product DevNet Asset Hub RPC (${EXPECTED_PRODUCT_DEVNET.assetHubRpcUrls.join(' or ')}), found ${ethRpcUrl || 'missing'}.`,
+      `Expected Product DevNet Asset Hub RPC (${EXPECTED_PRODUCT_DEVNET.assetHubRpcUrls.join(' or ')}).`,
       'web/.env.product-devnet'
     );
   }
@@ -404,13 +413,7 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
       'web/.env.product-devnet'
     );
   } else {
-    fail(
-      gates,
-      'tracked-runtime-adapter',
-      'Tracked runtime adapter',
-      `Expected product-cdm/devnet for tracked Product profile, found ${runtimeAdapter}/${env.VITE_DOTIFY_PRODUCT_CHAIN ?? 'unset'}.`,
-      'web/.env.product-devnet'
-    );
+    fail(gates, 'tracked-runtime-adapter', 'Tracked runtime adapter', 'Expected product-cdm/devnet for tracked Product profile.', 'web/.env.product-devnet');
   }
 
   if (normalizeAddress(snapshot.contractsCdm?.registry) === EXPECTED_PRODUCT_DEVNET.cdmRegistry) {
@@ -427,7 +430,7 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
   const generatedContracts = snapshot.generatedCdm?.contracts ?? {};
   const generatedDirectory = normalizeAddress(generatedContracts['@dotify/artist-directory']?.address);
   const generatedFactory = normalizeAddress(generatedContracts['@dotify/artist-runtime-factory']?.address);
-  if (generatedDirectory === normalizeAddress(snapshot.deployments?.directory)) {
+  if (isHexAddress(generatedDirectory) && generatedDirectory === normalizeAddress(snapshot.deployments?.directory)) {
     pass(gates, 'cdm-directory-address', 'CDM ArtistDirectory address', generatedDirectory, 'web/src/generated/contracts/cdm.json');
   } else {
     fail(
@@ -438,7 +441,7 @@ export function evaluateStaticProductDevnetSnapshot(snapshot) {
       'web/src/generated/contracts/cdm.json'
     );
   }
-  if (generatedFactory === normalizeAddress(snapshot.deployments?.factory)) {
+  if (isHexAddress(generatedFactory) && generatedFactory === normalizeAddress(snapshot.deployments?.factory)) {
     pass(gates, 'cdm-factory-address', 'CDM ArtistRuntimeFactory address', generatedFactory, 'web/src/generated/contracts/cdm.json');
   } else {
     fail(
@@ -507,31 +510,45 @@ function latestPaymentEvent(events) {
 }
 
 function latestAllowedKeyEvent(events, access, context) {
-  const latestKey = events.filter(event => event?.kind === 'key').at(-1);
-  if (!access || latestKey?.phase === 'key-denied' || latestKey?.phase === 'key-error') return null;
-  return (
-    events.find(
-      event =>
-        event?.kind === 'key' &&
-        event.phase === 'key-allowed' &&
-        event.signatureScheme === 'product-sr25519-v1' &&
-        event.chainId === EXPECTED_PRODUCT_DEVNET.chainId &&
-        event.access === 'allowed' &&
-        event.playbackMode === 'full' &&
-        sameValue(event.address, context?.listenerAddress) &&
-        sameValue(event.productPublicKey, context?.productPublicKey) &&
-        Number.isFinite(event.timestamp) &&
-        Number.isFinite(access.timestamp) &&
-        event.timestamp >= access.timestamp &&
-        sameValue(event.contentHash, access.contentHash) &&
-        sameValue(event.runtime, access.runtimeAddress) &&
-        sameValue(event.address, access.listenerAddress)
-    ) ?? null
-  );
+  if (!access) return null;
+  // A denial or failure identifies the requested hash but may have no runtime.
+  // Never look past the last result to find a more convenient answer.
+  const key = events
+    .slice(events.lastIndexOf(access) + 1)
+    .findLast(
+      event => event?.kind === 'key' && ['key-allowed', 'key-denied', 'key-error'].includes(event.phase) && sameValue(event.contentHash, access.contentHash)
+    );
+  if (
+    key?.phase !== 'key-allowed' ||
+    !['session', 'per-request'].includes(key.path) ||
+    key.signatureScheme !== 'product-sr25519-v1' ||
+    key.chainId !== EXPECTED_PRODUCT_DEVNET.chainId ||
+    key.access !== 'allowed' ||
+    key.playbackMode !== 'full' ||
+    !sameValue(key.address, context?.listenerAddress) ||
+    !sameValue(key.productPublicKey, context?.productPublicKey) ||
+    !Number.isSafeInteger(key.timestamp) ||
+    !Number.isSafeInteger(access.timestamp) ||
+    key.timestamp < access.timestamp ||
+    !sameValue(key.runtime, access.runtimeAddress) ||
+    !sameValue(key.address, access.listenerAddress)
+  )
+    return null;
+  return key;
 }
 
 function hasExplicitHostApproval(events) {
-  return events.some(event => event?.kind === 'operator-observation' && event.observation === 'host-approval-explicit' && event.ok === true);
+  const payment = latestPaymentEvent(events);
+  const mark = events.filter(event => event?.kind === 'operator-observation' && event.observation === 'host-approval-explicit').at(-1);
+  // A checkbox from an earlier attempt cannot acknowledge this transaction.
+  return Boolean(
+    payment &&
+    mark?.ok === true &&
+    events.lastIndexOf(mark) > events.lastIndexOf(payment) &&
+    Number.isSafeInteger(mark.timestamp) &&
+    Number.isSafeInteger(payment.timestamp) &&
+    mark.timestamp >= payment.timestamp
+  );
 }
 
 function allSmokeIdentitiesMatch(events, context) {
@@ -568,22 +585,33 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
   const payment = latestPaymentEvent(events);
   const accessReadback = events.filter(event => event?.kind === 'access-readback').at(-1);
   const access = events.filter(event => event?.kind === 'payment' || event?.kind === 'access-readback').at(-1);
-  const allowedKey = latestAllowedKeyEvent(events, access, context);
+  const sameRelease =
+    !payment ||
+    (sameValue(access?.runtimeAddress, payment.runtimeAddress) &&
+      sameValue(access?.contentHash, payment.contentHash) &&
+      Number.isFinite(payment.timestamp) &&
+      access.timestamp >= payment.timestamp);
+  const allowedKey = sameRelease ? latestAllowedKeyEvent(events, access, context) : null;
 
-  if (evidence.schemaVersion !== 2) {
-    fail(gates, 'smoke-schema', 'Smoke evidence schema', `Expected schemaVersion 2, found ${evidence.schemaVersion ?? 'missing'}.`, 'Product host JSON');
+  if (evidence.schemaVersion !== 2 || !Object.keys(evidence).every(key => PAYMENT_FIELDS.has(key))) {
+    fail(gates, 'smoke-schema', 'Smoke evidence schema', 'Expected a schema 2 Product Host export with only supported fields.', 'Product host JSON');
   } else {
     pass(gates, 'smoke-schema', 'Smoke evidence schema', 'schemaVersion 2.', 'Product host JSON');
+  }
+
+  if (attributedHost(evidence)) {
+    pass(gates, 'smoke:surface', 'Product payment surface', 'Product Desktop or Web gateway software and version recorded.', 'Product host JSON');
+  } else {
+    blocked(gates, 'smoke:surface', 'Product payment surface', 'Need a Host-reported Desktop or Web gateway surface and numeric version.', 'Product host JSON');
   }
 
   const candidateProblems = [];
   const candidateVersion = versionText(candidate.productAppVersion);
   if (!isFullGitSha(candidate.gitSha)) candidateProblems.push('candidate.gitSha must be a full 40-character git SHA');
-  else if (expectedCommit && candidate.gitSha !== expectedCommit)
-    candidateProblems.push(`candidate.gitSha ${candidate.gitSha} does not match ${expectedCommit}`);
+  else if (expectedCommit && candidate.gitSha !== expectedCommit) candidateProblems.push('candidate.gitSha does not match this checkout');
   if (!candidateVersion) candidateProblems.push('candidate.productAppVersion must be a Product appVersion');
   else if (expectedVersion && candidateVersion !== expectedVersion) {
-    candidateProblems.push(`candidate.productAppVersion ${candidateVersion} does not match ${expectedVersion}`);
+    candidateProblems.push('candidate.productAppVersion does not match this checkout');
   }
   const candidateCid = normalizeIpfsCid(candidate.deployedCid);
   if (!candidateCid) candidateProblems.push('candidate.deployedCid must be a valid IPFS CID');
@@ -592,7 +620,7 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
   const contextCid = normalizeIpfsCid(context.deployedCid);
   if (candidateCid !== contextCid) candidateProblems.push('candidate.deployedCid does not match context.deployedCid');
   if (candidateProblems.length === 0) {
-    pass(gates, 'smoke-candidate', 'Deployed candidate', `${candidate.gitSha} ${candidateVersion} deployed as ${candidate.deployedCid}.`, 'Product host JSON');
+    pass(gates, 'smoke-candidate', 'Deployed candidate', `${candidate.gitSha} ${candidateVersion} deployed as ${candidateCid}.`, 'Product host JSON');
   } else {
     fail(gates, 'smoke-candidate', 'Deployed candidate', candidateProblems.join('; '), 'Product host JSON');
   }
@@ -610,36 +638,38 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
     );
   } else if (capturedAtMs > generatedAtMs + 5 * 60_000) {
     fail(gates, 'smoke-captured-at', 'Smoke capture time', 'capturedAt is later than the harness run.', 'Product host JSON');
+  } else if (events.some(event => !Number.isSafeInteger(event?.timestamp) || event.timestamp < capturedAtMs || event.timestamp > generatedAtMs + 5 * 60_000)) {
+    fail(
+      gates,
+      'smoke-captured-at',
+      'Smoke capture time',
+      'An event has no valid clock inside this capture. Bind the candidate before starting the payment.',
+      'Product host JSON'
+    );
   } else {
     pass(gates, 'smoke-captured-at', 'Smoke capture time', evidence.capturedAt, 'Product host JSON');
   }
 
   const forbidden = containsForbiddenKey(evidence);
   if (forbidden) {
-    fail(gates, 'smoke-secrets', 'Smoke evidence secret hygiene', `Forbidden key "${forbidden}" is present.`, 'Product host JSON');
+    fail(gates, 'smoke-secrets', 'Smoke evidence secret hygiene', 'The evidence contains a forbidden field.', 'Product host JSON');
   } else {
     pass(gates, 'smoke-secrets', 'Smoke evidence secret hygiene', 'No content keys, signatures, nonces, or tokens are present.', 'Product host JSON');
   }
 
   const buildProblems = [];
-  if (expectedCommit && context.buildSha !== expectedCommit) buildProblems.push(`buildSha ${context.buildSha || 'missing'} does not match ${expectedCommit}`);
+  if (expectedCommit && context.buildSha !== expectedCommit) buildProblems.push('buildSha does not match the checkout');
   if (expectedVersion && context.productAppVersion !== expectedVersion) {
-    buildProblems.push(`productAppVersion ${context.productAppVersion || 'missing'} does not match ${expectedVersion}`);
+    buildProblems.push('productAppVersion does not match the checkout');
   }
   if (context.publicAppUrl !== EXPECTED_PRODUCT_DEVNET.publicAppUrl) {
-    buildProblems.push(`publicAppUrl ${context.publicAppUrl || 'missing'} does not match ${EXPECTED_PRODUCT_DEVNET.publicAppUrl}`);
+    buildProblems.push('publicAppUrl does not match the Product DevNet profile');
   }
   if (normalizeAddress(context.cdmRegistry) !== EXPECTED_PRODUCT_DEVNET.cdmRegistry) {
-    buildProblems.push(`cdmRegistry ${context.cdmRegistry || 'missing'} does not match ${EXPECTED_PRODUCT_DEVNET.cdmRegistry}`);
+    buildProblems.push('cdmRegistry does not match the Product DevNet profile');
   }
   if (buildProblems.length === 0) {
-    pass(
-      gates,
-      'smoke-build',
-      'Smoke build identity',
-      `Build ${expectedCommit ?? 'unknown'} ${expectedVersion ?? ''} matches Product DevNet config.`,
-      'Product host JSON'
-    );
+    pass(gates, 'smoke-build', 'Smoke build identity', 'Build matches the Product DevNet profile.', 'Product host JSON');
   } else {
     fail(gates, 'smoke-build', 'Smoke build identity', buildProblems.join('; '), 'Product host JSON');
   }
@@ -654,7 +684,7 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
     context.expectedChainId === EXPECTED_PRODUCT_DEVNET.chainId &&
     context.apiConfigured === true
   ) {
-    pass(gates, 'smoke:product-account', 'Product account', `Connected ${context.listenerAddress} for ${context.productId}.`, 'Product host JSON');
+    pass(gates, 'smoke:product-account', 'Product account', 'The Product listener and network match this candidate.', 'Product host JSON');
   } else {
     fail(
       gates,
@@ -668,7 +698,7 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
   if (context.runtimeAdapterKind === 'product-cdm') {
     pass(gates, 'smoke:product-cdm-adapter', 'Runtime adapter', 'Product CDM adapter was active.', 'Product host JSON');
   } else {
-    fail(gates, 'smoke:product-cdm-adapter', 'Runtime adapter', `Expected product-cdm, found ${context.runtimeAdapterKind || 'missing'}.`, 'Product host JSON');
+    fail(gates, 'smoke:product-cdm-adapter', 'Runtime adapter', 'Expected product-cdm.', 'Product host JSON');
   }
 
   if (hasExplicitHostApproval(events)) {
@@ -684,7 +714,7 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
   }
 
   if (payment && isPositivePlanck(payment.amountPlanck)) {
-    pass(gates, 'smoke:native-value', 'Native value', `amountPlanck=${payment.amountPlanck}.`, 'Product host JSON');
+    pass(gates, 'smoke:native-value', 'Native value', 'The payment includes a positive native amount.', 'Product host JSON');
   } else {
     (accessReadback && !payment ? blocked : fail)(
       gates,
@@ -695,11 +725,10 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
     );
   }
 
+  const recovered = observedRecovery(payment, events, EXPECTED_PRODUCT_DEVNET.chainId);
   if (
     payment &&
-    payment.ok === true &&
-    payment.hasPaid === true &&
-    payment.canAccess === true &&
+    (recovered || (payment.ok === true && payment.hasPaid === true && payment.canAccess === true)) &&
     Number.isInteger(payment.attempts) &&
     payment.attempts > 0 &&
     isHexHash(payment.txHash) &&
@@ -707,13 +736,19 @@ export function evaluateProductCdmSmokeEvidence(evidence, options = {}) {
     isHexHash(payment.contentHash) &&
     sameValue(payment.listenerAddress, context.listenerAddress)
   ) {
-    pass(gates, 'smoke:payment-readback', 'Payment read-back', `Access read-back passed after ${payment.attempts} attempts.`, 'Product host JSON');
+    pass(
+      gates,
+      'smoke:payment-readback',
+      'Payment read-back',
+      recovered ? 'The follow-up check verified the same payment without another approval.' : `Access read-back passed after ${payment.attempts} attempts.`,
+      'Product host JSON'
+    );
   } else {
     (accessReadback && !payment ? blocked : fail)(
       gates,
       'smoke:payment-readback',
       'Payment read-back',
-      'Expected a same-identity payment event with valid tx/runtime/content hashes, ok=true, hasPaid=true, canAccess=true, and attempts>0.',
+      'Expected a payment and a paid, playable read for the same account, transaction and track. Check access again without repaying.',
       'Product host JSON'
     );
   }
@@ -791,8 +826,8 @@ export function evaluateRoomJourneyEvidence(roomEvidence, options = {}) {
     return gates;
   }
 
-  if (roomEvidence.schemaVersion !== 2) {
-    fail(gates, 'room-schema', 'Room evidence schema', `Expected schemaVersion 2, found ${roomEvidence.schemaVersion ?? 'missing'}.`, 'room JSON');
+  if (roomEvidence.schemaVersion !== 2 || !Object.keys(roomEvidence).every(key => ROOM_FIELDS.has(key))) {
+    fail(gates, 'room-schema', 'Room evidence schema', 'Expected a schema 2 Product Room export with only supported fields.', 'room JSON');
   } else {
     pass(gates, 'room-schema', 'Room evidence schema', 'schemaVersion 2.', 'room JSON');
   }
@@ -801,19 +836,18 @@ export function evaluateRoomJourneyEvidence(roomEvidence, options = {}) {
   const candidateVersion = versionText(candidate.productAppVersion);
   const candidateProblems = [];
   if (!isFullGitSha(candidate.gitSha)) candidateProblems.push('candidate.gitSha must be a full 40-character git SHA');
-  else if (expectedCommit && candidate.gitSha !== expectedCommit)
-    candidateProblems.push(`candidate.gitSha ${candidate.gitSha} does not match ${expectedCommit}`);
+  else if (expectedCommit && candidate.gitSha !== expectedCommit) candidateProblems.push('candidate.gitSha does not match this checkout');
   if (!candidateVersion) candidateProblems.push('candidate.productAppVersion must be a Product appVersion');
   else if (expectedVersion && candidateVersion !== expectedVersion) {
-    candidateProblems.push(`candidate.productAppVersion ${candidateVersion} does not match ${expectedVersion}`);
+    candidateProblems.push('candidate.productAppVersion does not match this checkout');
   }
   const candidateCid = normalizeIpfsCid(candidate.deployedCid);
   if (!candidateCid) candidateProblems.push('candidate.deployedCid must be a valid IPFS CID');
   else if (expectedCid && candidateCid !== expectedCid) {
-    candidateProblems.push(`candidate.deployedCid ${candidate.deployedCid} does not match ${normalizedOptions.deployedCid}`);
+    candidateProblems.push('candidate.deployedCid does not match the payment capture');
   }
   if (candidateProblems.length === 0) {
-    pass(gates, 'room-candidate', 'Room candidate', `${candidate.gitSha} ${candidateVersion} deployed as ${candidate.deployedCid}.`, 'room JSON');
+    pass(gates, 'room-candidate', 'Room candidate', `${candidate.gitSha} ${candidateVersion} deployed as ${candidateCid}.`, 'room JSON');
   } else {
     fail(gates, 'room-candidate', 'Room candidate', candidateProblems.join('; '), 'room JSON');
   }
@@ -837,20 +871,17 @@ export function evaluateRoomJourneyEvidence(roomEvidence, options = {}) {
 
   const forbidden = containsForbiddenKey(roomEvidence, [], FORBIDDEN_ROOM_EVIDENCE_KEYS);
   if (forbidden) {
-    fail(gates, 'room-secrets', 'Room evidence secret hygiene', `Forbidden key "${forbidden}" is present.`, 'room JSON');
+    fail(gates, 'room-secrets', 'Room evidence secret hygiene', 'The evidence contains a forbidden field.', 'room JSON');
   } else {
     pass(gates, 'room-secrets', 'Room evidence secret hygiene', 'No wallet, SDP, ICE, key, signature, nonce, or token field is present.', 'room JSON');
   }
 
   const hostSurface = roomEvidence.hostSurface;
   if (
-    (hostSurface === 'product-desktop' || hostSurface === 'product-web-gateway') &&
-    typeof roomEvidence.hostOrigin === 'string' &&
-    roomEvidence.hostOrigin.trim() &&
-    typeof roomEvidence.hostVersion === 'string' &&
-    roomEvidence.hostVersion.trim() &&
-    typeof roomEvidence.guestOrigin === 'string' &&
-    isHttpsUrl(roomEvidence.guestOrigin)
+    attributedHost(roomEvidence) &&
+    PRODUCT_HOST_ORIGINS.includes(roomEvidence.hostOrigin) &&
+    (hostSurface !== 'product-web-gateway' || isHttpsUrl(roomEvidence.hostOrigin)) &&
+    isProductGuestOrigin(roomEvidence.guestOrigin)
   ) {
     pass(gates, 'room-surface', 'Product room surface', `${hostSurface} ${roomEvidence.hostVersion} from ${roomEvidence.hostOrigin}.`, 'room JSON');
   } else {
@@ -858,32 +889,38 @@ export function evaluateRoomJourneyEvidence(roomEvidence, options = {}) {
       gates,
       'room-surface',
       'Product room surface',
-      'Expected hostSurface=product-desktop or product-web-gateway plus hostOrigin, hostVersion, and HTTPS guestOrigin.',
+      'Expected Product Desktop or Web gateway, a Product origin, numeric Host version and a public HTTPS guest origin without a port, path or credentials.',
       'room JSON'
     );
   }
 
-  const canonical = typeof roomEvidence.canonicalRoomUrl === 'string' && roomEvidence.canonicalRoomUrl.startsWith(`${publicAppUrl}/#/rooms/`);
+  const prefix = `${publicAppUrl}/#/rooms/`;
+  const link = roomEvidence.canonicalRoomUrl;
+  const canonical =
+    publicAppUrl === EXPECTED_PRODUCT_DEVNET.publicAppUrl &&
+    typeof link === 'string' &&
+    link.startsWith(prefix) &&
+    link.length === prefix.length + 6 &&
+    /^[A-HJ-NP-Z2-9]{6}$/.test(link.slice(prefix.length));
   if (canonical && roomEvidence.hostSharedCanonicalUrl === true) {
-    pass(gates, 'canonical-room-link', 'Canonical room link', roomEvidence.canonicalRoomUrl, 'room JSON');
+    pass(gates, 'canonical-room-link', 'Canonical room link', 'The host shared a valid room link on the expected Product origin.', 'room JSON');
   } else {
-    fail(gates, 'canonical-room-link', 'Canonical room link', `Expected a ${publicAppUrl}/#/rooms/<code> URL shared by the Product host.`, 'room JSON');
+    fail(gates, 'canonical-room-link', 'Canonical room link', 'Expected the Product host to share a canonical room link for the tracked origin.', 'room JSON');
   }
 
   if (
     roomEvidence.hostRoomCreated === true &&
     roomEvidence.hostStreamReady === true &&
     roomEvidence.hostPeerConnected === true &&
-    Number.isInteger(roomEvidence.hostListenerCount) &&
-    roomEvidence.hostListenerCount >= 1
+    roomEvidence.hostListenerCount === 1
   ) {
-    pass(gates, 'host-room-observed', 'Observed host transport', `Host stream reached ${roomEvidence.hostListenerCount} connected listener(s).`, 'room JSON');
+    pass(gates, 'host-room-observed', 'Observed host transport', 'The host observed a media connection with one guest.', 'room JSON');
   } else {
     fail(
       gates,
       'host-room-observed',
       'Observed host transport',
-      'Expected hostRoomCreated=true, hostStreamReady=true, hostPeerConnected=true, and hostListenerCount>=1 from room telemetry.',
+      'Expected hostRoomCreated=true, hostStreamReady=true, hostPeerConnected=true, and exactly one guest in room telemetry.',
       'room JSON'
     );
   }
@@ -943,6 +980,7 @@ export function buildSurfaceMatrix({ commit, appVersion, productSmokeEvidence, p
     'smoke-captured-at',
     'smoke-secrets',
     'smoke-build',
+    'smoke:surface',
     'smoke:product-account',
     'smoke:product-cdm-adapter',
     'smoke:host-approval',
@@ -956,8 +994,9 @@ export function buildSurfaceMatrix({ commit, appVersion, productSmokeEvidence, p
   const paymentSurface = productPaymentComplete ? productSmokeEvidence?.hostSurface : null;
   const productDesktopPaymentComplete = paymentSurface === 'product-desktop';
   const productWebPaymentComplete = paymentSurface === 'product-web-gateway';
-  const productDesktopRoomComplete = roomSurface === 'product-desktop';
-  const productWebRoomComplete = roomSurface === 'product-web-gateway';
+  const sameBuild = isFullGitSha(commit) && version !== 'unknown' && productSmokeEvidence?.hostVersion === roomEvidence?.hostVersion;
+  const productDesktopRoomComplete = roomSurface === 'product-desktop' && sameBuild;
+  const productWebRoomComplete = roomSurface === 'product-web-gateway' && sameBuild;
 
   return [
     {
@@ -976,23 +1015,30 @@ export function buildSurfaceMatrix({ commit, appVersion, productSmokeEvidence, p
     },
     {
       surface: 'Product Desktop',
+      hostSurface: 'product-desktop',
       buildSha: commit,
       appVersion: version,
       status: productDesktopPaymentComplete && productDesktopRoomComplete ? 'pass' : 'blocked',
       evidence:
         productDesktopPaymentComplete && productDesktopRoomComplete
           ? 'Product CDM payment/key smoke and Product Desktop room guest evidence supplied.'
-          : 'Needs payment/key and room evidence explicitly attributed to Product Desktop.'
+          : 'Needs payment/key and room evidence from the same Product Desktop version.'
     },
     {
       surface: 'Product Web gateway',
+      hostSurface: 'product-web-gateway',
       buildSha: commit,
       appVersion: version,
-      status: productWebPaymentComplete && productWebRoomComplete ? 'pass' : productWebPaymentComplete || productWebRoomComplete ? 'blocked' : 'not-run',
+      status:
+        productWebPaymentComplete && productWebRoomComplete
+          ? 'pass'
+          : productWebPaymentComplete || roomSurface === 'product-web-gateway'
+            ? 'blocked'
+            : 'not-run',
       evidence:
         productWebPaymentComplete && productWebRoomComplete
           ? 'Product Web gateway payment/key and canonical room evidence supplied.'
-          : 'Needs payment/key and room evidence explicitly attributed to Product Web gateway.'
+          : 'Needs payment/key and room evidence from the same Product Web gateway version.'
     },
     {
       surface: 'Product iOS',
@@ -1019,33 +1065,49 @@ export function summarizeGates(gates) {
 
 export function buildProductDevnetJourneyReport(input) {
   const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const commit = isFullGitSha(input.commit) ? input.commit : 'unknown';
   const staticGates = evaluateStaticProductDevnetSnapshot(input.snapshot);
   const appVersion = extractProductAppVersion(input.snapshot.productDeployConfigText ?? '');
   const productSmokeGates = evaluateProductCdmSmokeEvidence(input.productSmokeEvidence, {
-    commit: input.commit ?? 'unknown',
+    commit,
     appVersion,
     generatedAt
   });
   const roomGates = evaluateRoomJourneyEvidence(input.roomEvidence, {
     publicAppUrl: input.snapshot.env?.VITE_PUBLIC_APP_URL,
-    commit: input.commit ?? 'unknown',
+    commit,
     appVersion,
     deployedCid: input.productSmokeEvidence?.candidate?.deployedCid,
     generatedAt
   });
   const surfaceMatrix = buildSurfaceMatrix({
-    commit: input.commit ?? 'unknown',
+    commit,
     appVersion,
     productSmokeEvidence: input.productSmokeEvidence,
     productSmokeGates,
     roomEvidence: input.roomEvidence,
     roomGates
   });
+  if (
+    input.productSmokeEvidence &&
+    input.roomEvidence &&
+    productSmokeGates.every(gate => gate.status === 'pass') &&
+    roomGates.every(gate => gate.status === 'pass') &&
+    !surfaceMatrix.some(row => row.hostSurface && row.status === 'pass')
+  ) {
+    blocked(
+      roomGates,
+      'matching-product-journey',
+      'Product journey',
+      'Supply payment, key and Room evidence from the same Product Desktop or Web gateway version.',
+      'Product host JSON and room JSON'
+    );
+  }
   const gates = [...staticGates, ...productSmokeGates, ...roomGates];
   return {
     schemaVersion: PRODUCT_JOURNEY_SCHEMA_VERSION,
     generatedAt,
-    commit: input.commit ?? 'unknown',
+    commit,
     product: EXPECTED_PRODUCT_DEVNET,
     summary: summarizeGates(gates),
     staticGates,
@@ -1077,7 +1139,7 @@ export function renderProductDevnetJourneyMarkdown(report) {
     '',
     '## Surface Matrix',
     '',
-    'The summary above covers journey gates, not per-surface certification. A Product surface passes here only when both payment/key and room evidence explicitly name that same `hostSurface`.',
+    'A Product surface requires passing payment/key and Room evidence for the same Host surface and version. Check the matrix before making a claim.',
     '',
     '| Surface | Build SHA | App version | Status | Evidence |',
     '| --- | --- | --- | --- | --- |',
@@ -1085,7 +1147,7 @@ export function renderProductDevnetJourneyMarkdown(report) {
     '',
     '## Live Evidence Inputs',
     '',
-    '- Product CDM payment/key smoke: pass `--smoke-json <downloaded-product-cdm-host-smoke.json>` after running the explicit `product-cdm` build from the same commit inside a funded Product host. Current exports omit `hostSurface`, so payment gates can pass but the per-surface matrix cannot attribute that payment.',
+    '- Supply one `--smoke-json <file>` from the exact published Product CDM build. The Host reports its surface and version when the operator binds the deployment.',
     '- Product room smoke: pass `--room-json <room-evidence.json>` exported by the debug readiness panel with the same `candidate.gitSha`, `candidate.productAppVersion`, and `candidate.deployedCid`; the harness also requires current host room/stream/peer telemetry plus explicit walletless, audible, and in-sync guest observations.',
     '- Missing live inputs are reported as blocked/not-run, never as passed.'
   ].join('\n');
@@ -1117,7 +1179,7 @@ function readOptionalJson(path) {
 
 export function gitCommit(repoRoot) {
   try {
-    return execFileSync('git', ['-C', repoRoot, 'rev-parse', 'HEAD'], {
+    return execFileSync('git', ['-C', repoRoot, 'rev-parse', '--verify', 'HEAD^{commit}'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
@@ -1142,6 +1204,7 @@ export function readProductDevnetSnapshot(repoRoot) {
 }
 
 export function parseArgs(argv) {
+  const seen = new Set();
   const args = {
     repoRoot: resolve(dirname(fileURLToPath(import.meta.url)), '../..'),
     smokeJson: null,
@@ -1152,7 +1215,9 @@ export function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
-    const next = argv[index + 1];
+    if (seen.has(value)) throw new Error('Supply only one value per option.');
+    seen.add(value);
+    const next = argv[index + 1]?.startsWith('--') ? undefined : argv[index + 1];
     if (value === '--repo-root' && next) {
       args.repoRoot = resolve(next);
       index += 1;
@@ -1171,7 +1236,7 @@ export function parseArgs(argv) {
     } else if (value === '--help') {
       args.help = true;
     } else {
-      throw new Error(`Unknown or incomplete argument: ${value}`);
+      throw new Error('Unknown or incomplete argument.');
     }
   }
 
@@ -1182,9 +1247,8 @@ function help() {
   return `Usage: npm run smoke:product-journey -- [--smoke-json <file>] [--room-json <file>] [--json-out <file>] [--md-out <file>]
 
 Validates the browser-safe Product DevNet build profile and optionally evaluates
-live evidence exported from the Product CDM host smoke panel plus a room smoke
-JSON. The command is read-only and exits non-zero only for unsafe or inconsistent
-local config. Missing live evidence is reported as blocked/not-run.`;
+one payment/key export and one Room export from the same Host surface and version.
+The command is read-only. Missing live evidence is reported as blocked/not-run.`;
 }
 
 async function main(argv = process.argv.slice(2)) {
@@ -1215,8 +1279,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then(code => {
       process.exitCode = code;
     })
-    .catch(error => {
-      console.error(error instanceof Error ? error.message : String(error));
+    .catch(() => {
+      console.error('Could not complete the Product review. Check the options, input JSON and output paths with --help.');
       process.exitCode = 1;
     });
 }
