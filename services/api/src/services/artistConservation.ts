@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { CID } from 'multiformats/cid';
 import type { ConservationPlan } from './bulletinConservation.js';
 import type { checkBulletinRenewal } from './bulletinConservationRpc.js';
-import { renewalShortfall } from './bulletinRenewalCheck.js';
+import { payerRenewalShortfall, renewalShortfall } from './bulletinRenewalCheck.js';
 
 export type RenewalRead = Awaited<ReturnType<typeof checkBulletinRenewal>>;
 export type Term = 6 | 12;
@@ -64,10 +64,47 @@ export function recordingBlocks(plan: ConservationPlan, read: RenewalRead) {
   return byCid;
 }
 
+// Project only the selected complete recordings, from this observation.
+// A missing title may have outstanding charges of its own. This is neither
+// a portfolio statement nor a replacement for the artist's agreed dates.
+function retainedTerms(read: RenewalRead, retained: RenewalRead['blocks'], start: number, opening: ConservationPlan['retainedReserve']) {
+  const { head, retention, authorization } = read;
+  assert.ok(Number.isSafeInteger(retention) && retention > 0);
+  return ([6, 12] as const).map(months => {
+    const end = termEnd(start, months);
+    const throughBlock = head + Math.ceil((end - start) / 6000);
+    assert.ok(Number.isSafeInteger(throughBlock) && throughBlock > head);
+    let operations = 0;
+    let bytes = 0n;
+    for (const block of retained) {
+      const expiry = block.expiresAt!;
+      // The end is exclusive. Setup pays once. An existing unpaid
+      // registration needs its first payment at the very next boundary.
+      const paid = !block.registration || block.registration.paid ? 1 : 0;
+      const cycles = Math.max(0, Math.ceil((throughBlock - expiry) / retention) - paid);
+      operations += cycles;
+      bytes += BigInt(cycles) * BigInt(block.bytes);
+    }
+    const required = { transactions: opening.transactions + operations, bytes: (BigInt(opening.bytes) + bytes).toString() };
+    assert.ok(Number.isSafeInteger(required.transactions), 'Operation count exceeds the supported range');
+    // Later cycles use the payer's continuing allowance, not an additional
+    // slot in the network's simultaneous storage capacity.
+    return {
+      months,
+      until: new Date(end).toISOString(),
+      throughBlock,
+      later: { operations, bytes: bytes.toString() },
+      required,
+      grantLastsThroughTerm: authorization ? authorization.expiresAt > throughBlock : read.grantAbsent ? false : null,
+      payerShortfall: payerRenewalShortfall(head, authorization, required)
+    };
+  });
+}
+
 // The operator's union covers whole recordings only. An absent audio part
 // excludes that recording's exclusive blocks, never another recording sharing
 // its cover. An unknown renewal is not evidence that a block is unregistered.
-function retainedBudget(tracks: ReturnType<typeof artistInventory>, read: RenewalRead, blocks: Map<string, RenewalRead['blocks'][number]>) {
+function retainedBudget(tracks: ReturnType<typeof artistInventory>, read: RenewalRead, blocks: Map<string, RenewalRead['blocks'][number]>, start: number) {
   const included: string[] = [],
     excluded: string[] = [];
   const ids = new Set<string>();
@@ -101,7 +138,7 @@ function retainedBudget(tracks: ReturnType<typeof artistInventory>, read: Renewa
     };
     assert.ok(Number.isSafeInteger(required.transactions), 'Operation count exceeds the supported range');
     const shortfall = renewalShortfall(read.head, read.authorization, BigInt(read.remainingChainRenewBytes), required);
-    return { required, shortfall };
+    return { required, shortfall, terms: retainedTerms(read, retained, start, required) };
   }
   return {
     included,
@@ -124,7 +161,8 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
   for (const b of read.blocks) {
     assert.equal(b.renewal === 'registered', !!b.registration);
     assert.equal(b.state === 'retained', b.renewal !== 'not-retained');
-    if (b.state === 'retained') assert.ok(b.expiresAt !== null && b.expiresAt > read.head, 'No current expiry for a retained block');
+    if (b.state === 'retained')
+      assert.ok(b.expiresAt !== null && Number.isSafeInteger(b.expiresAt) && b.expiresAt > read.head, 'No current expiry for a retained block');
   }
   assert.ok(read.requiredRenewalReserve.transactions >= Math.max(byCid.size, plan.retainedReserve.transactions), 'Incomplete transaction reserve');
   const requiredBytes = BigInt(read.requiredRenewalReserve.bytes);
@@ -184,7 +222,7 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
     artists.set(artist, ids);
     return { key, ...forecast(cids) };
   });
-  const group = retainedBudget(tracks, read, byCid);
+  const group = retainedBudget(tracks, read, byCid, start);
   const gap = group.ifAllEligible?.shortfall;
   // The aggregate may raise a capacity alert but can never clear the
   // full-inventory alert or turn an existing registration into permission.

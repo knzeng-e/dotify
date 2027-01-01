@@ -10,19 +10,25 @@ type Check = 'eligible' | 'refused' | 'registered' | 'unknown' | 'not-retained';
 
 // Keep absent or unconfirmed payer balances distinct from a measured zero.
 // The network-wide counter is independent of the selected account.
+const missingBytes = (required: bigint, available: bigint) => (required > available ? required - available : 0n).toString();
+
+export function payerRenewalShortfall(head: number, authorization: ConservationSnapshot['authorization'], required: ConservationPlan['retainedReserve']) {
+  const active = authorization && authorization.expiresAt > head;
+  return {
+    dotifyOperations: active ? Math.max(0, required.transactions - authorization.remainingTransactions) : null,
+    payerRenewBytes: active ? missingBytes(BigInt(required.bytes), BigInt(authorization.remainingRenewBytes)) : null
+  };
+}
+
 export function renewalShortfall(
   head: number,
   authorization: ConservationSnapshot['authorization'],
   chainRemaining: bigint,
   required: ConservationPlan['retainedReserve']
 ) {
-  const active = authorization && authorization.expiresAt > head;
-  const bytes = BigInt(required.bytes);
-  const deficit = (available: bigint) => (bytes > available ? bytes - available : 0n).toString();
   return {
-    dotifyOperations: active ? Math.max(0, required.transactions - authorization.remainingTransactions) : null,
-    payerRenewBytes: active ? deficit(BigInt(authorization.remainingRenewBytes)) : null,
-    chainRenewBytes: deficit(chainRemaining)
+    ...payerRenewalShortfall(head, authorization, required),
+    chainRenewBytes: missingBytes(BigInt(required.bytes), chainRemaining)
   };
 }
 

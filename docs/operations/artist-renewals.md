@@ -238,6 +238,29 @@ Use the [Product check](bulletin-conservation.md#test-a-separate-renewal-account
 separately. Keep any intervention subject to fresh reads, explicit
 approval, the existing journal and all other active commitments.
 
+#### Compare six months with a year for the retained group
+
+Use `retainedRecordings.ifAllEligible.terms` for two conditional periods
+starting at `asOf`. The separate `scenarios` fields estimate a **fresh** graph.
+Neither changes the review dates in the artist’s journal.
+
+- Inspect `throughBlock` at six seconds per block. Count only boundaries
+  strictly before the period ends. A new registration prepays one cycle
+  at setup. An owned recurring registration with `paid: true` has already
+  covered its next boundary. With `paid: false`, count a charge at its
+  next expiry. Count each shared block once at its own observed height.
+- `later` totals those subsequent operations and renewal bytes. The period’s
+  `required` includes the opening amount and this later work. Compare the
+  network’s simultaneous capacity with the opening amount only.
+- Read `payerShortfall` against the observed account counters and
+  `grantLastsThroughTerm` separately. An expiry at the projected end block
+  already needs review. Without an active grant both payer gaps are unknown.
+  Missing grant evidence also leaves its duration unknown.
+- The result covers the **included titles only** and keeps the full reserve.
+  Other active registrations can keep charging, even for an excluded title.
+  Check those separately before making a decision. A longer-term gap changes
+  neither the one-window alert nor permission to spend.
+
 ## Optional experiment with explicit sponsorship
 
 This path spends a dedicated service allowance. It cannot be used to charge an artist. Require separate written scope, signer, term and operator budget approval. A missing artist allowance never selects this path. Use separate journals and status directories for the two modes.
