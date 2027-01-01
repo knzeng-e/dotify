@@ -4,6 +4,7 @@ import './coverage-details.css';
 
 const useCopy = createCopy({
   'Track files · {size}': 'Fichiers du titre · {size}',
+  'Track files · Review allowance': 'Fichiers du titre · Quota à vérifier',
   Recording: 'Audio',
   Cover: 'Pochette',
   'Generated cover · no file to renew': 'Pochette générée · aucun fichier à renouveler',
@@ -23,7 +24,8 @@ const useCopy = createCopy({
   'Keep in reserve': 'À garder en réserve',
   '{count} actions · {size}': '{count} opérations · {size}',
   '1 action · {size}': '1 opération · {size}',
-  'Review your allowance before the end of this period.': 'Pense à renouveler ton quota avant cette échéance.',
+  'Your allowance may not cover the full period. Review it with Dotify.':
+    'Ton quota risque de ne pas suffire pour toute la période. Fais le point avec Dotify.',
   'Renewals may continue past this date.': 'Les renouvellements peuvent continuer après cette date.',
   'Estimates assume six seconds per block.': 'Le calcul prévoit six secondes par bloc.',
   'Checked at block {head}': 'Vérification au bloc {head}',
@@ -50,7 +52,10 @@ export function CoverageDetails({ value }: { value: TrackCoverage }) {
   const date = budget && new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(budget.until);
   return (
     <details className='recording-coverage'>
-      <summary>{t('Track files · {size}', { size: size(value.bytes) })}</summary>
+      <summary>
+        {budget?.reviewGrant && <span className='coverage-review'>{t('Track files · Review allowance')}</span>}
+        <span>{t('Track files · {size}', { size: size(value.bytes) })}</span>
+      </summary>
       <table>
         <caption>{t('File parts stored and set to renew automatically')}</caption>
         <thead>
@@ -123,7 +128,7 @@ export function CoverageDetails({ value }: { value: TrackCoverage }) {
               <dd>{quantity(budget.reserve)}</dd>
             </div>
           </dl>
-          {budget.reviewGrant && <p>{t('Review your allowance before the end of this period.')}</p>}
+          {budget.reviewGrant && <p>{t('Your allowance may not cover the full period. Review it with Dotify.')}</p>}
           <small>{t('Renewals may continue past this date.')}</small>
         </div>
       )}

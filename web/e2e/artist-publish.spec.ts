@@ -809,7 +809,8 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
             coverage: {
               head: 7400,
               expires: 195300,
-              grantEnd: 90700,
+              // Both grants outlast the chosen term. Only the first balance falls short.
+              grantEnd: 3000000,
               bytes: 10260000,
               shared: 1,
               all: { total: 41 + cover.total, retained: 41 + cover.retained, scheduled: 39 + cover.scheduled, prepaid: invalid ? 44 : 1 + cover.prepaid },
@@ -821,7 +822,7 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
                 first: { operations: 2, bytes: 420000 },
                 later: { operations: 884, bytes: 244620000 },
                 reserve: { operations: 82, bytes: 24000000 },
-                reviewGrant: true
+                reviewGrant: !generatedCover
               }
             }
           }
@@ -847,7 +848,14 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
   const panel = page.locator('.track-conservation');
   await panel.getByRole('button', { name: 'Check renewal' }).click();
   const details = panel.locator('.recording-coverage');
-  await details.getByText(/^Track files/).press('Enter');
+  const files = details.locator(':scope > summary');
+  const review = files.getByText('Track files · Review allowance', { exact: true });
+  await expect(files).toBeVisible();
+  await expect(files).toHaveText(generatedCover ? /Track files · 10\.26/ : 'Track files · Review allowance', { useInnerText: true });
+  await files.press('Enter');
+  await expect(files).toBeFocused();
+  await expect(review).toBeHidden();
+  await expect(files).toHaveText(/Track files · 10\.26/, { useInnerText: true });
   await expect(details).toContainText('38/40');
   await expect(details.getByRole('row', { name: /Track details/ })).toContainText('1/1');
   if (generatedCover) {
@@ -857,6 +865,9 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
     await expect(details.getByRole('row', { name: /Cover/ })).toContainText('1/1');
   }
   await expect(details).toContainText('Across 2 tracks');
+  const englishWarning = details.getByText('Your allowance may not cover the full period. Review it with Dotify.', { exact: true });
+  await expect(englishWarning).toHaveCount(generatedCover ? 0 : 1);
+  if (!generatedCover) await expect(englishWarning).toBeVisible();
   await expect(details.getByText('Renewals may continue past this date.')).toBeVisible();
   await expect(details.getByText(/Estimates assume six seconds/)).toBeHidden();
   await expect(details).toContainText('One part is also used');
@@ -873,7 +884,20 @@ async function checkPublishedTrack(page: Page, info: TestInfo, generatedCover: b
     await expect(details).not.toContainText('0/0');
   }
   await expect(details).toContainText('Pour 2 titres');
-  await expect(details).toContainText('10,26');
+  const warning = details.getByText('Ton quota risque de ne pas suffire pour toute la période. Fais le point avec Dotify.', { exact: true });
+  await expect(warning).toHaveCount(generatedCover ? 0 : 1);
+  if (!generatedCover) await expect(warning).toBeVisible();
+  await expect(englishWarning).toHaveCount(0);
+  await expect(files).toHaveText(/Fichiers du titre · 10,26/, { useInnerText: true });
+  await files.press('Enter');
+  await expect(files).toHaveText(generatedCover ? /Fichiers du titre · 10,26/ : 'Fichiers du titre · Quota à vérifier', { useInnerText: true });
+  await expect(warning).toBeHidden();
+  expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await panel.screenshot({ path: info.outputPath('files-closed-fr.png') });
+  await files.press('Space');
+  await expect(files).toBeFocused();
+  await expect(files).toHaveText(/Fichiers du titre · 10,26/, { useInnerText: true });
+  if (!generatedCover) await expect(warning).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await details.screenshot({ path: info.outputPath('files-fr.png') });

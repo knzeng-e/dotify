@@ -159,8 +159,14 @@ three numbers.
   Keep that headroom available. It is separate from the forecast.
 
 The figures are for storage planning. They exclude upload costs and give no
-signing authority. When the allowance ends sooner than the estimate, review it
-with the artist. The review date does not cancel recurring registration.
+signing authority. Review the allowance with the artist if it expires at or
+before the last active term ends, or if the remaining operations or renewal
+bytes fall short of the three rows added together. An exact fit is enough
+for this estimate. Studio shows **Review allowance** on the closed **Track
+files** row. Open it to see the file size and the reason to review the budget.
+The private Studio response includes the warning and estimates. Account
+balances stay in the monitor. Chain-wide capacity is checked separately.
+The warning changes no registration, charge or review date.
 Expand **Check details** for exact block numbers. Missing positions,
 unrecognized payers or ambiguous coverage withhold estimates. On a changed
 catalog binding run the monitor again and reconcile any changed release
