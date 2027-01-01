@@ -264,6 +264,9 @@ jobs:
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
+      - name: Back up one completed recording without a network or key
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:local-recording-backup
+
       - name: Verify artist-funded recordings with two isolated wallets
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
 
