@@ -17,7 +17,8 @@ export function usePlaybackPrefetch(
   generation: number,
   nextAudioRef: string | undefined,
   previousAudioRef: string | undefined,
-  prepareKeys?: (signal: AbortSignal) => Promise<void>
+  prepareKeys?: (signal: AbortSignal) => Promise<void>,
+  roomId = ''
 ): void {
   const prepareRef = useRef(prepareKeys);
   useEffect(() => {
@@ -94,5 +95,5 @@ export function usePlaybackPrefetch(
       window.removeEventListener('offline', check);
       connection?.removeEventListener('change', check);
     };
-  }, [audioRef, enabled, generation, nextAudioRef, previousAudioRef]);
+  }, [audioRef, enabled, generation, nextAudioRef, previousAudioRef, roomId]);
 }

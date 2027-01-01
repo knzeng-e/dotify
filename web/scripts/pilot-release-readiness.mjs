@@ -10,14 +10,21 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CID } from 'multiformats/cid';
 
+import { isProductGuestOrigin } from '../shared/product-guest-origin.mjs';
 import { readEntryBinding, timestamp, count as isNonNegativeInteger, entryGates, eligibility, reportExit } from './lib/pilot-entry.mjs';
 import { aggregateShape, countedFailures, sampleGates, tasks as REQUIRED_PILOT_TASKS, validFixes } from './lib/pilot-sample.mjs';
 import { normalizeIpfsCid } from './lib/ipfs-cid.mjs';
-import { buildProductDevnetJourneyReport, gitCommit, readProductDevnetSnapshot, summarizeGates } from './product-devnet-journey-harness.mjs';
+import {
+  buildProductDevnetJourneyReport,
+  EXPECTED_PRODUCT_DEVNET,
+  gitCommit,
+  readProductDevnetSnapshot,
+  summarizeGates
+} from './product-devnet-journey-harness.mjs';
 
 export const PILOT_RELEASE_SCHEMA_VERSION = 3;
 export const ROLLBACK_EVIDENCE_SCHEMA_VERSION = 1;
@@ -62,10 +69,19 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function readOptionalJson(path) {
+// Only these messages may reach stderr. Filesystem and JSON errors can
+// contain private paths or fragments of the supplied evidence.
+class PilotInputError extends Error {}
+
+function readOptionalJson(path, option) {
   if (!path) return null;
-  const value = readJson(path);
-  if (!isPlainObject(value)) throw new Error('Expected evidence object.');
+  let value;
+  try {
+    value = readJson(path);
+  } catch {
+    throw new PilotInputError(`Supply a readable JSON file for ${option}.`);
+  }
+  if (!isPlainObject(value)) throw new PilotInputError(`Supply a JSON object for ${option}.`);
   return value;
 }
 
@@ -240,15 +256,20 @@ export function evaluateReleasePackage(repoRoot) {
   return gates;
 }
 
+const pallets = ['cutPallet', 'loupePallet', 'ownershipPallet', 'registryPallet', 'royaltiesPallet', 'accessPallet', 'metadataPallet'];
+
+function isContractAddress(value) {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0+$/.test(value);
+}
+
 export function evaluateContractInventory(deployments) {
   const gates = [];
-  const pallets = ['cutPallet', 'loupePallet', 'ownershipPallet', 'registryPallet', 'royaltiesPallet', 'accessPallet', 'metadataPallet'];
   const addresses = ['factory', 'directory', 'initializer'].map(name => deployments?.[name]).concat(pallets.map(name => deployments?.pallets?.[name]));
   if (
     isPlainObject(deployments?.pallets) &&
     Object.keys(deployments.pallets).length === pallets.length &&
     deployments.nativeTokenDecimals === 10 &&
-    addresses.every(value => typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value) && !/^0x0+$/.test(value))
+    addresses.every(isContractAddress)
   ) {
     gates.push(pass('contract-addresses', 'Contract address inventory', `${addresses.length} EVM addresses are well formed.`, 'deployments.json'));
   } else {
@@ -279,12 +300,7 @@ export function evaluatePublishedReleaseBinding(env, pilotReleaseCid, productSmo
   gates.push(
     adapter === 'product-cdm' && chain === 'devnet'
       ? pass('pilot-release-profile', 'Published Product profile', 'Tracked release uses product-cdm/devnet.', 'web/.env.product-devnet')
-      : fail(
-          'pilot-release-profile',
-          'Published Product profile',
-          `Expected product-cdm/devnet; found ${adapter ?? 'missing'}/${chain ?? 'missing'}.`,
-          'web/.env.product-devnet'
-        )
+      : fail('pilot-release-profile', 'Published Product profile', 'Expected the product-cdm runtime adapter and devnet chain.', 'web/.env.product-devnet')
   );
 
   const releaseCid = normalizeIpfsCid(pilotReleaseCid);
@@ -316,6 +332,40 @@ export function evaluatePublishedReleaseBinding(env, pilotReleaseCid, productSmo
   return gates;
 }
 
+// The journey checks can pass individually on different Hosts. Only a
+// passing Product matrix row pairs the unlock and the Room on one surface.
+function productSurfaceGate(productJourney, input) {
+  const matched = productJourney.surfaceMatrix.find(
+    row => (row.hostSurface === 'product-desktop' || row.hostSurface === 'product-web-gateway') && row.status === 'pass'
+  );
+  // entryGates separately verifies candidate and build digests, all profile
+  // budgets and the controlled failures. A controlled failure alone is not
+  // an ordinary playback observation on this Host.
+  const heard =
+    matched &&
+    Array.isArray(input.firstSoundEvidence) &&
+    input.firstSoundEvidence.some(
+      file =>
+        file?.profile?.surface === matched.hostSurface &&
+        file.profile.productHostVersion === input.productSmokeEvidence.hostVersion &&
+        Array.isArray(file.samples) &&
+        file.samples.some(sample => sample?.scenario === 'ordinary-playback' && sample.flow === 'authorized-protected' && sample.outcome === 'first-audio')
+    );
+  return heard
+    ? pass(
+        'pilot-product-surface',
+        'Matched Product evidence',
+        `${matched.surface} has matching payment/key, Room and protected playback evidence on the same Host version.`,
+        'Product journey'
+      )
+    : blocked(
+        'pilot-product-surface',
+        'Matched Product evidence',
+        'Use the same Product Desktop or Web gateway version for payment/key, a walletless Room and ordinary protected first sound.',
+        'Product journey'
+      );
+}
+
 function validatePilotCandidate(pilotEvidence, context = {}) {
   const candidate = pilotEvidence?.candidate;
   const expectedCommit = typeof context.commit === 'string' && context.commit !== 'unknown' ? context.commit : null;
@@ -338,14 +388,14 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
   if (!isFullGitSha(candidate.gitSha) || !isFullGitSha(expectedCommit)) {
     problems.push('candidate.gitSha must be a full 40-character git SHA');
   } else if (expectedCommit && candidate.gitSha !== expectedCommit) {
-    problems.push(`candidate.gitSha ${candidate.gitSha} does not match ${expectedCommit}`);
+    problems.push('candidate.gitSha does not match the reviewed commit');
   }
 
   const candidateVersion = versionText(candidate.productAppVersion);
   if (!candidateVersion || !expectedAppVersion) {
     problems.push('candidate.productAppVersion must be a Product appVersion string or number array');
   } else if (expectedAppVersion && candidateVersion !== expectedAppVersion) {
-    problems.push(`candidate.productAppVersion ${candidateVersion} does not match ${expectedAppVersion}`);
+    problems.push('candidate.productAppVersion does not match the reviewed Product version');
   }
 
   if (candidate.runtimeAdapterKind !== 'product-cdm' || candidate.runtimeAdapterKind !== expectedAdapter) {
@@ -362,7 +412,7 @@ function validatePilotCandidate(pilotEvidence, context = {}) {
   if (!candidateCid) {
     problems.push('candidate.deployedCid must be a valid IPFS CID for the deployed candidate');
   } else if (expectedPilotReleaseCid && candidateCid !== expectedPilotReleaseCid) {
-    problems.push(`candidate.deployedCid ${candidateCid} does not match pilot release ${expectedPilotReleaseCid}`);
+    problems.push('candidate.deployedCid does not match --pilot-release-cid');
   }
 
   const capturedAtMs = timestamp(candidate.capturedAt);
@@ -494,10 +544,10 @@ function rollbackGate(context) {
   ) {
     if (
       !Number.isSafeInteger(evidence.checks.oldCatalogTracks) ||
-      evidence.checks.oldCatalogTracks <= 0 ||
+      evidence.checks.oldCatalogTracks < (context.minimumTracks ?? 1) ||
       evidence.checks.releaseCatalogTracks !== evidence.checks.oldCatalogTracks
     )
-      problems.push('old and restored catalogs must have the same positive track count');
+      problems.push('old and restored catalogs must have equal counts covering the candidate inventory');
     for (const key of ['oldKeyAccess', 'releaseKeyAccess', 'oldPlaybackObserved', 'releasePlaybackObserved']) {
       if (evidence.checks[key] !== true) problems.push(`checks.${key} must be true`);
     }
@@ -639,19 +689,25 @@ function escapePipes(value) {
 }
 
 function buildInventory(snapshot) {
+  // Keep the approved public identifiers visible without copying rejected
+  // credentials, paths or additional deployment fields into either report.
+  const { env, deployments } = snapshot;
+  const address = value => (isContractAddress(value) ? value : 'invalid');
+  const serviceUrl = value => (isProductGuestOrigin(value) ? value : 'invalid');
+  const rpc = env.VITE_ETH_RPC_URL;
   const appVersionMatch = snapshot.productDeployConfigText.match(/appVersion\s*:\s*\[([^\]]+)\]/m);
-  const appVersion = appVersionMatch ? `[${appVersionMatch[1].replace(/\s+/g, ' ')}]` : 'unknown';
+  const appVersion = appVersionMatch ? versionText(`[${appVersionMatch[1]}]`) : null;
   return {
-    productId: snapshot.env.VITE_DOTIFY_PRODUCT_ID,
-    publicAppUrl: snapshot.env.VITE_PUBLIC_APP_URL,
-    apiUrl: snapshot.env.VITE_DOTIFY_API_URL,
-    signalUrl: snapshot.env.VITE_SIGNAL_URL,
-    assetHubRpcUrl: snapshot.env.VITE_ETH_RPC_URL,
-    appVersion,
-    factory: snapshot.deployments.factory,
-    directory: snapshot.deployments.directory,
-    initializer: snapshot.deployments.initializer,
-    pallets: snapshot.deployments.pallets
+    productId: env.VITE_DOTIFY_PRODUCT_ID === EXPECTED_PRODUCT_DEVNET.productId ? env.VITE_DOTIFY_PRODUCT_ID : 'invalid',
+    publicAppUrl: env.VITE_PUBLIC_APP_URL === EXPECTED_PRODUCT_DEVNET.publicAppUrl ? env.VITE_PUBLIC_APP_URL : 'invalid',
+    apiUrl: serviceUrl(env.VITE_DOTIFY_API_URL),
+    signalUrl: serviceUrl(env.VITE_SIGNAL_URL),
+    assetHubRpcUrl: EXPECTED_PRODUCT_DEVNET.assetHubRpcUrls.some(url => url === rpc || url.replace(/\/$/, '') === rpc) ? rpc : 'invalid',
+    appVersion: appVersion ?? 'unknown',
+    factory: address(deployments.factory),
+    directory: address(deployments.directory),
+    initializer: address(deployments.initializer),
+    pallets: Object.fromEntries(pallets.map(name => [name, address(deployments.pallets?.[name])]))
   };
 }
 
@@ -675,12 +731,17 @@ export function buildPilotReleaseReport(input) {
       source: 'private export'
     }));
   }
+  const sourcePrefix = resolve(input.repoRoot) + sep;
   const dependencyGates = evaluateDependencyEvidence(input.repoRoot);
   const releasePackageGates = evaluateReleasePackage(input.repoRoot);
   const contractGates = evaluateContractInventory(snapshot.deployments);
   const pilotReleaseCid = normalizeIpfsCid(input.pilotReleaseCid);
   const releaseBindingGates = evaluatePublishedReleaseBinding(snapshot.env, input.pilotReleaseCid, input.productSmokeEvidence, input.roomEvidence);
+  releaseBindingGates.push(productSurfaceGate(productJourney, input));
+  const binding = readEntryBinding(input.repoRoot);
+  const active = input.entryEvidence?.coverage?.activeTracks;
   const pilotGates = evaluatePilotEvidence(input.pilotEvidence, {
+    minimumTracks: Math.max(binding.startupTracks || 0, Number.isSafeInteger(active) ? active : 0, 1),
     commit: input.commit,
     productAppVersion: inventory.appVersion,
     runtimeAdapterKind: snapshot.env.VITE_DOTIFY_RUNTIME_ADAPTER,
@@ -690,7 +751,6 @@ export function buildPilotReleaseReport(input) {
     requirePilotReleaseCid: true,
     generatedAt
   });
-  const binding = readEntryBinding(input.repoRoot);
   const reviewGates = entryGates(input, { ...input, binding, generatedAt, productAppVersion: inventory.appVersion });
   const required = [
     ...dependencyGates,
@@ -717,12 +777,12 @@ export function buildPilotReleaseReport(input) {
     binding,
     inventory,
     pilotReleaseCandidate: {
-      runtimeAdapterKind: snapshot.env.VITE_DOTIFY_RUNTIME_ADAPTER,
-      productChain: snapshot.env.VITE_DOTIFY_PRODUCT_CHAIN,
+      runtimeAdapterKind: snapshot.env.VITE_DOTIFY_RUNTIME_ADAPTER === 'product-cdm' ? 'product-cdm' : 'invalid',
+      productChain: snapshot.env.VITE_DOTIFY_PRODUCT_CHAIN === 'devnet' ? 'devnet' : 'invalid',
       deployedCid: pilotReleaseCid
     },
-    dependencyGates: dependencyGates.map(item => ({ ...item, source: item.source.replace(input.repoRoot + '/', '') })),
-    releasePackageGates: releasePackageGates.map(item => ({ ...item, source: item.source.replace(input.repoRoot + '/', '') })),
+    dependencyGates: dependencyGates.map(item => ({ ...item, source: item.source.replace(sourcePrefix, '') })),
+    releasePackageGates: releasePackageGates.map(item => ({ ...item, source: item.source.replace(sourcePrefix, '') })),
     contractGates,
     releaseBindingGates,
     productJourney,
@@ -798,14 +858,28 @@ export function renderPilotReleaseMarkdown(report) {
     '',
     '## Live Inputs',
     '',
-    '- Product CDM payment/key smoke: pass `--product-smoke-json <product-cdm-host-smoke.json>` after testing the exact published Product CDM release in a funded Product host.',
-    '- Product room smoke: pass `--room-json <room-evidence.json>` after a Product host shares a canonical room link and a browser guest hears audio without connecting an account.',
+    '- Supply one `--product-smoke-json <file>` and one `--room-json <file>` from the same Product Desktop or Web gateway version. Review each surface separately.',
+    '- The Room guest needs to hear the shared stream in an ordinary browser without connecting an account.',
     '- Pilot release deployment: pass `--pilot-release-cid <cid>` using the current published product-cdm/devnet executable CID. Product payment/key and room evidence must identify that same CID.',
     '- Rollback rehearsal: pass `--rollback-json <rollback-evidence.json>` after the old/new DotNS read-backs and catalog/key checks. This does not imply a participant pilot.',
     '- Entry review uses `--entry-json <file>` with repeated `--first-sound-json <file>` exports for this candidate.',
     '- After owner-authorized sessions, pass `--pilot-json <file>` with schema v3. Keep only the approved aggregates. Keep the rollback record separate.'
   ].join('\n');
 }
+
+const valueOptions = {
+  '--repo-root': 'repoRoot',
+  '--product-smoke-json': 'productSmokeJson',
+  '--room-json': 'roomJson',
+  '--entry-json': 'entryJson',
+  '--first-sound-json': 'firstSoundJson',
+  '--pilot-json': 'pilotJson',
+  '--rollback-json': 'rollbackJson',
+  '--pilot-release-cid': 'pilotReleaseCid',
+  '--json-out': 'jsonOut',
+  '--md-out': 'mdOut'
+};
+const switches = { '--require-entry': 'requireEntry', '--require-go': 'requireGo', '--help': 'help' };
 
 export function parseArgs(argv) {
   const args = {
@@ -824,48 +898,21 @@ export function parseArgs(argv) {
     help: false
   };
 
+  const seen = new Set();
   for (let index = 0; index < argv.length; index += 1) {
-    const value = argv[index];
-    const next = argv[index + 1]?.startsWith('--') ? undefined : argv[index + 1];
-    if (value === '--repo-root' && next) {
-      args.repoRoot = resolve(next);
-      index += 1;
-    } else if ((value === '--product-smoke-json' || value === '--smoke-json') && next) {
-      args.productSmokeJson = resolve(next);
-      index += 1;
-    } else if (value === '--room-json' && next) {
-      args.roomJson = resolve(next);
-      index += 1;
-    } else if (value === '--require-entry') {
-      args.requireEntry = true;
-    } else if (value === '--require-go') {
-      args.requireGo = true;
-    } else if (value === '--entry-json' && next) {
-      args.entryJson = resolve(next);
-      index++;
-    } else if (value === '--first-sound-json' && next) {
-      args.firstSoundJson.push(resolve(next));
-      index++;
-    } else if (value === '--pilot-json' && next) {
-      args.pilotJson = resolve(next);
-      index += 1;
-    } else if (value === '--rollback-json' && next) {
-      args.rollbackJson = resolve(next);
-      index += 1;
-    } else if (value === '--pilot-release-cid' && next) {
-      args.pilotReleaseCid = next;
-      index += 1;
-    } else if (value === '--json-out' && next) {
-      args.jsonOut = resolve(next);
-      index += 1;
-    } else if (value === '--md-out' && next) {
-      args.mdOut = resolve(next);
-      index += 1;
-    } else if (value === '--help') {
-      args.help = true;
-    } else {
-      throw new Error(`Unknown or incomplete argument: ${value}`);
+    const option = argv[index] === '--smoke-json' ? '--product-smoke-json' : argv[index];
+    if (!Object.hasOwn(valueOptions, option) && !Object.hasOwn(switches, option)) throw new PilotInputError('Unknown pilot argument.');
+    if (seen.has(option)) throw new PilotInputError(`Supply only one ${option} per pilot review.`);
+    if (option !== '--first-sound-json') seen.add(option);
+
+    if (Object.hasOwn(switches, option)) {
+      args[switches[option]] = true;
+      continue;
     }
+    const next = argv[++index];
+    if (!next || next.startsWith('--')) throw new PilotInputError(`Supply a value for ${option}.`);
+    if (option === '--first-sound-json') args.firstSoundJson.push(resolve(next));
+    else args[valueOptions[option]] = option === '--pilot-release-cid' ? next : resolve(next);
   }
 
   return args;
@@ -883,8 +930,10 @@ Pilot JSON must use schemaVersion ${PILOT_RELEASE_SCHEMA_VERSION} and bind
 the decision to the candidate git SHA, Product appVersion, deployed CID, capture
 time, aggregate metrics, and join-count invariants. When pilot JSON is supplied,
 --pilot-release-cid must be the current published product-cdm/devnet executable
-CID. Product payment/key and room evidence must bind to that same release CID.
+CID. Supply one payment/key and one Room export from that release on the same
+Product Desktop or Web gateway version. Review each Product surface separately.
 Supply --entry-json and one --first-sound-json per physical export.
+Only --first-sound-json may repeat. --smoke-json is an alias for --product-smoke-json.
 Invalid facts exit 1. Missing evidence remains visible in ordinary review mode.
 --require-entry exits 2 until the operational, device and rollback checks pass.
 --require-go also requires a complete participant assessment with a go decision.`;
@@ -898,17 +947,17 @@ async function main(argv = process.argv.slice(2)) {
   }
 
   if (args.pilotReleaseCid && !normalizeIpfsCid(args.pilotReleaseCid)) {
-    throw new Error('--pilot-release-cid must be a valid IPFS CID');
+    throw new PilotInputError('--pilot-release-cid must be a valid IPFS CID.');
   }
 
   const report = buildPilotReleaseReport({
     repoRoot: args.repoRoot,
-    productSmokeEvidence: readOptionalJson(args.productSmokeJson),
-    roomEvidence: readOptionalJson(args.roomJson),
-    rollbackEvidence: readOptionalJson(args.rollbackJson),
-    pilotEvidence: readOptionalJson(args.pilotJson),
-    entryEvidence: readOptionalJson(args.entryJson),
-    firstSoundEvidence: args.firstSoundJson.map(readJson),
+    productSmokeEvidence: readOptionalJson(args.productSmokeJson, '--product-smoke-json'),
+    roomEvidence: readOptionalJson(args.roomJson, '--room-json'),
+    rollbackEvidence: readOptionalJson(args.rollbackJson, '--rollback-json'),
+    pilotEvidence: readOptionalJson(args.pilotJson, '--pilot-json'),
+    entryEvidence: readOptionalJson(args.entryJson, '--entry-json'),
+    firstSoundEvidence: args.firstSoundJson.map(path => readOptionalJson(path, '--first-sound-json')),
     pilotReleaseCid: args.pilotReleaseCid,
     commit: gitCommit(args.repoRoot)
   });
@@ -926,8 +975,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     .then(code => {
       process.exitCode = code;
     })
-    .catch(() => {
-      console.error('Cannot finish the pilot check. Check the arguments, candidate files and evidence JSON. Run with --help for usage.');
+    .catch(error => {
+      const message = error instanceof PilotInputError ? error.message : 'Cannot finish the pilot check. Check the candidate files and evidence JSON.';
+      console.error(`${message} Run with --help for usage.`);
       process.exitCode = 1;
     });
 }

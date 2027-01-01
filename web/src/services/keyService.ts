@@ -10,7 +10,12 @@ import { createSessionCache, type SessionScope } from './sessionCache';
 import { createSessionRevocations } from './sessionRevocations';
 import { createPreparedKeys, preparedTrackKey, type PreparedTrack } from './preparedKeys';
 
-import { publishProductHostKeySmokeMetric, type ProductHostKeySmokeMetric } from '../features/productHost/productCdmHostSmokeEvidence';
+import {
+  isCurrentProductCdmObservation,
+  publishProductHostKeySmokeMetric,
+  startProductCdmObservation,
+  type ProductHostKeySmokeMetric
+} from '../features/productHost/productCdmHostSmokeEvidence';
 
 const API_URL = (import.meta.env.VITE_DOTIFY_API_URL as string | undefined)?.replace(/\/$/, '');
 const keyServiceTimeout = () => AbortSignal.timeout(15_000);
@@ -150,7 +155,8 @@ export function onSessionRevocationPending(listener: () => void): () => void {
   };
 }
 let sessionCapability: { available: boolean; expiresAt: number } | null = null;
-const sessionRequests = new Map<string, Promise<string | null>>();
+type SessionCaller = { signer: KeyRequestSigner; isCurrent?: () => boolean };
+const sessionRequests = new Map<string, { callers: SessionCaller[]; request: Promise<string | null> }>();
 const sessionEpochs = new Map<string, number>();
 // An exchange failure after wallet approval must not turn playback retries
 // into repeated prompts. Explicit sign-in or disconnect clears this latch.
@@ -158,6 +164,9 @@ const interruptedSignIns = new Map<string, { address: string; error: KeyServiceE
 const RENEWABLE_SESSION_CODES = new Set(['SESSION_EXPIRED', 'SESSION_REVOKED', 'SESSION_RESTARTED']);
 function sessionUnavailable(): KeyServiceError {
   return new KeyServiceError('Listening sessions are temporarily unavailable. Please try again shortly.', 'SESSION_UNAVAILABLE');
+}
+function selectionCancelled(): KeyServiceError {
+  return new KeyServiceError('Listening preparation was cancelled.', 'SESSION_CANCELLED');
 }
 function sessionScope(signer: DotifySessionIdentity, chainId: number): SessionScope {
   return {
@@ -205,12 +214,22 @@ function errorText(error: unknown): string {
   return String(error);
 }
 
+function validContentKey(value: unknown): value is `0x${string}` {
+  return typeof value === 'string' && /^0x[0-9a-fA-F]{64}$/.test(value);
+}
+
+type KeyObservation = {
+  capture: symbol | null;
+  isCurrent?: () => boolean;
+};
+
 function keyRequestSmokeFields(
+  observation: KeyObservation,
   signer: KeyRequestSigner,
   chainId: number,
   input: Omit<ProductHostKeySmokeMetric, 'signatureScheme' | 'address' | 'productPublicKey' | 'chainId' | 'timestamp'>
 ): void {
-  if (!isProductKeyRequestSigner(signer)) return;
+  if (!isProductKeyRequestSigner(signer) || !isCurrentProductCdmObservation(observation.capture) || observation.isCurrent?.() === false) return;
   publishProductHostKeySmokeMetric({
     signatureScheme: PRODUCT_SR25519_SIGNATURE_SCHEME,
     address: signer.address,
@@ -222,6 +241,7 @@ function keyRequestSmokeFields(
 }
 
 function publishProductKeyResponseSmoke(input: {
+  observation: KeyObservation;
   signer: KeyRequestSigner;
   chainId: number;
   contentHash: `0x${string}`;
@@ -229,7 +249,7 @@ function publishProductKeyResponseSmoke(input: {
   path: ProductHostKeySmokeMetric['path'];
   response: ContentKeyResponse;
 }): void {
-  keyRequestSmokeFields(input.signer, input.chainId, {
+  keyRequestSmokeFields(input.observation, input.signer, input.chainId, {
     phase: input.response.access === 'allowed' ? 'key-allowed' : 'key-denied',
     path: input.path,
     contentHash: input.contentHash,
@@ -291,12 +311,21 @@ function buildSignInMessage(payload: { requester: string; chainId: number; nonce
  * A configured backend must support sessions. Missing/unavailable session
  * auth fails closed without a per-track signature.
  */
-async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: number, epoch: number): Promise<string | null> {
+async function openDotifySessionForSigner(callers: SessionCaller[], chainId: number, epoch: number, observation: KeyObservation): Promise<string | null> {
   if (!API_URL) return null;
 
+  const { signer } = callers[0];
   const isCurrent = () => (sessionEpochs.get(signer.address.toLowerCase()) ?? 0) === epoch;
   const assertCurrent = () => {
     if (!isCurrent()) throw new KeyServiceError('Listening session cancelled after disconnect.', 'SESSION_CANCELLED');
+  };
+  // Only callers for this exact account, chain, signing identity and epoch
+  // share a challenge. A new selection can still need it after the first left.
+  const requireCaller = () => {
+    assertCurrent();
+    const caller = callers.find(candidate => candidate.isCurrent?.() !== false);
+    if (!caller) throw selectionCancelled();
+    return caller;
   };
   const scope = sessionScope(signer, chainId);
   const stored = sessionCache.read(scope);
@@ -326,15 +355,16 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
       const failure = await parseError(response, 'Your listening session could not be checked. Please try again.');
       throw new KeyServiceError(failure.message, failure.code);
     }
+    requireCaller();
     sessionCache.clear(signer.address, renewable.token);
   }
   try {
     if (!(await isDotifySessionAvailable())) {
-      keyRequestSmokeFields(signer, chainId, { phase: 'session-unavailable', path: 'session' });
+      keyRequestSmokeFields(observation, signer, chainId, { phase: 'session-unavailable', path: 'session' });
       throw sessionUnavailable();
     }
   } catch (error) {
-    keyRequestSmokeFields(signer, chainId, {
+    keyRequestSmokeFields(observation, signer, chainId, {
       phase: 'session-error',
       path: 'session',
       code: error instanceof KeyServiceError ? error.code : 'SESSION_CAPABILITY_ERROR',
@@ -346,23 +376,25 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
   let smokePublished = false;
   let approved = false;
   try {
+    requireCaller();
     const { nonce, expiresAt } = await requestNonce(signer.address, chainId);
-    assertCurrent();
-    const signature = await signer.signMessage(buildSignInMessage({ requester: signer.address, chainId, nonce, expiresAt }));
+    const activeSigner = requireCaller().signer;
+    const signature = await activeSigner.signMessage(buildSignInMessage({ requester: activeSigner.address, chainId, nonce, expiresAt }));
+    // A canceled prompt has sent no exchange and must not latch a failure.
+    requireCaller();
     approved = true;
-    assertCurrent();
 
     const res = await fetch(`${API_URL}/api/auth/session`, {
       method: 'POST',
       signal: keyServiceTimeout(),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        address: signer.address,
+        address: activeSigner.address,
         signature,
         nonce,
         chainId,
         expiresAt,
-        ...productSignatureFields(signer)
+        ...productSignatureFields(activeSigner)
       })
     });
 
@@ -371,14 +403,14 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
     if (res.status === 404) {
       sessionCapability = { available: false, expiresAt: Date.now() + 30_000 };
       smokePublished = true;
-      keyRequestSmokeFields(signer, chainId, { phase: 'session-unavailable', path: 'session', status: res.status });
+      keyRequestSmokeFields(observation, signer, chainId, { phase: 'session-unavailable', path: 'session', status: res.status });
       throw sessionUnavailable();
     }
     if (!res.ok) {
       sessionCapability = null;
       const { message, code } = await parseError(res, `Sign-in failed (${res.status})`);
       smokePublished = true;
-      keyRequestSmokeFields(signer, chainId, { phase: 'session-rejected', path: 'session', status: res.status, code, error: message });
+      keyRequestSmokeFields(observation, signer, chainId, { phase: 'session-rejected', path: 'session', status: res.status, code, error: message });
       throw new KeyServiceError(message, code);
     }
 
@@ -391,7 +423,7 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
     }
     sessionCache.store(scope, { token: body.sessionToken, expiresAt: body.expiresAt, revocableUntil: body.revocableUntil });
     interruptedSignIns.delete(sessionCache.keyFor(scope));
-    keyRequestSmokeFields(signer, chainId, { phase: 'session-created', path: 'session' });
+    keyRequestSmokeFields(observation, signer, chainId, { phase: 'session-created', path: 'session' });
     return body.sessionToken;
   } catch (error) {
     let playbackError = error;
@@ -407,7 +439,7 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
       });
     }
     if (!smokePublished) {
-      keyRequestSmokeFields(signer, chainId, {
+      keyRequestSmokeFields(observation, signer, chainId, {
         phase: 'session-error',
         path: 'session',
         code: error instanceof KeyServiceError ? error.code : 'SESSION_SIGNING_ERROR',
@@ -421,28 +453,33 @@ async function openDotifySessionForSigner(signer: KeyRequestSigner, chainId: num
 /** Reuse one in-flight SIGN_IN request across simultaneous artist uploads. */
 export async function ensureDotifySessionForSigner(signer: KeyRequestSigner, chainId: number): Promise<string | null> {
   interruptedSignIns.delete(sessionCache.keyFor(sessionScope(signer, chainId)));
-  return getOrCreateDotifySession(signer, chainId);
+  return getOrCreateDotifySession(signer, chainId, { capture: startProductCdmObservation() });
 }
 
-async function getOrCreateDotifySession(signer: KeyRequestSigner, chainId: number): Promise<string | null> {
+async function getOrCreateDotifySession(signer: KeyRequestSigner, chainId: number, observation: KeyObservation): Promise<string | null> {
   const interrupted = interruptedSignIns.get(sessionCache.keyFor(sessionScope(signer, chainId)));
   if (interrupted) throw interrupted.error;
   const epoch = sessionEpochs.get(signer.address.toLowerCase()) ?? 0;
   const key = `${sessionCache.keyFor(sessionScope(signer, chainId))}:${epoch}`;
   const pending = sessionRequests.get(key);
-  if (pending) return pending;
+  const caller = { signer, isCurrent: observation.isCurrent };
+  if (pending) {
+    pending.callers.push(caller);
+    return pending.request;
+  }
 
-  const request = openDotifySessionForSigner(signer, chainId, epoch).then(token => {
+  const callers = [caller];
+  const request = openDotifySessionForSigner(callers, chainId, epoch, observation).then(token => {
     if ((sessionEpochs.get(signer.address.toLowerCase()) ?? 0) !== epoch) {
       throw new KeyServiceError('Listening session cancelled after disconnect.', 'SESSION_CANCELLED');
     }
     return token;
   });
-  sessionRequests.set(key, request);
+  sessionRequests.set(key, { callers, request });
   try {
     return await request;
   } finally {
-    if (sessionRequests.get(key) === request) sessionRequests.delete(key);
+    if (sessionRequests.get(key)?.request === request) sessionRequests.delete(key);
   }
 }
 
@@ -541,16 +578,29 @@ async function requestKeyWithSession(
   });
 }
 
-/** Session tokens only: per-track requests never sign an authorization. */
-export async function requestContentKey(request: ContentKeyRequest): Promise<ContentKeyResponse> {
+/** Session tokens only: per-track requests never sign an authorization.
+ * The capture governs evidence only. The caller's lifetime controls signing,
+ * key submission and retries even when no capture is running.
+ */
+export async function requestContentKey(
+  request: ContentKeyRequest,
+  capture: symbol | null = startProductCdmObservation(),
+  isCurrent?: () => boolean
+): Promise<ContentKeyResponse> {
   if (!API_URL) throw new KeyServiceError('Backend key service is not configured.', 'KEY_SERVICE_NOT_CONFIGURED');
   const signer = resolveRequestSigner(request);
   if (!signer) throw new KeyServiceError('Connect an account before requesting protected playback.', 'WALLET_REQUIRED');
   let generation = preparedKeyGeneration;
+  const selectionCurrent = () => generation === preparedKeyGeneration && isCurrent?.() !== false;
+  const observation = { capture, isCurrent: selectionCurrent };
+  const assertSelectionCurrent = () => {
+    if (!selectionCurrent()) throw selectionCancelled();
+  };
   const assertIdentityCurrent = () => {
     if (generation !== preparedKeyGeneration) throw new KeyServiceError('Listening identity changed during preparation.', 'SESSION_CANCELLED');
   };
-  let token = await getOrCreateDotifySession(signer, request.chainId);
+  assertSelectionCurrent();
+  let token = await getOrCreateDotifySession(signer, request.chainId, observation);
   assertIdentityCurrent();
   if (!token) throw sessionUnavailable();
   const assertRequestCurrent = () => {
@@ -561,6 +611,7 @@ export async function requestContentKey(request: ContentKeyRequest): Promise<Con
       throw new KeyServiceError('Listening session changed during preparation.', 'SESSION_CANCELLED');
   };
   assertRequestCurrent();
+  assertSelectionCurrent();
   let preparedScope = `${sessionCache.keyFor(sessionScope(signer, request.chainId))}:${token}`;
   let preparedEpoch = preparedKeys.bind(preparedScope);
   if (request.release) {
@@ -575,11 +626,14 @@ export async function requestContentKey(request: ContentKeyRequest): Promise<Con
       assertRequestCurrent();
       // Service/proxy failures are not proof that the cached identity expired.
       if (RENEWABLE_SESSION_CODES.has(failure.code)) {
+        assertSelectionCurrent();
         clearStoredSession(signer.address, token);
         generation = preparedKeyGeneration;
-        token = await getOrCreateDotifySession(signer, request.chainId);
+        token = await getOrCreateDotifySession(signer, request.chainId, observation);
         assertIdentityCurrent();
         if (!token) throw sessionUnavailable();
+        assertRequestCurrent();
+        assertSelectionCurrent();
         preparedScope = `${sessionCache.keyFor(sessionScope(signer, request.chainId))}:${token}`;
         preparedEpoch = preparedKeys.bind(preparedScope);
         res = await requestKeyWithSession(request.contentHash, request.purpose, token, request.release);
@@ -590,12 +644,13 @@ export async function requestContentKey(request: ContentKeyRequest): Promise<Con
       const { message, code } = await parseError(res, 'Protected listening is temporarily unavailable. Please try again.');
       assertRequestCurrent();
       if (res.status === 401 && RENEWABLE_SESSION_CODES.has(code)) {
+        assertSelectionCurrent();
         clearStoredSession(signer.address, token);
         const failure = new KeyServiceError('Your listening session could not be renewed. Reconnect your account to try again.', 'SESSION_SIGN_IN_INTERRUPTED');
         interruptedSignIns.set(sessionCache.keyFor(sessionScope(signer, request.chainId)), { address: signer.address.toLowerCase(), error: failure });
         throw failure;
       }
-      keyRequestSmokeFields(signer, request.chainId, {
+      keyRequestSmokeFields(observation, signer, request.chainId, {
         phase: 'key-error',
         path: 'session',
         contentHash: request.contentHash,
@@ -606,11 +661,29 @@ export async function requestContentKey(request: ContentKeyRequest): Promise<Con
       });
       throw new KeyServiceError(message, code);
     }
-    const body = (await res.json()) as ContentKeyResponse;
+    const body = (await res.json().catch((error: unknown) => {
+      // JSON parser diagnostics can include bytes from the response.
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    })) as ContentKeyResponse | null;
     assertRequestCurrent();
     if (!preparedKeys.current(preparedScope, preparedEpoch) || existingDotifySession(signer, request.chainId) !== token)
       throw new KeyServiceError('Listening session changed during preparation.', 'SESSION_CANCELLED');
+    if (body?.access !== 'denied' && (body?.access !== 'allowed' || !validContentKey(body.contentKey))) {
+      // An unusable grant is a service failure. Never copy response material into evidence.
+      const failure = new KeyServiceError('Protected listening is temporarily unavailable. Please try again.', 'KEY_SERVICE_ERROR');
+      keyRequestSmokeFields(observation, signer, request.chainId, {
+        phase: 'key-error',
+        path: 'session',
+        contentHash: request.contentHash,
+        purpose: request.purpose,
+        code: failure.code
+      });
+      throw failure;
+    }
+    if (body.access === 'allowed') assertSelectionCurrent();
     publishProductKeyResponseSmoke({
+      observation,
       signer,
       chainId: request.chainId,
       contentHash: request.contentHash,
@@ -621,7 +694,7 @@ export async function requestContentKey(request: ContentKeyRequest): Promise<Con
     return body;
   } catch (error) {
     if (!(error instanceof KeyServiceError))
-      keyRequestSmokeFields(signer, request.chainId, {
+      keyRequestSmokeFields(observation, signer, request.chainId, {
         phase: 'key-error',
         path: 'session',
         contentHash: request.contentHash,
@@ -662,6 +735,8 @@ export async function prepareContentKeys(input: {
   const scope = `${sessionCache.keyFor(sessionScope(signer, input.chainId))}:${token}`;
   const epoch = preparedKeys.bind(scope);
   const revision = batchRevision;
+  const batchCurrent = () =>
+    !input.signal?.aborted && revision === batchRevision && preparedKeys.current(scope, epoch) && existingDotifySession(signer, input.chainId) === token;
   preparedSession = { signer, chainId: input.chainId, token, scope };
   const tracks = [...new Map(input.tracks.map(track => [preparedTrackKey(track, input.purpose), track])).values()]
     .filter(track => !preparedKeys.read(scope, track, input.purpose, 10_000))
@@ -677,13 +752,12 @@ export async function prepareContentKeys(input: {
   if (!response.ok) {
     if (response.status === 401) {
       const failure = await parseError(response, 'Queue preparation unavailable.');
-      if (RENEWABLE_SESSION_CODES.has(failure.code) && existingDotifySession(signer, input.chainId) === token) clearStoredSession(signer.address, token);
+      if (RENEWABLE_SESSION_CODES.has(failure.code) && batchCurrent()) clearStoredSession(signer.address, token);
     }
     return;
   }
   const body = (await response.json()) as { expiresAt: string; tracks: Array<ContentKeyResponse & { contentHash: string; releaseId: string }> };
-  if (input.signal?.aborted || revision !== batchRevision || !preparedKeys.current(scope, epoch) || existingDotifySession(signer, input.chainId) !== token)
-    return;
+  if (!batchCurrent()) return;
   const until = Math.min(started + 30_000, Date.parse(body.expiresAt));
   if (!Number.isFinite(until) || !Array.isArray(body.tracks)) return;
   for (const track of tracks) {
@@ -694,7 +768,7 @@ export async function prepareContentKeys(input: {
     if (
       result?.access === 'allowed' &&
       result.playbackMode === 'full' &&
-      /^0x[0-9a-fA-F]{64}$/.test(result.contentKey) &&
+      validContentKey(result.contentKey) &&
       result.runtime?.toLowerCase() === track.release.runtimeAddress.toLowerCase()
     )
       preparedKeys.store(scope, epoch, track, input.purpose, result, until);

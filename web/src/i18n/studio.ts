@@ -167,7 +167,24 @@ export const studioMessages = {
   'Choose an audio file up to 50 MiB.': 'Choisis un fichier audio de 50 Mio maximum.',
   'Audio added to your draft': 'Son ajouté au brouillon',
   'Audio preparation failed': 'Échec de la préparation du son',
-  'Choose a cover image up to 5 MiB.': 'Choisis une pochette de 5 Mio maximum.',
+  'This file is empty. Choose another cover. Your draft is unchanged.': 'Ce fichier est vide. Choisis une autre pochette. Ton brouillon reste intact.',
+  'Choose a cover image up to 5 MiB. Your draft is unchanged.': 'Choisis une pochette de 5 Mio maximum. Ton brouillon reste intact.',
+  'Storage could not confirm this asset. Your draft is safe. Please contact the Dotify operator before retrying.':
+    'Enregistrement à confirmer. Garde ce brouillon ouvert et contacte l’équipe Dotify avant de réessayer, sans envoyer le fichier original.',
+  'This cover doesn’t match the one already reserved for this track. Keep your draft and contact Dotify before trying again.':
+    'Une autre version de la pochette est déjà réservée pour ce titre. Garde ton brouillon et contacte Dotify avant de réessayer, sans envoyer le fichier original.',
+  'This cover is animated. Save one frame as a JPEG or PNG and replace just the cover in Music.':
+    'Cette pochette est animée. Enregistre l’image de ton choix en JPEG ou PNG, puis remplace seulement la pochette dans Musique.',
+  'In Music, choose a still WebP or GIF up to 6 megapixels, or export the cover as a JPEG or PNG.':
+    'Dans Musique, choisis une image fixe WebP ou GIF de 6 mégapixels maximum, ou exporte la pochette en JPEG ou PNG.',
+  'In Music, choose a cover up to 16 megapixels, or export it as a standard JPEG or 8-bit PNG.':
+    'Dans Musique, choisis une pochette de 16 mégapixels maximum ou exporte-la en JPEG standard ou PNG 8 bits.',
+  'In Music, try a standard JPEG or 8-bit PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.':
+    'Dans Musique, essaie un JPEG standard ou un PNG 8 bits de 40 mégapixels maximum, ou une image fixe WebP ou GIF de 6 mégapixels maximum.',
+  'The prepared cover exceeds 5 MiB. Choose a smaller image in Music.':
+    'Après préparation, la pochette dépasse 5 Mio. Choisis une image plus petite dans Musique.',
+  'The cover is too large. Choose a smaller image in Music.': 'La pochette est trop grande. Choisis une image plus petite dans Musique.',
+  'Dotify couldn’t read this cover. Choose a still JPEG or PNG in Music.': 'Pochette illisible. Choisis une image fixe JPEG ou PNG dans Musique.',
   'Cover added to your draft': 'Pochette ajoutée au brouillon',
   'Cover preparation failed': 'Échec de la préparation de la pochette',
   Unavailable: 'Indisponible',
@@ -290,7 +307,7 @@ export const studioMessages = {
   Details: 'Détails',
   Review: 'Vérification',
   'Music ready': 'Musique prête',
-  'Audio and cover are protected and ready.': 'Le son et la pochette sont protégés et prêts.',
+  'Your audio is encrypted. Cover art is public.': 'Ton son est chiffré. La pochette est publique.',
   'The track title, listening access, and revenue split are saved together.':
     'Le nom du morceau, les conditions d’écoute et le partage des revenus sont enregistrés ensemble.',
   'Publication approval': 'Approbation',
@@ -387,8 +404,7 @@ export const studioMessages = {
   'Enable free, paid, and human-free access choices for each track.':
     'Active pour chaque titre l’écoute gratuite, payante ou gratuite avec vérification humaine.',
   'Keep your tracks up to date': 'Faire vivre tes titres',
-  'Correct titles, stories, and artwork without publishing the music again.':
-    'Tu gardes la main sur le nom, le récit et la pochette de chaque titre sans avoir à le republier.',
+  'Correct titles, stories, and credits without publishing the music again.': 'Corrige le titre, son histoire et les crédits sans republier la musique.',
   'Own the artist space': 'Prendre la main sur ton espace',
   'Make your artist account responsible for the whole space and its tracks.': 'Confie à ton compte artiste la gestion de l’espace et de tous ses titres.',
   'Payments for a track can be shared by up to 16 recipients, including the artist.':

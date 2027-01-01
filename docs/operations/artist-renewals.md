@@ -14,7 +14,7 @@ Use six calendar months per accepted track as a **planning scenario**. A year is
 
 1. Before the first upload and every later track, identify the registered owner, validate the [publisher’s admission limits](bulletin-artist-publication.md) and size both storage and upkeep for this draft. The existing writer defaults to **one** release per artist when `maxReleasesPerArtist` is absent. Prepare a reviewed limit up front. Never edit a bound writer profile in place.
 2. Target flow for production. Reserve both capacities for the same draft, show an itemized confirmation, let the artist sign the upload and eligible recurring registrations, then verify every finalized receipt and subsequent read. Use one operation record per chain, artist, publication and content hash. After an interruption recheck outstanding work before retrying. Never publish twice or present an unconfirmed registration as covered. The local reservation below protects a draft within a monitor. Reserving capacity on the network and signing for the artist account remain separate qualification steps.
-3. The current monitor joins confirmed catalog entries to durable service-writer claims and finalized inventories for audio, cover and metadata. A browser CID, draft or orphan cannot start a term. An unplanned title starts at the first persisted inventory observation. A matching reservation keeps the date the artist reviewed. Clamp UTC dates to the last day of shorter months. Backfill needs a fresh review of remaining retention. For an album, admit each recording once and include the album manifest and any new artwork as additional dependencies when supported. A purchase, transfer or download extension creates no new storage grant.
+3. The current monitor joins confirmed catalog entries to durable service-writer claims and finalized inventories for audio, metadata and any uploaded artwork. A browser CID, draft or orphan cannot start a term. An unplanned title starts at the first persisted inventory observation. A matching reservation keeps the date the artist reviewed. Clamp UTC dates to the last day of shorter months. Backfill needs a fresh review of remaining retention. For an album, admit each recording once and include the album manifest and any new artwork as additional dependencies when supported. A purchase, transfer or download extension creates no new storage grant.
 4. Open **Review → Check allowance** before publishing, including for the first title. After publication use **Tracks → Check renewal**. A wallet signature can authenticate this private read. A confirmed missing grant can offer **Request app storage** on a qualifying Product account. The installed TrUAPI defines a Product storage slot and accepts no destination address. Verify the actual payer separately. The artist account and this slot may differ. The action requires a separate click. The panel waits for an observation newer than the response. Missing blocks require recovery. A scheduled track needs a recent matching observation, coverage of all dependencies and working headroom.
 5. The proposed six months describe a service period. They do not set a chain expiry, promise delivery after withdrawal or automatically stop recurring charges. Warn before both grant expiry and track review. Keep a shared block until the last dependent term ends. The artist must confirm any cancellation on an artist-funded registration. Preserve old terms and reconcile ownership changes before proceeding.
 
@@ -40,6 +40,8 @@ Let the monitor finish a fresh `--observe` pass and reload before deciding.
 An observation cannot change the artist's consent.
 
 ## Observe artist accounts without signing
+
+For shared API state, first run the [catalog export](#export-the-committed-w36-catalog) and verify its exit status.
 
 Build `services/api` with `npm run build`. Use a private policy (0600), absolute paths under owned private directories (0700), the publisher’s approved endpoint, and an up-to-date committed JSON catalog. The operator reads only publisher configuration and inventories. Isolate signing keys, content keys and the optional projection. Use unique registered Product accounts, runtimes and owners. Count at most 64 admitted titles across one monitor. Example limits are illustrative.
 
@@ -85,6 +87,21 @@ This opt-in experiment makes **public DevNet writes**. It is separate from prepa
 
 The admission deadline stops new uploads and registrations. **It does not stop existing renewals.** An expired or depleted grant can require replenishment before cancellation. The first prepaid cycle must run before cancellation. An interruption after signing may leave a pending attempt. Check the same device first. An already verified receipt can be reconciled on the next read. An unresolved intent blocks further signatures. Preserve the journal and reconcile the original account, nonce and finalized block with the operator. Do not clear the journal, switch payers or recreate the trial to retry. Local storage and locks do not coordinate devices. Treat tampered or lost records as an incident requiring independent inspection.
 
+### When approval takes time
+
+The Studio trial checks the five disposable blocks, the artist grant, the
+network's remaining capacity and the native account again after the wallet
+returns. This matters even if the account nonce stayed the same. A renewal can
+consume allowance while the artist is reading the prompt. The selected step
+must still be the same, within the original minute and at most ten finalized
+blocks later. If the finalized head changes during the last checks or the
+account changes, inspect again. No automatic signing retry follows.
+
+A declined or withheld submission clears the private figures from the panel.
+An uncertain send keeps its pending record until reconciled. The last read
+and submission are separate operations. Record approval latency and any
+fresh reviews in the physical test, without retaining identity or wallet data.
+
 ## Check the last observation
 
 On a new monitor, `--init` creates the private comparison state. When upgrading an existing monitor, stop it, back up the state and run `npm run bulletin:artist-monitor -- "$MONITOR" --init-watch` once. It refuses to overwrite an existing comparison. Record a successful observation before relying on its health.
@@ -113,9 +130,18 @@ On the artist account path, open Studio → Tracks, choose a track and select
 left count in each fraction is the number of confirmed parts. The right
 count includes every required block, down to the last child of each directory.
 A storage position, a recurring registration and the first prepaid cycle are
-separate readings. An active schedule requires all three files. Retrieval and
-playback need their own checks. A retired track can still rely on a cover
-shared with an active one.
+separate readings. An active schedule requires every part of every file.
+Retrieval and playback need their own checks. A retired track can still
+rely on a cover shared with an active one.
+
+**Generated cover** means no artwork file needs renewal. Check for the
+[exact placeholder](bulletin-conservation.md#generated-artwork) and no
+artwork reservation or sealed job. Audio and metadata remain mandatory.
+For uploaded artwork, the service monitor expects the 640 px WebP and
+only guaranteed responsive variants from the same directory. A missing
+uploaded file remains visible as a gap. Conflicting metadata or impossible
+counts stop the report. The regular registered-artist service policy still
+excludes compact layout extensions.
 
 The budget spans all current terms on the same artist account. Every distinct
 block is counted once up to the latest dependent date. The monitor computes
@@ -133,8 +159,14 @@ three numbers.
   Keep that headroom available. It is separate from the forecast.
 
 The figures are for storage planning. They exclude upload costs and give no
-signing authority. When the allowance ends sooner than the estimate, review it
-with the artist. The review date does not cancel recurring registration.
+signing authority. Review the allowance with the artist if it expires at or
+before the last active term ends, or if the remaining operations or renewal
+bytes fall short of the three rows added together. An exact fit is enough
+for this estimate. Studio shows **Review allowance** on the closed **Track
+files** row. Open it to see the file size and the reason to review the budget.
+The private Studio response includes the warning and estimates. Account
+balances stay in the monitor. Chain-wide capacity is checked separately.
+The warning changes no registration, charge or review date.
 Expand **Check details** for exact block numbers. Missing positions,
 unrecognized payers or ambiguous coverage withhold estimates. On a changed
 catalog binding run the monitor again and reconcile any changed release
@@ -183,6 +215,12 @@ This command reads finalized metadata and never signs. Exit codes are 0 healthy,
 
 This path spends a dedicated service allowance. It cannot be used to charge an artist. Require separate written scope, signer, term and operator budget approval. A missing artist allowance never selects this path. Use separate journals and status directories for the two modes.
 
+Before upgrading an enabled sponsor, stop it and run `--check` with the
+new reader. A title with [generated artwork](bulletin-conservation.md#generated-artwork)
+can now qualify with its audio and metadata alone. Review the additional
+titles and proposed actions against the approved scope before resuming.
+An uploaded cover still requires its own inventory.
+
 Use one exclusive signer, journal and process per sponsor. No other user of its nonce. Use an owned private directory (0700), individual files (0600), absolute paths and durable local storage. Keep the signing seed outside both state and projection directories. The seed must be exactly 32 raw sr25519 seed bytes, never a phrase in JSON or an environment variable. The public prefix-42 account must match. Never use a Product deployment key, music writer, demo signer or artist wallet. The worker needs read-only access to the publisher profile and **data** inventories. Deny access to its signing key and content keys.
 
 Example private policy shape. Replace every placeholder, validate network, addresses and limits, and use the actual registered artist and directory. The numbers are illustrative.
@@ -211,7 +249,7 @@ Example private policy shape. Replace every placeholder, validate network, addre
 }
 ```
 
-Pre-create the optional projection directory separately. Use the same genesis and approved endpoint as the publisher. Supply a complete committed JSON catalog snapshot under five minutes old, refreshed atomically. Shared database deployments require a trusted snapshot exporter before activation. A stale, excluded or catching-up catalog blocks the pass. Use only a registered-artist publisher with a matching `publisher.json`, admission ledger and job receipts. Legacy titles without claims need audited reconstruction. Bound each pilot inventory to 64 titles and 8,192 dependency references including history. Count historical records in sizing. Benchmark scan time and partition by distinct sponsors before expanding. A shared hash must have one coordinator across partitions.
+Pre-create the optional projection directory separately. Use the same genesis and approved endpoint as the publisher. Supply a complete committed JSON catalog snapshot under five minutes old, refreshed atomically. Shared deployments need the [committed W36 export](#export-the-committed-w36-catalog) before activation. A stale, excluded or catching-up catalog blocks the pass. Use only a registered-artist publisher with a matching `publisher.json`, admission ledger and job receipts. Legacy titles without claims need audited reconstruction. Bound each pilot inventory to 64 titles and 8,192 dependency references including history. Count historical records in sizing. Benchmark scan time and partition by distinct sponsors before expanding. A shared hash must have one coordinator across partitions.
 
 ```sh
 # Once only, with the state directory still absent. Creates the journal.
@@ -237,3 +275,76 @@ Each writing pass persists terms and the optional pre-write projection. Earliest
 * Preserve `terms.json`, private inventories, receipts and the policy together off-volume. Never reinitialize a lost journal. After a crash confirm the process has stopped before reconciling its lock. An uncertain submission blocks further writes. A later confirmed matching recurring registration can settle a pending enable. Otherwise reconcile the signer nonce, finalized transaction, events and storage with an operator before any repair. Never resubmit blindly.
 * Missing blocks need restoration from authenticated materials. Verify every CID, graph edge and key mapping, store under separately approved capacity and reread the entire graph. Treat a changed root as a new artist-approved publication with migration of prior access. A gateway response cannot prove retention.
 * At term end the worker disables only registrations it manages with no remaining covered reference. An outstanding first prepayment must run first. Keep the signer authorized and the worker running until all due cancellations are confirmed. **Stopping the process does not cancel on-chain renewals.** An outage can extend spending beyond the target. Bound network grants, audit them independently and keep a manual recovery owner. Confirm the last relevant registration is gone before retiring state.
+
+## Export the committed W36 catalog
+
+Use this only for a monitor backed by [shared API state](shared-api-state.md).
+The exporter reads one committed version of the registration, catalog and
+matching checkpoint in a read-only transaction. It neither competes with the
+indexer nor reads a gateway. Its output is private and includes inactive works.
+
+1. Choose one dedicated database and namespace. Verify the trusted W36
+   writer, chain, directory and reconciled catalog against an independent
+   finalized observation. The first export has no previous height to compare.
+2. Provision one restricted login, with database CONNECT and schema USAGE,
+   no role memberships, elevated privileges, object creation or direct W36
+   access. Check inherited grants, including PUBLIC. Keep it separate from
+   the API, monitor signer and view owner. As the trusted owner with access
+   to this namespace, run the [one-time SQL](../../services/api/scripts/provision-artist-catalog-view.sql)
+   from `services/api` using an approved psql connection.
+
+   ```sh
+   psql -X -v ON_ERROR_STOP=1 -v namespace="$STATE_NAMESPACE" -v reader="$CATALOG_READER" \
+     -f scripts/provision-artist-catalog-view.sql
+   ```
+
+   The fixed [view](https://www.postgresql.org/docs/16/sql-createview.html)
+   excludes the session epoch, nonce, revocation and unrelated documents.
+   A named [default grant](https://www.postgresql.org/docs/16/sql-alterdefaultprivileges.html)
+   on the view blocks provisioning. Test SELECT as the reader and refusal
+   as a bystander. Review the grants again after any role changes.
+3. Build the API. Supply only the exporter with `CATALOG_DATABASE_URL` using
+   that login, an explicit password, host and database in a secret store.
+   Use `?sslmode=verify-full` with the trusted server name and CA for remote
+   PostgreSQL. Only a loopback test may omit the TLS option. Do not copy the
+   API environment or put a DSN in logs or arguments. Match `STATE_NAMESPACE`,
+   `CATALOG_CONFIRMATIONS` (default 2) and `CATALOG_POLL_INTERVAL_MS` (default
+   10000, range 1000–60000) to W36. This check assumes a five-minute
+   reconciliation interval.
+4. Point the monitor's `catalogFile` into an owned, empty 0700 directory on
+   a durable local filesystem. Keep policy, journals, snapshots for the API
+   and backups elsewhere. Use one cooperating writer, with the directory
+   mounted read-only for a separate monitor. The resulting 0600 file must
+   be readable by the monitor's OS identity. Even a check uses a temporary
+   exclusive lock. No sidecar or unrelated file may coexist.
+5. For each pass run `--export` before the monitor and stop on failure.
+   `--check` validates the inputs without publishing a file. Both use the
+   same absolute private policy path and return counts and age only.
+
+   ```sh
+   npm run --silent bulletin:catalog-export -- "$MONITOR" --check
+   npm run --silent bulletin:catalog-export -- "$MONITOR" --export
+   ```
+
+A fresh catalog must cover every monitored artist, preserve prior registrations
+and tracks, have no excluded records and reach the configured confirmation
+depth. Data must be at most five minutes old and reconciled within five
+minutes plus one poll on both clocks. The check trusts the W36 writer and
+clocks. It proves neither storage retention nor playback.
+
+At the same indexed height, both commands require the same block hash and
+the same W36 content revision across all artists and tracks. A heartbeat
+alone preserves the original file and age. A change to a track's activity,
+source or listening terms at that height stops the pass in the `catalog`
+phase, even if the new checkpoint is internally consistent. Investigate the
+conflict before running the monitor. A later confirmed block can carry a
+legitimate change while preserving the original registrations.
+
+On exit 1, check the reported phase, stop downstream work and keep the last
+file. Investigate stale data, chain changes or a lost lock before retrying.
+After interruption check the destination against the committed pair and
+confirm the writer has stopped before recovering any lock or stage file.
+For a planned cutover, pause both processes, revoke the reader's access,
+retire the old fixed-namespace view, preserve the old file separately and
+verify the new baseline before resuming. Never delete the current file to
+bypass a stale height or a missing track.

@@ -25,6 +25,9 @@ function toneWav(frequency: number): Buffer {
 
 for (const capture of ['standard', 'without-native-api', 'classic']) {
   test(`room audio survives next and home navigation with ${capture} capture`, async ({ browser }, testInfo) => {
+    // Two peers, three decoded changes and both returns share this clock.
+    // Keep the tighter join, tone and action limits on each individual step.
+    test.setTimeout(60_000);
     const hostContext = await browser.newContext();
     const guestContext = await browser.newContext({ reducedMotion: 'no-preference' });
     try {

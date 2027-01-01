@@ -5,7 +5,7 @@ import { conservationSnapshotSchema, conservationTemplateSchema, type Conservati
 import { integer } from '../bulletinMediaState.js';
 import { inventory, type Configuration, type Outbox, type State } from './ledger.js';
 import { anchor, type Action } from './protocol.js';
-import { fingerprint, type Prepared } from './recording.js';
+import { assertPrepared, fingerprint, type Prepared } from './recording.js';
 import type { Position, Reading } from './read.js';
 import { projectTerm, reviewedBudget, remainingTerm, type Projection } from './termBudget.js';
 
@@ -13,6 +13,7 @@ export type Choice = { kind: 'publish'; months: Term } | { kind: 'stop' };
 export const parts = (draft: Prepared) => Array.from(new Map(draft.sources().flatMap(s => s.blocks.map(b => [b.cid, b] as const))).values());
 export const active = (p: Position) => p.state === 'retained' && p.renewal === 'registered' && !!p.registration?.own && p.registration.recurring;
 export function membership(state: State, draft: Prepared, choice: Choice, config: Configuration, retiring = choice.kind === 'stop') {
+  assertPrepared(draft);
   assert.ok(draft.scope.runtimeAddress === config.who.runtime && draft.scope.chainId === config.who.chainId, 'Recording belongs to another space');
   const existing = state.tracks.find(t => t.content === draft.scope.contentHash);
   assert.ok(!existing || existing.id === draft.id, 'A different edition of this track is enrolled');

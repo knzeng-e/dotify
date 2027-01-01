@@ -34,6 +34,77 @@ reply requires checking the original transaction before a new decision.
 This exercise measures signed calls. The number of real wallet prompts
 still needs measuring on each supported Host.
 
+## Compare terms before a store
+
+This is a custody-side check for the isolated artist writer. The regular
+Studio upload pipeline reserves service capacity before encoding and starts
+publishing as it finishes each job. Its draft estimate remains approximate.
+Do not start that pipeline to get the figures below.
+
+1. Keep the final protected audio files and either the complete six-file
+   artwork directory or an empty cover list in the trusted process. Call
+   [`prepareStudioRecording`](../../services/api/src/services/artistPublication/recording.ts)
+   with the registered scope, those files, the release key, a cancellation
+   signal and a function that builds the unsigned Studio manifest. Use the
+   actual layout. Compact input requires an explicit `rendition-pack-v1`
+   choice. This check grants no new permission to use a layout.
+2. The function receives only the public asset fields. Use those unchanged.
+   Standard audio uses its root CID. Compact audio keeps the full versioned
+   reference. An uploaded cover points to `<root>/cover/640.webp` and a
+   generated one has an empty `coverCID`. The latter has no artwork bytes to
+   store. The registry uses `dotify:cover:<content hash>` for that title.
+   Keep the exact `release.json` bytes, creation time and encrypted files
+   together for recovery. Clear the caller's key buffer when done.
+3. Call [`estimateRecording`](../../services/api/src/services/artistPublication/estimate.ts)
+   with the enrolled root, artist, limits, prepared recording and a read-only
+   adapter. Supply the session signal, current registered identity lookup,
+   archive observation and finalized head check. Both periods use the same
+   observation of the artist's draft, existing tracks and grant. The
+   adapter must be trusted with account and file identifiers. The result
+   contains counts and dates, with no draft identifier or approval token.
+4. Compare `six` and `year`. For each, `opening` includes the initial stores,
+   first renewals and the safety reserve. `forecast` includes that opening
+   amount plus later renewals across the portfolio. Do not add these totals.
+   `shortfall` gives missing operations, store bytes and renewal bytes. A
+   grant must last beyond `throughBlock`. A chain capacity limit can still
+   block the artist with all three shortfalls at zero. Check all `reasons`.
+5. The estimate briefly locks the account. It leaves no hold and creates no
+   signature or transaction. If an earlier draft is open, reconcile it
+   first. After a disconnect, stale result or incomplete read, discard
+   both estimates and check again. A choice still requires a fresh review.
+
+### Check the handoff from the existing queue
+
+The [offline queue test](../../services/api/scripts/research/recordingQueue.test.mjs)
+runs under `test:artist-recordings`. It admits generated noise, encodes it
+through the worker protocol, then intercepts the authenticated files in place
+of storage. It checks a registered artist with a generated thumbnail and a
+separately listed artist with an explicitly admitted compact layout and cover.
+It refuses another owner, an interrupted session and a stale observation.
+After a restart, the same saved files and nonce ledger produce the same
+recording ID. Restoring simulated capacity changes the shortfall without
+another encode.
+
+Only the test stops at that point. It deliberately refuses the upload,
+leaves the service reservation in place and consumes an attempt. Never use
+that stop as a pause for real artists. Before enabling this handoff in
+Studio, provide a durable state for the artist's choice, bind the term
+and all files to the same draft, and show a verified receipt before
+reporting a successful upload.
+
+### Reopen an earlier inventory
+
+Earlier local rehearsals recorded the key version only inside the recording
+fingerprint. If a journal has such entries, preserve the original directory.
+Use `prepareRecording` on each affected title's original three sets of files.
+Pass exactly these prepared recordings to
+[`recoverRecordingVersions`](../../services/api/src/services/artistPublication/ledger.ts)
+with the existing root, artist and limits. It checks every source and child
+against the original approval before saving the version labels under the
+account lock. It does not sign, replace receipts, install keys or change
+the term. A missing child, different version or changed recording needs the
+original backup. A generated cover cannot replace a missing uploaded file.
+
 ## Follow one recording
 
 1. A trusted adapter must independently verify a signed-in session and a
@@ -48,10 +119,11 @@ still needs measuring on each supported Host.
    owned private root on a single durable volume. Preserve the whole
    directory, including receipts and locks, across restarts. A missing
    directory, changed binding or stale lock requires investigation.
-3. In the custody process, call `prepareRecording` on the same encrypted
-   files used for publication. It authenticates every object, verifies the
-   original audio digest and matches the release references to the audio
-   and cover roots. The writer receives a prepared graph. Access keys,
+3. In the custody process, [prepare and compare](#compare-terms-before-a-store)
+   the new recording or call `prepareRecording` on its exact saved files.
+   Both paths authenticate every audio object, verify the original audio
+   digest and match the release to its audio and any uploaded artwork.
+   The writer receives a prepared graph. Access keys,
    plaintext and private wallet material stay out of the outbox.
 4. Call `review` to show the artist a six or twelve month review horizon,
    unique stores, first payments, retention interval in blocks and shared

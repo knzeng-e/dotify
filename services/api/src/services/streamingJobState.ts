@@ -1,6 +1,7 @@
 // Pure durable queue schema, shared by runtime and stopped-writer inspection.
 import { z } from 'zod';
 export const MAX_STREAMING_JOBS = 64;
+export const MAX_STREAMING_ATTEMPTS = 3;
 export const streamingOwnerAddressSchema = z.string().regex(/^0x[0-9a-f]{40}$/);
 const scopeSchema = z
   .object({
@@ -16,7 +17,7 @@ export const streamingJobSchema = z
     owner: streamingOwnerAddressSchema,
     scope: scopeSchema,
     state: z.enum(['queued', 'encoding', 'encrypting', 'publishing', 'ready', 'failed', 'expired']),
-    attempts: z.number().int().min(0).max(3),
+    attempts: z.number().int().min(0).max(MAX_STREAMING_ATTEMPTS),
     createdAt: z.number().int().positive(),
     updatedAt: z.number().int().positive(),
     sourceBytes: z

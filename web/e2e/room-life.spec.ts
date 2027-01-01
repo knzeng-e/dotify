@@ -1,3 +1,4 @@
+import { test as localIce } from './fixtures/loopback-ice';
 import { expect, test, type Page } from '@playwright/test';
 import { io } from 'socket.io-client';
 
@@ -11,11 +12,27 @@ async function hostRoom(page: Page) {
   return (await page.getByTestId('room-code').innerText()).trim();
 }
 
-test('chat survives busy Product-style fetch polling alongside typing and playback', async ({ page, browser }) => {
+// Preserve real WebRTC while giving both peers a loopback route even on
+// runners where headless Chromium gathers no usable host candidate.
+const pollingTest = localIce.extend({ requireLocalRoute: true });
+function installLocalRoute(page: Page, iceServers: RTCIceServer[]) {
+  return page.addInitScript(servers => {
+    const Peer = window.RTCPeerConnection;
+    window.RTCPeerConnection = class extends Peer {
+      constructor(config?: RTCConfiguration) {
+        super({ ...config, iceServers: servers });
+      }
+    };
+  }, iceServers);
+}
+
+pollingTest('chat survives busy Product-style fetch polling alongside typing and playback', async ({ page, browser, iceServers }) => {
+  await installLocalRoute(page, iceServers);
   const roomId = await hostRoom(page);
   const context = await browser.newContext();
   const guest = await context.newPage();
   try {
+    await installLocalRoute(guest, iceServers);
     // Keep the same fetch polling transport used by Product, without pretending
     // this browser supplies the independent native Host media capability.
     await guest.routeWebSocket('**/socket.io/**', socket => socket.close());
