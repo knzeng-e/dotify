@@ -1548,3 +1548,47 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(track).toHaveAccessibleName(new RegExp(`4[.]21 ${E2E_NATIVE_PAYMENT_SYMBOL}`));
 });
+
+test('Studio keeps Continue still while entering Review and waits for fresh approval', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await createArtistProfile(page);
+  await completeReleaseDraft(page, { hosted: Boolean(process.env.VITE_DOTIFY_API_URL) });
+  for (const activation of ['pointer', 'keyboard'] as const) {
+    await page.locator('.release-stepper button').nth(2).click();
+    await page.getByTestId('release-royalty-input').fill('72.5');
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    if (activation === 'pointer') {
+      // Focusing an offscreen control must not leave the document gliding underneath it.
+      const target = await next.evaluate(button => {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        const before = button.getBoundingClientRect();
+        button.focus();
+        // WebKit can defer its own focus scroll. Ask for the same document
+        // scroll in both engines, inheriting the page's current behavior.
+        button.scrollIntoView({ block: 'center' });
+        const after = button.getBoundingClientRect();
+        const y = (after.top + after.bottom) / 2;
+        return { startedBelow: before.top > innerHeight, ready: document.elementFromPoint((after.left + after.right) / 2, y)?.closest('button') === button };
+      });
+      expect(target).toEqual({ startedBelow: true, ready: true });
+      if (test.info().project.use.hasTouch) await next.tap();
+      else await next.click();
+    } else {
+      await next.focus();
+      await page.keyboard.down('Enter');
+      await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    }
+    await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+    await expect(page.getByTestId('release-preflight-panel')).toContainText('0.75 PAS');
+    await expect(page.getByRole('group', { name: 'Final review', exact: true })).toBeFocused();
+    await expect(page.getByTestId('publish-release-button')).not.toBeFocused();
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+  }
+  await page.getByTestId('publish-release-button').press('Enter');
+  await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+});
