@@ -206,6 +206,12 @@ npm run --silent bulletin:conservation -- --artist-budget "$PAYER_SS58" "$PLAN" 
 
 This command reads finalized metadata and never signs. Exit codes are 0 healthy, 1 incomplete, 2 warning and 3 critical. Inspect registration ownership and coverage separately from eligibility for a new registration.
 
+For `--artist-budget`, `asOf` is the timestamp at the **same finalized block**
+as the inventory and grant. One `Timestamp.Now` read supplies the calendar date.
+A missing or invalid timestamp stops the estimate. The local time at the end of
+the scan can differ. Check the provider’s freshness independently. Plain
+`--renewal-account` reads do not request the clock.
+
 * Count each unique content block once in the catalog. For example, two songs using the same cover block require one registration through the later term. Count an artist's dependencies conservatively in that artist's forecast. A hash can have only one registered payer at a time. If another artist covers a shared block, flag a conflict. Resolve responsibility explicitly before offering independent coverage. Never charge the same registration to both. Never publish another artist's inventory. Different encodings of one digest require review.
 * For a fresh graph, divide the term by the observed retention period at the nominal six seconds per block, round up and subtract the initial store window. Count the prepaid renewal once. Add one contingency cycle. Multiply each count by the unique block count and byte sum. Compare artist and catalog totals separately. Recompute from actual expiry heights for existing titles. Include upload, restoration, cancellation operations, delays and any fees separately.
 * For activation, allow room for all eligible additions **plus** a full policy window on the registered payer. Check both account and chain renewal bytes. The worker also enforces a conservative transaction margin. Actual grant expiry is independent. Recheck and replenish before each grant expires, even if the long-term forecast is funded. The worker cannot issue grants.

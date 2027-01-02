@@ -1,73 +1,87 @@
 // Explicit operator invocation only. No application configuration or seed file.
-import { artistForecast } from '../services/artistConservation.js';
-import { dirname } from 'node:path';
-import { createClient } from 'polkadot-api';
-import { getWsProvider } from 'polkadot-api/ws';
-import { WebSocket } from 'ws';
+import { dirname, isAbsolute, resolve } from 'node:path';
+import { artistBudget } from '../services/artistConservation.js';
+import { canonicalCheckpointDirectory } from '../services/bulletinCheckpointFiles.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { conservationPlanSchema, assessBulletinConservation } from '../services/bulletinConservation.js';
-import { assertRenewalAccount, checkBulletinRenewal, readBulletinConservation } from '../services/bulletinConservationRpc.js';
+import {
+  assertRenewalAccount,
+  checkBulletinRenewal,
+  readBulletinConservation,
+  readTimedConservation,
+  readTimedRenewal
+} from '../services/bulletinConservationRpc.js';
+import { initializeHealth, observeHealth, readHealth } from '../services/conservationHealth.js';
+import { withDeadline } from '../services/deadline.js';
+import { openConservationSocket } from '../services/conservationSocket.js';
 import type { BulletinRpc } from '../services/bulletinTransport.js';
 
 const args = process.argv.slice(2);
-const offline = args[0] === '--snapshot';
-const budget = args[0] === '--artist-budget';
-const renewal = budget || args[0] === '--renewal-account';
-const [file, endpoint, ...extra] = args.slice(offline ? 1 : renewal ? 2 : 0);
-let client: ReturnType<typeof createClient> | undefined;
 const controller = new AbortController();
 const stop = () => controller.abort();
 process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
-try {
+
+async function connected<T>(endpoint: string, timeout: number, read: (request: BulletinRpc, signal: AbortSignal) => Promise<T>): Promise<T> {
+  return withDeadline(controller.signal, timeout, async deadline => {
+    const session = await openConservationSocket(endpoint, deadline);
+    try {
+      const result = await read(session.request, session.signal);
+      session.signal.throwIfAborted();
+      deadline.throwIfAborted();
+      return result;
+    } finally {
+      session.close();
+    }
+  });
+}
+
+async function health() {
+  const [mode, file, directory, endpoint] = args;
+  if ((mode !== '--observe' && args.length !== 3) || !file || !directory || !isAbsolute(file) || !isAbsolute(directory) || file !== resolve(file))
+    throw new Error('Expected absolute inventory and health paths');
+  await canonicalCheckpointDirectory(dirname(file));
+  const plan = conservationPlanSchema.parse(await load(file));
+  if (mode === '--init-health') return initializeHealth(directory, plan);
+  if (mode === '--health') return readHealth(directory, plan);
+  return observeHealth(directory, plan, async () => {
+    // When the target is identifiable, even an omitted endpoint retires a pass.
+    if (!endpoint || args.length !== 4) throw new Error('Expected one public WSS endpoint');
+    return connected(endpoint, 60_000, (rpc, signal) => readTimedConservation(plan, rpc, signal));
+  });
+}
+
+async function once() {
+  const offline = args[0] === '--snapshot';
+  const budget = args[0] === '--artist-budget';
+  const renewal = budget || args[0] === '--renewal-account';
+  const [file, endpoint, ...extra] = args.slice(offline ? 1 : renewal ? 2 : 0);
   if (!file || !endpoint || extra.length) throw new Error('Expected plan file and explicit endpoint');
   if (renewal) assertRenewalAccount(args[1]);
   await privateDirectory(dirname(file));
   const plan = conservationPlanSchema.parse(await load(file));
-  let report;
   if (offline) {
     await privateDirectory(dirname(endpoint));
-    report = assessBulletinConservation(plan, await load(endpoint));
-  } else {
-    const url = new URL(endpoint);
-    if (url.protocol !== 'wss:' || url.username || url.password || url.search || url.hash)
-      throw new Error('Expected explicit public wss endpoint without credentials');
-    class BoundedSocket extends WebSocket {
-      constructor(address: string) {
-        super(address, { maxPayload: 5 * 1024 * 1024, perMessageDeflate: false, followRedirects: false, handshakeTimeout: 10_000 });
-      }
-    }
-    client = createClient(getWsProvider(url.toString(), { websocketClass: BoundedSocket as unknown as typeof globalThis.WebSocket }));
-    const selected = client;
-    const request: BulletinRpc = (method, params) => selected._request(method, params);
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(budget ? 300_000 : renewal ? 120_000 : 60_000)]);
-    if (renewal) {
-      const read = await checkBulletinRenewal(plan, args[1], request, signal);
-      report = budget
-        ? {
-            schema: 'dotify.artist-budget.v1',
-            writes: 0,
-            head: read.head,
-            blockHash: read.blockHash,
-            genesis: read.genesis,
-            payer: read.renewalAccount,
-            grant: read.authorization,
-            grantAbsent: read.grantAbsent,
-            checks: read.checks,
-            severity: read.severity,
-            ...artistForecast(plan, read, Date.now())
-          }
-        : read;
-    } else report = assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
+    return assessBulletinConservation(plan, await load(endpoint));
   }
+  return connected(endpoint, budget ? 300_000 : renewal ? 120_000 : 60_000, async (request, signal) => {
+    if (!renewal) return assessBulletinConservation(plan, await readBulletinConservation(plan, request, signal));
+    if (!budget) return checkBulletinRenewal(plan, args[1], request, signal);
+    const { read, blockTime } = await readTimedRenewal(plan, args[1], request, signal);
+    return artistBudget(plan, read, blockTime);
+  });
+}
+
+try {
+  const report = ['--init-health', '--health', '--observe'].includes(args[0]) ? await health() : await once();
+  controller.signal.throwIfAborted();
   console.log(JSON.stringify(report, null, 2));
-  process.exitCode = report.severity === 'ok' ? 0 : report.severity === 'warning' ? 2 : 3;
+  process.exitCode = args[0] === '--init-health' || report.severity === 'ok' ? 0 : report.severity === 'warning' ? 2 : report.severity === 'critical' ? 3 : 1;
 } catch {
   // Never emit arbitrary provider exceptions or private input contents.
   console.error('CONSERVATION_CHECK_INCOMPLETE: no retention guarantee. Check the explicit plan, network identity and read-only RPC.');
   process.exitCode = 1;
 } finally {
-  client?.destroy();
   process.removeListener('SIGINT', stop);
   process.removeListener('SIGTERM', stop);
 }

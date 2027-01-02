@@ -206,6 +206,18 @@ function ReleaseEditor({
   const addressErrors = additionalRoyaltySplits.map(row => paymentRecipientError(row.recipient.trim(), artistRuntimeAddress));
   const invalidAddress = addressErrors.some(Boolean);
   const wizard = useRef<HTMLDivElement>(null);
+  const review = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(releaseStep);
+  useLayoutEffect(() => {
+    const from = previousStep.current;
+    previousStep.current = releaseStep;
+    // Continuing and publishing require separate gestures. A held Enter
+    // must reach the review, never the action occupying the previous slot.
+    if (from === 'access' && releaseStep === 'review' && review.current) {
+      review.current.focus({ preventScroll: true });
+      review.current.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+  }, [releaseStep]);
   const correction = useRef<'details' | 'price' | 'split' | 'address' | null>(null);
   useLayoutEffect(() => {
     const target = correction.current;
@@ -758,7 +770,7 @@ function ReleaseEditor({
         )}
 
         {releaseStep === 'review' && (
-          <div className='wizard-panel release-review'>
+          <div ref={review} className='wizard-panel release-review' tabIndex={-1} role='group' aria-label={t('Final review')}>
             {(!fileHash || !audioSource) && <p className='error-box'>{t('Add an audio file before publishing.')}</p>}
             {hasDetailsErrors && (
               <div className='error-box' role='alert'>
@@ -911,6 +923,7 @@ function ReleaseEditor({
             <button
               className='primary-action compact-action'
               type='button'
+              key='publish'
               data-testid='publish-release-button'
               aria-describedby={publicationVisibility ? undefined : 'artist-public-details'}
               onClick={publicationVisibility ? publicationVisibility.check : onRegisterRights}
