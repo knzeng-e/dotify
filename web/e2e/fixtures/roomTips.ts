@@ -57,6 +57,14 @@ type TipRoom = {
   finalize: () => Promise<void>;
 };
 
+export function closeTipRoomServer(server: ReturnType<typeof startSignalingServer>) {
+  const closing = server.close();
+  // Give Socket.IO a turn to stop listening, then release any HTTP connections
+  // the browser opened without completing a poll on this private server.
+  const drain = setImmediate(() => server.httpServer.closeAllConnections());
+  return closing.finally(() => clearImmediate(drain));
+}
+
 // Real Room membership, quotes, receipt checks and chat on a private loopback
 // server. The host, registry, identity, chain and browser wallet are synthetic.
 export const roomTipTest = test.extend<{ tipRoom: TipRoom; splitPolicy: boolean }>({
@@ -165,7 +173,7 @@ export const roomTipTest = test.extend<{ tipRoom: TipRoom; splitPolicy: boolean 
       expect(await page.evaluate(() => window.__DOTIFY_E2E_ROOM_JOIN__?.keyRequests ?? 0)).toBe(0);
     } finally {
       host.disconnect();
-      await server.close();
+      await closeTipRoomServer(server);
     }
   }
 });
