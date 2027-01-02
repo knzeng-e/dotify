@@ -584,6 +584,13 @@ stop the new monitor first and rebuild a fresh compatible projection with
 the previous monitor. Never overwrite the terms or planning journals during
 rollback. No additional client flag is required.
 
+After updating the monitor, run a fresh observation before trusting
+`--health`. Older summaries do not count shortfalls across the full
+active term. Verify that the [operator check](artist-renewals.md#check-the-last-observation)
+returns exit 2 for a short grant even when every part is already scheduled.
+Keep the per-artist reason in private storage and route only the aggregate
+status. No new environment setting or journal migration is needed.
+
 Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
 in each mode during qualification. A monitor without a planning directory
 must still report a shared reserve shortfall. No private planning offers

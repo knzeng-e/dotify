@@ -173,8 +173,22 @@ This local check needs only the monitor configuration and its private state. It 
 | --- | --- |
 | 0 | A fresh pass completed. Inspect `blocks` and `scheduled` separately. An empty graph has no coverage to prove. |
 | 1 | Investigate missing evidence, a failed pass, a pass running for four minutes, a policy mismatch or ten minutes without a fresh observation or progressing finalized head. Check the process and lock before restart. |
-| 2 | Review upcoming terms, remaining headroom or approaching unregistered expiries. |
+| 2 | Review upcoming terms, the artist allowance for active terms, draft headroom or approaching unregistered expiries. |
 | 3 | Resolve blockers including interrupted coverage, contested registrations and lost or unreadable blocks. Suspend further approvals until resolved. |
+
+An artist can have every part scheduled today and still need to renew
+their allowance before the next charge. In the private `monitor.json`,
+`allowanceReminder` is `active-term` when the current grant ends on or
+before the last planned block, or its operations or renewal bytes fall
+short of the active terms and their shared reserve. Recheck all three
+against a fresh observation with the artist. A reminder never requests
+funds or changes a registration. Do not copy the report into an alert.
+
+This adds one budget reminder per unblocked artist, including when a draft
+also falls short. Upcoming review dates count separately. A proposed
+extension alone cannot trigger this allowance reminder. A missing estimate
+does not prove the allowance is sufficient. Resolve blockers first and
+repeat an interrupted check before relying on its counts.
 
 Keep `artist-watch.json` private alongside the terms. It remembers prior recurring registrations through the last active reference. A missing registration remains flagged until confirmed again or released by expiry. Two active artists claiming one digest both enter review. An outstanding term, owner or account cannot disappear silently. Keep the supervised scope within 8,192 active references across all artists. Back up the journals as a unit and review any policy migration explicitly.
 

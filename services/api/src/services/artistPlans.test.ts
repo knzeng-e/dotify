@@ -209,7 +209,7 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
           authorization:
             grantAbsent || (mode === 'unconfirmed' && i === 1)
               ? null
-              : (grant ?? { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' }),
+              : (grant ?? { expiresAt: 4_000_000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' }),
           grantAbsent,
           blocks: plan?.sources.map(({ root }, j) => {
             const pending = mode === 'pending' && i === 0 && j === 0;
@@ -243,12 +243,78 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
     assert.equal(health.code, code);
     const view = statusSchema.parse(await load(join(dir, 'availability.json')));
     assert.equal(Object.hasOwn(view, 'offers'), planning);
-    const report = (await load(join(config.directory, 'monitor.json'))) as { artists: { blockers: string[] }[] };
+    const report = (await load(join(config.directory, 'monitor.json'))) as { artists: { blockers: string[]; allowanceReminder?: string }[] };
     return { health, view, report };
   };
   return { run, a, b, catalog, dir, config };
 }
 for (const planning of [false, true]) {
+  test(`monitor asks for a full-term grant review before a prepaid recording runs short (planning ${planning})`, async t => {
+    const { run, a, b } = await monitor(t, planning);
+    // Three 10-byte parts per artist, already prepaid at 30,000. Twelve
+    // further windows plus the 12-operation / 130-byte rolling reserve.
+    const exact = { expiresAt: 4_000_000, remainingTransactions: 48, remainingRenewBytes: '490', remainingStoreBytes: '500' };
+    const short = { ...exact, expiresAt: 99_000 };
+    for (const [grant, expected] of [
+      [short, true],
+      [{ ...exact, remainingTransactions: 47 }, true],
+      [{ ...exact, remainingRenewBytes: '489' }, true],
+      [exact, false]
+    ] as const) {
+      const { view, health, report } = await run(290, 'registered', grant);
+      assert.equal(health.code, expected ? 2 : 0);
+      assert.ok('scheduled' in health);
+      assert.equal(health.scheduled, 6);
+      assert.equal(health.reminders, expected ? 2 : 0);
+      assert.equal(health.blocking, 0);
+      assert.deepEqual(
+        view.drafts?.map(d => d.status),
+        ['fits', 'fits']
+      );
+      assert.deepEqual(
+        view.tracks.map(t => t.status),
+        ['scheduled', 'scheduled']
+      );
+      assert.deepEqual(
+        report.artists.map(row => row.allowanceReminder),
+        expected ? ['active-term', 'active-term'] : [undefined, undefined]
+      );
+      for (const { request, scope, owner } of [a, b]) {
+        const budget = view.coverage![request.runtime].budget!;
+        assert.equal(budget.reviewGrant, expected);
+        assert.equal(budget.later.operations + budget.reserve.operations, exact.remainingTransactions);
+        assert.equal(budget.later.bytes + budget.reserve.bytes, Number(exact.remainingRenewBytes));
+        for (const value of [scope.payer, request.runtime, owner, 'reviewGrant', 'allowanceReminder', 'active-term'])
+          assert.ok(!JSON.stringify(health).includes(value));
+      }
+    }
+    // The second artist's finalized observation is one block later. On
+    // the next read both heads advance by two blocks and time by 1 ms.
+    const { view } = await run(290, 'registered', exact);
+    const second = view.coverage![b.request.runtime];
+    const expiresAt = second.head + 2 + Math.ceil((second.budget!.until - view.observedAt - 1) / 6000);
+    const edge = await run(290, 'registered', { ...exact, expiresAt });
+    assert.equal(edge.health.code, 2);
+    assert.ok('reminders' in edge.health);
+    assert.equal(edge.health.reminders, 1);
+    assert.deepEqual(
+      edge.report.artists.map(row => row.allowanceReminder),
+      [undefined, 'active-term']
+    );
+    const combined = await run(289, 'registered', short);
+    assert.deepEqual(
+      combined.view.drafts?.map(d => d.status),
+      ['shortfall', 'shortfall']
+    );
+    assert.ok('reminders' in combined.health);
+    assert.equal(combined.health.reminders, 2);
+    assert.equal(combined.health.code, 2);
+    const blocked = await run(200, 'registered', short);
+    assert.equal(blocked.health.code, 3);
+    const interrupted = await run(290, 'disconnected', exact);
+    assert.equal(interrupted.health.code, 1);
+    assert.deepEqual(interrupted.report, blocked.report);
+  });
   test(`monitor protects both active windows at the lowest chain reading (planning ${planning})`, async t => {
     const { run, a, b, catalog, dir, config } = await monitor(t, planning);
     for (const [cap, code, draft, status] of [
@@ -801,6 +867,8 @@ test('only the artist sees a review for the chosen period, invalidated immediate
   assert.deepEqual(flags(choice.extensions[0].options), [false, true]);
   const second = await get('b');
   assert.deepEqual(flags(second.options), [false, true]);
+  // The unchosen extension and draft must not trigger an active term review.
+  assert.ok(initial.report.artists.every(artist => !artist.allowanceReminder));
   assert.doesNotMatch(JSON.stringify(initial.report), /"(?:six|year|reviewGrant|extensions)":/);
   const post = async (input: object) => {
     const reply = await api.inject({ url: url + '/plan', method: 'POST', headers: headers('a'), payload: input });

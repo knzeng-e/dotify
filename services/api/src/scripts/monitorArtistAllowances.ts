@@ -214,10 +214,18 @@ async function run() {
       return { runtime, observedExpiryMoves: metrics.moved, lostRegistrations: metrics.lost, renewAllowanceDecrease: delta };
     });
     watch.counts.blocking = reports.filter(r => r.blockers.length).length;
-    watch.counts.reminders = reports.reduce(
-      (n, r) => n + ('reviews' in r ? r.reviews.length : 0) + (r.draft.status !== 'fits' && !r.blockers.length ? 1 : 0),
-      0
-    );
+    // Use only the current portfolio after the observation checks. An offer
+    // for a longer term is not a commitment. Report one budget reminder per
+    // artist even when the next draft is also short.
+    const artists = reports.map(r => ({
+      ...r,
+      allowanceReminder: coverage[r.runtime]?.budget?.reviewGrant ? 'active-term' : undefined
+    }));
+    watch.counts.reminders = artists.reduce((count, artist) => {
+      const reviews = 'reviews' in artist ? artist.reviews.length : 0;
+      const budget = !artist.blockers.length && (artist.allowanceReminder === 'active-term' || artist.draft.status !== 'fits');
+      return count + reviews + Number(budget);
+    }, 0);
     const trials: NonNullable<z.infer<typeof statusSchema>['trials']> = {};
     for (const { runtime, trial, maxBytes } of config.artists) {
       if (!trial) continue;
@@ -249,7 +257,7 @@ async function run() {
       ...(Object.keys(holdReleases).length ? { holdReleases } : {}),
       ...(planning ? { offers } : {})
     });
-    const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };
+    const result = { observedAt: now, writesOnBulletin: 0, artists, comparisons };
     if (mode === '--observe') {
       const saveTerms = () => save(config.directory, filename, history.parse(prior));
       if (planning) {
