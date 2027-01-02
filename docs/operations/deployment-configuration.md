@@ -600,6 +600,13 @@ stop the new monitor first and rebuild a fresh compatible projection with
 the previous monitor. Never overwrite the terms or planning journals during
 rollback. No additional client flag is required.
 
+After updating the monitor, run a fresh observation before trusting
+`--health`. Older summaries do not count shortfalls across the full
+active term. Verify that the [operator check](artist-renewals.md#check-the-last-observation)
+returns exit 2 for a short grant even when every part is already scheduled.
+Keep the per-artist reason in private storage and route only the aggregate
+status. No new environment setting or journal migration is needed.
+
 Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
 in each mode during qualification. A monitor without a planning directory
 must still report a shared reserve shortfall. No private planning offers
@@ -630,13 +637,41 @@ History support must be verified on each target Host.
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
-Upgrade the planning API and monitor together while requests are paused.
-Keep the original private journal. A version 1 journal without a projection
-digest needs one successful `--observe` pass from the updated monitor before
-reopening decisions. Verify an existing choice and a fresh estimate. After
-an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
-An older reader cannot validate the new digest. Keep planning offline during
-rollback and use the matching writer to continue observing existing terms.
+Pause planning requests and the monitor before upgrading the
+[live capacity check](artist-renewals.md#plan-a-track-in-studio). Preserve
+the terms and planning journals, including active holds and their recorded
+times. Upgrade every status reader first. An older strict reader rejects
+the entire private projection when the monitor adds `holdReleases` for a
+lapsed or expiring grant. Install the matching monitor and run
+`--observe` even if an earlier projection digest exists. If it fails, keep
+planning paused and follow the [recovery steps](artist-renewals.md#plan-a-track-in-studio).
+
+Update Web and Product together and reload open Studio tabs. The API alone
+returns the draft status `released`. Studio must send the displayed
+`holdUntil` on release only. Mixing old and new clients and servers can
+return HTTP 400. A changed hold returns 409. Never retry by silently using
+a new deadline. Verify an existing choice, a new estimate, and a release
+on a disposable draft with two distinct owners. Confirm that a request
+without the deadline leaves the hold intact and only a fresh check lets
+the artist act on its replacement.
+
+For rollback, keep decisions offline. Keep the matching monitor and readers
+for existing terms. Drain in-flight requests and let remaining holds expire
+before enabling a version that lacks the deadline check. Preserve both
+journals through rollback. An older reader cannot validate the new digest.
+
+The optional [period comparison](artist-renewals.md#compare-the-two-periods)
+adds private per-period flags to `availability.json`. Upgrade the planning
+API before enabling the updated monitor. Earlier strict readers reject
+the new projection. The owner response adds only an optional
+`reviewGrant` boolean to each available period. An older projection
+leaves the estimate unavailable. Verify both periods, including a change
+after a new observation, with two distinct owners. For rollback, pause
+requests, preserve both journals and complete a matching observation
+with the prior monitor before reopening the prior API. Budget one extra
+read per missing or expired block outside all active terms. Confirm an
+unavailable registration lookup withholds the estimate without hiding
+the file counts.
 
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 

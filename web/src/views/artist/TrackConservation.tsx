@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useWalletContext } from '../../app/providers';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
 import { useStudioCopy } from '../../i18n/studioViews';
-import { readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
+import { estimateDeadline, readStoragePlan, releaseDeadline, type StoragePlan } from '../../features/artist-studio/storagePlan';
 import { StoragePlanPanel } from './StoragePlanPanel';
 import { CoverageDetails } from './CoverageDetails';
 
@@ -40,20 +40,24 @@ export function TrackConservation({ runtime, hash, draftHash }: Target) {
 function ReadingPanel({ runtime, hash, draftHash }: Target) {
   const wallet = useWalletContext(),
     t = useStudioCopy();
-  const [reading, setReading] = useState<Reading | DraftReading | 'waiting' | 'busy' | 'unknown' | null>(null);
+  const [reading, setReading] = useState<Reading | DraftReading | 'waiting' | 'busy' | 'unknown' | 'released' | null>(null);
   const [request, setRequest] = useState<StorageRequest | 'busy' | null>(null);
   const signer = wallet.connectedWallet?.keyRequestSigner;
   const afterAllocation = useRef(0);
+  const afterRelease = useRef(0);
   const active = useRef<AbortController | null>(null);
   const [plan, setPlan] = useState<StoragePlan | null>(null);
+  const [estimateUntil, setEstimateUntil] = useState(Infinity);
   const [trialProjection, setTrialProjection] = useState<unknown>(null);
-  const [saving, setSaving] = useState<'busy' | 'failed' | 'released' | null>(null);
+  const [saving, setSaving] = useState<'busy' | 'failed' | null>(null);
   const target = (hash ?? draftHash)?.toLowerCase();
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
     if (!reading || typeof reading === 'string') return;
     const expires = Math.min(
       reading.observedAt + 600000,
+      estimateUntil,
+      plan?.held?.holdUntil ?? Infinity,
       'until' in reading &&
         (reading.status === 'scheduled' || reading.status === 'setting-up' || reading.status === 'approval' || reading.status === 'allowance')
         ? reading.until!
@@ -68,16 +72,17 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', expire);
     };
-  }, [reading]);
-  async function check(released = false) {
+  }, [reading, plan, estimateUntil]);
+  async function check() {
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;
     setRequest(null);
     setReading('busy');
     setPlan(null);
+    setEstimateUntil(Infinity);
     setTrialProjection(null);
-    setSaving(released ? 'released' : null);
+    setSaving(null);
     try {
       const token = await artistVisitSession({
         account: wallet.connectedWallet?.evmAddress,
@@ -95,21 +100,54 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       const data = response.ok ? await response.json() : null;
       const result = hash ? trackReading(data, runtime, hash, Date.now()) : draftReading(data, runtime, Date.now());
       if (!controller.signal.aborted) {
-        setReading(result && result.observedAt <= afterAllocation.current ? 'waiting' : (result ?? 'unknown'));
-        if (result && target && result.observedAt > afterAllocation.current) setPlan(readStoragePlan(data, runtime, target, !!hash, Date.now()));
-        if (Trial && !hash && !draftHash && result && data?.trials && result.observedAt > afterAllocation.current) setTrialProjection(data);
+        // A successful release invalidates the displayed choices even if an
+        // earlier API still reports the same monitor observation as available.
+        if (result?.status === 'fits' && result.observedAt <= afterRelease.current) {
+          setReading('released');
+          return;
+        }
+        if (!result || result.observedAt <= afterAllocation.current) {
+          setReading(result ? 'waiting' : 'unknown');
+          return;
+        }
+        const next = target && result.observedAt > afterRelease.current ? readStoragePlan(data, runtime, target, !!hash, Date.now()) : null;
+        if (next?.options.some(o => o.reviewGrant !== undefined) || ('coverage' in result && result.coverage?.budget)) {
+          const deadline = estimateDeadline(data, runtime, result.observedAt);
+          if (deadline <= Date.now()) {
+            setReading('unknown');
+            return;
+          }
+          setEstimateUntil(deadline);
+        }
+        setReading(result);
+        setPlan(next);
+        if (Trial && !hash && !draftHash && data?.trials) setTrialProjection(data);
       }
     } catch {
       if (!controller.signal.aborted) setReading('unknown');
     }
   }
   async function savePlan(action: 'reserve' | 'extend' | 'release', months: 6 | 12) {
-    if (!plan || !target || saving === 'busy' || plan.observedAt + 600000 <= Date.now()) return;
+    if (!plan || !target || saving === 'busy' || request) return;
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;
     setSaving('busy');
+    const checkDeadline = () => {
+      const now = Date.now();
+      if (
+        now < plan.observedAt ||
+        now >= plan.observedAt + 600000 ||
+        now >= estimateUntil ||
+        now >= (plan.held?.holdUntil ?? Infinity) ||
+        (plan.previousUntil !== null && now >= plan.previousUntil)
+      )
+        throw Error();
+    };
     try {
+      checkDeadline();
+      const holdUntil = action === 'release' ? releaseDeadline(plan, target, months) : undefined;
+      if (holdUntil === null) throw Error();
       const token = await artistVisitSession({
         account: wallet.connectedWallet?.evmAddress,
         signer,
@@ -117,20 +155,39 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         getWalletClient: wallet.getActiveWalletClient
       });
       if (controller.signal.aborted) return;
+      checkDeadline();
       const response = await fetch(url + '/api/artist/availability/plan', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
-        body: JSON.stringify({ action, months, runtime: runtime.toLowerCase(), hash: target, previousUntil: plan.previousUntil, observedAt: plan.observedAt })
+        body: JSON.stringify({
+          action,
+          months,
+          runtime: runtime.toLowerCase(),
+          hash: target,
+          previousUntil: plan.previousUntil,
+          observedAt: plan.observedAt,
+          holdUntil
+        })
       });
       if (!response.ok) throw Error();
-      if (!controller.signal.aborted) await check(action === 'release');
+      if (controller.signal.aborted) return;
+      if (action !== 'release') return await check();
+      const receipt = await response.json();
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(receipt?.plans) || receipt.plans.some((p: unknown) => !p || typeof p !== 'object' || !('accepted' in p) || p.accepted !== true))
+        throw Error();
+      afterRelease.current = plan.observedAt;
+      setSaving(null);
+      setPlan(null);
+      setReading('released');
     } catch {
       if (!controller.signal.aborted) {
         setSaving('failed');
         setPlan(null);
+        if (!hash) setReading(null);
       }
     }
   }
@@ -143,6 +200,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     if (
       !mayAsk ||
       request ||
+      saving === 'busy' ||
       !reading ||
       typeof reading === 'string' ||
       reading.status !== 'allowance' ||
@@ -175,6 +233,8 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       case 'uncertain':
         return t('Request unconfirmed. Check your account before trying again.');
     }
+    if (saving === 'failed' && !hash) return t('We couldn’t confirm the change. Check again before retrying.');
+    if (reading === 'released') return t('This draft’s hold was released. Check again after the next update to reserve or extend.');
     if (!reading)
       return hash
         ? t('Check the renewal plan for this track. Your wallet may ask you to sign in.')
@@ -185,15 +245,19 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
       return hash ? t('We couldn’t confirm the schedule. Try again later.') : t('We couldn’t confirm your storage allowance. Try again later.');
     switch (reading.status) {
       case 'fits':
-        return t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
+        return plan
+          ? t('Your allowance covers the estimated start.')
+          : t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
+      case 'released':
+        return t('A draft hold was released. Check again after the next update to reserve or extend.');
       case 'shortfall':
-        return t('The estimated budget exceeds the available capacity. Check with Dotify before publishing.');
+        return t('There isn’t enough storage capacity for this plan. Check again later or contact Dotify.');
       case 'scheduled':
         return t('Auto-renewal is active. Review by {date}. Keep your storage allowance current.', {
           date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(reading.until!)
         });
       case 'ended':
-        return t('Review date reached. Check your account before extending or stopping renewal.');
+        return t('Review date reached. Renewals may continue. Check your account with Dotify.');
       case 'allowance':
         return t('No storage allowance found for your artist account.');
       case 'approval':
@@ -223,7 +287,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
           </p>
         )}
         {!request && reading && typeof reading !== 'string' && 'coverage' in reading && reading.coverage && <CoverageDetails value={reading.coverage} />}
-        {draft && !request && (
+        {draft && draft.status !== 'released' && !request && (
           <p>
             {!plan && (
               <>
@@ -237,9 +301,8 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
             })}
           </p>
         )}
-        {saving === 'failed' && <p role='alert'>{t('Plan unconfirmed. Check your budget before retrying.')}</p>}
-        {saving === 'released' && <p role='status'>{t('Hold released. Wait for a new check before reserving again.')}</p>}
-        {plan && target && reading && typeof reading !== 'string' && !request && saving !== 'released' && (
+        {hash && saving === 'failed' && <p role='alert'>{t('We couldn’t confirm the change. Check again before retrying.')}</p>}
+        {plan && target && reading && typeof reading !== 'string' && !request && (
           <StoragePlanPanel plan={plan} hash={target} busy={saving === 'busy'} save={(action, months) => void savePlan(action, months)} />
         )}
         {Trial && draft && mayAsk && !request && trialProjection != null && !hash && saving !== 'busy' && (
@@ -250,7 +313,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         {mayAsk && !request && reading && typeof reading !== 'string' && reading.status === 'allowance' && (
           <>
             <p>{t('The wallet may allocate storage to a separate app account. Check your artist account again afterwards.')}</p>
-            <button className='secondary-action compact-action' type='button' onClick={() => void ask()}>
+            <button className='secondary-action compact-action' type='button' disabled={saving === 'busy'} onClick={() => void ask()}>
               {t('Request app storage')}
             </button>
           </>

@@ -6,24 +6,30 @@ export const useStudioCopy = createCopy({
   ...studioMessages,
   'Another draft is on hold for up to 24 hours. Return to it or wait for the hold to expire.':
     'Le budget est réservé pour un autre brouillon. Reprends-le ou attends la fin des 24 h.',
-  'Planned through {date}.': 'Conservation prévue jusqu’au {date}.',
+  'New review date · {date}': 'Nouvelle date de révision · {date}',
   'Check back after the next update.': 'Revérifie après la prochaine mise à jour.',
-  'Reserved until {date}. The music service still handles this upload.': 'Réservation jusqu’au {date}. Dotify se charge toujours de l’envoi.',
-  'Release hold': 'Libérer le budget',
+  'Draft reserved until {date} (local time). Dotify handles the upload.': 'Brouillon réservé jusqu’au {date} (heure locale). Dotify assure l’envoi.',
+  'Releasing this hold won’t affect renewals for other tracks.': 'L’annulation préserve les renouvellements des autres titres.',
+  'Release draft hold': 'Annuler la réservation',
   'Storage period': 'Durée de conservation',
   '{months} months': '{months} mois',
   'Through {date} · about {count} renewals': 'Jusqu’au {date} · environ {count} renouvellements',
   'Renewal estimate with one extra cycle · {size} MB across {operations} operations.':
     'Renouvellements, avec un cycle de marge · environ {size} Mo pour {operations} opérations.',
-  'Check your allowance again in about {days} days.': 'Pense à vérifier ton quota dans environ {days} jours.',
-  'The extra time starts on your review date. Renewal still depends on your allowance.':
-    'La prolongation commence à l’échéance prévue. Les renouvellements dépendent toujours de ton quota.',
-  'We’ll hold this budget for 24 hours. Dotify still handles the upload. Your wallet approves renewal separately.':
-    'On réserve ce budget pendant 24 h. Dotify se charge de l’envoi. Tu valideras le renouvellement dans ton portefeuille.',
+  'Your current allowance looks sufficient for {months} months.': 'Ton quota actuel devrait suffire pour {months} mois.',
+  'Your allowance may not cover {months} months. Review it with Dotify.': 'Ton quota risque de ne pas couvrir ces {months} mois. Fais le point avec Dotify.',
+  'We can’t confirm your allowance for {months} months yet. Check again after the next update.':
+    'Quota à confirmer pour {months} mois. Revérifie après la prochaine mise à jour.',
+  'The extra time starts on your review date. Your allowance stays the same.': 'La prolongation commence à l’échéance prévue. Ton quota reste inchangé.',
+  'Dotify handles the upload and holds the starting budget. Approve renewals separately in your wallet.':
+    'Dotify se charge de l’envoi et réserve le budget de départ. Tu autorises les renouvellements dans ton portefeuille.',
   'Extend my plan': 'Prolonger la conservation',
-  'Reserve this budget': 'Réserver ce budget',
-  'Plan unconfirmed. Check your budget before retrying.': 'Réservation à confirmer. Vérifie ton quota avant de réessayer.',
-  'Hold released. Wait for a new check before reserving again.': 'Budget libéré. Attends la prochaine mise à jour avant de le réserver à nouveau.',
+  'Reserve for 24 hours': 'Réserver pour 24 h',
+  'We couldn’t confirm the change. Check again before retrying.': 'Modification à confirmer. Relance la vérification avant de réessayer.',
+  'This draft’s hold was released. Check again after the next update to reserve or extend.':
+    'La réservation de ce brouillon est annulée. Après la prochaine mise à jour, vérifie le quota pour réserver ou prolonger.',
+  'A draft hold was released. Check again after the next update to reserve or extend.':
+    'Une réservation de brouillon a été annulée. Après la prochaine mise à jour, vérifie le quota pour réserver ou prolonger.',
   'Check your wallet…': 'Regarde ton portefeuille…',
   'The wallet confirmed a Product allocation. Check the artist account again after the next update.':
     'Le portefeuille a confirmé une allocation pour l’app. Revérifie le compte artiste après la prochaine mise à jour.',
@@ -45,10 +51,11 @@ export const useStudioCopy = createCopy({
   'Check your artist account before publishing. Your wallet may ask you to sign in.':
     'Vérifie ton quota avant de publier. Ton portefeuille peut te demander de te connecter.',
   'We couldn’t confirm your storage allowance. Try again later.': 'Quota à confirmer. Réessaie un peu plus tard.',
+  'Your allowance covers the estimated start.': 'Ton quota suffit pour démarrer.',
   'Your allowance covers the estimated start. Each renewal still depends on available quota.':
     'Ton quota couvre le démarrage estimé. Chaque renouvellement dépendra du solde disponible.',
-  'The estimated budget exceeds the available capacity. Check with Dotify before publishing.':
-    'Le budget estimé dépasse la capacité disponible. Fais le point avec Dotify avant de publier.',
+  'There isn’t enough storage capacity for this plan. Check again later or contact Dotify.':
+    'La capacité disponible ne suffit pas pour ce titre. Réessaie plus tard ou contacte Dotify.',
   'Plan · {months} months · {cycles} estimated renewals': 'Durée prévue · {months} mois · Environ {cycles} renouvellements',
   'Studio limit per track · {size} MB. Allow {operations} operations including the renewal reserve.':
     'Plafond par titre · {size} Mo. Prévois {operations} opérations, réserve de renouvellement comprise.',
@@ -63,8 +70,8 @@ export const useStudioCopy = createCopy({
     'Renouvellement actif. Fais le point avant le {date} et garde ton quota à jour.',
   'Renewal still needs your approval. Checking here never spends your allowance.':
     'Le renouvellement attend ton accord. Cette vérification ne consomme aucun quota.',
-  'Review date reached. Check your account before extending or stopping renewal.':
-    'Échéance atteinte. Vérifie ton compte avant de prolonger ou d’arrêter le renouvellement.',
+  'Review date reached. Renewals may continue. Check your account with Dotify.':
+    'Échéance atteinte. Les renouvellements peuvent continuer. Fais le point avec Dotify sur ton quota.',
   'We’re setting up renewal. Check back soon.': 'Renouvellement en préparation. Reviens dans un instant.',
   'Some files need restoring. Keep your original and contact Dotify.': 'Des fichiers sont à restaurer. Garde ton original et contacte Dotify.',
   'Renewal needs attention. Contact Dotify before uploading again.': 'Le renouvellement est à vérifier. Contacte Dotify avant de renvoyer le titre.',

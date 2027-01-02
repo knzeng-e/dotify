@@ -523,6 +523,13 @@ jobs:
       - name: Verify storage choice and recovery in the local Studio
         run: npm run test:studio-funding
 
+      - name: Check artist budget holds and recovery after a capacity change
+        env:
+          VITE_DOTIFY_API_URL: http://127.0.0.1:5329
+          VITE_DOTIFY_ARTIST_RENEWALS: 'true'
+          VITE_DOTIFY_ARTIST_ALLOWANCE: 'true'
+        run: npx playwright test e2e/artist-publish.spec.ts --grep 'Studio checks a first|Studio holds an artist|Studio extends an artist' --workers=1 --retries=0
+
       - name: Verify default Web and Product Nearby discovery
         run: npm run test:nearby
 
