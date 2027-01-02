@@ -233,7 +233,16 @@ test('a spending review is bound to the artist, all three roots, term, signature
     });
   await assert.rejects(signThen(() => (a.state.registered = b.who)).next(d), /account or runtime changed/);
   a.state.registered = a.who;
-  assert.equal((await signThen(() => a.state.nonce++).next(d)).status, 'review-changed');
+  // The held block is immutable. A changed nonce there is contradictory.
+  await assert.rejects(signThen(() => a.state.nonce++).next(d), /Finalized observation changed/);
+  assert.equal(a.state.actions.length, 0);
+  a.state.nonce--;
+  // Another spend can legitimately land in a later finalized block.
+  const spendWhileSigning = signThen(() => {
+    a.state.head++;
+    a.state.nonce++;
+  });
+  assert.equal((await spendWhileSigning.next(d)).status, 'review-changed');
   assert.equal((await signThen(() => (a.state.head += 35)).next(d)).status, 'review-changed');
   assert.equal((await signThen(() => (a.state.grant = null)).next(d)).status, 'blocked');
   assert.equal(a.state.actions.length, 0);

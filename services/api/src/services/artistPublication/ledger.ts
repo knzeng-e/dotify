@@ -98,6 +98,8 @@ const reviewRecord = z
 const outbox = z
   .object({
     kind: z.enum(['publish', 'stop', 'withdraw']),
+    // Distinguish two holds of the very same recording after a release.
+    handoff: z.strictObject({ ticket: digest, decision: digest }).optional(),
     id: digest,
     content: hash,
     months: z.union([z.literal(6), z.literal(12)]),
@@ -120,8 +122,14 @@ const stateSchema = z
     schema: z.literal('dotify.artist-recordings.v1'),
     binding: digest,
     lastHead: integer,
+    // Older ledgers kept the head and the nonce of the last spent operation.
+    // Preserve the full observation even if no operation has been sent yet.
+    accountPoint: anchor.optional(),
     lastSeen: integer,
     tracks: z.array(track).max(64),
+    // Optional on ledgers created before pre-store preparation. Keep the
+    // authoritative ticket separate from the replaceable checkpoint index.
+    preparation: z.strictObject({ ticket: digest, point: anchor.nullable(), offer: digest.optional() }).optional(),
     open: outbox.nullable(),
     lastNonce: integer.nullable()
   })
@@ -229,6 +237,15 @@ async function checkedPortfolio<T>(config: Configuration, clock: () => number, w
     const state = stateSchema.parse(await load(join(directory, file)));
     assert.equal(state.binding, binding, 'Changed account, generation or budget');
     state.lastSeen = integer.min(Math.max(1, state.lastSeen)).parse(clock());
+    if (state.accountPoint) {
+      assert.equal(state.accountPoint.head, state.lastHead);
+      assert.ok(state.lastNonce === null || state.accountPoint.nonce > state.lastNonce);
+    }
+    if (state.open?.handoff) {
+      assert.ok(state.preparation?.point && state.preparation.ticket === state.open.handoff.ticket);
+      assert.ok(!state.preparation.offer && state.open.kind !== 'stop' && state.lastHead === state.preparation.point.head);
+      if (state.accountPoint) assert.deepEqual(state.accountPoint, state.preparation.point);
+    }
     const seen = new Set<string>();
     for (const t of state.tracks) {
       assert.ok(!seen.has(t.content) && t.start < t.until);

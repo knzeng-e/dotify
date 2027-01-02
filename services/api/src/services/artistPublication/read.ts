@@ -91,47 +91,52 @@ function createArchive(request: BulletinRpc, signal: AbortSignal, batched: boole
     return { ...view, ...point, blocks };
   }
   const observe = (plan: ConservationPlan, owner?: AbortSignal) => snapshot(plan, request, owner ? AbortSignal.any([signal, owner]) : signal);
-  async function canonical(at: string, height: number) {
-    const tip = await finalizedHead(signal);
-    const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await read('chain_getHeader', [tip]));
+  async function canonical(at: string, height: number, owner = signal) {
+    const tip = await finalizedHead(owner);
+    const header = z.object({ number: z.string().regex(/^0x[0-9a-f]+$/) }).parse(await read('chain_getHeader', [tip], owner));
     assert.ok(BigInt(header.number) >= height, 'Waiting for finality');
     if (BigInt(header.number) === BigInt(height)) assert.equal(tip, at, 'Different canonical block');
-    assert.equal(hash.parse(await read('chain_getBlockHash', [height])), at, 'Different canonical block');
+    assert.equal(hash.parse(await read('chain_getBlockHash', [height], owner)), at, 'Different canonical block');
   }
-  async function observeAt(plan: ConservationPlan, location: Pick<Location, 'at' | 'height'>) {
+  async function observeAt(plan: ConservationPlan, location: Pick<Location, 'at' | 'height'>, owner?: AbortSignal) {
     const { at, height } = z
       .object({ at: hash, height: integer.min(1) })
       .strict()
       .parse(location);
-    await canonical(at, height);
+    const active = owner ? AbortSignal.any([signal, owner]) : signal;
+    await canonical(at, height, active);
     // The conservation reader selects one finalized hash, then reads every
     // header, runtime call and storage key at it. Bind that selection to the
     // proven inclusion block without changing how a fresh observation works.
-    const view = await snapshot(plan, async (method, params, owner) => {
-      if (method === 'chain_getFinalizedHead') return at;
-      if (method !== 'chain_getBlockHash') assert.equal(params.at(-1), at);
-      return request(method, params, owner);
-    });
+    const view = await snapshot(
+      plan,
+      async (method, params, owner) => {
+        if (method === 'chain_getFinalizedHead') return at;
+        if (method !== 'chain_getBlockHash') assert.equal(params.at(-1), at);
+        return request(method, params, owner);
+      },
+      active
+    );
     assert.ok(view.head === height && view.blockHash === at, 'Different historical block');
     return view;
   }
   // An index returned by a wallet or copied from a log is only a hint.
-  async function included(location: Location): Promise<Inclusion> {
+  async function included(location: Location, owner = signal): Promise<Inclusion> {
     const { at, height, index } = z
       .object({ at: hash, height: integer.min(1), index: integer.max(4095) })
       .strict()
       .parse(location);
-    await canonical(at, height);
+    await canonical(at, height, owner);
     const block = z
       .object({
         block: z.object({ header: z.object({ parentHash: hash, number: z.string().regex(/^0x[0-9a-f]+$/) }), extrinsics: z.array(z.string()).max(4096) })
       })
-      .parse(await read('chain_getBlock', [at])).block;
+      .parse(await read('chain_getBlock', [at], owner)).block;
     assert.equal(BigInt(block.header.number), BigInt(height));
-    assert.equal(hash.parse(await read('chain_getBlockHash', [height - 1])), block.header.parentHash);
-    const { builder } = await runtime(block.header.parentHash);
+    assert.equal(hash.parse(await read('chain_getBlockHash', [height - 1], owner)), block.header.parentHash);
+    const { builder } = await runtime(block.header.parentHash, owner);
     const key = builder.buildStorage('System', 'Events').keys.enc();
-    const events = bulletinBytes(await read('state_getStorage', [key, at]), 2 * 1024 * 1024);
+    const events = bulletinBytes(await read('state_getStorage', [key, at], owner), 2 * 1024 * 1024);
     const encoded = bulletinBytes(block.extrinsics[index], 512 * 1024 + 256);
     return { at, height, index, events, encoded };
   }
