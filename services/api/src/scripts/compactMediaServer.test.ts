@@ -9,6 +9,7 @@ import { createMediaDeliveryReader } from '../services/mediaDelivery.js';
 import { BULLETIN_MEDIA_GENESIS } from '../services/bulletinHttpReader.js';
 import type { CatalogSnapshot } from '../services/catalog/types.js';
 import type { BulletinCodecFixture, Store, Fault } from './bulletinCodecTypes.test.js';
+import { prepareStandardReadback } from './standardReadback.fixture.js';
 import { rehearse } from './storageComparison.fixture.js';
 
 const file = process.argv[2];
@@ -23,6 +24,7 @@ const calls: string[] = [];
 const objects: string[] = [];
 let blockBytes = 0;
 const comparison = process.argv[3] === '--compare-storage';
+const readback = comparison ? await prepareStandardReadback(fixture) : undefined;
 let candidate: ReturnType<typeof rehearse> | undefined;
 const read = (cid: string) => {
   // No fallback to the in-memory source during a provider comparison.
@@ -98,7 +100,13 @@ if (comparison) {
 app.post<{ Body: { layout: Store; fault: Fault } }>('/reset', async request => {
   reader.clear();
   candidate = undefined;
-  if (comparison) candidate = rehearse(fixture, request.body.layout, request.body.fault);
+  if (comparison) {
+    const { layout, fault } = request.body;
+    if (layout === 'standard' && fault === 'recovered') {
+      assert.ok(readback);
+      candidate = readback();
+    } else candidate = rehearse(fixture, layout, fault);
+  }
   reader = makeReader();
   calls.length = 0;
   objects.length = 0;

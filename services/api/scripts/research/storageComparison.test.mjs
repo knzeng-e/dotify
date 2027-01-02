@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, realpath, rm, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { capturePublishedBulletinArchive } from '../../src/services/bulletinPublishedArchive.ts';
+import { prepareStandardReadback, reopenStandardGraph } from '../../src/scripts/standardReadback.fixture.ts';
 import { buildBulletinDirectoryGraph } from '../../src/services/bulletinGraph.ts';
 import { agreementHold, encodeNode, readNode, rehearse } from '../../src/scripts/storageComparison.fixture.ts';
 
@@ -77,4 +83,46 @@ test('agreement storage is charged on reserved bytes with integer prices and exp
   ]) {
     assert.throws(() => agreementHold({ ...terms, ...bad }));
   }
+});
+
+test('a standard recording reopens from a verified archive after the original store is lost', async () => {
+  const source = structuredClone(fixture);
+  const open = await prepareStandardReadback(source);
+  source.blocks = {};
+  const first = open();
+  assert.equal(first.info.archiveVerified, true);
+  assert.equal(first.info.fault, 'recovered');
+  assert.equal(first.info.blocks, graph.blocks.length);
+  assert.equal(first.info.bytes, graph.bytes);
+  for (const block of graph.blocks) {
+    const bytes = first.read(block.cid);
+    assert.deepEqual(bytes, Buffer.from(block.bytes));
+    bytes.fill(0);
+  }
+  assert.throws(() => first.read('missing'), /Missing block/);
+  const second = open();
+  assert.equal(second.info.counts.reads, 0);
+  assert.deepEqual(second.read(cidFor(copy)), copy);
+  assert.equal(second.info.counts.replicaReads, 0);
+  // A normal in-memory store cannot declare a recovery without verification.
+  assert.throws(() => rehearse(fixture, 'standard', 'recovered'));
+});
+
+test('a wrong pin, another title or a missing archive-only dependency stops readback before listening', async t => {
+  const temp = await realpath(await mkdtemp(join(tmpdir(), 'dotify-readback-test-')));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const signal = AbortSignal.timeout(10_000);
+  const destination = join(temp, 'archive');
+  const { manifestSha256 } = await capturePublishedBulletinArchive({
+    root: descriptor.root,
+    destination,
+    readBlock: async cid => Buffer.from(fixture.blocks[cid], 'base64'),
+    signal
+  });
+  const reopen = (digest = manifestSha256, expected = descriptor) => reopenStandardGraph(destination, digest, expected, signal);
+  await assert.rejects(reopen('0'.repeat(64)), /manifest changed/);
+  await assert.rejects(reopen(manifestSha256, { ...descriptor, root: cidFor(copy) }), /Different published recording/);
+  const object = createHash('sha256').update(archive).digest('hex') + '.bin';
+  await unlink(join(destination, 'objects', object));
+  await assert.rejects(reopen(), /Missing or unexpected archive blocks/);
 });

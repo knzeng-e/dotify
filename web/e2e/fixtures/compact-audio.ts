@@ -332,7 +332,14 @@ export const harness = {
     track.enabled = enabled;
   },
   pause: () => pauseHostAudio(audio),
-  guestPower: () => power(guestAnalyser),
+  guestPower: () => (guestAnalyser ? power(guestAnalyser) : 0),
+  guestTone: () => {
+    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return false;
+    const frame = new Float32Array(guestAnalyser.fftSize);
+    guestAnalyser.getFloatTimeDomainData(frame);
+    const tone = syntheticTone(frame, guestAnalyser.context.sampleRate);
+    return tone.detected && tone.rms > 0.01;
+  },
   seek: (seconds: number) => {
     audio.currentTime = seconds;
   },

@@ -10,6 +10,7 @@ const fixture: BulletinCodecFixture = JSON.parse(readFileSync('.data/compact-str
 if (fixture.schema !== 'dotify.synthetic-bulletin-codec.v1' || fixture.keyHex !== '47'.repeat(32)) throw Error('Generate the public test fixture first');
 const trials: [Store, Fault][] = [
   ['standard', 'none'],
+  ['standard', 'recovered'],
   ['compact', 'none'],
   ['capacity', 'none'],
   ['capacity', 'offline'],
@@ -40,6 +41,7 @@ test.afterEach(async ({ page }, info) => {
 
 for (const [layout, fault] of trials) {
   test(layout + ' · ' + fault, async ({ page, request, browserName, iceServers }, info) => {
+    const readback = layout === 'standard' && fault === 'recovered';
     const mode = info.project.metadata.mode;
     const source = layout === 'standard' ? 'standard' : 'compact';
     const reset = await request.post(api + '/reset', { data: { layout, fault } });
@@ -84,7 +86,14 @@ for (const [layout, fault] of trials) {
       await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).pause());
       await page.evaluate(servers => (Reflect.get(window, '__compactAudio') as Harness).connectGuest(servers), iceServers);
       await page.getByRole('button', { name: 'Play synthetic audio' }).click();
-      await page.waitForFunction(() => (Reflect.get(window, '__compactAudio') as Harness).guestPower() > 0.01, undefined, { timeout: 10_000 });
+      await page.waitForFunction(
+        recovery => {
+          const reader = Reflect.get(window, '__compactAudio') as Harness;
+          return recovery ? reader.guestTone() : reader.guestPower() > 0.01;
+        },
+        readback,
+        { timeout: 10_000 }
+      );
       guestMs = performance.now() - started;
     }
     const state = await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).snapshot());
@@ -107,7 +116,16 @@ for (const [layout, fault] of trials) {
       expect(comparison.counts.replicaReads > 0).toBe(fault === 'offline' || fault === 'corrupt');
       expect(comparison.counts.rejected > 0).toBe(fault === 'corrupt');
     }
-    await info.attach('storage-sample', {
+    if (readback) {
+      expect(comparison).toMatchObject({
+        archiveVerified: true,
+        blocks: allowed.size + fixture.graphs.standard.archiveBlockCids.length,
+        primaryNodeWrites: 0,
+        counts: { failed: 0, rejected: 0, replicaReads: 0 }
+      });
+      expect(guestMs).toBeGreaterThan(0);
+    }
+    await info.attach(readback ? 'bulletin-restored-listening' : 'storage-sample', {
       contentType: 'application/json',
       body: JSON.stringify({
         browserName,
