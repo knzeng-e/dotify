@@ -57,23 +57,69 @@ set.
 - Playwright checks run deterministic browser flows against local Vite and
   local signaling services from `web/playwright.config.ts`.
 
+## Integrating several approved changes
+
+A merge into `dev` makes independent branches fall behind. Updating each
+branch creates a new revision for CI. Ref-level cancellation stops superseded
+runs on the same PR. It cannot combine work across different PRs.
+
+For one end-to-end change with several reviewed parts, agree on the scope
+before starting the final checks. Start one branch at the latest tested
+`dev`. Record each source PR and full head SHA, resolve its review threads and
+include every head in the integration history. A later branch may already
+contain an earlier one. Check each inclusion with
+`git merge-base --is-ancestor <source-sha> HEAD` and inspect the combined
+diff. Revisit the list if a source changes, or if `dev` advances.
+
+Run the tests for the combined behavior, including the path-specific jobs,
+and publish one review guide with links back to the component decisions.
+Update the integration branch alone if required. Leave the source branches
+available for discussion. A merge commit preserves their ancestry. Decide
+which original PRs are superseded only after verifying the result on `dev`.
+Keep independent changes separate when they need different approval or
+rollback decisions.
+
+## Parallel browser checks
+
+`W01 / Playwright core flows` keeps its required name. The synthetic audio
+producer runs alongside the API tests. Once the fixture is ready, six
+isolated jobs can run alongside W35. Each has its own Vite and signaling
+ports on its runner.
+
+| W01 job | What it exercises | Browsers |
+| --- | --- | --- |
+| `core-1` through `core-4` | One [Playwright shard](https://playwright.dev/docs/test-sharding) each, with the original file order within each shard | Chromium |
+| `studio` | Hosted uploads, draft recovery, artist and listener, storage choices, Nearby and encrypted continuity | Chromium |
+| `listening` | Playback, artwork, Product identity, Host qualification and sign-out | WebKit and Chromium |
+
+The API tests remain required. The final browser check runs
+[even when a prerequisite fails](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks).
+It accepts only a successful fixture and successful browser matrix. Sibling
+jobs finish if a shard fails. Open the failed job first. Its diagnostic
+artifact, when present, is `playwright-failures-<suite>-<attempt>` for seven
+days. Audio continuity uses the same results directory as the other Studio
+checks. Treat test traces as private to the review.
+
+Reproduce a shard from `web` with `npm run test:e2e -- --shard=1/4`, replacing
+the index as needed. Run groups sequentially on a single machine to avoid
+binding the same ports. After changing the split, compare the sorted case
+lists from `--list --reporter=list` for the whole suite and the concatenated
+shards, retaining duplicates. The profile-specific commands and environment
+are in the [workflow](../../.github/workflows/dev-quality-gates.yml).
+Parallelism trades repeated runner setup for shorter waits. Actual elapsed
+time depends on runner availability and the slowest suite.
+
 ## Browser font isolation
 
-The core Playwright dev server opts into `DOTIFY_E2E_LOCAL_FONTS=true`.
-Vite removes only the Google Fonts stylesheet and preconnect links from that
-server's HTML; the app uses its existing fallback font stacks. Local media,
-Socket.IO/WebRTC and every audio/capture assertion remain active. These are
-behavior checks, not acceptance of the production typography.
-
-Ordinary development and all builds retain the original font links, even if
-that variable is set during a build. No hosted setting is required. Keep the
-30-second test deadline and zero automatic retries: remote font availability
-must not consume the time intended for a user flow.
+The [interface styles](../../web/src/styles/lagon-identity.css) load Manrope
+and Playfair Display from the repository. Local media, Socket.IO, WebRTC
+and the audio assertions remain active. Keep the 30-second core test default
+and zero automatic retries. Physical-device typography remains a release check.
 
 ## Codec prerequisites
 
-The API codec, offline Bulletin-prototype and two browser jobs use **Ubuntu
-24.04**. The prototype and browser jobs call
+The API codec tests, fixture generator, offline Bulletin prototype and
+browser jobs use **Ubuntu 24.04**. The prototype and browser jobs call
 [`use-ubuntu-mirror.sh`](../../scripts/ci/use-ubuntu-mirror.sh) on their
 disposable runners. It copies the runner's signed Ubuntu source into an APT
 source directory dedicated to the job. Preconfigured vendor feeds cannot block
@@ -85,7 +131,7 @@ The official HTTPS Ubuntu archive is preferred, with Ubuntu's security archive
 as a fallback. [APT mirror transport](https://manpages.ubuntu.com/manpages/noble/man1/apt-transport-mirror.1.html)
 tries the next endpoint when a file cannot be acquired.
 
-The API codec job uses [`ensure-ffmpeg.sh`](../../scripts/ci/ensure-ffmpeg.sh)
+The API tests and fixture generator use [`ensure-ffmpeg.sh`](../../scripts/ci/ensure-ffmpeg.sh)
 to download the pinned x64 Linux FFmpeg release and verify its SHA-256 digest
 before putting its binaries on the job's path.
 
@@ -93,10 +139,11 @@ APT acquisition uses IPv4, two retries and 20-second HTTP/HTTPS timeouts.
 A continuous slow transfer can outlast the idle timeout. In both Dev Quality
 Gates browser jobs, allow up to 30 minutes for the signed Ubuntu packages.
 The locked [Playwright CLI](https://playwright.dev/docs/browsers#install-system-dependencies)
-refreshes APT and installs dependencies for all three engines. PulseAudio
+refreshes APT and installs dependencies for the engines in each group.
+W35 retains Chromium, WebKit and Firefox. PulseAudio
 uses that same package index. The engine download and headless audio startup
-then have seven minutes each. The API job keeps a separate five-minute budget
-to download and extract FFmpeg.
+then have seven minutes each. Each FFmpeg setup has a separate five-minute budget
+to download and extract the pinned release.
 
 When setup fails, inspect the failed step before repeating the job. APT logs
 show the package sizes and progress. Engine downloads use Playwright's own
@@ -132,8 +179,8 @@ The first artifact retains the existing archive-free browser contract. The secon
 contains complete standard/compact graphs of that same public synthetic audio;
 only its playback subset enters the Host browser fixture. Missing artifacts,
 decoding failures, absent audio signal and unexpected external HTTP traffic
-fail the gate. In CI, the API job generates both artifacts; only this specialized
-browser gate installs API dependencies to run its loopback fixture. Ordinary
+fail the gate. In CI, the independent fixture job generates both files. Among browser
+jobs only W35 installs API dependencies to run its loopback fixture. Ordinary
 Web/Product builds keep their existing dependency boundary.
 
 The test servers bind only `127.0.0.1`: Vite Web `5293`, media API `5294`, Vite
