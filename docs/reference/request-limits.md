@@ -73,6 +73,23 @@ WAV, FLAC, M4A, AAC, Ogg and WebM audio, and JPEG, PNG, WebP and GIF artwork.
 The [streaming encoder](../../services/api/src/services/streamingTranscoder.ts)
 also checks decodability and a 15-minute duration ceiling.
 
+The Studio candidate includes an optional `contentHash` in the authenticated
+`POST /api/uploads/authorize` JSON for a fresh audio upload. It identifies the
+source file alongside its byte count. The configured edge and custody service
+see that fingerprint when the artist submits. Keep request bodies out of logs.
+Custody derives the owner, network, artist runtime and key version. Only a
+registered-artist Bulletin writer estimates capacity here. Its signerless
+status read uses the service account. It sends no draft identity to Bulletin.
+
+At most two estimates run at once per writer. A failed or busy read reports
+HTTP 503 with `STREAMING_CAPACITY_UNAVAILABLE`. A closed admission policy can
+return `STREAMING_PUBLICATION_NOT_ADMITTED`. Neither issues an upload token.
+A successful estimate reserves no release slot or Bulletin balance. The
+ordinary purpose and byte limits apply when the API issues an upload token.
+A client omitting the hash skips the estimate. Every new audio job still
+checks the uploaded bytes against the declared hash and uses the normal
+admission path. A job already saved on this browser resumes by ID.
+
 File limits, temporary upload windows, Dotify release slots, and finalized
 Bulletin authorization are independent. The authenticated routes return a
 capacity conflict as HTTP 409 with code `STREAMING_PUBLICATION_CAPACITY`.

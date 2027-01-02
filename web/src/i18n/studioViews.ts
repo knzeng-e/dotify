@@ -258,6 +258,8 @@ export const useStudioCopy = createCopy({
   'Revenue split': 'Répartition des revenus',
   'Add an audio file before publishing.': 'Ajoute un fichier audio avant de publier.',
   'Complete track details': 'Compléter les détails',
+  'Edit payment address': 'Modifier l’adresse de paiement',
+  'Edit payment split': 'Modifier la répartition',
   'Edit price': 'Modifier le prix',
   'Review before publishing': 'Vérification avant publication',
   'Final review': 'Dernière vérification',
@@ -514,6 +516,7 @@ export const useStudioCopy = createCopy({
     'La part non attribuée te revient. Choisis les bénéficiaires des revenus de cet enregistrement sur Dotify.',
   'rights holder': 'ayant droit',
   'You receive 100%': 'Tu reçois 100 %',
+  '100% assigned': '100 % répartis',
   'Everyone can listen without an account or payment.': 'Tout le monde peut écouter sans compte ni paiement.',
   'Local demo only. Lite confirms an account. Full verifies a person.': 'Démo locale. Lite confirme un compte. Full vérifie une personne.',
   'Listeners see the access price and recipients before they confirm payment.':

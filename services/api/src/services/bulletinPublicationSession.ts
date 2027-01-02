@@ -10,7 +10,7 @@ import { getWsProvider } from 'polkadot-api/ws';
 import { getTxCreator } from 'polkadot-api/tx-creator';
 import { WebSocket, type ClientOptions } from 'ws';
 import { privateDirectory } from './bulletinMediaState.js';
-import { createPapiMediaTransport, type BulletinSigner } from './bulletinPapiTransport.js';
+import { createPapiMediaTransport, type BulletinReserve, type BulletinSigner } from './bulletinPapiTransport.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import type { PublicationTimings } from './bulletinTiming.js';
 
@@ -66,8 +66,9 @@ export async function loadBulletinSigner(profile: Pick<BulletinPublisherProfile,
 export function openBulletinPublicationSession(
   profile: BulletinPublisherProfile,
   signer: BulletinSigner | null,
-  reserved: { transactions: number; bytes: number; storageBytes?: number },
-  timings?: PublicationTimings
+  reserved: BulletinReserve,
+  timings?: PublicationTimings,
+  currentReserve?: () => Promise<BulletinReserve>
 ) {
   const client = createClient(getWsProvider(profile.endpoint, { websocketClass: BoundedWebSocket as unknown as typeof globalThis.WebSocket }));
   try {
@@ -77,6 +78,7 @@ export function openBulletinPublicationSession(
       signer,
       budget: profile.budget,
       reserved,
+      currentReserve,
       timings
     });
   } catch (error) {

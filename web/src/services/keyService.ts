@@ -451,9 +451,9 @@ async function openDotifySessionForSigner(callers: SessionCaller[], chainId: num
 }
 
 /** Reuse one in-flight SIGN_IN request across simultaneous artist uploads. */
-export async function ensureDotifySessionForSigner(signer: KeyRequestSigner, chainId: number): Promise<string | null> {
+export async function ensureDotifySessionForSigner(signer: KeyRequestSigner, chainId: number, isCurrent?: () => boolean): Promise<string | null> {
   interruptedSignIns.delete(sessionCache.keyFor(sessionScope(signer, chainId)));
-  return getOrCreateDotifySession(signer, chainId, { capture: startProductCdmObservation() });
+  return getOrCreateDotifySession(signer, chainId, { capture: startProductCdmObservation(), isCurrent });
 }
 
 async function getOrCreateDotifySession(signer: KeyRequestSigner, chainId: number, observation: KeyObservation): Promise<string | null> {
@@ -483,9 +483,9 @@ async function getOrCreateDotifySession(signer: KeyRequestSigner, chainId: numbe
   }
 }
 
-export async function ensureDotifySession(walletClient: WalletClient, chainId: number): Promise<string | null> {
+export async function ensureDotifySession(walletClient: WalletClient, chainId: number, isCurrent?: () => boolean): Promise<string | null> {
   const signer = toWalletSigner(walletClient);
-  return signer ? ensureDotifySessionForSigner(signer, chainId) : null;
+  return signer ? ensureDotifySessionForSigner(signer, chainId, isCurrent) : null;
 }
 
 /** Stop local use immediately; retain inactive credentials until durable logout. */

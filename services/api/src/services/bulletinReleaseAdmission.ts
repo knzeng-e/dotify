@@ -378,12 +378,15 @@ export function createReleaseAdmission(input: {
     tail = task.catch(() => undefined);
     return task;
   };
-  const check = async (scope: StreamingScope, owner?: string) => {
-    assertArtistScope(scope, owner);
-    const state = await snapshot();
+  const checkClaim = (state: ReleaseAdmissionLedger, scope: StreamingScope, owner?: string) => {
     const entry = state.releases.find(e => releaseIdentity(e.scope) === releaseIdentity(scope));
     requireClaimOwner(entry, owner);
     if (!entry) assertNewReleaseCapacity(state, scope, owner);
+    return entry;
+  };
+  const check = async (scope: StreamingScope, owner?: string) => {
+    assertArtistScope(scope, owner);
+    checkClaim(await snapshot(), scope, owner);
   };
   // The graph is measured by custody after validating the exact files. The
   // proposed ledger remains in memory until its full quota is verified.
@@ -416,6 +419,11 @@ export function createReleaseAdmission(input: {
   };
   return {
     check,
+    needsReservation(state: ReleaseAdmissionLedger, scope: StreamingScope, owner: string) {
+      if (!policy.registeredArtists || !owner) throw new PublicationAdmissionError();
+      assertArtistScope(scope, owner);
+      return !checkClaim(state, scope, owner);
+    },
     validate: snapshot,
     assertArtistScope,
     async audioLayout(scope: StreamingScope) {
@@ -458,6 +466,7 @@ export function createReleaseAdmission(input: {
           'Release inventory exceeds its allowance'
         );
       }
+      return state;
     },
     // The authenticated prepared graph is the authority for a larger audio
     // reservation. No extra release slot or alternate graph is admitted.

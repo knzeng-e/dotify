@@ -1076,6 +1076,25 @@ describe('keyService sessions', () => {
     expect(signMessage).toHaveBeenCalledTimes(2);
   });
 
+  it('abandons an explicit Studio sign-in if the original visit ends during the challenge', async () => {
+    installLocalStorage();
+    let current = true;
+    const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+      if (url.endsWith('/nonce')) {
+        current = false;
+        return jsonResponse({ nonce: 'e'.repeat(48), expiresAt: new Date(Date.now() + 60_000).toISOString() });
+      }
+      throw new Error('Unexpected session exchange');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { ensureDotifySessionForSigner } = await loadKeyService();
+    await expect(ensureDotifySessionForSigner(productSigner(signMessage), 420420417, () => current)).rejects.toThrow();
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces simultaneous session requests for parallel asset uploads', async () => {
     installLocalStorage();
     const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);

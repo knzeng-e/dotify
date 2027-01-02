@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { getTxCreator } from 'polkadot-api/tx-creator';
 import { compactNumber } from '@polkadot-api/substrate-bindings';
 import { createBulletinRpcTransport, BULLETIN_RECEIPT_BLOCK_MAX, type BulletinRpc } from './bulletinTransport.js';
 import { createPapiMediaTransport } from './bulletinPapiTransport.js';
@@ -814,4 +815,54 @@ test('proof work bounds distinct active hashes and queued callers; cancelled wai
     queuedCallbacks++;
   });
   assert.equal(queuedCallbacks, 1, 'All slots remain usable after cancellation');
+});
+
+test('a missing grant cannot release the account using an older finalized nonce', async () => {
+  const f = rpcFixture();
+  const status = await f.transport.status(signal());
+  const transport = createBulletinRpcTransport({
+    identity: fixture.identity,
+    request: async (method, params, s) =>
+      method === 'state_call' && params[0] === 'BulletinTransactionStorageApi_account_authorization' ? '0x00' : f.request(method, params, s)
+  });
+  f.state.head += 50;
+  await assert.rejects(transport.status(signal()), /authorization/i);
+  f.state.head = status.head;
+  await assert.rejects(transport.nextNonce(signal()), /stale/i);
+  f.state.head += 50;
+  assert.equal((await transport.nextNonce(signal())).head, f.state.head);
+});
+
+test('a later admission cannot sign with a grant older than a sibling read', async t => {
+  const f = rpcFixture();
+  const wave = f.state.head;
+  let entered = false;
+  const session = createPapiMediaTransport({
+    client: {
+      _request: (method: string, params: unknown[]) => f.request(method, params, signal()),
+      destroy() {},
+      getUnsafeApi() {
+        entered = true;
+        throw Error('Stale signer request');
+      }
+    } as unknown as Parameters<typeof createPapiMediaTransport>[0]['client'],
+    identity: fixture.identity,
+    budget: { maxTransactions: 64, maxBytes: 4 * 1024 * 1024 },
+    signer: {
+      account: fixture.identity.account,
+      createTransaction: getTxCreator(new Uint8Array(32), 'Sr25519', () => {
+        throw Error('No signature expected');
+      })
+    }
+  });
+  t.after(() => session.close());
+  f.state.head = wave + 5;
+  await session.transport.lookup(fixture.query.cid, signal());
+  f.state.head = wave + 1;
+  await assert.rejects(
+    session.transport.store({ cid: fixture.query.cid, bytes: bulletinBytes(fixture.raw, 512), codec: 0x70 }, { nonce: 928, afterBlock: wave }, signal()),
+    /stale store authorization/i
+  );
+  assert.equal(entered, false);
+  assert.equal(session.attemptedTransactions, 0);
 });

@@ -20,6 +20,7 @@ import {
   protectedAudioUploadToKeyVersion,
   protectedAudioUploadToRef,
   isBackendConfigured,
+  UploadUnconfirmed,
   uploadFileToPinata,
   uploadJsonToPinata,
   uploadProtectedAudio,
@@ -44,6 +45,9 @@ import { resolvePreparedAudioUploadForRuntime } from '../features/uploads/prepar
 import { resolvePreparedUpload, type PreparedUploadRef } from '../features/uploads/preparedUpload';
 import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
+import { RuntimeTransactionReverted, type RuntimeTrackRegistration } from '../features/runtime/runtimePorts';
+import { readPublicationReceipt } from '../features/runtime/publicationReceipt';
+import { submissionUncertain, publicationDeclined, publicationReverted, type PublicationRecovery } from '../features/artist-studio/publicationRecovery';
 import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
@@ -55,6 +59,7 @@ import {
   isArtistPublishE2eTrack,
   createArtistPublishE2eTrack,
   E2E_ARTIST_COLLISION_RUNTIME,
+  E2E_ARTIST_COVER_DATA_URL,
   E2E_ARTIST_PROFILE_TX_HASH,
   E2E_ARTIST_RELEASE_TX_HASH,
   E2E_ARTIST_RUNTIME,
@@ -81,6 +86,7 @@ import type {
 import type { ConnectedWallet } from './useWallet';
 import { runSerializedRefresh, type RefreshGate } from './useVisibleRefresh';
 import { createReleaseUpdates, type RefreshRelease, type ReleaseUpdateState } from '../features/artist-studio/releaseUpdate';
+import { reviewPreparation } from '../features/artist-studio/reviewPreparation';
 import { usePublicationConfirmation } from '../features/artist-studio/usePublicationConfirmation';
 import { usePublicationSession } from '../features/artist-studio/usePublicationSession';
 import { startPublicationTiming } from '../features/artist-studio/publicationTiming';
@@ -88,6 +94,10 @@ import { storeArtistName } from '../features/artist-studio/artistCredit';
 
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
 const productHostConfig = resolveProductHostConfig(import.meta.env);
+
+// Feedback only needs to distinguish attempts within this page. Starting a
+// publication must not depend on browser UUID support.
+let publicationSequence = 0;
 
 const runtimeBootstrapSteps = [
   {
@@ -161,8 +171,6 @@ function resolveRoyaltySplits(primaryRecipient: `0x${string}`, primaryBps: numbe
     const label = split.label.trim() || 'Rights holder';
     const recipient = split.recipient.trim();
     const bps = normalizeRoyaltyBps(split.bps, label);
-    const emptyDraft = !recipient && bps === 0;
-    if (emptyDraft) continue;
     if (!recipient) {
       throw new Error(studioText('{label} needs an EVM address.', { label }));
     }
@@ -319,7 +327,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   const preparation = useDraftPreparation(releaseScope, deps.draftBlocked, draftAudio?.file, coverFile, setTransactionFeedback, setRightsStatus);
   const publication = usePublicationConfirmation({
     scope: releaseScope,
-    tracks: artistTracks,
     refresh: refreshCatalogFromRegistry,
     setFeedback: setTransactionFeedback,
     setStatus: setRightsStatus,
@@ -963,7 +970,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
   }
 
   async function registerRights() {
-    if (!artistIdentity.isCurrent() || publication.pending || !preparation.ready()) return;
+    if (!artistIdentity.isCurrent() || publication.isOutstanding() || !preparation.ready()) return;
+    publication.clearFeedback();
     const accessMode = checkedOffer(draftAccessMode);
     if (!accessMode) return;
     if (artistPublicationQuarantined) {
@@ -1010,26 +1018,29 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       return;
     }
 
-    const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits);
-    if (royaltySplitError) {
-      setRightsStatus(royaltySplitError);
-      setTransactionFeedback({
+    const checkPayments = (runtime: string | null, show: (feedback: TransactionFeedback) => void) => {
+      const issue = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits, runtime, activeEvmAddress);
+      if (!issue) return true;
+      setRightsStatus(issue);
+      show({
         operationKind: 'publication',
         tone: 'error',
         title: 'Payment split incomplete',
-        message: royaltySplitError,
-        technicalFacts: releasePublicationTechnicalFacts(),
+        message: issue,
+        technicalFacts: releasePublicationTechnicalFacts(runtime),
         steps: buildReleasePublicationRoadmap('assets')
       });
-      return;
-    }
+      return false;
+    };
+    if (!checkPayments(null, setTransactionFeedback)) return;
 
     const finishPublication = beginPublication();
     if (!finishPublication) return;
     const timing = startPublicationTiming(isArtistPublishE2e);
     let preparingAssets = true;
-    const operationId = `publication:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`;
-    preparation.start(operationId);
+    let audioSent = false;
+    const operationId = `publication:${++publicationSequence}`;
+    const preflightSignal = preparation.start(operationId);
     const setPublicationFeedback = (feedback: TransactionFeedback, start = false) => {
       if (!artistIdentity.isCurrent()) return;
       const action = feedback.recoveryAction;
@@ -1039,11 +1050,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           if (artistIdentity.isCurrent() && preparation.ready()) action.run();
         }
       };
+      const notice = { ...feedback, recoveryAction, operationId, operationKind: 'publication' as const };
+      if (feedback.tone !== 'pending' || recoveryAction || feedback.removingPreparation || feedback.checkingPreparation) {
+        publication.present(notice, preparation.ready);
+        return;
+      }
       setTransactionFeedback(previous => {
         // Reducing this modal lets the artist use other tasks. Background
         // progress must not replace another task's approval/status dialog.
         if (!start && previous && previous.operationId !== operationId) return previous;
-        return { ...feedback, recoveryAction, operationId, operationKind: 'publication' };
+        return notice;
       });
     };
     let publicationStage: ReleasePublicationStage = 'assets';
@@ -1087,6 +1103,15 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         runtimeAddress = resolvedRuntime;
       }
 
+      // Resolve the payment recipients before any upload, including a
+      // second check against the artist space just read for this account.
+      if (runtimeAddress && !checkPayments(runtimeAddress, setPublicationFeedback)) return;
+      const {
+        recipients: royaltyRecipients,
+        shares: royaltyShares,
+        totalBps: totalRoyaltyBps
+      } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
+
       if (!isArtistPublishE2e && runtimeAddress) {
         assertClassicPrice(
           encodeAccessMode(accessMode),
@@ -1122,7 +1147,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         preparation.ready()
           ? uploadProtectedAudio({ bytes: rawAudioBytes, name: title || 'audio', mime: file.type }, fileHash, {
               ...uploadIdentity!,
-              onAudioTransfer: timing.transfer,
+              preparationRuntime: runtimeAddress ?? undefined,
+              preflightSignal,
+              onAudioTransfer: stage => {
+                // A runtime mismatch can require another authorization within this Publish.
+                if (stage === 'send') audioSent = true;
+                timing.transfer(stage);
+              },
               onAudioPreparation: (phase, progress) => {
                 if (audioResolved) return;
                 const title = phase === 'publishing' || phase === 'ready' ? 'Saving your audio' : 'Preparing your music';
@@ -1178,11 +1209,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       if (resolvedAudioCID) setAudioCID(resolvedAudioCID);
       if (resolvedCoverCID) setCoverCID(resolvedCoverCID);
 
-      const {
-        recipients: royaltyRecipients,
-        shares: royaltyShares,
-        totalBps: totalRoyaltyBps
-      } = resolveReleaseRoyaltySplits(activeEvmAddress, accessMode, royaltyBps, additionalRoyaltySplits);
       const manifest = createRightsManifest(fileHash, royaltyRecipients, royaltyShares, resolvedAudioCID, resolvedCoverCID, resolvedAudioRef);
 
       setRightsStatus('Saving track details…');
@@ -1200,11 +1226,53 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       const ipfsCoverRef = resolvedCoverCID ? `ipfs://${resolvedCoverCID}` : `dotify:cover:${fileHash}`;
       timing.mark('details');
 
+      // The exact values sent to the writer stay with the approval. Never
+      // reconstruct an approved registration from a later draft or catalog row.
+      const registrationFor = (audioRef: string, imageRef = ipfsCoverRef): RuntimeTrackRegistration => ({
+        contentHash: fileHash,
+        ...details,
+        imageRef,
+        audioRef,
+        metadataRef: ipfsMetadataRef,
+        artistContractRef: `dotify:self-certified:${fileHash}`,
+        accessMode: encodeAccessMode(accessMode),
+        pricePlanck: dotToPlanck(priceDotForAccessMode(accessMode, priceDot)),
+        requiredPersonhood: encodeRequiredPersonhood(accessMode, personhoodLevel),
+        royaltyRecipients,
+        royaltyShares
+      });
+
+      const observe = (
+        registration: RuntimeTrackRegistration,
+        runtime: `0x${string}`,
+        proofKind: TransactionFeedback['proofKind'],
+        recovery?: PublicationRecovery
+      ) => {
+        publication.confirm({
+          timing,
+          account: activeEvmAddress,
+          runtime,
+          registration,
+          recovery,
+          feedback: {
+            operationId,
+            operationKind: 'publication',
+            tone: 'pending',
+            title: recovery ? 'Waiting for confirmation' : 'Adding your track to the catalog',
+            message: '',
+            txHash: submittedRegistrationTxHash,
+            proofKind,
+            technicalFacts: releasePublicationTechnicalFacts(runtime)
+          }
+        });
+      };
+
       if (isArtistPublishE2e) {
         if (!runtimeAddress) {
           throw new Error('Artist space missing');
         }
         const targetRuntimeAddress = runtimeAddress;
+        const registration = registrationFor(resolvedAudioRef, resolvedCoverCID ? E2E_ARTIST_COVER_DATA_URL : ipfsCoverRef);
         const e2eScenario = getArtistPublishE2eScenario();
         if (e2eScenario === 'transaction-failure') {
           recordArtistPublishTransactionFailure();
@@ -1217,16 +1285,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         if (e2eScenario === 'transaction-timeout') {
           recordArtistPublishTrackRegistration();
           recordArtistPublishTransactionFailure();
-          setRightsStatus('Waiting for your approval to confirm');
-          setPublicationFeedback({
-            tone: 'pending',
-            title: 'Waiting for confirmation',
-            message: 'Your approval was submitted. Dotify is waiting for confirmation.',
-            technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-            steps: buildReleasePublicationRoadmap(publicationStage, E2E_ARTIST_RELEASE_TX_HASH),
-            txHash: E2E_ARTIST_RELEASE_TX_HASH
-          });
-          throw new Error('E2E registration transaction timed out.');
+          observe(registration, targetRuntimeAddress, 'evm-transaction', {});
+          return;
         }
 
         const track = createArtistPublishE2eTrack({
@@ -1242,6 +1302,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           imageRef: ipfsCoverRef,
           metadataCID
         });
+        track.active = true;
+        track.royaltySplits = royaltyRecipients.map((recipient, i) => ({
+          recipient,
+          bps: royaltyShares[i],
+          label: i ? `Split ${i + 1}` : 'Primary recipient'
+        }));
         if (e2eScenario === 'catalog-delay' || e2eScenario === 'catalog-long-delay') {
           recordArtistPublishTrackRegistration();
           window.setTimeout(() => publishArtistPublishE2eTrack(track, false), e2eScenario === 'catalog-long-delay' ? 75_000 : 1200);
@@ -1266,23 +1332,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         }
         registrationTransactionConfirmed = true;
         timing.mark('confirmed');
-        publicationStage = 'catalog';
-        publication.confirm({
-          timing,
-          account: activeEvmAddress,
-          runtime: targetRuntimeAddress,
-          hash: fileHash,
-          feedback: {
-            operationId,
-            operationKind: 'publication',
-            tone: 'pending',
-            title: 'Adding your track to the catalog',
-            message: '',
-            technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-            steps: buildReleasePublicationRoadmap('catalog', E2E_ARTIST_RELEASE_TX_HASH),
-            txHash: E2E_ARTIST_RELEASE_TX_HASH
-          }
-        });
+        observe(registration, targetRuntimeAddress, 'evm-transaction');
         return;
       }
 
@@ -1346,60 +1396,107 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         steps: buildReleasePublicationRoadmap(publicationStage)
       });
 
+      const registration = registrationFor(ipfsAudioRef);
       preparation.finish(operationId);
       requestedApproval = true;
       timing.mark('approval');
-      const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, {
-        contentHash: fileHash,
-        ...details,
-        imageRef: ipfsCoverRef,
-        audioRef: ipfsAudioRef,
-        metadataRef: ipfsMetadataRef,
-        artistContractRef: `dotify:self-certified:${fileHash}`,
-        accessMode: encodeAccessMode(accessMode),
-        pricePlanck: dotToPlanck(priceDotForAccessMode(accessMode, priceDot)),
-        requiredPersonhood: encodeRequiredPersonhood(accessMode, personhoodLevel),
-        royaltyRecipients,
-        royaltyShares
-      });
-      submittedRegistrationTxHash = txHash;
-      timing.mark('submitted');
-
-      setRightsStatus('Waiting for your approval to confirm');
-      setPublicationFeedback({
-        tone: 'pending',
-        title: 'Waiting for confirmation',
-        message: 'Your approval was submitted. Dotify is waiting for confirmation.',
-        txHash,
-        technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-        steps: buildReleasePublicationRoadmap(publicationStage, txHash)
-      });
-      await runtimeWriter.waitForTransaction(txHash);
+      const proofKind = runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction';
+      let submissionObserved = false;
+      const showSubmitted = (txHash?: `0x${string}`) => {
+        submissionObserved = true;
+        timing.mark('submitted');
+        if (!artistIdentity.isCurrent()) return;
+        setRightsStatus('Waiting for confirmation');
+        setPublicationFeedback({
+          tone: 'pending',
+          title: 'Waiting for confirmation',
+          message:
+            proofKind === 'substrate-extrinsic'
+              ? 'Sending your approval. Dotify is waiting for confirmation.'
+              : 'Your approval was submitted. Dotify is waiting for confirmation.',
+          txHash,
+          proofKind,
+          technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
+          steps: buildReleasePublicationRoadmap(publicationStage, txHash, { broadcastObserved: true })
+        });
+      };
+      let sending = false;
+      try {
+        const beforeSending = () => {
+          if (!artistIdentity.isCurrent()) throw new Error('Artist account changed');
+          sending = true;
+        };
+        const txHash =
+          proofKind === 'substrate-extrinsic'
+            ? await runtimeWriter.registerTrack(targetRuntimeAddress, registration, beforeSending, () => showSubmitted())
+            : await runtimeWriter.registerTrack(targetRuntimeAddress, registration, beforeSending);
+        submittedRegistrationTxHash = txHash;
+        // The Product writer already waited for finality. Without an observed
+        // broadcast the sample stays incomplete, even on a successful receipt.
+        if (proofKind === 'evm-transaction') showSubmitted(txHash);
+        await runtimeWriter.waitForTransaction(txHash, 'publication');
+      } catch (error) {
+        const hash = submittedRegistrationTxHash;
+        if (error instanceof RuntimeTransactionReverted) {
+          setRightsStatus(publicationReverted);
+          // A receipt can arrive after an account switch. Keep only the
+          // submitted operation's result, without the previous draft's actions.
+          publication.present({
+            operationId,
+            operationKind: 'publication',
+            tone: 'error',
+            title: 'Publication needs attention',
+            message: publicationReverted,
+            proofKind,
+            txHash: hash,
+            ...(!artistIdentity.isCurrent() && { resumeMinimized: true as const })
+          });
+          return;
+        }
+        if (!submissionUncertain(error, sending, submissionObserved || Boolean(hash))) {
+          if (!publicationDeclined(error)) throw error;
+          setRightsStatus('Publication declined');
+          publication.present({
+            operationId,
+            operationKind: 'publication',
+            tone: 'error',
+            title: 'Publication declined',
+            message: 'Close to review your draft.',
+            ...(!artistIdentity.isCurrent() && { resumeMinimized: true as const })
+          });
+          return;
+        }
+        // Keep only a public read for this exact Web reference. A lost
+        // Product reply has no Web receipt and can only check the catalog.
+        observe(
+          registration,
+          targetRuntimeAddress,
+          proofKind,
+          hash && proofKind === 'evm-transaction' ? { receipt: () => readPublicationReceipt(ethRpcUrl, hash) } : {}
+        );
+        return;
+      }
       timing.mark('confirmed');
       registrationTransactionConfirmed = true;
-      publicationStage = 'catalog';
-      // An already submitted approval can settle after switching accounts.
-      // Store the proof under its original scope. Only that scope can see it.
-      publication.confirm({
-        timing,
-        account: activeEvmAddress,
-        runtime: targetRuntimeAddress,
-        hash: fileHash,
-        feedback: {
-          operationId,
-          operationKind: 'publication',
-          tone: 'pending',
-          title: 'Adding your track to the catalog',
-          message: '',
-          txHash,
-          proofKind: runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction',
-          technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-          steps: buildReleasePublicationRoadmap('catalog', txHash)
-        }
-      });
+      observe(registration, targetRuntimeAddress, proofKind);
     } catch (registrationError) {
       preparingAssets = false;
-      if (!preparation.ready() && !requestedApproval) return;
+      if (!requestedApproval && (preflightSignal.aborted || !preparation.ready())) return;
+      if (!requestedApproval && publicationDeclined(registrationError)) {
+        setRightsStatus('Sign-in declined');
+        setPublicationFeedback({ tone: 'error', title: 'Sign-in declined', message: 'Close to review your draft.' });
+        return;
+      }
+      if (!requestedApproval && registrationError instanceof UploadUnconfirmed) {
+        setRightsStatus(registrationError.message);
+        setPublicationFeedback({
+          tone: 'error',
+          title: 'Upload unconfirmed',
+          message: registrationError.message,
+          recoveryAction: { label: 'Resume preparation', run: () => void latestRegisterRights.current() }
+        });
+        return;
+      }
       const message = registrationError instanceof Error ? registrationError.message : 'Registration failed';
       setRightsStatus(message);
       if (registrationError instanceof ProductHostSigningAllowanceError && !submittedRegistrationTxHash) {
@@ -1424,87 +1521,124 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         return;
       }
       if (registrationError instanceof PublicationCapacityError && !submittedRegistrationTxHash) {
+        const preflightUnavailable = registrationError.capacity.kind === 'preflight-unavailable';
         setPublicationFeedback({
           tone: 'error',
-          ...publicationCapacityFeedback(registrationError, { runtimeAddress, contentHash: fileHash }),
+          ...publicationCapacityFeedback(registrationError, { runtimeAddress, contentHash: fileHash, audioSent }),
           recoveryAction: {
-            label: 'Check capacity and retry',
+            label: preflightUnavailable ? 'Retry with this draft' : 'Check capacity and retry',
             run: () => {
               void latestRegisterRights.current();
             }
           },
-          steps: buildReleasePublicationRoadmap(publicationStage)
+          steps: preflightUnavailable ? undefined : buildReleasePublicationRoadmap(publicationStage)
         });
         return;
       }
-      const pending = registrationError instanceof AudioPreparationPending && !submittedRegistrationTxHash;
+      if (registrationError instanceof AudioPreparationPending && !submittedRegistrationTxHash) {
+        reviewPreparation(registrationError, {
+          runtimeAddress: runtimeAddress ?? null,
+          contentHash: fileHash,
+          begin: () => {
+            const finish = beginPublication();
+            if (!finish) return null;
+            preparation.start(operationId);
+            return () => {
+              preparation.finish(operationId);
+              finish();
+            };
+          },
+          current: () => artistIdentity.isCurrent() && preparation.ready(),
+          onReady: audio => {
+            audioUploadRef.current = Promise.resolve(audio);
+          },
+          present: notice => {
+            setRightsStatus(notice.checkingPreparation || notice.tone === 'success' ? notice.title : notice.message);
+            setPublicationFeedback(notice);
+          }
+        });
+        return;
+      }
+      // The upload is stopped before approval. Keep the decision visible on
+      // small screens without suggesting a transaction is still in progress.
+      let deletionStarted = false;
+      const preparationStopped = registrationError instanceof AudioPreparationError && !registrationError.canRetry && !submittedRegistrationTxHash;
       setPublicationFeedback({
-        tone: pending ? 'pending' : 'error',
-        title: pending ? 'Preparation is saved' : 'Publication needs attention',
-        ...(pending
-          ? {
-              recoveryAction: {
-                label: 'Check preparation',
-                checkPreparation: true,
-                run: () => {
-                  void latestRegisterRights.current();
+        tone: 'error',
+        title: 'Publication needs attention',
+        ...(registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
+          ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
+          : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
+            ? {
+                recoveryAction: {
+                  label: 'Retry preparation',
+                  run: () => {
+                    // The artist may have edited the draft or changed accounts
+                    // while preparation ran in the background. Revalidate the
+                    // current context rather than the failed attempt's closure.
+                    void latestRegisterRights.current();
+                  }
                 }
               }
-            }
-          : registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
-            ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
-            : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
+            : registrationError instanceof AudioPreparationError && registrationError.discard && !submittedRegistrationTxHash
               ? {
                   recoveryAction: {
-                    label: 'Retry preparation',
+                    label: 'Review deletion',
+                    confirmPreparationRemoval: { title: details.title },
                     run: () => {
-                      // The artist may have edited the draft or changed accounts
-                      // while preparation ran in the background. Revalidate the
-                      // current context rather than the failed attempt's closure.
-                      void latestRegisterRights.current();
+                      if (deletionStarted) return;
+                      const finishDeletion = beginPublication();
+                      if (!finishDeletion) return;
+                      deletionStarted = true;
+                      preparation.start(operationId, 'remove');
+                      setRightsStatus('Deleting preparation');
+                      setPublicationFeedback({
+                        tone: 'pending',
+                        removingPreparation: true,
+                        title: 'Deleting preparation',
+                        message: 'Your track draft stays in Studio.'
+                      });
+                      void registrationError.discard!()
+                        .then(() => {
+                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                          audioUploadRef.current = null;
+                          setRightsStatus('Ready to prepare your music again');
+                          setPublicationFeedback({
+                            tone: 'success',
+                            title: 'Ready to try again',
+                            message: 'Your track draft is unchanged. Publish again to prepare your music.'
+                          });
+                        })
+                        .catch((error: unknown) => {
+                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                          const code = (error as { code?: string } | null)?.code;
+                          const saved = code === 'STREAMING_RECOVERY_REQUIRED';
+                          const message = saved
+                            ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
+                            : code === 'STREAMING_REVIEW_CHANGED'
+                              ? 'This preparation changed. Check it again before confirming removal.'
+                              : 'Dotify could not confirm the deletion. Check the preparation before trying again.';
+                          setRightsStatus(message);
+                          setPublicationFeedback({ tone: 'error', title: saved ? 'Preparation is still saved' : 'Check preparation', message });
+                        })
+                        .finally(() => {
+                          preparation.finish(operationId);
+                          finishDeletion();
+                        });
                     }
                   }
                 }
-              : registrationError instanceof AudioPreparationError && registrationError.discard && !submittedRegistrationTxHash
-                ? {
-                    recoveryAction: {
-                      label: 'Discard failed preparation',
-                      run: () => {
-                        void registrationError.discard!()
-                          .then(() => {
-                            if (!artistIdentity.isCurrent()) return;
-                            audioUploadRef.current = null;
-                            setRightsStatus('Ready to prepare your music again');
-                            setPublicationFeedback({
-                              tone: 'success',
-                              title: 'Ready to try again',
-                              message: 'Your track draft is unchanged. Publish again to prepare your music.'
-                            });
-                          })
-                          .catch((error: unknown) =>
-                            setPublicationFeedback({
-                              tone: 'error',
-                              title: 'Preparation is still saved',
-                              message:
-                                (error as { code?: string } | null)?.code === 'STREAMING_RECOVERY_REQUIRED'
-                                  ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
-                                  : 'The failed preparation could not be removed. Reconnect your artist account and try again.'
-                            })
-                          );
-                      }
-                    }
-                  }
-                : {}),
-        message: pending
-          ? message
-          : buildReleaseRegistrationFailureMessage({
-              error: message,
-              submittedTxHash: submittedRegistrationTxHash,
-              registrationConfirmed: registrationTransactionConfirmed
-            }),
+              : {}),
+        message: buildReleaseRegistrationFailureMessage({
+          error: message,
+          submittedTxHash: submittedRegistrationTxHash,
+          registrationConfirmed: registrationTransactionConfirmed
+        }),
         txHash: submittedRegistrationTxHash,
-        technicalFacts: releasePublicationTechnicalFacts(runtimeAddress),
-        steps: buildReleasePublicationRoadmap(registrationTransactionConfirmed ? 'catalog' : publicationStage, submittedRegistrationTxHash)
+        technicalFacts: preparationStopped ? undefined : releasePublicationTechnicalFacts(runtimeAddress),
+        steps: preparationStopped
+          ? undefined
+          : buildReleasePublicationRoadmap(registrationTransactionConfirmed ? 'catalog' : publicationStage, submittedRegistrationTxHash)
       });
     } finally {
       preparingAssets = false;
@@ -1747,7 +1881,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     expandedRoyaltyPaymentId,
     setExpandedRoyaltyPaymentId,
     isRegistering: isRegistering || publication.pending,
-    publicationVisibility: publication.pending ? { checking: publication.checking, check: publication.checkVisibility, schedule: publication.schedule } : null,
+    publicationVisibility: publication.pending
+      ? { checking: publication.checking, unconfirmed: publication.unconfirmed, check: publication.checkVisibility, schedule: publication.schedule }
+      : null,
     releaseActionId: releaseState.releaseActionId,
     checkReleaseUpdate: (trackId: string) => releaseState.retries.get(trackId.toLowerCase()) ?? null,
     artistRegistrationAvailable,

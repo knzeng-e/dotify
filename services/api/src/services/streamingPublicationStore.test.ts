@@ -253,7 +253,8 @@ it('failed publication files cannot be discarded or pruned while recovery is req
     now: () => 10 * 24 * 60 * 60_000
   });
   await jobs.start(false);
-  await assert.rejects(jobs.discard(id, owner, 1), { code: 'STREAMING_RECOVERY_REQUIRED' });
+  assert.equal(jobs.get(id, owner, 1)?.removalReview, undefined);
+  await assert.rejects(jobs.discard(id, owner, 1, undefined), { code: 'STREAMING_REVIEW_CHANGED' });
   await jobs.runNext();
   assert.equal(jobs.get(id, owner, 1)?.state, 'failed');
   assert.equal(await readFile(join(directory, 'jobs', id, 'source.bin'), 'utf8'), 'ciphertext-17byte');
