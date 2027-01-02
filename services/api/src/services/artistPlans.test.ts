@@ -311,6 +311,8 @@ for (const planning of [false, true]) {
     assert.equal(combined.health.code, 2);
     const blocked = await run(200, 'registered', short);
     assert.equal(blocked.health.code, 3);
+    assert.ok('reminders' in blocked.health);
+    assert.equal(blocked.health.reminders, 0);
     const interrupted = await run(290, 'disconnected', exact);
     assert.equal(interrupted.health.code, 1);
     assert.deepEqual(interrupted.report, blocked.report);
