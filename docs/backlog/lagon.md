@@ -80,6 +80,11 @@ for the current checks. Use the
   Check one change per lift, including **Previous** well into the song.
   Pulling back to the middle, scrolling down, pinching or leaving the app
   mid-gesture should keep the same song. Repeat after leaving a Room.
+- With a direct audio URL, pause mid-track and open a Room on the same
+  title. Check that the pause and position survive preparation. Play, close
+  the Room and keep listening. Close the mini-player, then start that title
+  again. Expect one audible start from the beginning with no second source
+  replacement. Repeat the swipes above with the same tracks still cached.
 - Check the narrowest layout at 320 CSS pixels and double the text size.
   Keep search terms, track titles, Studio tabs and wallet amounts readable.
   Open the full catalog. Check that the artist and track actions still fit

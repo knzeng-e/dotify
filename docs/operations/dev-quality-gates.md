@@ -139,8 +139,8 @@ Web/Product builds keep their existing dependency boundary.
 The test servers bind only `127.0.0.1`: Vite Web `5293`, media API `5294`, Vite
 Host mode `5295`. Run this configuration serially, without another process on
 these ports. Its SDK responses and retained-key resolver are injected public
-synthetic data, not the real Host bridge or key-delivery service. All fixture
-scripts end in `.test.ts` and are excluded from the production API build.
+synthetic data, not the real Host bridge or key-delivery service. Fixture
+scripts end in `.test.ts` or `.fixture.ts`. The production API build excludes both.
 Do not publish the fixture server or copy these local settings into Fly/Netlify.
 
 On macOS, the Chromium and WebKit guest audio checks in the streaming and
@@ -195,6 +195,55 @@ The [coverage and remaining gates](../reference/bulletin-compact-delivery.md#aut
 distinguish cold transport reopening from publication recovery and physical
 device acceptance. Failure traces and filtered synthetic codec reports are
 retained with the streaming job diagnostics.
+
+### Hear a recovered Bulletin recording
+
+Use the generated fixtures, ports and prerequisites above. From `web/`, run
+`npx playwright test --config playwright.storage.config.ts --grep 'standard · recovered'`.
+For the offline integrity checks run `npm run test:storage-model` in
+`services/api/`.
+
+Before listening on the loopback port, the test server captures the standard
+recording, clears its source blocks and reopens every dependency against the
+saved manifest checksum. A missing archive-only block also stops startup.
+The server removes the temporary archive and checks the scope and playback
+inventory against a separate load of the test catalogue. Each browser starts
+with fresh readers over the restored bytes. A test reset cannot create an
+archive or change its path.
+
+The Web case requires a cold manifest from the local API. The simulated Host
+must actually deliver it over its injected reader. Both require the synthetic
+440 Hz tone downstream and again at a separate WebRTC receiver. Inspect
+`bulletin-restored-listening` for these six cases across three engines.
+The storage fixture requests a 48 kHz analysis context at the receiver.
+It evaluates the actual sample rate and requires both the expected tone
+and RMS above 0.01 in one frame within ten seconds. Every provider case
+that reaches guest playback uses this same check. A previous frame cannot
+qualify a new one. On failure, `storage-first-play.json` includes the capture after resuming, receiver
+state, bounded signal readings and aggregate packet counters. The
+strongest frequency bin is diagnostic only. No raw samples are saved.
+The 48 provider comparisons still attach `storage-sample` separately.
+The `capacity · recovered` case exercises replica recovery.
+
+This rehearsal uses a public test key and a checksum made during capture.
+A real recovery also requires [independent archive and key checks](bulletin-track-backup.md),
+fresh chain observations and playback on separate devices.
+
+### Listen while the writer's allowance has expired
+
+Run the same storage comparison with `--grep 'standard · retained'`. The
+fixture advances a single synthetic account past its authorization deadline.
+An upload that was allowed now fails the quota check. Existing playback
+blocks remain available in this example. The local key route must still
+verify the complete release and the current Free policy. The browser has
+no preloaded content key. One anonymous request must unlock the test tone
+for the player and its loopback guest. Look for six `bulletin-retained-free`
+attachments across Web and simulated Host.
+
+The offline checks also reject a cookie, a bearer token, extra identity
+fields, a changed release and a withdrawn Free policy. No real account or
+recording is involved. A successful listen says nothing about the next
+renewal or the remaining lifetime of a live block.
 
 ## Operations
 

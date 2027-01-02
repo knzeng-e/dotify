@@ -11,7 +11,9 @@ The [per-recording breakdown](../../operations/artist-renewals.md#check-a-publis
 now distinguishes stored parts, artist-funded recurring registrations and
 the first prepaid window across all current terms. [Local checks](evidence/recording-coverage-2026-12-30.md)
 exercise the accounting and private view. Actual renewable storage and
-cold retrieval still require separate observations.
+cold retrieval still require separate observations. The [synthetic recovery
+check](../../operations/dev-quality-gates.md#hear-a-recovered-bulletin-recording)
+now exercises the complete archive and listening path through a loopback guest.
 
 The [artist monitor and budget model](../../operations/artist-renewals.md) are ready
 for an isolated rehearsal. Test the artist as the payer first, with Dotify

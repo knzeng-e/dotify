@@ -4,26 +4,31 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { createMediaRoutes } from '../routes/media.js';
-import { createMediaDeliveryReader } from '../services/mediaDelivery.js';
 import { BULLETIN_MEDIA_GENESIS } from '../services/bulletinHttpReader.js';
 import type { CatalogSnapshot } from '../services/catalog/types.js';
 import type { BulletinCodecFixture, Store, Fault } from './bulletinCodecTypes.test.js';
+import { prepareStandardReadback } from './standardReadback.fixture.js';
+import { createMediaRoutes, createMediaDeliveryReader, retainedFree, retainedFreeRoutes } from './retainedFree.fixture.js';
 import { rehearse } from './storageComparison.fixture.js';
 
 const file = process.argv[2];
 assert.ok(file, 'Explicit synthetic fixture required');
-const fixture: BulletinCodecFixture = JSON.parse(await readFile(file, 'utf8'));
+const loadFixture = async (): Promise<BulletinCodecFixture> => JSON.parse(await readFile(file, 'utf8'));
+const comparison = process.argv[3] === '--compare-storage';
+// The archive exercise consumes its source before a separate fixture for
+// other comparisons is even loaded. /reset only selects a prepared reader.
+const bindReadback = comparison ? await prepareStandardReadback(await loadFixture()) : undefined;
+const fixture = await loadFixture();
 assert.equal(fixture.schema, 'dotify.synthetic-bulletin-codec.v1');
 assert.equal(fixture.keyHex, Buffer.alloc(32, 71).toString('hex'), 'Public synthetic key only');
+const readback = bindReadback?.(fixture);
 const app = Fastify();
 await app.register(cors, { origin: ['http://127.0.0.1:5293', 'http://127.0.0.1:5295'] });
 let reader: ReturnType<typeof createMediaDeliveryReader>;
 const calls: string[] = [];
 const objects: string[] = [];
 let blockBytes = 0;
-const comparison = process.argv[3] === '--compare-storage';
-let candidate: ReturnType<typeof rehearse> | undefined;
+let candidate: ReturnType<typeof rehearse> | ReturnType<typeof retainedFree> | undefined;
 const read = (cid: string) => {
   // No fallback to the in-memory source during a provider comparison.
   if (comparison) {
@@ -82,6 +87,10 @@ app.addHook('onRequest', async request => {
 app.get('/health', async () => ({ fixture: fixture.schema }));
 app.get('/stats', async () => ({ calls, objects, blockBytes, comparison: candidate?.info }));
 if (comparison) {
+  await app.register(
+    retainedFreeRoutes(() => (candidate && 'checkPublicAccess' in candidate ? candidate : undefined)),
+    { prefix: '/api/tracks' }
+  );
   app.get<{ Params: { cid: string } }>('/test-host/:cid', async (request, reply) => {
     const { cid } = request.params;
     const source = candidate?.info.layout === 'standard' ? fixture.graphs.standard : fixture.graphs.compact;
@@ -98,7 +107,14 @@ if (comparison) {
 app.post<{ Body: { layout: Store; fault: Fault } }>('/reset', async request => {
   reader.clear();
   candidate = undefined;
-  if (comparison) candidate = rehearse(fixture, request.body.layout, request.body.fault);
+  if (comparison) {
+    const { layout, fault } = request.body;
+    if (layout === 'standard' && fault === 'recovered') {
+      assert.ok(readback);
+      candidate = readback();
+    } else if (layout === 'standard' && fault === 'retained') candidate = retainedFree(fixture);
+    else candidate = rehearse(fixture, layout, fault);
+  }
   reader = makeReader();
   calls.length = 0;
   objects.length = 0;

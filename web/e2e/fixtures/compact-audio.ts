@@ -8,14 +8,14 @@ import { registerAudioGain, forgetAudioGain, attachAudioNormalization, normalize
 import { pauseHostAudio, resumeHostAudioOutput, retireHostAudio } from '../../src/features/player/hostAudioOutput';
 import { audioOutputObservations } from '../../src/features/player/audioOutputLifecycle';
 import type { StreamingScope } from '../../src/features/catalog/streamingFormat';
-import { syntheticTone } from './synthetic-audio-signal';
+import { GuestToneMeter, syntheticTone } from './synthetic-audio-signal';
 
 type Layout = 'standard' | 'compact';
 type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlayback>[0]['onMetric']>>[0];
 type Fixture = {
   mode: 'web' | 'host';
   storageComparison?: boolean;
-  keyHex: string;
+  keyHex?: string;
   scope: StreamingScope;
   blocks: Record<string, string>; // Playback-reachable ciphertext only, no archive.
   graphs: Record<Layout, { root: string; ref: string }>;
@@ -53,6 +53,7 @@ const peers: RTCPeerConnection[] = [];
 let guestContext: AudioContext | undefined;
 let guestAnalyser: AnalyserNode | undefined;
 let guestAudio: HTMLAudioElement | undefined;
+let guestMeter = new GuestToneMeter();
 
 // Observe the actual normalized leg in this synthetic page only. A healthy
 // source is useful for diagnosing silence, but cannot satisfy the output gate.
@@ -137,6 +138,30 @@ async function stop() {
   url = undefined;
   await Promise.all([released, probeClosed]);
 }
+function decodeTestKey(hex: string) {
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw Error('Invalid synthetic key');
+  return Uint8Array.from(hex.match(/../g)!, value => parseInt(value, 16));
+}
+
+async function anonymousKey(layout: Layout) {
+  const { runtimeAddress, contentHash, keyVersion } = fixture.scope;
+  const { RELEASE_BOUND_CONTENT_KEY_VERSION, requestFreeContentKey } = await import('../../src/services/keyService');
+  if (layout !== 'standard' || keyVersion !== RELEASE_BOUND_CONTENT_KEY_VERSION || Object.keys(fixture.blocks).length) {
+    throw Error('Expected a cold standard recording');
+  }
+  const result = await requestFreeContentKey(contentHash as `0x${string}`, {
+    releaseId: runtimeAddress + ':' + contentHash,
+    runtimeAddress: runtimeAddress as `0x${string}`,
+    artistAddress: `0x${'34'.repeat(20)}`,
+    audioRef: fixture.graphs.standard.ref,
+    keyVersion
+  });
+  if (result.access !== 'allowed' || result.playbackMode !== 'full' || result.runtime !== runtimeAddress || !result.contentKey.startsWith('0x')) {
+    throw Error('No matching Free key');
+  }
+  return decodeTestKey(result.contentKey.slice(2));
+}
+
 async function start(layout: Layout, compatibility = false, ahead = 4) {
   // Keep the untouched page element on first load. PersistentAudio mounts
   // a fresh element for each subsequent resolved source.
@@ -165,7 +190,7 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
     cid: graph.root,
     audioRef: graph.ref,
     scope: fixture.scope,
-    key: Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16)),
+    key: fixture.keyHex === undefined ? await anonymousKey(layout) : decodeTestKey(fixture.keyHex),
     signal: selection.signal,
     audio: () => element,
     forRoomCapture: compatibility,
@@ -201,11 +226,6 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
     samples = new Float32Array(analyser.fftSize);
   }
   return { progressive };
-}
-function power(meter = analyser) {
-  if (!meter || !samples) return 0;
-  meter.getFloatTimeDomainData(samples);
-  return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
 }
 function signalEvidence() {
   if (analyser && samples && probe) {
@@ -244,7 +264,10 @@ async function connectGuest(iceServers: RTCIceServer[]) {
   const sender = new RTCPeerConnection({ iceServers });
   const receiver = new RTCPeerConnection({ iceServers });
   peers.push(sender, receiver);
-  guestContext = new AudioContext();
+  // Fix the receiver analysis rate for the storage comparison across
+  // runners. The production sender and its default output are unchanged.
+  guestContext = new AudioContext(fixture.storageComparison ? { sampleRate: 48_000 } : undefined);
+  guestMeter = new GuestToneMeter();
   guestAnalyser = guestContext.createAnalyser();
   const silent = guestContext.createGain();
   silent.gain.value = 0;
@@ -276,7 +299,8 @@ async function connectGuest(iceServers: RTCIceServer[]) {
 async function decodeQualities() {
   const graph = fixture.graphs.compact;
   const signal = new AbortController().signal;
-  const key = Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16));
+  if (!fixture.keyHex) throw Error('Missing fixture key');
+  const key = decodeTestKey(fixture.keyHex);
   const transport: StreamingTransportOptions = { layout: 'rendition-pack-v1' };
   const read = (name: string, max: number) => fetchStreamingObject(graph.root, name, max, signal, undefined, true, transport);
   const manifest = await read('manifest.json', 256 * 1024);
@@ -332,7 +356,21 @@ export const harness = {
     track.enabled = enabled;
   },
   pause: () => pauseHostAudio(audio),
-  guestPower: () => power(guestAnalyser),
+  guestSignal: () => {
+    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return null;
+    const frame = new Float32Array(guestAnalyser.fftSize);
+    guestAnalyser.getFloatTimeDomainData(frame);
+    // The strongest FFT bin helps diagnose resampling. Only the time
+    // domain measurement at the expected frequency decides the result.
+    const bins = new Float32Array(guestAnalyser.frequencyBinCount);
+    guestAnalyser.getFloatFrequencyData(bins);
+    const peak = bins.indexOf(Math.max(...bins));
+    const rate = guestAnalyser.context.sampleRate;
+    const peakHz = Number.isFinite(bins[peak]) ? (peak * rate) / guestAnalyser.fftSize : null;
+    const qualified = guestMeter.check(frame, rate, peakHz);
+    return { ...guestMeter.summary().last, qualified, captureChannels: normalizedAudioCapture(audio)?.channelCount };
+  },
+  guestEvidence: () => guestMeter.summary(),
   seek: (seconds: number) => {
     audio.currentTime = seconds;
   },

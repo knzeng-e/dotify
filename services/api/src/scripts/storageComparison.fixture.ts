@@ -53,7 +53,7 @@ export function agreementHold(terms: { usedBytes: bigint; maxBytes: bigint; minB
   return hold;
 }
 
-function inventory(fixture: BulletinCodecFixture, layout: Store) {
+export function inventory(fixture: BulletinCodecFixture, layout: Store) {
   assert.ok(fixture.schema === 'dotify.synthetic-bulletin-codec.v1' && fixture.keyHex === '47'.repeat(32), 'Generated fixture only');
   const graph = fixture.graphs[layout === 'standard' ? 'standard' : 'compact'];
   const all = [...graph.playbackBlockCids, ...graph.archiveBlockCids];
