@@ -331,6 +331,14 @@ For [first-sound qualification](../how-to/measure-first-sound.md), the existing
 The tester arms each sample explicitly. Keep the panel off for normal users.
 The marker adds no hosted setting, remote endpoint or automatic report upload.
 
+The same opt-in gates the [Product checks](product-devnet-deployment.md).
+Before accepting the candidate, verify that the controlled executable can
+collect the required observations, including Host system information. A
+different debug CID cannot qualify the published client. If a necessary
+panel or Host capability is absent, keep the matching check open. Treat
+tab storage, guest links and exported records as private. The comparison
+runs locally with [one pair per surface and version](pilot-release-plan.md#gono-go-record).
+
 The [account profile](host-account-qualification-client.md) uses a clean
 `build:account-qualification` output with fixed Product/index/prefix in its digest.
 Its public addresses are locally derived, not chain or signer proof. The earlier
@@ -513,13 +521,23 @@ Fly/Netlify environment variables; no service capacity or hosted load is accepte
 The [Bulletin conservation commands](bulletin-conservation.md) run separately
 from deployment. Preserve the verified outer Product index and icon alongside
 the delivery receipt. Keep catalog and Product writer plans separate. Only the
-operator selects the public read endpoints. No environment variable, hosted
+operator selects the public read endpoints. Optional [freshness checks](bulletin-conservation.md#check-the-age-of-a-conservation-report)
+use one dedicated private directory per exact plan, an accurate operator
+clock and a provider with finalized block timestamps. Keep this state
+separate from custody and the artist monitor. Its exit status needs an
+independent consumer to notify an operator. No environment variable, hosted
 service, renewal or scheduler is added.
 
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
-It adds no production setting. Keep the existing music writer until the
-real Host, approval count, recovery and independent payer checks pass.
+The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
+has no public route or production setting. On an earlier rehearsal volume,
+[reopen the originals](artist-funded-recordings.md#reopen-an-earlier-inventory)
+before quoting, watching or resuming. Keep the existing music writer until
+the real Host, approval count, recovery and independent payer checks pass.
+Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwork)
+with its monitor and Studio reader. Older readers can reject a two-file
+report. Preserve the journal and receipts on rollback.
 
 ### Artist renewal worker
 
@@ -1050,6 +1068,16 @@ service namespace, key profile or publication setting.
 ## Studio support agreements and Room privacy
 
 Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
+
+Deploy the matching signaling service before clients that recheck the payout
+account at wallet handoff. No new key, grant, origin or schema is required.
+Rehearse a host account change, a disconnect during review and a late
+confirmation after a track change with disposable identities. Verify the
+old account unlinks, the guest sees the revised split before approval and
+the saved receipt reopens only on the original work. Keep live transfers
+and artist policy activation subject to their own approval. A server restart
+drops Room state and pending chat permissions. It cannot revoke a signed
+proof or a submitted payment.
 
 Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.
 

@@ -8,19 +8,26 @@ import { artistInventory, reviewWindow, termEnd, type RenewalRead } from './arti
 import type { Enrollment, EnrollmentPolicy } from './artistRenewalPolicy.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import { integer } from './bulletinMediaState.js';
+import { isStudioCoverFallback, recordingSourceId } from './recordingSourceId.js';
 import type { CatalogSnapshot } from './catalog/types.js';
 
 const positive = integer.min(1);
 const files = ['audio', 'cover', 'metadata'] as const;
-const counts = z
+const coverCounts = z
   .object({
-    total: positive.max(8192),
+    total: integer.max(8192),
     retained: integer,
     scheduled: integer,
     prepaid: integer
   })
   .strict()
   .refine(c => c.total >= c.retained && c.retained >= c.scheduled && c.scheduled >= c.prepaid);
+const counts = coverCounts.refine(c => c.total > 0);
+// A shared block has one state across all files. Check each disjoint set
+// before adding them together, so a missing part cannot hide in a total.
+function countsByState({ total, retained, scheduled, prepaid }: z.infer<typeof coverCounts>) {
+  return [total - retained, retained - scheduled, scheduled - prepaid, prepaid];
+}
 const amount = z
   .object({ operations: integer, bytes: integer })
   .strict()
@@ -28,7 +35,7 @@ const amount = z
 const stamp = z.string().regex(/^[0-9a-f]{64}$/);
 export const recordingCoverageSchema = z
   .object({
-    files: z.object({ audio: counts, cover: counts, metadata: counts }).strict(),
+    files: z.object({ audio: counts, cover: coverCounts, metadata: counts }).strict(),
     all: counts,
     shared: integer,
     bytes: positive,
@@ -36,14 +43,12 @@ export const recordingCoverageSchema = z
   })
   .strict()
   .refine(t => {
-    const parts = Object.values(t.files);
+    const parts = Object.values(t.files).map(countsByState);
     return (
       t.shared <= t.all.total &&
       t.bytes >= t.all.total &&
       (t.expires !== null) === t.all.retained > 0 &&
-      (['total', 'retained', 'scheduled', 'prepaid'] as const).every(
-        k => t.all[k] >= Math.max(...parts.map(p => p[k])) && t.all[k] <= parts.reduce((n, p) => n + p[k], 0)
-      )
+      countsByState(t.all).every((n, i) => parts.every(p => p[i] <= n) && n <= parts.reduce((sum, p) => sum + p[i], 0))
     );
   });
 export const coverageSchema = z
@@ -158,15 +163,20 @@ export function projectRecordingCoverage(policy: EnrollmentPolicy, terms: Enroll
   };
   const tracks: Coverage['tracks'] = {};
   for (const [key, t] of inventory) {
+    const hash = key.split(':')[1];
+    const release = snapshot.releases.find(r => r.runtimeAddress.toLowerCase() === runtime && r.hash.toLowerCase() === hash);
+    assert.ok(release && isStudioCoverFallback(hash, release.imageRef, release.coverVariants) === !t.hasCover, 'Registered artwork differs from inventory');
     const rows = [...t.cids].map(c => byCid.get(c)!);
     const expires = rows.filter(live).map(b => b.expiresAt!);
     const parts = Object.fromEntries(
       files.map(kind => {
-        const source = plan.sources.find(s => s.id === kind + ':' + key)!;
+        if (kind === 'cover' && !t.hasCover) return [kind, count([])];
+        const id = recordingSourceId(kind, runtime, hash, t.hasCover);
+        const source = plan.sources.find(s => s.id === id)!;
         return [kind, count(source.blocks.map(b => b.cid))];
       })
     );
-    tracks[key.split(':')[1]] = recordingCoverageSchema.parse({
+    tracks[hash] = recordingCoverageSchema.parse({
       files: parts,
       all: count(t.cids),
       bytes: rows.reduce((n, b) => n + b.bytes, 0),
@@ -216,6 +226,11 @@ export function projectRecordingCoverage(policy: EnrollmentPolicy, terms: Enroll
     }
     const reserve = { operations: policy.maxBlocks, bytes: policy.maxBytes };
     if (!Number.isSafeInteger(later.bytes) || !Number.isSafeInteger(later.operations)) return null;
+    // This is the artist's whole term, not just the opening window. Compare
+    // both account counters with the three rows shown in Studio. Neither
+    // upload bytes nor chain-wide pressure describe this account's balance.
+    const required = (unit: keyof typeof reserve) => BigInt(first[unit]) + BigInt(later[unit]) + BigInt(reserve[unit]);
+    if (BigInt(grant.remainingTransactions) < required('operations') || BigInt(grant.remainingRenewBytes) < required('bytes')) reviewGrant = true;
     return { titles, distinct: horizons.size, until, first, later, reserve, reviewGrant };
   }
   const detail = coverageSchema.parse({

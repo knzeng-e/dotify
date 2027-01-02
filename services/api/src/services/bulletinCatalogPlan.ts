@@ -8,6 +8,7 @@ import { conservationPlanSchema, conservationTemplateSchema, includeConservation
 import { directoryCid, inventoryBulletinDirectory, type IndexReader } from './bulletinDirectoryInventory.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { publicAssetPath, type PublicAssetKind } from './bulletinPublicAssets.js';
+import { isStudioCoverFallback, recordingSourceId } from './recordingSourceId.js';
 import { parseStreamingReference, type StreamingLayout } from './streamingReference.js';
 
 const ref = z.string().min(1).max(256);
@@ -61,36 +62,44 @@ export async function buildBulletinCatalogPlan(input: unknown, catalog: unknown,
   const plan = conservationTemplateSchema.parse(input);
   assert.equal(plan.identity.genesis, BULLETIN_MEDIA_GENESIS, 'Expected Bulletin media network');
   const { items } = catalogSchema.parse(catalog);
+  const registrations = new Set<string>();
   const requests = new Map<string, { kind: 'audio' | PublicAssetKind; root: string; check: (files: Map<string, number>) => void }>();
   for (const item of items) {
-    const key = item.runtimeAddress.toLowerCase() + ':' + item.hash.toLowerCase();
-    assert.ok(!requests.has('audio:' + key), 'Duplicate catalog registration');
+    const runtime = item.runtimeAddress.toLowerCase(),
+      hash = item.hash.toLowerCase();
+    const key = runtime + ':' + hash;
+    assert.ok(!registrations.has(key), 'Duplicate catalog registration');
+    registrations.add(key);
+    const hasCover = !isStudioCoverFallback(hash, item.imageRef, item.coverVariants);
+    const id = (kind: 'audio' | PublicAssetKind) => recordingSourceId(kind, runtime, hash, hasCover);
     const audio = parseStreamingReference(item.audioRef, v => CID.parse(v));
     assert.ok(audio, 'Unsupported audio reference');
-    const cover = asset(item.imageRef, 'cover');
-    const variants = item.coverVariants.map(value => asset(value, 'cover'));
-    assert.ok(
-      variants.every(v => v.root === cover.root),
-      'Unexpected additional artwork root'
-    );
-    const metadata = asset(item.metadataRef, 'metadata');
-    requests.set('audio:' + key, { kind: 'audio', root: directoryCid(audio.root).toString(), check: files => checkAudio(files, audio.layout) });
-    requests.set('cover:' + key, {
-      kind: 'cover',
-      root: cover.root,
-      check(files) {
-        assert.ok(
-          [cover, ...variants].every(v => files.has(v.path)),
-          'Missing registered cover'
-        );
-        assert.ok(files.size === 6 && [...files.keys()].filter(p => p.startsWith('cover/original.')).length === 1, 'Incomplete cover');
-        for (const [path, bytes] of files) {
-          const spec = publicAssetPath(path);
-          assert.ok(spec?.kind === 'cover' && bytes <= spec.maxBytes, 'Invalid cover layout');
+    requests.set(id('audio'), { kind: 'audio', root: directoryCid(audio.root).toString(), check: files => checkAudio(files, audio.layout) });
+    if (hasCover) {
+      const cover = asset(item.imageRef, 'cover');
+      const variants = item.coverVariants.map(value => asset(value, 'cover'));
+      assert.ok(
+        variants.every(v => v.root === cover.root),
+        'Unexpected additional artwork root'
+      );
+      requests.set(id('cover'), {
+        kind: 'cover',
+        root: cover.root,
+        check(files) {
+          assert.ok(
+            [cover, ...variants].every(v => files.has(v.path)),
+            'Missing registered cover'
+          );
+          assert.ok(files.size === 6 && [...files.keys()].filter(p => p.startsWith('cover/original.')).length === 1, 'Incomplete cover');
+          for (const [path, bytes] of files) {
+            const spec = publicAssetPath(path);
+            assert.ok(spec?.kind === 'cover' && bytes <= spec.maxBytes, 'Invalid cover layout');
+          }
         }
-      }
-    });
-    requests.set('metadata:' + key, {
+      });
+    }
+    const metadata = asset(item.metadataRef, 'metadata');
+    requests.set(id('metadata'), {
       kind: 'metadata',
       root: metadata.root,
       check(files) {
@@ -99,6 +108,18 @@ export async function buildBulletinCatalogPlan(input: unknown, catalog: unknown,
       }
     });
   }
+
+  // Check every previous commitment before any index read. A changed cover
+  // status also changes the metadata ID, so matching only new IDs misses it.
+  for (const { id, kind, root } of plan.sources) {
+    // The backup verifier selects the trailing runtime and recording hash,
+    // even when an older source has more than one prefix segment.
+    const key = id.split(':').slice(-2).join(':').toLowerCase();
+    if (!registrations.has(key)) continue;
+    const request = requests.get(id);
+    assert.ok(request && request.kind === kind && request.root === root, 'Preserve the previous source under a historical ID first');
+  }
+  assert.ok(new Set([...requests.keys(), ...plan.sources.map(s => s.id)]).size <= MAX_SOURCES, 'Conservation plan too large');
 
   const cache = new Map<string, Awaited<ReturnType<typeof inventoryBulletinDirectory>>>();
   for (const [id, request] of [...requests].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {

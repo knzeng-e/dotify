@@ -539,22 +539,41 @@ artist access and recurring retention remain separate gates.
 
 ## Protected-release integration rehearsal (offline)
 
-After the four uninterrupted iPhone listens, run:
+From the repository root, run
 
 ```sh
 npm run test:protected --prefix research/bulletin-prototype
 ```
 
-Requires Node 22, the locked API/prototype dependencies and FFmpeg/FFprobe.
+Use Node 22, the locked API, Web and prototype dependencies, FFmpeg and FFprobe.
 The launcher removes inherited service/signer configuration and runs in a fresh
 temporary directory. Real custody jobs, nonce-safe encryption, EIP-191/Product
 sr25519 verification and canonical access resolution feed the existing selective
-reader. Chain/catalog replies and Bulletin remain simulated; no port, live
-transaction, artist recording or production provider is involved. Tests cover
-lost-acknowledgement restart, no re-encoding/duplicate stores, authorized AAC
-frame decoding at all three rates and denial without key derivation. This is
-not physical protected-playback acceptance. See the [evidence and next adapter
-boundary](../../docs/backlog/implementation/evidence/bulletin-protected-rehearsal-2026-10-31.md).
+reader. The Classic test recovers a lost acknowledgement without a second
+encode or store. It checks signatures and denies public key requests.
+
+### Listen while the writer is blocked
+
+The open track uses a separate queue and the registered-artist policy. After
+storing eight seconds of generated encrypted audio, the rehearsal tries to
+publish another track, first with no storage bytes and then with an expired
+grant. Each refusal must preserve the admission and nonce ledgers. Restoring
+the grant lets the same draft enter the queue.
+
+On each refusal a new listener requests a key without a wallet. A new runtime
+block forces a fresh access decision. Fresh Web and Product media readers
+must agree on every encrypted segment. FFmpeg decodes all three renditions
+and checks for signal in every second. Playback never reads the master.
+
+The rehearsal then removes one encrypted segment block and separately
+simulates its expiry. Both readers must fail at that block while the root and
+manifest remain readable. Restoring the bytes cannot restore a revoked key
+permission.
+
+RPC, catalog, Host storage and Bulletin are simulated. No live transaction,
+artist recording or production provider is involved. These checks do not
+establish eviction from every cache, physical audio output or the retention
+of any deployed track. See the [earlier Classic evidence](../../docs/backlog/implementation/evidence/bulletin-protected-rehearsal-2026-10-31.md).
 
 ## Reusable server adapter follow-up
 

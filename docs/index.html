@@ -1707,9 +1707,12 @@
                   A separate <a href="operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks">DevNet rehearsal</a>
                   lets an artist check who pays without uploading a song.
                   A <a href="operations/artist-funded-recordings.md">local test with two artists</a>
-                  checks the cost of keeping a song available beyond its first day.
+                  compares the storage each account would need over six months or a year, including its existing songs.
+                  A generated cover has no separate file to renew.
                   Artists can review a longer period without publishing the song again.
-                  An interrupted draft waits for its receipt before asking for more storage.
+                  If storage runs short, the <a href="operations/artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store">local rehearsal</a>
+                  keeps the same song ready. The artist can return, choose a term or walk away.
+                  A missing receipt is checked before the artist is asked to sign again.
                 </p>
               </li>
               <li>
@@ -1720,8 +1723,9 @@
                   <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
                   storage renewal, payment receipts and recovery. A
                   <a href="operations/pilot-release-plan.md#gono-go-record">pilot review</a>
-                  checks these journeys before anyone is invited. A second review asks what up to 42 people
-                  actually heard and understood. Live CASH subscriptions remain unavailable.
+                  pairs the payment and Room checks on the same version of the app.
+                  One guest confirms what they heard. The next review asks what up to 42 people
+                  heard and understood across the pilot. Live CASH subscriptions remain unavailable.
                 </p>
               </li>
             </ol>
@@ -1877,6 +1881,8 @@
                 In French, find both under <span lang="fr">Dons et pourboires</span>.
                 The artist dashboard leads with the artist's received share, separates listening payments, gifts and tips, and shows real dated activity and
                 per-track value. Verified native support receipts are saved by the API for cross-device history; earlier unsynced native payments may be absent.
+                The <a href="design/native-contributions.md#reviewing-a-room-tip">Room tip review</a>
+                checks who will receive each share. The listener chooses whether the song gets a mention in chat.
                 A payment correction candidate adds native listening and claim receipts, explicit payout accounts and self-payment labels.
                 Its relative transfer budgets retain recipient isolation; matched delivery and artist-signed runtime upgrades require separate live acceptance before activation or CASH.
                 The next room-life increment adds live release-matched rooms to the artist Overview and lets artists choose an ordinary visit or an
