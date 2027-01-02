@@ -30,9 +30,18 @@ writers or borrow the deployment pool.
 
 The [disposable-block candidate](../operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks) isolates the artist signer in Studio Overview. Verify consent, a shared block, a real offline cycle and retirement on both accounts. Retain the current music writer for actual titles until the full encrypted path passes.
 
+Include a lost reply in that check. Use the [same-device receipt
+procedure](../operations/artist-renewals.md#recover-a-missing-test-receipt)
+with one authorized operation. Confirm that a second signature is never
+requested during recovery. Record whether the target Host can read recent
+history and whether incomplete evidence keeps the artist's record pending.
+
 The [full recording rehearsal](../operations/artist-funded-recordings.md)
 exercises two isolated artist writers, interruption, a shared cover and
-partial withdrawal. Check the [whole period](../operations/artist-funded-recordings.md#read-the-budget)
+partial withdrawal. [Compare six months and a year](../operations/artist-funded-recordings.md#compare-terms-before-a-store)
+on the exact final files in custody, with or without uploaded artwork.
+The live service writer still needs its own pre-upload preparation boundary.
+Check the [whole period](../operations/artist-funded-recordings.md#read-the-budget)
 before any signature. [Review the portfolio](../operations/artist-funded-recordings.md#check-the-portfolio-between-visits)
 between visits and get a new decision before extending the planning period.
 An open draft with an unknown receipt prevents a complete funding estimate.
@@ -52,6 +61,18 @@ separate local signatures from actual Host approval and renewal.
 - Two previously unlisted artists start concurrently. One exhausts an independently enforced budget, regains capacity through the supported route and resumes the same draft without duplicate writes or charges. The other can finish.
 - Compare a granted and an unavailable/exhausted writer grant with a finalized read. Confirm that wallet-free listeners can still play a previously published fixture during the fixture's retention window when the grant expires.
 - Record deployed environment and signer, grant source, artist approval and catalogue readback. Distinguish a local rehearsal from verified self-service.
+
+### Return after a capacity shortfall
+
+The [private preparation rehearsal](../operations/artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store)
+lets each registered artist return to the same encrypted recording, choose
+a term and reserve the reviewed work in a private queue. Two simulated
+accounts exercise independent grants, one refused signature, lost replies
+and cold retrieval with uploaded and generated artwork. Both use the
+standard layout. A blocked draft with generated artwork keeps the original
+credits and two source graphs through review and reservation.
+Studio still needs a supported Host grant request, artist approval on a
+physical device and finalized storage and catalog readback for both artists.
 
 ## Artist allowance candidate — 2026-12-19
 

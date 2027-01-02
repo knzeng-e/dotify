@@ -267,6 +267,9 @@ jobs:
       - name: Verify artist-funded recordings with two isolated wallets
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
 
+      - name: Reopen a protected draft before an artist's first store
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-preparation
+
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
@@ -466,17 +469,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Playwright browser
+      # A slow Ubuntu archive can keep transferring without tripping APT's
+      # idle timeout. Budget that transfer separately from the engines.
+      - name: Install Ubuntu dependencies for browsers and audio
+        timeout-minutes: 30
+        run: |
+          ./node_modules/.bin/playwright install-deps chromium webkit firefox
+          sudo apt-get install --no-install-recommends -y pulseaudio
+
+      - name: Install three browser engines
         timeout-minutes: 7
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: ./node_modules/.bin/playwright install chromium webkit firefox
 
       # Nearby verifies decoded WebRTC energy through a real AudioContext, just
       # like the three-engine streaming gate. Give both jobs an audio clock.
       - name: Start a real audio service with a headless output
         timeout-minutes: 7
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=dotify_ci_audio
           pactl set-default-sink dotify_ci_audio
@@ -498,6 +507,12 @@ jobs:
 
       - name: Check the isolated artist and listener rehearsal
         run: npx playwright test --config playwright.artist-month.config.ts --workers=1
+
+      - name: Check the term estimate with uploaded and generated covers in Studio
+        env:
+          VITE_DOTIFY_API_URL: http://127.0.0.1:5329
+          VITE_DOTIFY_ARTIST_RENEWALS: 'true'
+        run: npx playwright test e2e/artist-publish.spec.ts --grep 'a published track explains' --workers=1 --retries=0
 
       - name: Verify storage choice and recovery in the local Studio
         run: npm run test:studio-funding
@@ -559,15 +574,21 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A slow Ubuntu archive can keep transferring without tripping APT's
+      # idle timeout. Budget that transfer separately from the engines.
+      - name: Install Ubuntu dependencies for browsers and audio
+        timeout-minutes: 30
+        run: |
+          ./node_modules/.bin/playwright install-deps chromium webkit firefox
+          sudo apt-get install --no-install-recommends -y pulseaudio
+
       - name: Install three browser engines
         timeout-minutes: 7
-        run: npx playwright install --with-deps chromium webkit firefox
+        run: ./node_modules/.bin/playwright install chromium webkit firefox
 
       - name: Start a real audio service with a headless output
         timeout-minutes: 7
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y pulseaudio
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=dotify_ci_audio
           pactl set-default-sink dotify_ci_audio

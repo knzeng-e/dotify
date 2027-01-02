@@ -11,7 +11,9 @@ import { deriveProductAccountH160 } from '../signatures.js';
 import { conservationPlanSchema, type ConservationPlan } from '../bulletinConservation.js';
 import { reviewWindow, termEnd } from '../artistConservation.js';
 import { anchor, hash } from './protocol.js';
-import { digestOf, fingerprint } from './recording.js';
+import { recordingSourceId } from '../recordingSourceId.js';
+import { publicAssetPolicySchema } from '../bulletinPublicAssets.js';
+import { assertPrepared, digestOf, fingerprint, recordingIdentity, type Prepared } from './recording.js';
 
 const address = z
   .string()
@@ -64,7 +66,9 @@ const track = z
     months: z.union([z.literal(6), z.literal(12)]),
     start: integer.min(1),
     until: integer.min(1),
-    sources: z.array(source).length(3),
+    // Earlier journals always carried three roles, without a separate key version.
+    keyVersion: publicAssetPolicySchema.shape.scope.shape.keyVersion.optional(),
+    sources: z.array(source).min(2).max(3),
     receipts: digest,
     // Keep transaction evidence distinct from a later planning decision.
     lastReview: digest.optional()
@@ -94,6 +98,8 @@ const reviewRecord = z
 const outbox = z
   .object({
     kind: z.enum(['publish', 'stop', 'withdraw']),
+    // Distinguish two holds of the very same recording after a release.
+    handoff: z.strictObject({ ticket: digest, decision: digest }).optional(),
     id: digest,
     content: hash,
     months: z.union([z.literal(6), z.literal(12)]),
@@ -116,8 +122,14 @@ const stateSchema = z
     schema: z.literal('dotify.artist-recordings.v1'),
     binding: digest,
     lastHead: integer,
+    // Older ledgers kept the head and the nonce of the last spent operation.
+    // Preserve the full observation even if no operation has been sent yet.
+    accountPoint: anchor.optional(),
     lastSeen: integer,
     tracks: z.array(track).max(64),
+    // Optional on ledgers created before pre-store preparation. Keep the
+    // authoritative ticket separate from the replaceable checkpoint index.
+    preparation: z.strictObject({ ticket: digest, point: anchor.nullable(), offer: digest.optional() }).optional(),
     open: outbox.nullable(),
     lastNonce: integer.nullable()
   })
@@ -189,7 +201,35 @@ async function validatePeriod({ directory, binding }: Configuration, t: Track, n
   );
 }
 
-export async function exclusive<T>(config: Configuration, clock: () => number, work: (state: State, persist: () => Promise<void>) => Promise<T>) {
+type UsePortfolio<T> = (state: State, persist: () => Promise<void>) => Promise<T>;
+
+export function exclusive<T>(config: Configuration, clock: () => number, work: UsePortfolio<T>) {
+  return checkedPortfolio(config, clock, work, new Map());
+}
+
+// The first rehearsal recorded the version inside the recording ID only.
+// Authenticate every affected title again from its original files. This is
+// an explicit local repair, never part of a watch, price or signing request.
+export async function recoverRecordingVersions(root: string, artist: Identity, bounds: Limits, drafts: readonly Prepared[], clock = Date.now) {
+  const config = configuration(root, artist, bounds);
+  assert.ok(drafts.length && drafts.length <= config.cap.maxTracks, 'Expected original recordings');
+  const versions = new Map<string, string>();
+  for (const draft of drafts) {
+    assertPrepared(draft);
+    assert.ok(!versions.has(draft.id), 'Duplicate recording');
+    versions.set(draft.id, draft.scope.keyVersion);
+  }
+  return checkedPortfolio(
+    config,
+    clock,
+    async (_state, persist) => {
+      await persist();
+    },
+    versions
+  );
+}
+
+async function checkedPortfolio<T>(config: Configuration, clock: () => number, work: UsePortfolio<T>, versions: Map<string, string>) {
   const { root, directory, binding, cap, who } = config;
   await privateDirectory(root);
   const unlock = await acquireBulletinPublisherLock({ directory });
@@ -197,14 +237,40 @@ export async function exclusive<T>(config: Configuration, clock: () => number, w
     const state = stateSchema.parse(await load(join(directory, file)));
     assert.equal(state.binding, binding, 'Changed account, generation or budget');
     state.lastSeen = integer.min(Math.max(1, state.lastSeen)).parse(clock());
+    if (state.accountPoint) {
+      assert.equal(state.accountPoint.head, state.lastHead);
+      assert.ok(state.lastNonce === null || state.accountPoint.nonce > state.lastNonce);
+    }
+    if (state.open?.handoff) {
+      assert.ok(state.preparation?.point && state.preparation.ticket === state.open.handoff.ticket);
+      assert.ok(!state.preparation.offer && state.open.kind !== 'stop' && state.lastHead === state.preparation.point.head);
+      if (state.accountPoint) assert.deepEqual(state.accountPoint, state.preparation.point);
+    }
     const seen = new Set<string>();
     for (const t of state.tracks) {
       assert.ok(!seen.has(t.content) && t.start < t.until);
       await validatePeriod(config, t, state.lastSeen);
       seen.add(t.content);
-      assert.equal(new Set(t.sources.map(s => s.kind)).size, 3);
-      assert.ok(t.sources.every(s => s.id === s.kind + ':' + who.runtime + ':' + t.content));
+      const hasCover = t.sources.some(s => s.kind === 'cover');
+      assert.deepEqual(
+        t.sources.map(s => s.kind),
+        hasCover ? ['audio', 'cover', 'metadata'] : ['audio', 'metadata'],
+        'Incomplete recording roles'
+      );
+      assert.ok(
+        t.sources.every(s => s.id === recordingSourceId(s.kind, who.runtime, t.content, hasCover)),
+        'Invalid recording source'
+      );
+      if (!t.keyVersion) {
+        const version = versions.get(t.id);
+        assert.ok(hasCover && version, 'Verify the original files before using this legacy inventory');
+        t.keyVersion = version;
+        versions.delete(t.id);
+      }
+      const scope = { chainId: who.chainId, runtimeAddress: who.runtime, contentHash: t.content, keyVersion: t.keyVersion };
+      assert.equal(recordingIdentity(scope, t.sources), t.id, 'Recording inventory changed');
     }
+    assert.ok(!versions.size, 'Another recording was supplied for recovery');
     assert.ok(state.tracks.length <= cap.maxTracks);
     if (state.tracks.length)
       inventory(

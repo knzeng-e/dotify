@@ -1,5 +1,10 @@
 # W33 - Bulletin conservation and protected delivery
 
+The [operator budget](../../operations/artist-renewals.md#size-the-recordings-still-on-bulletin)
+can size complete retained recordings together while preserving the full
+catalog alert. Missing recordings still need recovery. A conditional
+estimate neither registers a renewal nor proves an artist agreed to pay.
+
 ## Artist terms, 30 December 2026
 
 The [per-recording breakdown](../../operations/artist-renewals.md#check-a-published-recording)
@@ -15,6 +20,15 @@ includes *Adang Fobe*. Keep #288 open through actual renewal, grant rotation,
 restore, alerts, expiry and device checks in the
 [delivery order](listening-and-publication-readiness.md#storage-roles-and-verification).
 
+## Detect a stopped conservation check
+
+The [optional local status](../../operations/bulletin-conservation.md#check-the-age-of-a-conservation-report)
+tracks the last complete check and head advance for one exact plan. It also
+checks the timestamp at that finalized block. A frozen provider or interrupted
+run cannot renew a pass simply by returning the same inventory. Keep #288
+open until each real inventory, service interruption, alert recipient and
+recovery are verified.
+
 ## Catalog and Product dependency checks, 28 December 2026
 
 The [operator commands](../../operations/bulletin-conservation.md) expand
@@ -29,6 +43,14 @@ The [artist receipt review](../../operations/artist-trial-receipts.md)
 checks two generated directories with one shared block. Qualification still
 requires an approved trial, a cold read and evidence of the paying account
 after prepayment. Removing one directory must leave the other covered.
+
+## Wallet-free listening during a writer interruption
+
+The [offline rehearsal](../../../research/bulletin-prototype/README.md#listen-while-the-writer-is-blocked)
+covers the registered writer, access check, both readers and audio decoding.
+It separates writer failure from the loss of an encrypted segment. Keep
+[#523](../studio-publication-capacity.md) and #288 open for independent
+accounts, finalized readback, cold device playback and actual recovery.
 
 ## Remaining conservation scope — 6 December 2026
 

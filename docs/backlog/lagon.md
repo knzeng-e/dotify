@@ -198,7 +198,8 @@ browser stored the public release identifier for this origin. Anyone using
 that browser profile can see it. If storage fails, **In session** lasts only
 until reload. Use the bookmark again to remove it. No wallet is involved.
 **React in room** sends a reaction to the Room. A guest can save a uniquely
-matched live release without changing the host stream. The artist’s access
+matched live release without changing the host stream. See how Dotify handles
+[shared recordings and artist names](../explanation/listening-rooms.md#whose-credits-are-these). The artist’s access
 settings still apply to solo playback.
 
 ## Following the artist

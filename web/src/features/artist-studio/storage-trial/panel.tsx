@@ -1,15 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { createCopy } from '../../../i18n/language';
 import { trialGraph, requireTrial } from './fixture';
-import { keyFor, readTrial, runTrial, scopeForTrial, type Scope } from './session';
+import { keyFor, readTrial, receiptChoice, runTrial, scopeForTrial, type ReceiptChoice, type Scope } from './session';
 import { trialHost, retrieveGraph } from './host';
+import { inspectionRecord } from './inspection';
 
 const useCopy = createCopy({
   'Artist storage test · DevNet': 'Essai de stockage artiste · DevNet',
   'Five public test blocks, {size} bytes. No song is uploaded.': 'Cinq blocs publics de test, {size} octets. Aucun morceau envoyé.',
-  'Only use a dedicated test account. Each signature uses its allowance. Renewals continue while you’re away, until cancelled after the first cycle.':
-    'Utilise un compte de test dédié. Chaque signature consomme son quota. Les renouvellements continuent en ton absence. Tu peux les arrêter après le premier cycle.',
+  'Use a dedicated account. Test operations use its allowance. Renewals continue while you’re away. You can stop them after the first cycle.':
+    'Utilise un compte dédié. Les opérations de test consomment son quota. Les renouvellements continuent en ton absence. Tu peux les arrêter après le premier cycle.',
+  'Other renewals are still active. Inspect again to review them.': 'D’autres renouvellements sont encore actifs. Relance la vérification pour les examiner.',
   'Inspect without signing': 'Vérifier sans signer',
+  'Check receipt without signing': 'Vérifier le reçu sans signer',
+  'No confirmation yet. Check with the same account on this device.': 'En attente de confirmation. Vérifie avec le même compte sur cet appareil.',
+  'Receipt verified for one test operation. Listening access is unchanged.': 'Reçu vérifié pour une opération de test. Les droits d’écoute restent inchangés.',
+  'Receipt unverified. Nothing was resent. Check this account with the test team.':
+    'Reçu non vérifié. Rien n’a été renvoyé. Vérifie ce compte avec l’équipe du test.',
   'Checking this device…': 'Vérification en cours…',
   'This check did not finish. Inspect the same account on this device before trying again.':
     'Vérification incomplète. Contrôle le même compte sur cet appareil avant de réessayer.',
@@ -20,7 +27,7 @@ const useCopy = createCopy({
     'Solde · {count} opérations, {store} octets à stocker, {renew} octets à renouveler',
   'Review the next test operation': 'Vérifier la prochaine opération de test',
   'Write {size} bytes': 'Écrire {size} octets',
-  'Prepay and renew {size} bytes': 'Préautoriser et renouveler {size} octets',
+  'Prepay and renew {size} bytes': 'Prépayer et renouveler {size} octets',
   'Stop this renewal': 'Arrêter ce renouvellement',
   'Continue to the second test': 'Passer au second essai',
   'Retire the first test': 'Retirer le premier essai',
@@ -56,7 +63,17 @@ export default function Trial({ projection, runtime, owner, publicKey }: { proje
 function Panel({ scope: s }: { scope: Scope }) {
   const t = useCopy();
   const [record, setRecord] = useState<Result | null>(null);
-  const [message, setMessage] = useState('');
+  const messages = {
+    expired: t('Inspect again to refresh the next operation.'),
+    failed: t('This check did not finish. Inspect the same account on this device before trying again.'),
+    retrieved: t('Five blocks retrieved and verified.'),
+    review: t('A previous signature needs review. No automatic retry.'),
+    pending: t('No confirmation yet. Check with the same account on this device.'),
+    verified: t('Receipt verified for one test operation. Listening access is unchanged.'),
+    waiting: t('Receipt unverified. Nothing was resent. Check this account with the test team.')
+  };
+  const [message, setMessage] = useState<keyof typeof messages | null>(null);
+  const [receipt, setReceipt] = useState<ReceiptChoice | null>(null);
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
@@ -65,14 +82,15 @@ function Panel({ scope: s }: { scope: Scope }) {
     const until = setTimeout(
       () => {
         setRecord(null);
-        setMessage(t('Inspect again to refresh the next operation.'));
+        setMessage('expired');
       },
       Math.max(0, record.approval.expires - Date.now())
     );
     return () => clearTimeout(until);
-  }, [record, t]);
+  }, [record]);
   async function act(choice: Choice) {
     if (active.current) return;
+    const checkingReceipt = typeof choice === 'object' && 'receipt' in choice;
     const controller = new AbortController();
     active.current = controller;
     const timeout = AbortSignal.timeout(150000);
@@ -83,10 +101,11 @@ function Panel({ scope: s }: { scope: Scope }) {
       if (controller.signal.aborted || active.current !== controller) return;
       active.current = null;
       setBusy(false);
-      setMessage(t('This check did not finish. Inspect the same account on this device before trying again.'));
+      setMessage(checkingReceipt ? 'waiting' : 'failed');
     };
     timeout.addEventListener('abort', expired, { once: true });
-    setMessage('');
+    setMessage(null);
+    setReceipt(null);
     setBusy(true);
     setRecord(null);
     try {
@@ -100,7 +119,11 @@ function Panel({ scope: s }: { scope: Scope }) {
             requireTrial(next.action.kind === 'advance' && next.action.to === 'second-only');
             await retrieveGraph(s, signal);
             signal.throwIfAborted();
-            setMessage(t('Five blocks retrieved and verified.'));
+            setMessage('retrieved');
+          } else if (checkingReceipt) setMessage('verified');
+          else if (next.book?.submission) {
+            setReceipt(receiptChoice(next.book));
+            setMessage('pending');
           }
           setRecord(next);
         } finally {
@@ -109,17 +132,16 @@ function Panel({ scope: s }: { scope: Scope }) {
       });
     } catch {
       if (!controller.signal.aborted && active.current === controller) {
-        let pending = false;
-        try {
-          pending = !!readTrial(s, localStorage).pending;
-        } catch {
-          pending = true;
+        if (checkingReceipt) setMessage('waiting');
+        else {
+          try {
+            const book = readTrial(s, localStorage);
+            setReceipt(receiptChoice(book));
+            setMessage(book.submission ? 'pending' : book.pending ? 'review' : 'failed');
+          } catch {
+            setMessage('review');
+          }
         }
-        setMessage(
-          pending
-            ? t('A previous signature needs review. No automatic retry.')
-            : t('This check did not finish. Inspect the same account on this device before trying again.')
-        );
       }
     } finally {
       timeout.removeEventListener('abort', expired);
@@ -139,12 +161,13 @@ function Panel({ scope: s }: { scope: Scope }) {
     prepaid: t('The first cycle is prepaid. Check back after it runs to stop renewal.'),
     closed: t('All test renewals have stopped. Existing data may remain available.'),
     shortfall: t('Check your allowance and the network’s remaining space.'),
-    uncertain: t('A previous signature needs review. No automatic retry.'),
+    uncertain: messages.review,
     review: t('These blocks need operator review.'),
     declined: t('Your wallet declined. No request was sent.'),
     'not-sent': t('Nothing was sent. Check your account and allowance again.')
   };
   const blocks = trialGraph(s.id);
+  const notice = step && step.kind !== 'ask' && step.kind !== 'advance' ? notices[step.kind] : '';
   return (
     <details
       className='trial-panel'
@@ -154,18 +177,21 @@ function Panel({ scope: s }: { scope: Scope }) {
           active.current = null;
           setBusy(false);
           setRecord(null);
-          setMessage('');
+          setMessage(null);
+          setReceipt(null);
         }
       }}
     >
       <summary>{t('Artist storage test · DevNet')}</summary>
       <p>{t('Five public test blocks, {size} bytes. No song is uploaded.', { size: blocks.reduce((a, b) => a + b.data.length, 0) })}</p>
-      <p>
-        {t('Only use a dedicated test account. Each signature uses its allowance. Renewals continue while you’re away, until cancelled after the first cycle.')}
-      </p>
+      <p>{t('Use a dedicated account. Test operations use its allowance. Renewals continue while you’re away. You can stop them after the first cycle.')}</p>
       <p>{t('Keep this device and its local records until you have stopped every renewal.')}</p>
-      {button(t('Inspect without signing'), 'read')}
-      <p role='status'>{busy ? t('Checking this device…') : message || (step && step.kind !== 'ask' && step.kind !== 'advance' ? notices[step.kind] : '')}</p>
+      {receipt ? button(t('Check receipt without signing'), receipt) : button(t('Inspect without signing'), 'read')}
+      <p role='status'>{busy ? t('Checking this device…') : message ? messages[message] : notice}</p>
+      {message === 'verified' && notice && <p>{notice}</p>}
+      {message === 'verified' && step?.kind === 'ask' && step.intent.op === 'disable' && (
+        <p>{t('Other renewals are still active. Inspect again to review them.')}</p>
+      )}
       {record?.read && record.book && (
         <>
           <p>
@@ -181,8 +207,9 @@ function Panel({ scope: s }: { scope: Scope }) {
               renew: record.read.renew.toLocaleString(t.locale)
             })}
           </p>
-          {step?.kind === 'advance' && step.to === 'second-only' && button(t('Read all five blocks from the Host'), 'retrieve')}
-          {step?.kind === 'advance' &&
+          {message !== 'verified' && step?.kind === 'advance' && step.to === 'second-only' && button(t('Read all five blocks from the Host'), 'retrieve')}
+          {message !== 'verified' &&
+            step?.kind === 'advance' &&
             step.to !== 'closing' &&
             button(step.to === 'two' ? t('Continue to the second test') : t('Retire the first test'), step.to)}
           {step?.kind === 'ask' && record.approval && (
@@ -199,7 +226,8 @@ function Panel({ scope: s }: { scope: Scope }) {
               )}
             </div>
           )}
-          {record.book.stage !== 'closing' &&
+          {message !== 'verified' &&
+            record.book.stage !== 'closing' &&
             !record.book.pending &&
             (record.book.receipts.length > 0 || (step?.kind === 'advance' && step.to === 'closing')) &&
             button(t('Finish and review cancellations'), 'closing')}
@@ -207,10 +235,11 @@ function Panel({ scope: s }: { scope: Scope }) {
             <summary>{t('Private inspection record')}</summary>
             <p>{t('Stored on this device. Share only with the operator you chose.')}</p>
             <pre>
-              {JSON.stringify(
-                { network: record.read.genesis, account: s.publicKey, blocks: blocks.map(b => b.cid), book: record.book, snapshot: record.read },
-                (_, v) => (typeof v === 'bigint' ? v.toString() : v),
-                2
+              {inspectionRecord(
+                s.publicKey,
+                blocks.map(b => b.cid),
+                record.book,
+                record.read
               )}
             </pre>
           </details>

@@ -1,9 +1,10 @@
 import { usePlayerCopy } from '../i18n/player';
 import { Pause, Play } from 'lucide-react';
+import { useMemo } from 'react';
 import { useCatalogContext } from '../app/providers/CatalogProvider';
 import { usePlaybackContext } from '../app/providers/PlaybackProvider';
 import { useSessionContext } from '../app/providers/SessionProvider';
-import { playbackTrack, withRoomCredit } from '../features/player/playbackPresentation';
+import { listeningRelease, withRoomCredit } from '../features/player/playbackPresentation';
 import { transportProgressPercent } from '../features/player/playbackStatus';
 import { formatTime } from '../shared/utils/format';
 import { CoverImage } from './CoverImage';
@@ -14,8 +15,11 @@ export function ListeningNowPlaying() {
   const catalog = useCatalogContext();
   const { playback, playerDismissed } = usePlaybackContext();
   const session = useSessionContext();
-  const selected = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
-  const track = withRoomCredit(playbackTrack(session.mode, catalog.trackInfo, selected), session.roomArtist);
+  const { currentTrack } = useMemo(() => {
+    const selected = catalog.catalogTracks.find(track => track.id === catalog.selectedTrackId);
+    return listeningRelease(session.mode, session.roomId, catalog.trackInfo, selected, catalog.allCatalogTracks);
+  }, [session.mode, session.roomId, catalog.trackInfo, catalog.selectedTrackId, catalog.catalogTracks, catalog.allCatalogTracks]);
+  const track = withRoomCredit(currentTrack, session.roomArtist);
   if (!track || playerDismissed || (!session.roomId && !catalog.audioSource)) return null;
   const duration = playback.transport.duration || track.duration || 0;
   const guest = session.mode === 'listener' && Boolean(session.roomId);

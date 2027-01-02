@@ -57,21 +57,38 @@ Foreground reads still renew every 15/30 seconds. Unwatch, disconnect, expiry an
 hidden listener pages end the subscription. Pushes cannot extend the client's
 last acknowledged query lease. V2/v3/v4 retain their response shapes.
 
-A host who backgrounds Dotify may explicitly hold the last published area through
-`nearby:hold`. Live transport pongs/host activity renew that existing 90-second
-lease without a new location read. This is continued publication at the last
-consented area, not movement tracking. Returning to foreground requests a fresh
-fix. Denial, explicit Link only and room closure revoke visibility. Native Hosts
-without a silent permission observer can only recheck an OS revocation on return;
-this limitation must be included in device acceptance. A missing hold, failed
-connection or expired lease cannot be renewed by a later heartbeat alone.
+## Reconnecting a host
 
-After a detected host disconnect, v5 shows Reconnecting for at most eight seconds
-and disables Join. Authenticated host resumption inside that window preserves
-visibility. After expiry it requires fresh publication. Old clients omit offline
-rooms. Explicit close/removal is pushed immediately after the 200 ms coalescing
-window; network failure detection still depends on transport timeouts. This does
-not promise uninterrupted background audio on a suspended operating system.
+Keeping a Room open and advertising it are separate choices. When a host
+takes Dotify into the background, `nearby:hold` can keep the **last shared
+area** visible while the connection remains active. A heartbeat refreshes
+that existing 90-second lease. It never requests another fix. A snapshot-only
+browser grant cannot create a continuous hold. Where a permission observer
+is available, a transition to prompt or denied suspends visibility even
+during a location read. A Product Host without a silent observer can detect
+an OS revocation only on a fresh foreground check. Verify that limit on
+each supported device.
+
+After a detected transport loss the server clears the hold. V5 shows
+Reconnecting and disables Join for at most eight seconds, bounded by the
+original expiry. Older discovery clients omit offline rooms. An authenticated
+[host resume](../reference/socket-events.md#roomresume) can preserve an
+unexpired invitation only when the current settled choice still matches.
+A missing confirmation cannot turn a saved preference into a publication.
+The host can return to the Room privately. Once expired, an invitation
+requires a new foreground publication with applicable permission and location checks.
+
+A host who chooses **Link only** offline sees the withdrawal warning until
+the server confirms removal. Pending replacement choices wait for that
+confirmation too. Retry removal keeps the Room private. Retry visibility
+change may publish the latest choice once the earlier invitation is gone.
+A new Link only choice cancels that publication. No coordinates or resume
+credential enter a later connection from a pending send.
+
+The warning allows for a prior lease of up to 90 seconds. Disconnect
+detection depends on the transport and a change takes time to reach observers
+after the 200 ms coalescing window. A previously shared code still opens
+the Room. End the Room to invalidate that code.
 
 V5 adds optional host-written name (60 characters) and invitation (240), plus
 connection state and a boolean `artistPresent`. The boolean requires an existing
@@ -572,7 +589,7 @@ evidence and must keep the same privacy shape unless this document is revised.
 | Moving host | Host refreshes only the current coarse area. Changing coarse cell rotates `discoveryId` and deletes the old record. |
 | Repeated adversarial queries | More than six searches per minute are throttled; responses never reveal exact room count below density threshold. |
 | Permission revocation | Host presence is deleted immediately. Listener search stops and falls back to manual area/link/code paths. |
-| Expired presence | Unrefreshed presence disappears after 90 seconds plus 30 seconds grace. |
+| Expired presence | Unrefreshed presence expires after at most 90 seconds. A detected disconnect shortens that window to at most eight seconds. |
 | Galaxy placement | Room positions are derived from room/discovery identity and current room data, not physical cells or coordinates. |
 
 ## Product And Browser Capability Matrix

@@ -42,7 +42,7 @@ function setup() {
     inventory: Object.fromEntries(graph.map(b => [b.digest, null]))
   });
   const read = reader();
-  const sender: TrialPort['send'] = async ({ choice, book, read: checked }) => {
+  const sender: TrialPort['send'] = async ({ choice, book, read: checked, onSubmitting }) => {
     const action = nextStep(scope, book, checked, now);
     if (action.kind !== 'ask') throw Error('Expected a reviewed request');
     const { intent, item: b } = action;
@@ -50,6 +50,7 @@ function setup() {
     const pending = readTrial(scope, storage).pending;
     expect(pending).toEqual(intent);
     const item = read.inventory[b.digest];
+    onSubmitting({ tx: hex(read.nonce + 1), at: read.at, head: read.head });
     read.nonce++;
     read.head++;
     read.at = hex(read.head);
@@ -61,7 +62,7 @@ function setup() {
     return r;
   };
   const send = vi.fn(sender);
-  const port: TrialPort = { inspect: vi.fn(async () => structuredClone(read)), send, destroy: vi.fn() };
+  const port: TrialPort = { inspect: vi.fn(async () => structuredClone(read)), receipt: vi.fn(), send, destroy: vi.fn() };
   const abort = new AbortController();
   const run = (choice: Parameters<typeof runTrial>[3] = 'read') => runTrial(scope, port, storage, choice, abort.signal, () => now);
   const approve = async () => {
