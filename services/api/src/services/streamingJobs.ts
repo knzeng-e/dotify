@@ -1,3 +1,4 @@
+import type { PublicationTurn } from './streamingPublicationStore.js';
 import { CID } from 'multiformats/cid';
 import { parseStreamingReference } from './streamingReference.js';
 import { withDeadline } from './deadline.js';
@@ -89,6 +90,7 @@ export async function initializeStreamingJobs(directory: string) {
   await syncDir(path.dirname(directory));
 }
 export type StreamingJobDeps = {
+  publicationTurn?: () => Promise<PublicationTurn>;
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   directory: string;
@@ -311,6 +313,9 @@ export class StreamingJobs {
     await this.checkAdmission(job.scope, `stream-${job.id}`, job.owner);
     if (job.attempts >= MAX_ATTEMPTS) throw new StreamingJobError('STREAMING_RETRY_LIMIT', 409);
     if (this.jobs.filter(j => !['ready', 'failed'].includes(j.state)).length >= MAX_QUEUED) throw new StreamingJobError('STREAMING_QUEUE_BUSY', 429);
+    // A retry is a new turn, even when a capacity refusal refunded the
+    // attempt. Keep the same job, prepared graph and reservation on disk.
+    this.jobs = [...this.jobs.filter(other => other !== job), job];
     job.state = 'queued';
     delete job.reason;
     this.failures.delete(job.id);
@@ -384,7 +389,14 @@ export class StreamingJobs {
   private async execute() {
     const job = await this.exclusive(async () => {
       await this.prune();
-      const next = this.jobs.find(j => j.state === 'queued');
+      const waiting = this.jobs.filter(j => j.state === 'queued');
+      if (!waiting.length) return null;
+      const turn = this.deps.publicationTurn ? await this.deps.publicationTurn() : 'available';
+      if (turn === 'busy' || this.abort.signal.aborted) return null;
+      // A lost receipt leaves a durable writer barrier. Only its owner,
+      // explicitly queued again, can reconcile it. Never retry a failed job
+      // on its own or spend the next artist's attempts while blocked.
+      const next = turn === 'available' ? waiting[0] : waiting.find(j => `stream-${j.id}` === turn.reconcile);
       if (!next) return null;
       next.attempts++;
       next.state = 'encoding';

@@ -36,7 +36,10 @@ import { buildBulletinMediaGraph } from './bulletinGraph.js';
 import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
 type Reserve = { transactions: number; bytes: number; storageBytes?: number };
+export type PublicationTurn = 'available' | 'busy' | { reconcile: string };
 export type PublicationStore = {
+  /** Advisory queue order only. Publication still checks the cursor under the writer lock. */
+  publicationTurn?: () => Promise<PublicationTurn>;
   /** Read-only preflight; the authoritative check still runs immediately before storage. */
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
@@ -60,12 +63,16 @@ export type PublisherDependencies = {
     close(): void;
   };
 };
-async function inventories(profile: BulletinPublisherProfile) {
+async function readPublicationOwner(profile: BulletinPublisherProfile) {
   const owner = ownerSchema.parse(await load(join(profile.directory, 'owner.json')));
   assert.equal(owner.account, profile.account);
   assert.equal(owner.genesis, profile.genesis);
   assert.equal(new Set(owner.jobs).size, owner.jobs.length, 'Duplicate publication inventory');
   assert.ok(!owner.activeJob || owner.jobs.includes(owner.activeJob), 'Missing active inventory');
+  return owner;
+}
+async function inventories(profile: BulletinPublisherProfile) {
+  const owner = await readPublicationOwner(profile);
   const jobs = [];
   for (const name of owner.jobs) {
     const job = jobSchema.parse(await load(join(profile.directory, `${name}.json`)));
@@ -421,6 +428,23 @@ export async function createStreamingPublicationStore(
       });
   };
   return {
+    async publicationTurn() {
+      assert.ok(!closed, 'Publisher is closed');
+      // Don't spend a different artist's attempt while a publication is in
+      // flight. Only the small owner record is needed for an idle poll.
+      if (waiting) return 'busy';
+      // Each accepted write synchronously replaces the tail. Even a cover
+      // that finishes during our read can unlink the open owner file.
+      const observed = tail;
+      try {
+        const { activeJob } = await readPublicationOwner(profile);
+        if (tail !== observed) return 'busy';
+        return activeJob ? { reconcile: activeJob } : 'available';
+      } catch (error) {
+        if (tail !== observed) return 'busy';
+        throw error;
+      }
+    },
     async assertCanPrepare(scope, name, owner) {
       assert.ok(!closed, 'Publisher is closed');
       await assertPublicationBinding(options.queue, profile);

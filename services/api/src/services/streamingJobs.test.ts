@@ -7,6 +7,7 @@ import { blake2b } from '@noble/hashes/blake2';
 import { initializeStreamingJobs, StreamingJobs, type StreamingJobDeps } from './streamingJobs.js';
 import { decryptStreamingObject, parseStreamingManifest, verifyStreamingManifest } from './streamingFormat.js';
 import { packStreamingBundle, unpackStreamingBundle } from './streamingBundle.js';
+import type { PublicationTurn } from './streamingPublicationStore.js';
 import { PinataError } from './pinata.js';
 import { PublicationAdmissionError, PublicationCapacityError } from './publicationAdmission.js';
 import { createStreamingWorkerClient } from './streamingWorkerClient.js';
@@ -150,6 +151,93 @@ describe('durable streaming publications', () => {
         assert.equal(transcodes, 1);
       } finally {
         await jobs.stop();
+      }
+    }));
+
+  for (const route of ['retry', 'enqueue'] as const) {
+    it(`yields to waiting artists on ${route} even across a restart and a repeated request`, async () =>
+      fixture(async (directory, deps) => {
+        const second = { owner: `0x${'56'.repeat(20)}`, scope: { ...scope, runtimeAddress: `0x${'78'.repeat(20)}` }, master: audio };
+        const pinned: string[] = [];
+        let encodes = 0;
+        let refilled = false;
+        const config: StreamingJobDeps = {
+          ...deps,
+          transcode: async () => {
+            encodes++;
+            return encoded;
+          },
+          pin: async (_files, name) => {
+            if (!refilled && !pinned.length) {
+              refilled = true;
+              throw new PublicationCapacityError({ kind: 'release-slots', scope: 'artist' });
+            }
+            pinned.push(name);
+            return cid;
+          }
+        };
+        let queue = new StreamingJobs(config);
+        await queue.start(false);
+        try {
+          const a = await queue.enqueue(input);
+          const b = await queue.enqueue(second);
+          await queue.runNext();
+          assert.equal(queue.get(a.id, owner, scope.chainId)?.attempts, 0);
+          const manifest = path.join(directory, 'jobs', a.id, 'output', 'manifest.json');
+          const prepared = await readFile(manifest);
+          const retry = () => (route === 'retry' ? queue.retry(a.id, owner, scope.chainId) : queue.enqueue(input));
+          assert.equal((await retry()).id, a.id);
+          const order = await readFile(path.join(directory, 'jobs.json'));
+          // A duplicate while already queued must not move either artist again.
+          assert.equal((await queue.enqueue(second)).id, b.id);
+          assert.deepEqual(await readFile(path.join(directory, 'jobs.json')), order);
+          assert.equal((await retry()).id, a.id);
+          assert.deepEqual(await readFile(path.join(directory, 'jobs.json')), order);
+          await queue.stop();
+          queue = new StreamingJobs(config);
+          await queue.start(false);
+          await queue.runNext();
+          assert.equal(queue.get(b.id, second.owner, scope.chainId)?.state, 'ready');
+          assert.equal(queue.get(a.id, owner, scope.chainId)?.state, 'queued');
+          assert.deepEqual(await readFile(manifest), prepared);
+          await queue.runNext();
+          assert.equal(queue.get(a.id, owner, scope.chainId)?.state, 'ready');
+          assert.deepEqual(pinned, [`stream-${b.id}`, `stream-${a.id}`]);
+          assert.equal(encodes, 2);
+        } finally {
+          await queue.stop();
+        }
+      }));
+  }
+
+  it('keeps queued work intact during a live write or an unrelated asset reconciliation', async () =>
+    fixture(async (directory, deps) => {
+      let turn: PublicationTurn = 'busy';
+      let starts = 0;
+      const queue = new StreamingJobs({
+        ...deps,
+        publicationTurn: async () => turn,
+        authority: async () => {
+          starts++;
+          return true;
+        }
+      });
+      await queue.start(false);
+      try {
+        const job = await queue.enqueue(input);
+        const snapshot = () => readFile(path.join(directory, 'jobs.json'));
+        const queued = await snapshot();
+        const calls = starts;
+        await queue.runNext();
+        turn = { reconcile: 'cover-unresolved' };
+        await queue.runNext();
+        assert.equal(starts, calls);
+        assert.deepEqual(await snapshot(), queued);
+        turn = 'available';
+        await queue.runNext();
+        assert.equal(queue.get(job.id, owner, scope.chainId)?.state, 'ready');
+      } finally {
+        await queue.stop();
       }
     }));
 
