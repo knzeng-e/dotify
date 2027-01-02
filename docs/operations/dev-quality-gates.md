@@ -147,6 +147,15 @@ continue while the running probe loses it, then restores capture and requires
 the tone again. Both cold pages require exactly one explicit load with a
 source before Play. These observations use the generated tone only.
 
+For a storage comparison failure, open `storage-first-play.json` in the
+failed test’s results when the page is still available at teardown. It
+keeps the first frame, the first frame with the source tone, the final
+frame and the number of frames checked. Inspect the media and probe clocks
+alongside the capture track and output events. Zero frames means the test
+never sampled first playback. The same ten-second window and downstream
+tone check apply to replica reads. Playback by the Room guest is measured
+separately after the local tone is confirmed.
+
 In the standard → compact → standard check, each selection uses a different
 audio element. On replacement the previous capture track must end and the
 normalization context must close. Inspect the selection step and `sourceOutput`

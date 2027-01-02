@@ -153,6 +153,7 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
   metrics.length = 0;
   errors.length = 0;
   firstSignalMs = null;
+  firstPlay = { frames: 0 };
   lastSignal = syntheticTone(new Float32Array(), 48_000);
   startedAt = performance.now();
   const graph = fixture.graphs[layout];
@@ -210,9 +211,32 @@ function signalEvidence() {
   if (analyser && samples && probe) {
     analyser.getFloatTimeDomainData(samples);
     lastSignal = syntheticTone(samples, probe.sampleRate);
-    if (lastSignal.detected && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
+    if (probe.state === 'running' && lastSignal.detected && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
   } else lastSignal = syntheticTone(new Float32Array(), 48_000);
   return lastSignal;
+}
+function sampleCapture() {
+  return {
+    output: signalEvidence(),
+    source: sourceEvidence(),
+    mediaSeconds: audio.currentTime,
+    probeState: probe?.state,
+    probeSeconds: probe?.currentTime
+  };
+}
+
+type Capture = ReturnType<typeof sampleCapture>;
+type FirstPlay = { frames: number; first?: Capture; sourceTone?: Capture; last?: Capture };
+let firstPlay: FirstPlay = { frames: 0 };
+// Sample both sides in the same animation frame. Keep bounded evidence
+// even if the source ends or the probe is suspended before the timeout.
+function pollFirstTone() {
+  const frame = sampleCapture();
+  firstPlay.frames++;
+  firstPlay.first ??= frame;
+  if (frame.source?.tone.detected) firstPlay.sourceTone ??= frame;
+  firstPlay.last = frame;
+  return frame.probeState === 'running' && frame.output.detected;
 }
 async function connectGuest(iceServers: RTCIceServer[]) {
   const capture = normalizedAudioCapture(audio);
@@ -299,13 +323,9 @@ export const harness = {
     ),
   signalEvidence,
   sourceEvidence,
-  sampleCapture: () => ({
-    output: signalEvidence(),
-    source: sourceEvidence(),
-    mediaSeconds: audio.currentTime,
-    probeState: probe?.state,
-    probeSeconds: probe?.currentTime
-  }),
+  sampleCapture,
+  pollFirstTone,
+  firstPlayEvidence: () => firstPlay,
   enableProbeInput: (enabled: boolean) => {
     const track = probeSource?.mediaStream.getAudioTracks()[0];
     if (!track) throw new Error('Missing capture track');

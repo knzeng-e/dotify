@@ -167,8 +167,23 @@ test('a healthy source cannot pass the downstream signal check when capture goes
       probeState: 'running',
       output: { detected: false }
     });
+  // The storage comparison uses frame sampling to time first playback.
+  // Never let an upstream tone qualify a silent capture.
+  const gate = () =>
+    page.evaluate(() => {
+      const reader = Reflect.get(window, '__compactAudio') as Harness;
+      return { heard: reader.pollFirstTone(), evidence: reader.firstPlayEvidence() };
+    });
+  await expect.poll(gate).toMatchObject({
+    heard: false,
+    evidence: { last: { source: { tone: { detected: true } }, probeState: 'running', output: { detected: false } } }
+  });
   await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).enableProbeInput(true));
   await expectSignal(page);
+  await expect.poll(gate).toMatchObject({
+    heard: true,
+    evidence: { sourceTone: { output: { detected: false } }, last: { probeState: 'running', output: { detected: true } } }
+  });
 });
 
 test('compact compatibility AAC reaches a WebRTC guest and plays to its authenticated end', async ({ page, browserName, iceServers }) => {
