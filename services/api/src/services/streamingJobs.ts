@@ -100,7 +100,7 @@ export type StreamingJobDeps = {
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin: (files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void) => Promise<string>;
   /** Reject deletion while a storage transaction or retained ciphertext needs reconciliation. */
-  canDiscard?: (name: string) => Promise<boolean>;
+  canDiscard?: (name: string, queueState: 'failed' | 'ready') => Promise<boolean>;
   /** Allowlisted diagnostics only. Never pass raw errors, source data or keys. */
   onFailure?: (failure: { jobId: string } & StreamingFailure) => void;
   now?: () => number;
@@ -332,7 +332,7 @@ export class StreamingJobs {
       const job = this.jobs.find(j => j.id === id && j.owner === owner.toLowerCase() && j.scope.chainId === chainId && j.state !== 'expired');
       if (!job) throw new StreamingJobError('STREAMING_JOB_NOT_FOUND', 404);
       if (job.state !== 'failed') throw new StreamingJobError('STREAMING_JOB_ACTIVE', 409);
-      if (this.deps.canDiscard && !(await this.deps.canDiscard(`stream-${job.id}`))) throw new StreamingJobError('STREAMING_RECOVERY_REQUIRED', 409);
+      if (this.deps.canDiscard && !(await this.deps.canDiscard(`stream-${job.id}`, job.state))) throw new StreamingJobError('STREAMING_RECOVERY_REQUIRED', 409);
       job.state = 'expired';
       this.failures.delete(job.id);
       await this.save();
@@ -345,9 +345,9 @@ export class StreamingJobs {
     const old: StreamingJob[] = [];
     for (const job of this.jobs) {
       if (
-        ['failed', 'ready'].includes(job.state) &&
+        (job.state === 'failed' || job.state === 'ready') &&
         job.updatedAt < this.now() - RETENTION_MS &&
-        (!this.deps.canDiscard || (await this.deps.canDiscard(`stream-${job.id}`)))
+        (!this.deps.canDiscard || (await this.deps.canDiscard(`stream-${job.id}`, job.state)))
       )
         old.push(job);
     }

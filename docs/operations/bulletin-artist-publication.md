@@ -76,6 +76,35 @@ existing preparation when available. Keep the browser draft and the source files
 until the catalogue confirms the release. Only the operator can change the
 server-managed grant or admission ledger.
 
+### When the shared writer runs out mid-publication
+
+The custody candidate checks the remaining stores and one renewal of the
+whole graph before requesting each signature. It includes earlier stores still
+waiting for finality. For registered artists it reads other titles’ reservations
+after receiving the network response, so a draft accepted during that wait
+also counts. These checks on the shared allowance do not schedule renewals
+or charge an artist's wallet.
+
+- If quota or authorization runs out at that last check, later stores in the
+  session stop too. Only the unused tail of the request sequence can be
+  released. A clean stop preserves the prepared graph and its unspent budget.
+  A debit can appear in the allowance just before its receipt reaches the
+  writer. Check the same draft again after receipts settle before requesting
+  a refill. The apparent shortfall can clear without using more allowance.
+  Another artist can proceed once capacity and the durable records agree,
+  no sends remain unresolved and the finalized account nonce matches.
+- If a request may already have reached the signer, keep its recorded attempt
+  and reconcile the exact submission before any retry. A missing file, a quota
+  error during readback or a missing reply cannot establish that nothing was
+  sent. An older unresolved intent stays blocked across an upgrade.
+- After an interrupted update, leave both journals and the queue intact.
+  A stale nonce, inconsistent cursors or an outstanding transaction requires
+  reconciliation. If another title has partial receipts, the maintenance-only
+  recovery command may refuse to continue. Preserve both preparations for
+  operator review. Never edit counters or remove a lock to force progress.
+
+For the private storage impact, see [queue retention](streaming-publication.md#queue-retention).
+
 ### Check listening during a capacity stop
 
 Run the [offline listening rehearsal](../../research/bulletin-prototype/README.md#listen-while-the-writer-is-blocked)

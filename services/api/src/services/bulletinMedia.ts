@@ -32,13 +32,20 @@ import {
   sync,
   type BulletinMediaInventory
 } from './bulletinMediaState.js';
-import { requireBulletinAuthorization, requireBulletinQuota } from './publicationAdmission.js';
+import { refusedBeforeSigning, StaleStoreAuthorization } from './bulletinStoreAdmission.js';
+import { PublicationCapacityError, requireBulletinAuthorization, requireBulletinQuota } from './publicationAdmission.js';
 import type { PinataFile } from './pinata.js';
 import { bulletinGraphLayout, STANDARD_BULLETIN_LAYOUT, COMPACT_BULLETIN_LAYOUT } from './bulletinStorageLayout.js';
 export { initializeBulletinMediaStore, type BulletinMediaInventory } from './bulletinMediaState.js';
 
 export type BulletinReceipt = { cid: string; bytes: number; block: number; index: number; expiresAt: number; finalized: true };
-export type BulletinWriteIntent = { nonce: number; afterBlock: number };
+export type BulletinWriteIntent = {
+  nonce: number;
+  afterBlock: number;
+  /** Session-only headroom for unissued blocks and one renewal of this graph.
+   * Prior signed siblings are accounted for separately by the transport. */
+  reserve?: { transactions: number; storageBytes: number; renewalBytes: number };
+};
 export type BulletinSubmissionQuery = BulletinWriteIntent & { cid: string };
 export type BulletinSubmissionReceipt = BulletinReceipt & { nonce: number; account: string };
 export type BulletinBudget = { maxBytes: number; maxTransactions: number; minimumLifetimeBlocks: number };
@@ -148,6 +155,7 @@ export function createBulletinMediaStore(options: {
       assert.ok(!initialOwner.activeJob || initialOwner.activeJob === name, 'A previous Bulletin job needs reconciliation');
       // Never expire a crash lock: operator recovery must establish exclusivity.
       const lock = await open(join(directory, 'writer.lock'), 'wx', 0o600);
+      let releaseSettledWriter: (() => Promise<void>) | undefined;
       try {
         await lock.writeFile(JSON.stringify({ pid: process.pid, job: name }));
         await lock.sync();
@@ -202,10 +210,17 @@ export function createBulletinMediaStore(options: {
           await save(directory, `${name}.json`, state);
           // Report only durably reconciled receipts, never attempted/pending sends.
           // All blocks confirmed still precedes final verification and readiness.
-          options.onProgress?.({
-            storedBlocks: graph.blocks.filter(block => state.receipts[block.cid]).length,
-            totalBlocks: graph.blocks.length
-          });
+          // An observer cannot interrupt the two durable cursor saves.
+          if (options.onProgress) {
+            try {
+              void Promise.resolve(
+                options.onProgress({
+                  storedBlocks: graph.blocks.filter(block => state.receipts[block.cid]).length,
+                  totalBlocks: graph.blocks.length
+                })
+              ).catch(() => undefined);
+            } catch {}
+          }
         };
         const byCid = new Map(graph.blocks.map(b => [b.cid, b]));
         const intents = Object.entries(state.pending);
@@ -218,9 +233,11 @@ export function createBulletinMediaStore(options: {
         assert.ok(state.nextNonce === null || (custody.nextNonce !== null && state.nextNonce <= custody.nextNonce), 'Invalid account nonce cursor');
         if (custody.activeJob === name) assert.equal(state.nextNonce, custody.nextNonce, 'Account/job nonce cursors differ; operator reconciliation required');
         assert.ok(state.attemptedStores <= budget.maxTransactions && state.attemptedBytes <= budget.maxBytes, 'Invalid cumulative submission accounting');
+        let headFloor = 0;
         const observeStatus = async () => {
           const status = await call(signal, s => transport.status(s));
           integer.parse(status.head);
+          headFloor = Math.max(headFloor, status.head);
           integer.parse(status.authorization.expiresAt);
           requireBulletinAuthorization(selected, status.authorization.expiresAt, status.head + budget.minimumLifetimeBlocks + 1);
           nonnegative(status.authorization.remainingTransactions);
@@ -238,7 +255,22 @@ export function createBulletinMediaStore(options: {
               observed.nonce <= 0x100000000,
             'Invalid or stale finalized account nonce'
           );
+          headFloor = Math.max(headFloor, observed.head);
           return observed;
+        };
+        // A shortfall can surface between waves or at the last pre-sign check.
+        // Confirm both durable cursors under the lock before admitting another job.
+        releaseSettledWriter = async () => {
+          const saved = await owner();
+          if (saved.activeJob !== name) return;
+          const savedJob = await media.inventory(name);
+          if (Object.keys(savedJob.pending).length || savedJob.nextNonce === null) return;
+          assert.equal(savedJob.nextNonce, saved.nextNonce, 'Account/job nonce cursors differ; operator reconciliation required');
+          const finalized = await nonceAt(headFloor);
+          assert.equal(finalized.nonce, saved.nextNonce, 'Finalized account nonce differs from durable cursor; operator reconciliation required');
+          signal.throwIfAborted();
+          saved.activeJob = null;
+          await save(directory, 'owner.json', saved);
         };
         const verifiedSubmission = (block: BulletinBlock, nonce: number, submitted: BulletinSubmissionReceipt | null, head: number) => {
           assert.ok(submitted && submitted.account === selected.account && submitted.nonce === nonce, 'Finalized submission identity mismatch');
@@ -309,6 +341,8 @@ export function createBulletinMediaStore(options: {
         const dependencies = bulletinDependencies(graph);
         const scheduled = scheduleBulletinGraph(graph, state.receipts, dependencies, pipeline).graph;
         const proofReads = createBulletinReadLane(pipeline.concurrency);
+        let unissued = missing.length;
+        let unissuedBytes = neededBytes;
         while (Object.keys(state.receipts).length < graph.blocks.length) {
           signal.throwIfAborted();
           const wave = bulletinWave(scheduled, state.receipts, dependencies, writes);
@@ -326,7 +360,8 @@ export function createBulletinMediaStore(options: {
             for (const cid of children) receiptFor(byCid.get(cid)!, state.receipts[cid], nonce.head, budget.minimumLifetimeBlocks);
           }
           let failure: Error | undefined;
-          const tasks: Promise<{ block: BulletinBlock; receipt?: BulletinReceipt }>[] = [];
+          const tasks: Promise<{ block: BulletinBlock; receipt?: BulletinReceipt; refused?: boolean }>[] = [];
+          let unstarted: BulletinBlock | undefined;
           for (const block of wave) {
             if (failure) break;
             try {
@@ -342,19 +377,21 @@ export function createBulletinMediaStore(options: {
               await save(directory, 'owner.json', custody);
               await persist(); // Both durable cursors + intent precede any broadcast.
               if (failure || signal.aborted) {
-                // Only this trailing reservation has never reached store(). The
-                // attempt remains charged. A crash between saves fails closed.
-                delete state.pending[block.cid];
-                custody.nextNonce = state.nextNonce = writeNonce;
-                await persist();
-                await save(directory, 'owner.json', custody);
-                signal.throwIfAborted();
+                unstarted = block;
+                failure ??= publicationError(signal.reason);
                 break;
               }
+              unissued--;
+              unissuedBytes -= block.bytes.length;
+              const intent: BulletinWriteIntent = {
+                nonce: writeNonce,
+                afterBlock,
+                reserve: { transactions: unissued + graph.blocks.length, storageBytes: unissuedBytes, renewalBytes: graph.bytes }
+              };
               tasks.push(
                 (async () => {
                   try {
-                    const submitted = await call(signal, s => transport.store(block, { nonce: writeNonce, afterBlock }, s), BULLETIN_STORE_MS);
+                    const submitted = await call(signal, s => transport.store(block, intent, s), BULLETIN_STORE_MS);
                     return await proofReads.run(signal, async () => {
                       const current = await observeStatus();
                       const receipt = receiptFor(block, await call(signal, s => transport.lookup(block.cid, s)), current.head, budget.minimumLifetimeBlocks);
@@ -375,7 +412,7 @@ export function createBulletinMediaStore(options: {
                     });
                   } catch (error) {
                     failure ??= publicationError(error);
-                    return { block };
+                    return { block, refused: refusedBeforeSigning(error, intent) };
                   }
                 })()
               );
@@ -386,13 +423,28 @@ export function createBulletinMediaStore(options: {
           }
           // Observe all started calls before releasing the writer. Calls are
           // deadline-bounded; an unresponsive underlying broadcast stays pending.
-          for (const result of await Promise.all(tasks)) {
-            if (result.receipt) {
-              state.receipts[result.block.cid] = result.receipt;
-              delete state.pending[result.block.cid];
+          const results = await Promise.all(tasks);
+          // Reduce only the trailing, demonstrably unused nonces. A timeout,
+          // lost reply or failed proof read retains its intent and attempt.
+          const issuedThrough = custody.nextNonce;
+          if (unstarted) results.push({ block: unstarted, refused: failure instanceof PublicationCapacityError || results.some(r => r.refused) });
+          for (const { block, receipt, refused } of results.reverse()) {
+            if (receipt) {
+              state.receipts[block.cid] = receipt;
+              delete state.pending[block.cid];
+            } else if ((refused || block === unstarted) && state.pending[block.cid].nonce === custody.nextNonce! - 1) {
+              delete state.pending[block.cid];
+              custody.nextNonce = state.nextNonce = custody.nextNonce! - 1;
+              // An ordinary cancellation remains charged under the job cap.
+              if (refused) {
+                state.attemptedStores--;
+                state.attemptedBytes -= block.bytes.length;
+              }
             }
           }
           await persist();
+          // A crash between saves leaves mismatched cursors and fails closed.
+          if (custody.nextNonce !== issuedThrough) await save(directory, 'owner.json', custody);
           if (failure) throw failure;
         }
         const final = await observeStatus();
@@ -421,6 +473,9 @@ export function createBulletinMediaStore(options: {
         custody.activeJob = null;
         await save(directory, 'owner.json', custody);
         return graph.root;
+      } catch (error) {
+        if (error instanceof PublicationCapacityError || error instanceof StaleStoreAuthorization) await releaseSettledWriter?.();
+        throw error;
       } finally {
         await lock.close();
         await rm(join(directory, 'writer.lock'));

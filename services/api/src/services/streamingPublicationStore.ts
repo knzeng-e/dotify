@@ -33,9 +33,8 @@ import { CoverReservationConflictError, releaseJob as releaseJobForReference, ty
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
 import { releaseQuotaReserve, requireNewReleaseQuota, requirePreparedReleaseQuota } from './bulletinReleaseCapacity.js';
 import { buildBulletinMediaGraph } from './bulletinGraph.js';
-import type { BulletinSigner } from './bulletinPapiTransport.js';
+import type { BulletinReserve as Reserve, BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
-type Reserve = { transactions: number; bytes: number; storageBytes?: number };
 export type PublicationStore = {
   /** Read-only preflight; the authoritative check still runs immediately before storage. */
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
@@ -45,7 +44,7 @@ export type PublicationStore = {
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin(files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void): Promise<string>;
   pinAsset?: (files: PinataFile[], kind: PublicAssetKind, owner: PublicAssetOwner, signal: AbortSignal) => Promise<string>;
-  canDiscard(name: string): Promise<boolean>;
+  canDiscard(name: string, queueState?: 'failed' | 'ready'): Promise<boolean>;
   close(): Promise<void>;
 };
 export type PublisherDependencies = {
@@ -54,7 +53,8 @@ export type PublisherDependencies = {
     profile: BulletinPublisherProfile,
     signer: BulletinSigner | null,
     reserve: Reserve,
-    timings?: PublicationTimings
+    timings?: PublicationTimings,
+    currentReserve?: () => Promise<Reserve>
   ): {
     transport: BulletinMediaTransport;
     close(): void;
@@ -137,19 +137,24 @@ export async function createStreamingPublicationStore(
   let closed = false;
   let activeSession: ReturnType<PublisherDependencies['openSession']> | undefined;
   let activeSessionJob: string | undefined;
+  let writerRevision = 0;
   let lastStableJobs: Awaited<ReturnType<typeof inventories>>['jobs'] = [];
-  const idleInventories = async () => {
+  const idleInventories = async (purpose: 'read' | 'cleanup' = 'read') => {
     // A live local writer saves owner/job files in separate durable steps.
     // Admission can use its atomic allowance ledger while those files change;
     // final publication validates the complete history under the writer tail.
     if (activeSession) return undefined;
+    // A writer may start and finish while a read spans several files.
+    const observed = writerRevision;
     try {
       const snapshot = await inventories(profile);
-      if (activeSession) return undefined;
+      if (activeSession || observed !== writerRevision) return undefined;
       lastStableJobs = snapshot.jobs;
       return snapshot;
     } catch (error) {
-      if (activeSession && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      // Cleanup is optional. Even an already-open file may lose its link
+      // during replacement. Recheck on an idle pass before deleting anything.
+      if ((activeSession || observed !== writerRevision) && (purpose === 'cleanup' || (error as NodeJS.ErrnoException).code === 'ENOENT')) return undefined;
       throw error;
     }
   };
@@ -302,9 +307,12 @@ export async function createStreamingPublicationStore(
         assert.ok(!owner.activeJob || owner.activeJob === name, 'Previous publication requires reconciliation');
         activeSessionJob = name;
         try {
-          const reserve = profile.releasePolicy?.registeredArtists
-            ? releaseQuotaReserve(profile, await releases.admissionState(), (await inventories(profile)).jobs, { excludeJob: name })
-            : await retainedPublicationReserve(profile, name);
+          // This writer owns the only mutable inventory. Other jobs stay
+          // fixed for its lifetime, but admission can still reserve new parts.
+          const currentReserve = profile.releasePolicy?.registeredArtists
+            ? async () => releaseQuotaReserve(profile, await releases.admissionState(), jobs, { excludeJob: name })
+            : undefined;
+          const reserve = currentReserve ? await currentReserve() : await retainedPublicationReserve(profile, name);
           const pipeline = await releases.pipeline(graph!.scope);
           finishPrepare?.();
           finishPrepare = undefined;
@@ -313,7 +321,8 @@ export async function createStreamingPublicationStore(
             signal.throwIfAborted();
             await loadSigner();
           }
-          const session = selected.openSession({ ...profile, budget }, signer!, reserve, timings);
+          const session = selected.openSession({ ...profile, budget }, signer!, reserve, timings, currentReserve);
+          writerRevision++;
           activeSession = session;
           await verifyReleaseDependencies(session.transport, dependencies, signal);
           return await createBulletinMediaStore({
@@ -380,6 +389,7 @@ export async function createStreamingPublicationStore(
       finishPrepare?.();
       finishPrepare = undefined;
       const session = selected.openSession(selectedProfile, signer!, reserved, timings);
+      writerRevision++;
       activeSession = session;
       try {
         return await createBulletinMediaStore({
@@ -482,10 +492,21 @@ export async function createStreamingPublicationStore(
           }
         }
       : {}),
-    async canDiscard(name) {
+    async canDiscard(name, queueState) {
       assert.ok(!closed, 'Publisher is closed');
-      const { owner, jobs } = await inventories(profile);
+      const snapshot = await idleInventories('cleanup');
+      if (!snapshot) return false;
+      const { owner, jobs } = snapshot;
       const job = jobs.find(job => job.job === name);
+      // A release inventory or an enlarged reservation already fixes the
+      // encrypted root. Pruning that graph would make the claim impossible to resume.
+      // The writer finishes first. A failed queue can still need that same
+      // graph to verify and save its audio reference without another store.
+      if (releases && (!job?.ready || queueState !== 'ready')) {
+        if (job) return false;
+        const claims = await releases.admissionState();
+        if (claims.releases.some(entry => entry.audio === name && 'audioReservation' in entry && entry.audioReservation)) return false;
+      }
       return (
         owner.activeJob !== name &&
         (!job ||

@@ -47,10 +47,16 @@ export function createBulletinRpcTransport(options: {
   request: BulletinRpc;
   minimumLifetimeBlocks?: number;
   submit?: (block: BulletinBlock, intent: BulletinWriteIntent, signal: AbortSignal) => Promise<BulletinSubmissionReceipt>;
-}): BulletinMediaTransport {
+}): BulletinMediaTransport & { latestFinalizedHead(): number; observeFinalizedHead(head: number): void } {
   const identity = identitySchema.parse(options.identity);
   const codecs = new Map<string, Promise<BulletinCodecs>>();
   const proofs = createBulletinProofCache();
+  // A grant refusal can occur after a newer finalized snapshot was observed.
+  // Never authorize a write or release its cursor against an older nonce.
+  let finalizedHead = 0;
+  const observeFinalizedHead = (head: number) => {
+    finalizedHead = Math.max(finalizedHead, head);
+  };
   // Only cold proof loads queue here. Each loader owns its signal; peers wait
   // for a completed, query-verified cache entry, never its in-flight promise.
   const coldProofReads = createBulletinProofLoads();
@@ -87,7 +93,9 @@ export function createBulletinRpcTransport(options: {
       async () => headerSchema.parse(await rpc('chain_getHeader', [at], signal)),
       () => atCodecs(at, signal)
     );
-    return { at, head: blockNumber(header.number), codecs: selectedCodecs };
+    const head = blockNumber(header.number);
+    observeFinalizedHead(head);
+    return { at, head, codecs: selectedCodecs };
   };
   const storage = async (context: Awaited<ReturnType<typeof snapshot>>, pallet: string, name: string, args: unknown[], signal: AbortSignal) => {
     const entry = context.codecs.builder.buildStorage(pallet, name);
@@ -155,6 +163,8 @@ export function createBulletinRpcTransport(options: {
   return {
     ...identity,
     writable: Boolean(options.submit),
+    latestFinalizedHead: () => finalizedHead,
+    observeFinalizedHead,
     status: signal =>
       within(signal, async s => {
         const context = await snapshot(s);
@@ -188,7 +198,9 @@ export function createBulletinRpcTransport(options: {
     nextNonce: signal =>
       within(signal, async s => {
         const context = await snapshot(s);
-        return { head: context.head, nonce: integer.max(0xffffffff).parse(await runtime(context, 'AccountNonceApi', 'account_nonce', [identity.account], s)) };
+        const nonce = integer.max(0xffffffff).parse(await runtime(context, 'AccountNonceApi', 'account_nonce', [identity.account], s));
+        assert.ok(context.head >= finalizedHead, 'Stale finalized account nonce');
+        return { head: context.head, nonce };
       }),
     lookup: (cid, signal) => within(signal, async s => lookupAt(await snapshot(s), cid, s)),
     readBlock: (cid, signal) =>
