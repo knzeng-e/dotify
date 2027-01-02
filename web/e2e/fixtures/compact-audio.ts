@@ -8,7 +8,7 @@ import { registerAudioGain, forgetAudioGain, attachAudioNormalization, normalize
 import { pauseHostAudio, resumeHostAudioOutput, retireHostAudio } from '../../src/features/player/hostAudioOutput';
 import { audioOutputObservations } from '../../src/features/player/audioOutputLifecycle';
 import type { StreamingScope } from '../../src/features/catalog/streamingFormat';
-import { syntheticTone } from './synthetic-audio-signal';
+import { GuestToneMeter, syntheticTone } from './synthetic-audio-signal';
 
 type Layout = 'standard' | 'compact';
 type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlayback>[0]['onMetric']>>[0];
@@ -53,6 +53,7 @@ const peers: RTCPeerConnection[] = [];
 let guestContext: AudioContext | undefined;
 let guestAnalyser: AnalyserNode | undefined;
 let guestAudio: HTMLAudioElement | undefined;
+let guestMeter = new GuestToneMeter();
 
 // Observe the actual normalized leg in this synthetic page only. A healthy
 // source is useful for diagnosing silence, but cannot satisfy the output gate.
@@ -268,7 +269,10 @@ async function connectGuest(iceServers: RTCIceServer[]) {
   const sender = new RTCPeerConnection({ iceServers });
   const receiver = new RTCPeerConnection({ iceServers });
   peers.push(sender, receiver);
-  guestContext = new AudioContext();
+  // Fix the receiver analysis rate for the storage comparison across
+  // runners. The production sender and its default output are unchanged.
+  guestContext = new AudioContext(fixture.storageComparison ? { sampleRate: 48_000 } : undefined);
+  guestMeter = new GuestToneMeter();
   guestAnalyser = guestContext.createAnalyser();
   const silent = guestContext.createGain();
   silent.gain.value = 0;
@@ -362,9 +366,16 @@ export const harness = {
     if (!guestAnalyser || guestAnalyser.context.state !== 'running') return false;
     const frame = new Float32Array(guestAnalyser.fftSize);
     guestAnalyser.getFloatTimeDomainData(frame);
-    const tone = syntheticTone(frame, guestAnalyser.context.sampleRate);
-    return tone.detected && tone.rms > 0.01;
+    // The strongest FFT bin helps diagnose resampling. Only the time
+    // domain measurement at the expected frequency decides the result.
+    const bins = new Float32Array(guestAnalyser.frequencyBinCount);
+    guestAnalyser.getFloatFrequencyData(bins);
+    const peak = bins.indexOf(Math.max(...bins));
+    const rate = guestAnalyser.context.sampleRate;
+    const peakHz = Number.isFinite(bins[peak]) ? (peak * rate) / guestAnalyser.fftSize : null;
+    return guestMeter.check(frame, rate, peakHz);
   },
+  guestEvidence: () => guestMeter.summary(),
   seek: (seconds: number) => {
     audio.currentTime = seconds;
   },

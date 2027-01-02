@@ -27,11 +27,23 @@ test.afterEach(async ({ page }, info) => {
   if (page.isClosed()) return;
   try {
     if (info.status !== 'passed') {
-      const evidence = await page.evaluate(() => {
+      const evidence = await page.evaluate(async () => {
         const reader = Reflect.get(window, '__compactAudio') as Harness | undefined;
         if (!reader) return null;
-        const { sourceOutput, errors, mediaError, paused, ended } = reader.snapshot();
-        return { ...reader.firstPlayEvidence(), sourceOutput, errors: errors.length, mediaError: mediaError !== null, paused, ended };
+        const { sourceOutput, errors, mediaError, paused, ended, guestState, guestPlaying } = reader.snapshot();
+        return {
+          ...reader.firstPlayEvidence(),
+          sourceOutput,
+          errors: errors.length,
+          mediaError: mediaError !== null,
+          paused,
+          ended,
+          afterResume: reader.sampleCapture(),
+          guestState,
+          guestPlaying,
+          receiver: reader.guestEvidence(),
+          rtc: await reader.rtcStats().catch(() => null)
+        };
       });
       if (evidence) writeFileSync(info.outputPath('storage-first-play.json'), JSON.stringify(evidence));
     }
@@ -110,6 +122,7 @@ for (const [layout, fault] of trials) {
       guestMs = performance.now() - started;
     }
     const state = await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).snapshot());
+    const receiver = readback || retained ? await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).guestEvidence()) : undefined;
     const { calls, objects, comparison } = await (await request.get(api + '/stats')).json();
     const allowed = new Set(fixture.graphs[source].playbackBlockCids);
     expect([...calls, ...state.nativeCalls].every(cid => allowed.has(cid))).toBe(true);
@@ -155,6 +168,8 @@ for (const [layout, fault] of trials) {
         fromCache: false
       });
       expect(guestMs).toBeGreaterThan(0);
+      expect(receiver?.last?.detected).toBe(true);
+      expect(receiver!.last!.rms).toBeGreaterThan(0.01);
     }
     await info.attach(readback ? 'bulletin-restored-listening' : retained ? 'bulletin-retained-free' : 'storage-sample', {
       contentType: 'application/json',
@@ -164,6 +179,7 @@ for (const [layout, fault] of trials) {
         denied,
         firstToneMs: state.firstSignalMs,
         guestMs,
+        receiver,
         nativeReads: state.nativeCalls.length,
         apiReads: calls.length,
         ...comparison

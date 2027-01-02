@@ -210,6 +210,12 @@ The Web case requires a cold manifest from the local API. The simulated Host
 must actually deliver it over its injected reader. Both require the synthetic
 440 Hz tone downstream and again at a separate WebRTC receiver. Inspect
 `bulletin-restored-listening` for these six cases across three engines.
+The storage fixture requests a 48 kHz analysis context at the receiver.
+It evaluates the actual sample rate and requires both the expected tone
+and RMS above 0.01 in one frame within ten seconds. On failure,
+`storage-first-play.json` includes the capture after resuming, receiver
+state, bounded signal readings and aggregate packet counters. The
+strongest frequency bin is diagnostic only. No raw samples are saved.
 The 48 provider comparisons still attach `storage-sample` separately.
 The `capacity · recovered` case exercises replica recovery.
 
