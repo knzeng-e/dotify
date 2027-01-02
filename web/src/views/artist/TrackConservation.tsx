@@ -234,7 +234,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         return t('Request unconfirmed. Check your account before trying again.');
     }
     if (saving === 'failed' && !hash) return t('We couldn’t confirm the change. Check again before retrying.');
-    if (reading === 'released') return t('Hold released. Check again after the next update to reserve or extend.');
+    if (reading === 'released') return t('This draft’s hold was released. Check again after the next update to reserve or extend.');
     if (!reading)
       return hash
         ? t('Check the renewal plan for this track. Your wallet may ask you to sign in.')
@@ -249,7 +249,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
           ? t('Your allowance covers the estimated start.')
           : t('Your allowance covers the estimated start. Each renewal still depends on available quota.');
       case 'released':
-        return t('Hold released. Check again after the next update to reserve or extend.');
+        return t('A draft hold was released. Check again after the next update to reserve or extend.');
       case 'shortfall':
         return t('There isn’t enough storage capacity for this plan. Check again later or contact Dotify.');
       case 'scheduled':

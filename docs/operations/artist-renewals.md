@@ -37,7 +37,9 @@ immediately. The artist who released it needs a later monitor observation
 before reserving or extending again. An existing trial remains accessible
 on its original device for cleanup.
 
-**Release hold** frees only the draft with the deadline shown in Studio.
+**Release draft hold** frees only the reservation with the deadline
+shown in Studio. Existing renewals keep their current terms. An accepted plan shows
+its review date separately.
 If the reservation expires and another tab books the same song again, check
 the new deadline before deciding. A delayed request cannot cancel it.
 
