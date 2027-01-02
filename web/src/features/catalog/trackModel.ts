@@ -53,3 +53,20 @@ export function runtimeAddressFromTrackId(track: Pick<CatalogTrack, 'source' | '
   if (track.source !== 'artist' || !track.id.includes(':')) return null;
   return track.id.split(':')[0] as `0x${string}`;
 }
+
+/** A recording can be published more than once. An active-only index, even
+ * when fresh, cannot prove which artist the host selected from a hash. */
+export function publishedRecording(tracks: readonly CatalogTrack[], runtime: string | null | undefined, hash: string | undefined): CatalogTrack | undefined {
+  if (!runtime || !/^0x[0-9a-f]{40}$/i.test(runtime) || /^0x0+$/i.test(runtime)) return;
+  if (!hash || !/^0x[0-9a-f]{64}$/i.test(hash) || /^0x0+$/i.test(hash)) return;
+  const id = (runtime + ':' + hash).toLowerCase();
+  const matches = tracks.filter(track => track.id.toLowerCase() === id);
+  const match = matches[0];
+  if (matches.length !== 1 || match.source !== 'artist' || match.active === false || match.hash?.toLowerCase() !== hash.toLowerCase()) return;
+  return match;
+}
+
+/** A missing runtime alone does not establish that a song is local. */
+export function isLocalCatalogTrack(track: CatalogTrack): boolean {
+  return !track.id.includes(':') && (track.source === 'seed' || (track.source === 'artist' && track.audioRef?.startsWith('dotify:local:')));
+}

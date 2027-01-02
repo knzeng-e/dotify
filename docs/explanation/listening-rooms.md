@@ -40,6 +40,39 @@ are reserved for local playback and hosting.
 
 ---
 
+## Whose credits are these?
+
+Two artists can publish the same recording. Their credits, terms and
+beneficiaries may differ. Even a fresh catalog may omit a publication.
+A name, a picture and a recording hash cannot decide who receives a tip.
+
+The Room carries the host's public description. For a registered work,
+the host also sends the publishing runtime and content hash. Dotify uses
+the pair to find one active publication in the available catalog. Until
+then, guests can keep listening and read what the host shared. The app
+withholds the artist link, bookmark and verified credits for that work.
+A unique device-only track can still be bookmarked locally. It cannot
+receive a tip.
+
+When the pair arrives, the open track sheet, player, Music and system
+media labels can update without replacing the audio stream. The artist
+profile follows the selected publication even if a namesake has a newer
+track. A metadata file must match the recording hash. For protected music
+it must also name the expected audio root or compact reference. A mismatch
+leaves the catalog description available and hides the extra details.
+
+These checks tie the displayed credit to a publication. They cannot
+establish who composed a song or compare the live audio with that song.
+The host can choose what to transmit. Displaying an artist's work never
+announces that person's presence. An artist visit needs its own explicit
+choice and registration check.
+
+A tip still requires separate verification of the active registered
+work and its recipients, a new quote and the listener's approval.
+If the host switches work during a check, review the new track. A
+missing identity prevents a new tip while keeping past receipt checks
+available. No guest receives the host's listening key.
+
 ## What listeners can and cannot do
 
 | Capability                         | Host | Listener          |
@@ -166,6 +199,12 @@ recovers, and wait for the host to send a fresh offer. If the host cannot
 resume before the server timeout, the room closes instead of silently keeping a
 stale listing.
 
+A resumed host can keep the music together while taking the Room off the radar.
+Choosing Link only during an outage queues a removal **decision** locally.
+The client sends a fresh withdrawal after reconnecting and waits for confirmation.
+The room code still works for invited guests.
+See [reconnecting a host](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host).
+
 ### Quality telemetry
 
 The frontend exposes a browser-local QA snapshot at
@@ -173,12 +212,36 @@ The frontend exposes a browser-local QA snapshot at
 as `room-joined`, `offer-sent`, `answer-sent`, `remote-audio-cued`,
 `peer-connected`, reconnect, retry, and timeout events.
 
-For connected peers it also summarizes browser WebRTC stats when available:
-relay/direct candidate type, round-trip time, jitter, packet counters, byte
-counters, and available outgoing bitrate. It deliberately does not store SDP,
-ICE candidate strings, IP addresses, audio source references, content keys, or
-wallet identifiers. The snapshot is page-local memory and clears on reload or
+The last 200 events can include round-trip time, jitter, packet and byte
+counts and available outgoing bitrate. The public QA projection omits room
+and peer IDs. It accepts known phases, states and candidate types. It excludes
+SDP, raw candidates, IP addresses, keys and wallet identifiers. The internal
+event and first-sound checks still use a room code in page memory. A script
+in the page can read or imitate these signals. Use them as local diagnostics
+only. Clear the session before a new measurement with a page reload or
 `window.__DOTIFY_ROOM_QUALITY__.clear()`.
+
+Use the [selected transport pair](https://www.w3.org/TR/webrtc-stats/#dom-rtctransportstats-selectedcandidatepairid)
+or an unambiguous [legacy selection](https://developer.mozilla.org/en-US/docs/Web/API/RTCIceCandidatePairStats).
+Nomination or a successful connectivity check alone is insufficient.
+
+| `peer-connected` stats | Meaning at the time of this sample |
+| --- | --- |
+| `relay: true` | At least one selected endpoint uses a relay. |
+| `relay: false` | Both selected endpoints have known direct candidate types. |
+| Null or missing | Selection is ambiguous, incomplete or unavailable. Record unknown. |
+
+Each browser read has a 500 ms limit. If a returned report still lacks an
+answer, try one fresh report after 250 ms. Keep the original transition
+time. Drop superseded results on a retry, room switch or clear. An
+interruption invalidates the first-sound sample immediately. The
+`relayConnectionCount` field counts connected events in this window. One
+guest can reconnect and add another event. ICE can select a different path
+later. A relay grant alone proves neither use nor audible playback.
+
+Use the [isolated TURN exercise](../../research/room-scaling/turn-loopback/README.md)
+to verify the classification with synthetic media. The pilot also needs an
+independently observed allocation and an audible check across two networks.
 
 Product Host behavior varies by installed version and OS. The application
 checks actual media capabilities and can offer a canonical HTTPS browser

@@ -94,7 +94,24 @@ function Harness() {
           setPreparations(count => count + 1);
         }
       : undefined,
-    onOpenTrack: track => void catalog.selectTrack(track, Reflect.get(window, '__selectForRoom') ? noop : undefined),
+    onOpenTrack: track => {
+      // PlaybackProvider always supplies a socket. Only the explicit audience
+      // can switch selection and authorization to a Room.
+      const events: string[] = [];
+      Reflect.set(window, '__boundaryRoomEvents', events);
+      const forRoomCapture = Reflect.get(window, '__selectForRoom') === true;
+      void catalog.selectTrack(
+        track,
+        (event: string, ...args: unknown[]) => {
+          if (args.length !== 1) throw new Error('Expected one Room payload');
+          events.push(event);
+        },
+        undefined,
+        undefined,
+        forRoomCapture,
+        { forRoomCapture }
+      );
+    },
     onEmitPlayerState: noop
   });
   return (

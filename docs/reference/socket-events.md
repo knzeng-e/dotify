@@ -202,6 +202,28 @@ caller's current room untouched.
 
 ---
 
+### `room:resume`
+
+The host sends `{ roomId, hostResumeToken }` on the new connection. Only
+this room’s host credential can restore control. The optional third field
+`resumeDiscovery` accepts `nearby` or `worldwide`. It can continue only the
+matching, unexpired invitation within eight seconds of a detected disconnect.
+A valid host resume with no scope, extra fields, an invalid value or a
+different scope removes any residual invitation before the host goes online.
+An invalid credential cannot change someone else's listing.
+
+The acknowledgement includes `resumedDiscovery` only for a retained invitation.
+A transport hold never carries over by itself. A foreground client rechecks
+its choice and permissions before republishing. A hidden one can hold a
+confirmed invitation but cannot fetch another location. An unanswered resume
+can be tried once on the same connection with a fresh check of the choice.
+Never queue a resume for the next socket.
+
+See [how discovery resumes](../design/dotify-nearby-discovery-privacy.md#reconnecting-a-host) and
+the [order of delivery](../operations/deployment-configuration.md#host-visibility-after-reconnection).
+
+---
+
 ### `room:join`
 
 **Direction:** Client → Server (with ack)
@@ -303,9 +325,28 @@ socket.on('room:closed', (payload: { reason?: string }) => { ... });
 
 Updates the track being played in the room. Displayed in the Rooms list and the listener's now-playing panel.
 
+The host sends only public credits and an empty `bulletinRef` on room creation,
+track changes and recovery. A host can skip while the creation reply is in
+flight. The player keeps the new capture's credits with that opening attempt
+and sends them after admission, before publishing the clock. A cancelled
+attempt cannot carry its credits into another room.
+
+Each accepted reconnect sends the latest playable
+capture's credits once, before the clock and before pairing listeners. The last
+packet may have been lost before disconnect. An explicit clear sends `null`.
+Neither a failed capture nor a callback from another visit can supply the
+resumed room's audio.
+
 The server emits a public room-track snapshot only. It strips `audioRef`,
 `metadataRef`, and other source-bearing manifest references before storage or
 broadcast; listeners obtain sound exclusively through WebRTC.
+
+For registered tracks include `runtimeAddress` and `hash` together. The
+server accepts nonzero hex identifiers of 20 and 32 bytes respectively
+and normalizes case. Missing attribution leaves the public description
+available. The server never fills in a publisher from a hash-only lookup.
+A later host update can identify the release. See
+[Room credits](../explanation/listening-rooms.md#whose-credits-are-these).
 
 ```typescript
 // Host emits
@@ -326,6 +367,12 @@ from the current host socket, removes duplicate or malformed identities, caps
 the list at 12, strips source and manifest references, and broadcasts the
 sanitized snapshot to every participant. Late join and host-resume replies carry
 the same current snapshot. The list is in memory only and dies with the room.
+The host keeps its latest chosen order in memory for that visit,
+including an empty queue. No edits leave the device while rejoining.
+After the server accepts the same visit, the host resends the order only
+if it differs from the returned queue. Echoes carry normalized display
+fields but no edit ID. An earlier echo cannot put a consumed or removed
+song back in the queue, even when two edits had the same order.
 
 ```typescript
 type RoomLineupItem = {
@@ -368,6 +415,12 @@ socket.on('room:playback-mode', (payload: { playbackMode?: 'full' | 'preview' })
 `peer:connected` are relayed only between the verified host and one verified
 listener in the same room. Outsiders, cross-room targets, listener-to-listener
 targets, and protocol-invalid directions are dropped.
+
+The client also binds these four events, `listener:ready`, `room:stream-ready`
+and `host:heartbeat` to the current connection. If its heartbeat expires
+before or during a send, the packet stays out of the reconnect queue.
+After admission the peers negotiate again. A busy polling transport can
+still send on the same live connection.
 
 ---
 
@@ -447,7 +500,12 @@ one socket can never count as both solo and in-room presence.
 Declares the bytes32 hash currently playing outside a room. `null` clears the
 declaration. Invalid hashes fail closed to a clear. New declarations are
 limited per socket (default 6 per 10 seconds) and excess ones are dropped
-silently; clearing is always accepted.
+silently. Clearing is always accepted.
+
+This aggregate is visible even at a count of one. The client sends changes
+only on the current live connection. If a heartbeat expires and the listener
+pauses offline, there is no queued declaration to flush on reconnect. If
+playback continues, the reconnect handler declares only the current track.
 
 ```typescript
 socket.emit('presence:solo', { trackHash: `0x${string}` | null });
@@ -600,7 +658,11 @@ socket.on('player:state', (state: PlayerState | null) => { ... });
 
 The host is the only accepted publisher. Clients send transient samples only
 while connected. Forced transitions use reliable emission even when a connected
-transport is busy; periodic samples remain volatile. Forced transitions include
+transport is busy. Periodic samples remain volatile. The client drops both
+kinds of update on an expired heartbeat. Track credits, playback mode,
+lineup and diagnostics follow the same connection boundary. A resumed
+Room uses fresh playback state and the server's lineup. Offline edits have
+no guarantee of replay. Forced transitions include
 fresh snapshots after room creation/resume and track publication. A changed track clears the previous clock with a `null` payload
 on the existing `player:state` event.
 
@@ -623,7 +685,37 @@ the song position. See [playback synchronization](../explanation/room-playback-s
 
 ## WebRTC signalling events
 
-These four events relay SDP and ICE negotiation messages between peers via the server. The server routes them by `targetId` (when emitting) and replaces it with `from` (when receiving).
+The offer, answer, candidate and peer connection events use `targetId` when
+sent. The server verifies membership and supplies `from` when forwarding.
+The separate diagnostic below stays at the server.
+
+### Bounded room diagnostics
+
+In the candidate, `webrtc:diagnostic` is an optional failure report from a
+current participant. The client drops it while offline or when the socket
+heartbeat has expired. The server checks membership again, derives the role
+from the session and never forwards the diagnostic to another participant.
+
+Both endpoints use [the same field rules](../../web/shared/room-diagnostic.mjs).
+A recognized failure phase for the participant's role is required. Optional
+fields consist of fixed connection, ICE gathering, ICE connection and
+signaling states, plus three booleans for peer support, relay availability
+and embedding. Only an ICE candidate error may carry a recognized numeric
+[STUN code](https://www.iana.org/assignments/stun-parameters/stun-parameters.xhtml)
+or [WebRTC code 701](https://www.w3.org/TR/webrtc/#dom-rtcpeerconnectioniceerrorevent-errorcode).
+Browser exception text and server replies can include identifying details.
+They stay out of this payload.
+
+The [signaling logger](../../web/server/signaling-log.mjs) independently
+selects fields per event before serialization. It records server time,
+application and event names and, where applicable, bounded counts, roles,
+states or fixed reasons. A routed event uses `peerEvent` inside `peer:route`.
+There is no room code, socket identifier or substitute tracking key in
+these application log entries. Timing can still distinguish quiet sessions.
+
+Signaling still needs the actual invitation and routing data in memory.
+The peer protocol, authorized private QA reports and infrastructure logs
+have separate data boundaries. See [rollout checks](../operations/deployment-configuration.md#signaling-log-check).
 
 ### `webrtc:offer`
 
@@ -723,9 +815,9 @@ The cell is computed on-device; precise fixes never enter Socket.IO.
 | Request | Authority / response |
 | --- | --- |
 | `nearby:publish` | Current room-host socket only; `{ok:true, expiresInMs}`. Server sets 90-second lease; derives metadata from its room. |
-| `nearby:off`, `{}` | Removes current host's lease; `{ok:true}`. Never rate limited. |
+| `nearby:off`, `{}` | Authenticated room host only. `{ok:true}` confirms no current lease. Other callers receive `HOST_REQUIRED`. Never rate limited. |
 | `nearby:search` | No wallet or room membership. Returns the requested version, expiry, results and watch sequence where applicable. At most 20 matches, respecting both radii for Nearby. |
-| `nearby:hold`, `{}` | Current host only. Hold the last active area without publishing new coordinates. |
+| `nearby:hold`, `{}` | Current host only. Hold the last active area on this connection without publishing new coordinates. |
 | `room:profile:get`, `{}` and `room:profile`, `{name, introduction}` | Current host only. Read or save room text independently of discovery settings. On success, return the authoritative profile. |
 | `nearby:report`, `{discoveryId, reason}` | Reason is `unwanted`, `misleading` or `offensive`; `{ok:true}` counts an aggregate safety signal. Not a durable moderation case. |
 
@@ -742,6 +834,23 @@ Nearby never enters ordinary public room snapshots.
 See [privacy contract](../design/dotify-nearby-discovery-privacy.md) for retention,
 coarse-boundary uncertainty, residual inference and Product permission limits.
 Nearby foreground reads run every 15 seconds, Worldwide every 30; channels render independently. Listener reconnect/foreground resume is automatic unless paused or denied. The host selection persists for the room lifetime: transient suspension does not select Link only. Publication resumes in the foreground only after the required permission/location checks; denial requires explicit recovery. No city-exploration UI remains.
+
+### Room tip consent
+
+All three requests below are limited to the current connection. The client
+does not replay a queued quote, account link or chat key after reconnecting.
+See [review and recovery](../design/native-contributions.md#reviewing-a-room-tip).
+
+| Request | Action |
+| --- | --- |
+| `room:tip-bind` | Only the current host can bind a verified account. The exact payload `{token: ""}` unlinks it and cancels earlier pending binds, even when the quote budget is exhausted. |
+| `room:tip-quote` | Check the track and runtime. A direct, private tip uses `trackOnly: true`. Host allocations or a chat request also require the sender, amount and intent ID. A final check keeps the original expiry and uses no new chat opt-in. |
+| `room:tip-notify` | With explicit permission, check the per-tip disclosure key, final receipt and current membership. Deduplicate by chain, runtime and contribution ID in this Room, including receipts with both native and EVM references. Post the track title only. |
+
+A failed membership check consumes no notification slot. A direct opted-in
+intent lasts up to 30 minutes. The Room keeps at most 1,000 such pending
+intents and 1,000 announced IDs in memory. A repeated quote does not renew
+that permission. Restarting signaling loses Room state.
 
 `room:tip-bind` may return `code: "SESSION_INVALID"` when the API rejects the
 listener session with HTTP 401. The host may discard only the rejected token

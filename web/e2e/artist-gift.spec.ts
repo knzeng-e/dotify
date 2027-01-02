@@ -1,10 +1,13 @@
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { io } from 'socket.io-client';
 import { encodeAbiParameters, encodeEventTopics, zeroHash } from 'viem';
+import type { ContributionTestState } from '../src/e2e/contributionMock';
 import { musicRoyaltiesAbi } from '../src/generated/contracts/musicRoyalties';
 import type { ContributionReceipt } from '../src/features/donations/contributions';
 import { renderedTextContrast } from './helpers/renderedContrast';
 import { mockPaseo } from './helpers/listeningRequests';
+import { changeLanguage } from './fixtures/change-language';
+import { firstWork, hostAddress, nextWork, roomTipTest } from './fixtures/roomTips';
 
 function contributionDialog(page: Page) {
   return page.locator('.artist-gift-dialog');
@@ -32,9 +35,7 @@ async function review(page: Page, amount = '0.25', kind: 'gift' | 'tip' = 'gift'
     .click();
 }
 async function giftState(page: Page) {
-  return page.evaluate(
-    () => Reflect.get(window, '__DOTIFY_E2E_DONATION__') as { sends: number; confirmed: boolean; finalizedReads?: number; receipt?: ContributionReceipt }
-  );
+  return page.evaluate(() => Reflect.get(window, '__DOTIFY_E2E_DONATION__') as ContributionTestState);
 }
 for (const width of [320, 390, 430, 1440]) {
   test(`gift review and dated receipt at ${width}px preserve listening access`, async ({ page }, info) => {
@@ -267,11 +268,18 @@ for (const width of [320, 390, 1440]) {
   });
 }
 
-test('the host repairs legacy tip metadata while browsing outside the player', async ({ page, browser }) => {
+test('a browsing host never guesses a tip recipient from a recording hash', async ({ page, browser }) => {
   let hostSocket: WebSocketRoute | undefined;
+  let hostWire: WebSocketRoute | undefined;
+  const hostUpdates: string[] = [];
   await page.routeWebSocket('**/socket.io/**', socket => {
     hostSocket = socket;
-    socket.connectToServer();
+    const wire = socket.connectToServer();
+    hostWire = wire;
+    socket.onMessage(message => {
+      if (typeof message === 'string' && message.startsWith('42["room:track",')) hostUpdates.push(message);
+      wire.send(message);
+    });
   });
   await page.goto('/?e2eRoom=protected-authorized&e2eSync=on');
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
@@ -293,23 +301,30 @@ test('the host repairs legacy tip metadata while browsing outside the player', a
     await expect(page.getByRole('button', { name: 'Tip this track', exact: true })).toHaveCount(0);
     await expect.poll(() => Boolean(hostSocket)).toBe(true);
 
-    // Restore a legacy snapshot to the host via its real session event handler.
-    // The mounted session must repair/broadcast it without a PlayerView effect.
-    hostSocket!.send(
-      `42${JSON.stringify([
-        'room:track',
-        {
-          title: 'Recovered live room work',
-          artist: 'Dotify Room Host',
-          hash: '0xb0b0000000000000000000000000000000000000000000000000000000000001',
-          duration: 60,
-          updatedAt: Date.now(),
-          bulletinRef: ''
-        }
-      ])}`
-    );
-    await expect(guest.getByRole('heading', { name: 'Recovered live room work', exact: true })).toBeVisible();
+    // An old snapshot reaches the minimized host and its Room. The guest has
+    // one visible publication, but this recording can belong to another artist.
+    const snapshot = {
+      title: 'Unconfirmed live room work',
+      artist: 'Dotify Room Host',
+      hash: '0xb0b0000000000000000000000000000000000000000000000000000000000001',
+      duration: 60,
+      updatedAt: Date.now(),
+      bulletinRef: ''
+    };
+    const legacy = '42' + JSON.stringify(['room:track', snapshot]);
+    hostUpdates.length = 0;
+    hostSocket!.send(legacy);
+    hostWire!.send(legacy);
+    await expect(guest.getByRole('heading', { name: snapshot.title, exact: true })).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Tip this track unavailable', exact: true })).toBeDisabled();
+    await expect(guest.locator('button.player-artist-link')).toHaveCount(0);
+    await expect(guest.getByTestId('room-listener-sync')).toHaveText('In sync', { timeout: 20_000 });
+    expect(hostUpdates).toEqual([]);
+
+    // A precise release identity from the host, never an index guess, restores tips.
+    hostWire!.send('42' + JSON.stringify(['room:track', { ...snapshot, runtimeAddress: '0x000000000000000000000000000000000000b0b0' }]));
     const tip = guest.getByRole('button', { name: 'Tip this track', exact: true });
+    await expect(guest.getByRole('heading', { name: 'E2E Protected Room Track', exact: true })).toBeVisible();
     await expect(tip).toBeEnabled();
     await tip.click();
     await expect(contributionDialog(guest)).toContainText('E2E Protected Room Track');
@@ -358,7 +373,7 @@ test('a legacy room keeps the tip location visible while attribution is unavaila
     const unavailable = page.getByRole('button', { name: 'Tip this track unavailable', exact: true });
     await expect(unavailable).toBeVisible();
     await expect(unavailable).toBeDisabled();
-    await expect(page.locator('#tip-status')).toContainText('no verified contribution route');
+    await expect(page.locator('#tip-status')).toContainText('Tips unavailable. We couldn’t confirm the recipient.');
     expect(
       await page
         .locator('.player-transport')
@@ -607,4 +622,217 @@ test('a disconnected listener resumes a track tip with the same amount after con
   await page.getByRole('button', { name: /Use browser wallet/ }).click();
   await expect(page.getByRole('button', { name: 'Confirm tip · 0.37 PAS', exact: true })).toBeVisible();
   expect((await giftState(page)).sends).toBe(0);
+});
+
+const directCheck = { runtime: firstWork.runtimeAddress, contentHash: firstWork.hash, trackOnly: true };
+const artistAddress = '0x0000000000000000000000000000000000000a71';
+async function reviewGuestTip(page: Page, { share = false, split = false } = {}) {
+  const dialog = contributionDialog(page);
+  const sharing = dialog.getByRole('checkbox', { name: /Share this tip in Room chat/ });
+  await page.getByRole('button', { name: 'Tip this track', exact: true }).click();
+  await expect(sharing).not.toBeChecked();
+  await review(page, '0.25', 'tip');
+  await page.getByRole('button', { name: /Use browser wallet/ }).click();
+  await expect(dialog).toContainText('Room chat announcement off');
+  if (share) {
+    await dialog.getByRole('button', { name: 'Edit tip and sharing' }).click();
+    await sharing.check();
+    await dialog.getByRole('button', { name: 'Review tip' }).click();
+    await expect(dialog).toContainText('Chat post requested for this Room visit');
+  }
+  const rows = dialog.getByRole('listitem');
+  await expect(rows.locator('code')).toHaveText(split ? [hostAddress, artistAddress] : [artistAddress]);
+  await expect(rows.locator('strong')).toHaveText(split ? ['0.025 PAS', '0.225 PAS'] : ['0.25 PAS']);
+  expect((await giftState(page)).sends).toBe(0);
+  return dialog;
+}
+
+function savedTips(page: Page) {
+  return page.evaluate(() =>
+    Object.keys(localStorage)
+      .filter(key => key.startsWith('dotify.contribution.v1:'))
+      .map(key => ({
+        key,
+        saved: JSON.parse(localStorage.getItem(key)!)
+      }))
+  );
+}
+
+roomTipTest.describe('Room tip on a phone', () => {
+  roomTipTest.use({ viewport: { width: 390, height: 844 }, hasTouch: true, contextOptions: { reducedMotion: 'reduce' } });
+
+  roomTipTest('a new host share cancels the French review before wallet handoff', async ({ page, tipRoom }, info) => {
+    const dialog = await reviewGuestTip(page, { share: true });
+    await changeLanguage(page, 'fr');
+    await expect(dialog).toContainText('Annonce dans le chat demandée pour cette visite');
+    const confirm = dialog.getByRole('button', { name: 'Confirmer le pourboire · 0,25 PAS' });
+    await expect(confirm).toBeEnabled();
+    await tipRoom.bindHost();
+    await confirm.tap();
+    const alert = dialog.getByRole('alert');
+    await expect(alert).toContainText('La répartition a changé. Aucun paiement envoyé. Vérifie les bénéficiaires et les montants avant de confirmer.');
+    await expect(alert).toBeInViewport({ ratio: 1 });
+    await expect(confirm).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox', { name: /Annoncer ce pourboire/ })).not.toBeChecked();
+    await expect(dialog.getByRole('button', { name: 'Vérifier le pourboire' })).toBeEnabled();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(tipRoom.quotes).toEqual([directCheck, expect.objectContaining({ shareInChat: true }), directCheck]);
+    expect(await giftState(page)).toMatchObject({ sends: 0, confirmed: false });
+    expect(await savedTips(page)).toEqual([]);
+    expect(tipRoom.notifications).toEqual([]);
+    expect(tipRoom.chat).toEqual([]);
+    await page.screenshot({ path: info.outputPath('room-tip-review-again-fr.png'), animations: 'disabled' });
+  });
+});
+
+roomTipTest.describe('Room tip with a synthetic 10% host share', () => {
+  roomTipTest.use({ splitPolicy: true });
+
+  roomTipTest('a Room tip hands only the reviewed proof and split to the test wallet', async ({ page, tipRoom }, info) => {
+    await tipRoom.bindHost();
+    const dialog = await reviewGuestTip(page, { split: true });
+    const rows = dialog.getByRole('listitem');
+    await expect(rows.locator('span')).toHaveText(['Room host', 'Artist / chosen beneficiary']);
+    const { quotedDigest } = await giftState(page);
+    expect(quotedDigest).toMatch(/^0x[\da-f]{64}$/i);
+    expect(quotedDigest).not.toBe(zeroHash);
+    const [review] = tipRoom.quotes;
+    if ('trackOnly' in review) throw new Error('A host share needs an attributed quote.');
+    expect(review).toEqual({
+      runtime: firstWork.runtimeAddress,
+      contentHash: firstWork.hash,
+      sender: '0x0000000000000000000000000000000000001001',
+      amount: '250000000000000000',
+      shareInChat: false,
+      intentId: expect.stringMatching(/^0x[\da-f]{64}$/i)
+    });
+    expect(tipRoom.proofs).toEqual([expect.stringMatching(/^0x[\da-f]{130}$/i)]);
+    const [proof] = tipRoom.proofs;
+    await page.screenshot({ path: info.outputPath('room-tip-split-review.png'), animations: 'disabled' });
+    await dialog.getByRole('button', { name: 'Confirm tip · 0.25 PAS' }).click();
+    await expect(dialog.getByRole('status')).toContainText('Confirming your contribution');
+    expect(tipRoom.quotes).toEqual([review, review]);
+    expect(tipRoom.proofs).toHaveLength(2);
+    expect(tipRoom.proofs[1]).not.toBe(proof);
+    const pending = await giftState(page);
+    expect(pending).toMatchObject({ sends: 1, confirmed: false });
+    const room = pending.receipt!.room;
+    expect(room).toMatch(/^0x[\da-f]{64}$/i);
+    expect(room).not.toBe(zeroHash);
+    expect(pending.submission).toEqual({
+      runtime: firstWork.runtimeAddress,
+      method: 'musicGiftContribute',
+      value: 250000000000000000n,
+      args: [{ contentHash: firstWork.hash, host: hostAddress, room, intentId: review.intentId, expiresAt: expect.any(BigInt) }, quotedDigest, proof]
+    });
+    await tipRoom.finalize();
+    await expect(dialog.getByRole('heading', { name: 'Tip sent', exact: true })).toBeVisible();
+    await expect(rows.locator('code')).toHaveText([hostAddress, artistAddress]);
+    await expect(rows.locator('strong')).toHaveText(['0.025 PAS', '0.225 PAS']);
+    const result = await giftState(page);
+    expect(result).toMatchObject({ sends: 1, confirmed: true, receipt: { sender: review.sender, host: hostAddress, room, amount: 250000000000000000n } });
+    expect(result.receipt!.shares).toEqual([
+      { recipient: hostAddress, amount: 25000000000000000n, role: 2, paid: true, claimed: false },
+      { recipient: artistAddress, amount: 225000000000000000n, role: 0, paid: true, claimed: false }
+    ]);
+    expect(tipRoom.notifications).toEqual([]);
+    expect(tipRoom.chat).toEqual([]);
+    expect(await savedTips(page)).toEqual([]);
+  });
+});
+
+roomTipTest('a Room tip review loses its chat permission and confirmation when the listener reconnects', async ({ page, tipRoom }) => {
+  const dialog = await reviewGuestTip(page, { share: true });
+  const confirm = dialog.getByRole('button', { name: 'Confirm tip · 0.25 PAS' });
+  await expect(confirm).toBeEnabled();
+  await tipRoom.reconnectGuest();
+  await expect(dialog.getByRole('alert')).toContainText('Review the tip again. No payment was sent.');
+  await expect(confirm).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox', { name: /Share this tip/ })).not.toBeChecked();
+  await expect(amountField(page, 'tip')).toHaveValue('0.25');
+  expect(tipRoom.quotes).toEqual([directCheck, expect.objectContaining({ shareInChat: true })]);
+  expect(await giftState(page)).toMatchObject({ sends: 0, confirmed: false });
+  expect(await savedTips(page)).toEqual([]);
+  expect(tipRoom.notifications).toEqual([]);
+  expect(tipRoom.chat).toEqual([]);
+});
+
+for (const share of [false, true]) {
+  roomTipTest(
+    `a pending Room tip follows its original track through a song change, ${share ? 'dropping its chat request' : 'with chat off'}`,
+    async ({ page, tipRoom }) => {
+      const dialog = await reviewGuestTip(page, { share });
+      await dialog.getByRole('button', { name: 'Confirm tip · 0.25 PAS' }).press('Enter');
+      await expect(dialog.getByRole('status')).toContainText('Confirming your contribution');
+      await expect(dialog.getByRole('status')).toContainText('If the track changes, reopen the tip on the original track to check this payment.');
+      if (share)
+        await expect(dialog.getByRole('status')).toContainText(
+          'Closing this window keeps your chat request. Changing tracks, leaving or reconnecting cancels it.'
+        );
+      else await expect(dialog.getByRole('status')).not.toContainText('chat request');
+      const checks = share ? [directCheck, expect.objectContaining({ shareInChat: true }), directCheck] : [directCheck, directCheck];
+      expect(tipRoom.quotes).toEqual(checks);
+      const original = await giftState(page);
+      expect(original).toMatchObject({ sends: 1, confirmed: false, receipt: { contentHash: firstWork.hash, runtime: firstWork.runtimeAddress } });
+      const journal = await savedTips(page);
+      expect(journal).toEqual([
+        {
+          key: expect.stringContaining(`:${firstWork.runtimeAddress}:${firstWork.hash}`),
+          saved: { id: original.receipt!.id, amount: '250000000000000000', hash: original.receipt!.transactionHash }
+        }
+      ]);
+
+      tipRoom.changeTrack(nextWork);
+      await expect(page.getByRole('heading', { name: nextWork.title, exact: true })).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+      const tip = page.getByRole('button', { name: 'Tip this track', exact: true });
+      await tip.click();
+      await expect(dialog.getByRole('heading', { name: nextWork.title, exact: true })).toBeVisible();
+      await tipRoom.finalize();
+      await expect(amountField(page, 'tip')).toHaveValue('');
+      await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+      await expect(page.getByText('Tip sent', { exact: true })).toHaveCount(0);
+      expect(await savedTips(page)).toEqual(journal);
+      await dialog.getByRole('button', { name: 'Close tip' }).click();
+
+      tipRoom.changeTrack(firstWork);
+      await expect(page.getByRole('heading', { name: firstWork.title, exact: true })).toBeVisible();
+      await tip.click();
+      await expect(dialog.getByRole('status')).toContainText(`0.25 PAS for “${firstWork.title}”. Finalized and recorded.`);
+      await expect(dialog.locator('time')).toBeVisible();
+      await expect(amountField(page, 'tip')).toHaveCount(0);
+      await expect(dialog.getByRole('button', { name: /Confirm tip/ })).toHaveCount(0);
+      expect(await savedTips(page)).toEqual([]);
+      expect(await giftState(page)).toMatchObject({ sends: 1, confirmed: true, receipt: original.receipt });
+      expect(tipRoom.quotes).toEqual(checks);
+      expect(tipRoom.notifications).toEqual([]);
+      expect(tipRoom.chat).toEqual([]);
+    }
+  );
+}
+
+roomTipTest('a Room tip posts once after confirmation when the listener opts in and closes the sheet', async ({ page, tipRoom }, info) => {
+  const dialog = await reviewGuestTip(page, { share: true });
+  await dialog.getByRole('button', { name: 'Confirm tip · 0.25 PAS' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Confirming your contribution');
+  await dialog.getByRole('button', { name: 'Close tip' }).click();
+  expect(tipRoom.quotes).toEqual([directCheck, expect.objectContaining({ shareInChat: true, amount: '250000000000000000' }), directCheck]);
+  expect(tipRoom.notifications).toEqual([]);
+  expect(tipRoom.chat).toEqual([]);
+  await tipRoom.finalize();
+  const message = `Someone supported “${firstWork.title}”.`;
+  const post = page.getByRole('log').locator('[data-contribution]');
+  await expect(post).toHaveText([message]);
+  await expect(post).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('room-tip-confirmed-en.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: 'Tip sent. View receipt' }).click();
+  await expect(dialog.getByRole('heading', { name: 'Tip sent', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close tip' }).click();
+  const state = await giftState(page);
+  expect(state).toMatchObject({ sends: 1, confirmed: true });
+  expect(tipRoom.notifications).toEqual([
+    { runtime: firstWork.runtimeAddress, hash: state.receipt!.transactionHash, announcementKey: expect.stringMatching(/^0x[\da-f]{64}$/i) }
+  ]);
+  expect(tipRoom.chat).toEqual([{ id: expect.any(String), senderId: 'dotify-confirmed-tip', senderName: 'Dotify', text: message, ts: expect.any(Number) }]);
 });

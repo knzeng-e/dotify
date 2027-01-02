@@ -7,6 +7,12 @@ records each part of publication and requires a separate guest confirmation.
 Two authorized fresh releases, exact builds, comparable devices and the
 dependency cost record remain required for the hosted decision.
 
+The [complete recording comparison](implementation/evidence/whole-recording-cost-2026-12-31.md)
+counts the cover, metadata and recurring registrations for the same audio.
+With uploaded artwork, compact storage reduced the initial operation count
+from 534 to 268 while saving 0.033% of stored bytes. Keep collecting actual
+publication and listening times separately.
+
 ## Active publication scope — 6 December 2026
 
 Adang Fobe was published and played solo and in Room on Product 0.1.94 according to the owner. The publication profile is still bounded. #521 adds stage feedback and an offline compact comparison. #522 prepares automatic admission of registered artists. Both PRs merged after the FFmpeg fixture correction. [Registered-artist admission was delivered on 8 December](../operations/studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026).

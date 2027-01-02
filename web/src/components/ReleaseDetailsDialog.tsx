@@ -10,6 +10,19 @@ import { releaseCreditRoleLabel, releaseDateLabel, releaseKindLabel } from '../f
 import { nativeRuntimeAmountLabel } from '../features/payments/paymentModel';
 import { fetchTrackManifest, type DotifyTrackManifest } from '../services/pinata';
 import type { CatalogTrack, TrackInfo } from '../shared/types';
+import { audioReferenceForMetadata, streamingReference } from '../shared/utils/protectedAudio';
+
+function matchesRelease(release: CatalogTrack, { track, assets }: DotifyTrackManifest): boolean {
+  if (typeof track.contentHash !== 'string' || track.contentHash.toLowerCase() !== release.hash.toLowerCase()) return false;
+  const protectedAudio = release.encrypted || release.audioRef.startsWith('dotify:enc:');
+  if (assets.encrypted !== undefined && assets.encrypted !== protectedAudio) return false;
+  if (!protectedAudio) return true;
+
+  // Studio stores the bare root for standard audio and the full reference for compact audio.
+  const audio = streamingReference(release.audioRef);
+  if (!audio || (assets.keyVersion !== undefined && assets.keyVersion !== audio.keyVersion)) return false;
+  return assets.audioCID === audioReferenceForMetadata(release.audioRef, audio.root);
+}
 
 function durationLabel(seconds: number | undefined): string | null {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return null;
@@ -36,15 +49,13 @@ export function ReleaseDetailsDialog({
 }) {
   const t = useCatalogCopy();
   const release = 'id' in track ? track : null;
-  const [metadata, setMetadata] = useState<{
-    ref: string | undefined;
-    manifest: DotifyTrackManifest | null;
-    state: 'loading' | 'ready' | 'unavailable';
-  }>({ ref: track.metadataRef, manifest: null, state: track.metadataRef ? 'loading' : 'unavailable' });
-  const manifest = metadata.ref === track.metadataRef ? metadata.manifest : null;
-  const metadataState = metadata.ref === track.metadataRef ? metadata.state : track.metadataRef ? 'loading' : 'unavailable';
+  const metadataRef = release?.metadataRef;
+  const [metadata, setMetadata] = useState<{ ref: string; manifest: DotifyTrackManifest | null } | null>(null);
+  // The open sheet can switch runtimes while the metadata URL and recording hash stay the same.
+  const current = metadata?.ref === metadataRef ? metadata : null;
+  const manifest = release && current?.manifest && matchesRelease(release, current.manifest) ? current.manifest : null;
   const editorial = manifest?.editorial ?? null;
-  const story = track.description || manifest?.track.description;
+  const story = track.description || (typeof manifest?.track.description === 'string' ? manifest.track.description : '');
   const duration = durationLabel(manifest?.track.durationSeconds ?? track.duration);
   const access = !termsKnown
     ? t('Listening terms not confirmed')
@@ -67,23 +78,20 @@ export function ReleaseDetailsDialog({
                 : t('Free with Polkadot Lite or Full');
 
   useEffect(() => {
-    if (!track.metadataRef) {
-      setMetadata({ ref: track.metadataRef, manifest: null, state: 'unavailable' });
-      return;
-    }
+    setMetadata(null);
+    if (!metadataRef) return;
     const controller = new AbortController();
-    const ref = track.metadataRef;
-    setMetadata({ ref, manifest: null, state: 'loading' });
-    void fetchTrackManifest(track.metadataRef, { signal: controller.signal })
+    const ref = metadataRef;
+    void fetchTrackManifest(ref, { signal: controller.signal })
       .then(next => {
         if (controller.signal.aborted) return;
-        setMetadata({ ref, manifest: next, state: 'ready' });
+        setMetadata({ ref, manifest: next });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setMetadata({ ref, manifest: null, state: 'unavailable' });
+        if (!controller.signal.aborted) setMetadata({ ref, manifest: null });
       });
     return () => controller.abort();
-  }, [track.metadataRef]);
+  }, [metadataRef]);
 
   const releaseFacts = editorial
     ? ([
@@ -126,7 +134,7 @@ export function ReleaseDetailsDialog({
             <CoverImage src={track.imageRef} alt={t('Cover of {title}', { title: track.title })} fallbackLabel={track.title} />
             <div className='release-details-identity'>
               <p className='release-details-artist'>{track.artist}</p>
-              {onOpenArtist && track.artist && (
+              {release && onOpenArtist && track.artist && (
                 <button type='button' className='release-artist-discovery' onClick={() => dismissThen(onOpenArtist)}>
                   <span>{t('Explore this artist')}</span>
                   <ArrowUpRight size={18} aria-hidden='true' />
@@ -141,11 +149,13 @@ export function ReleaseDetailsDialog({
           </div>
 
           {roomContext && (
-            <p className='release-metadata-status'>
-              {t('You’re still listening in the room.')}{' '}
-              {release && termsKnown
-                ? t('Explore without interrupting the music.')
-                : t('The host shared these details. The artist’s solo listening terms could not be confirmed.')}
+            <p className='release-metadata-status' role='status'>
+              {t('You’re still in the room.')}{' '}
+              {!release
+                ? t('The host shared these details. We couldn’t confirm the artist’s credits.')
+                : termsKnown
+                  ? t('Explore without interrupting the music.')
+                  : t('Solo listening terms are unconfirmed.')}
             </p>
           )}
 
@@ -200,12 +210,16 @@ export function ReleaseDetailsDialog({
             </section>
           )}
 
-          {metadataState === 'loading' && (
+          {metadataRef && !current && (
             <p className='release-metadata-status' role='status'>
               {t('Loading the artist’s track details…')}
             </p>
           )}
-          {metadataState === 'unavailable' && track.metadataRef && <p className='release-metadata-status'>{t('Additional track details could not load.')}</p>}
+          {current && !manifest && (
+            <p className='release-metadata-status' role='status'>
+              {t('Additional track details could not load.')}
+            </p>
+          )}
 
           <details className='release-listening-section'>
             <summary>{t('Listening & support')}</summary>
@@ -268,11 +282,11 @@ export function ReleaseDetailsDialog({
                   <code>{track.hash}</code>
                 </dd>
               </div>
-              {track.metadataRef && (
+              {metadataRef && (
                 <div>
                   <dt>{t('Metadata')}</dt>
                   <dd>
-                    <code>{track.metadataRef}</code>
+                    <code>{metadataRef}</code>
                   </dd>
                 </div>
               )}

@@ -1,34 +1,35 @@
 import type { AccessMode, CatalogTrack, Mode, RoomArtist, SocketStatus, TrackInfo } from '../../shared/types';
 import { playbackStatusLabel, type AudioStatus } from './playbackStatus';
-import { runtimeAddressFromTrackId } from '../catalog/trackModel';
+import { isLocalCatalogTrack, publishedRecording, runtimeAddressFromTrackId } from '../catalog/trackModel';
 
 /** Public discovery only: never use this enrichment as an access/payment decision. */
 export function roomReleaseDetails(roomTrack: TrackInfo | null, tracks: CatalogTrack[]): CatalogTrack | TrackInfo | null {
   if (!roomTrack?.title.trim()) return null;
-  const matches = roomTrack.hash
-    ? tracks.filter(
-        track =>
-          track.hash.toLowerCase() === roomTrack.hash.toLowerCase() &&
-          (!roomTrack.runtimeAddress || runtimeAddressFromTrackId(track)?.toLowerCase() === roomTrack.runtimeAddress.toLowerCase())
-      )
-    : [];
-  if (matches.length === 1) return matches[0];
-  // An unknown/ambiguous room release still has a useful snapshot. Do not
-  // borrow another selection or follow an arbitrary host-provided HTTP URL.
+  const hash = roomTrack.hash?.toLowerCase();
+  if (roomTrack.runtimeAddress !== undefined) return publishedRecording(tracks, roomTrack.runtimeAddress, hash) ?? roomSnapshot(roomTrack);
+  // Device-only tracks have no publisher. They can still be found locally
+  // without inventing a registered artist or a route for money.
+  const matches = hash ? tracks.filter(track => track.hash?.toLowerCase() === hash) : [];
+  const local = matches.length === 1 ? matches[0] : undefined;
+  if (local && local.active !== false && isLocalCatalogTrack(local)) return local;
+  return roomSnapshot(roomTrack);
+}
+
+// The host can share a description, never an artist manifest or catalog id.
+function roomSnapshot(roomTrack: TrackInfo, credit?: CatalogTrack): TrackInfo {
   return {
-    title: roomTrack.title,
-    artist: roomTrack.artist,
+    title: credit?.title ?? roomTrack.title,
+    artist: credit?.artist ?? roomTrack.artist,
     duration: roomTrack.duration,
     updatedAt: roomTrack.updatedAt,
     imageRef: roomTrack.imageRef,
     hash: roomTrack.hash,
     runtimeAddress: roomTrack.runtimeAddress,
-    bulletinRef: roomTrack.bulletinRef,
+    bulletinRef: '',
     description: roomTrack.description,
     accessMode: roomTrack.accessMode,
     priceDot: roomTrack.priceDot,
-    personhoodLevel: roomTrack.personhoodLevel,
-    metadataRef: /^ipfs:\/\/[A-Za-z0-9]+(?:\/(?:release|metadata)\.json)?$/.test(roomTrack.metadataRef ?? '') ? roomTrack.metadataRef : undefined
+    personhoodLevel: roomTrack.personhoodLevel
   };
 }
 
@@ -36,14 +37,13 @@ export function roomReleaseDetails(roomTrack: TrackInfo | null, tracks: CatalogT
  * solo selection is unrelated, and the host's selection can lead the stream. */
 export function listeningRelease(mode: Mode, roomId: string, trackInfo: TrackInfo | null, selectedTrack: CatalogTrack | undefined, tracks: CatalogTrack[]) {
   const roomDetailsTrack = roomId ? roomReleaseDetails(trackInfo, tracks) : null;
-  if (!roomId) return { roomDetailsTrack, favoriteTrack: mode === 'host' && selectedTrack?.active !== false ? selectedTrack : undefined };
-
   const release = roomDetailsTrack && 'id' in roomDetailsTrack && roomDetailsTrack.active !== false ? roomDetailsTrack : undefined;
-  // A partial catalog can make a hash look unique. A runtime-backed work
-  // needs its runtime in the snapshot before we persist that identity.
-  if (release && !trackInfo?.runtimeAddress && runtimeAddressFromTrackId(release)) return { roomDetailsTrack, favoriteTrack: undefined };
+  // A runtime can arrive after the host's (possibly abbreviated) credit.
+  // Update just the guest's text, keeping the stream's timing and swipe identity.
+  const currentTrack = mode === 'listener' && roomId && trackInfo ? roomSnapshot(trackInfo, release) : playbackTrack(mode, trackInfo, selectedTrack);
+  if (!roomId) return { currentTrack, roomDetailsTrack, favoriteTrack: mode === 'host' && selectedTrack?.active !== false ? selectedTrack : undefined };
   const matchesPlayer = mode === 'listener' || !selectedTrack || release?.id === selectedTrack.id;
-  return { roomDetailsTrack, favoriteTrack: matchesPlayer ? release : undefined };
+  return { currentTrack, roomDetailsTrack, favoriteTrack: matchesPlayer ? release : undefined };
 }
 
 /** Room metadata is a complete snapshot, never a patch over a solo selection. */
