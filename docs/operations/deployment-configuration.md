@@ -1011,6 +1011,14 @@ is sufficient. Validate the
 [ordinary artist flow and retry](bulletin-artist-publication.md#resume-after-a-capacity-stop)
 before recording hosted acceptance.
 
+For the early capacity check, update custody and the public edge before the
+clients. The edge must forward cancellation after the authorization body
+arrives. Test a disconnect during the check and an immediate retry with one
+free upload slot. A token already issued can still use its ordinary quota
+window. Earlier clients omit the fingerprint and earlier servers can ignore
+it. Rolling the clients back disables the early check without changing saved
+jobs, admission records or writer credentials.
+
 ## Dedicated Product artist setup build
 
 The [artist setup procedure](../how-to/create-artist-runtime-on-product.md)

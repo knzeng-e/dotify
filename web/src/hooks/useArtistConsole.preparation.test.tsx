@@ -1,4 +1,4 @@
-import { act, useLayoutEffect } from 'react';
+import { act, StrictMode, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { releaseScopeFor } from '../features/artist-studio/releaseDraft';
 import { deployments } from '../shared/config/deployments';
@@ -606,7 +606,9 @@ it.each(['missing', 'other-account', 'other-network', 'room', 'wallet-mismatch']
   }
 );
 
-async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promise<ReturnType<typeof useArtistConsole>>) => Promise<void>) {
+async function mountedStudio(
+  test: (visit: (deps: UseArtistConsoleDeps) => Promise<ReturnType<typeof useArtistConsole>>, unmount: () => void) => Promise<void>
+) {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const ownerDocument = new EventTarget();
   vi.stubGlobal('window', Object.assign(new EventTarget(), { document: ownerDocument, HTMLIFrameElement: class {}, location: { search: '' } }));
@@ -620,10 +622,19 @@ async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promi
     return null;
   }
   try {
-    await test(async deps => {
-      await act(async () => root.render(<Probe deps={deps} />));
-      return studio;
-    });
+    await test(
+      async deps => {
+        await act(async () => {
+          root.render(
+            <StrictMode>
+              <Probe deps={deps} />
+            </StrictMode>
+          );
+        });
+        return studio;
+      },
+      () => act(() => root.render(null))
+    );
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();
@@ -684,10 +695,8 @@ it.each(['signing', 'confirming'])('stops profile setup during %s before it can 
   });
 });
 
-it.each(['room', 'account'])('starting a %s transition during protected storage stops all further publication steps', async change => {
-  const other = '0x0000000000000000000000000000000000000002';
-  let feedback: TransactionFeedback | null = null;
-  const first = publicationDeps({
+function hostedDraft(setTransactionFeedback: UseArtistConsoleDeps['setTransactionFeedback']) {
+  return publicationDeps({
     directoryAddress: deployments.directory,
     factoryAddress: deployments.factory,
     currentChainId: 420420417,
@@ -697,18 +706,23 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
       evmAddress: '0x0000000000000000000000000000000000000001',
       keyRequestSigner: { address: '0x0000000000000000000000000000000000000001', signMessage: vi.fn() }
     },
-    setTransactionFeedback: value => {
-      feedback = typeof value === 'function' ? value(feedback) : value;
-    }
+    setTransactionFeedback
   });
-  const second =
-    change === 'room'
-      ? { ...first, draftBlocked: true }
-      : publicationDeps({
-          activeEvmAddress: other,
-          connectedWallet: { method: 'extension', label: 'B', evmAddress: other },
-          setTransactionFeedback: first.setTransactionFeedback
-        });
+}
+
+it.each(['room', 'account', 'network', 'audio', 'cover'] as const)('aborts the pending check across a %s change and back', async change => {
+  const other = '0x0000000000000000000000000000000000000002';
+  let feedback: TransactionFeedback | null = null;
+  const first = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  const changes = {
+    room: { draftBlocked: true },
+    account: { activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } },
+    network: { currentChainId: 42 },
+    audio: { draftAudio: { ...first.draftAudio!, file: new File(['replacement'], 'fixture.wav') } },
+    cover: { coverFile: new File(['replacement'], 'cover.png') }
+  } as const;
   let finish!: (value: string) => void;
   const hold = new Promise<string>(resolve => {
     finish = resolve;
@@ -723,10 +737,18 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
     });
     expect(uploads.audio).toHaveBeenCalledTimes(1);
     expect(feedback).toMatchObject({ tone: 'pending' });
-    await visit(second);
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    await visit({ ...first });
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    await visit({ ...first, ...changes[change] });
+    expect(identity.preflightSignal?.aborted).toBe(true);
     expect(feedback).toBeNull();
     await visit(first);
+    expect(identity.preflightSignal?.aborted).toBe(true);
+    const otherTask: TransactionFeedback = { tone: 'pending', title: 'Payment', message: 'Other task' };
+    feedback = otherTask;
     await act(async () => {
+      identity.onAudioPreparation?.('ready');
       finish('audio-a');
       await pending;
     });
@@ -734,7 +756,106 @@ it.each(['room', 'account'])('starting a %s transition during protected storage 
     expect(uploads.metadata).not.toHaveBeenCalled();
     expect(runtime.registerTrack).not.toHaveBeenCalled();
     expect(first.setAudioCID).not.toHaveBeenCalled();
+    expect(feedback).toBe(otherTask);
+  });
+});
+
+it('aborts a pending audio check on unmount and ignores its late failure', async () => {
+  let feedback: TransactionFeedback | null = null;
+  const deps = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  let fail!: (reason: Error) => void;
+  uploads.backend.mockReturnValueOnce(true);
+  const check = new Promise<never>((_, reject) => {
+    fail = reject;
+  });
+  uploads.audio.mockReturnValueOnce(check);
+  await mountedStudio(async (visit, unmount) => {
+    const studio = await visit(deps);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerRights();
+    });
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    unmount();
+    expect(identity.preflightSignal?.aborted).toBe(true);
+    fail(new PublicationCapacityError({ kind: 'preflight-unavailable' }));
+    await pending;
     expect(feedback).toBeNull();
+    expect(deps.audioUploadRef.current).toBeNull();
+    expect(uploads.cover).not.toHaveBeenCalled();
+  });
+});
+
+it('still confirms a requested approval when the artist enters a Room before submission', async () => {
+  const deps = hostedDraft(vi.fn());
+  uploads.backend.mockReturnValueOnce(true);
+  uploads.audio.mockResolvedValueOnce('dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44));
+  uploads.cover.mockResolvedValueOnce('cover-cid');
+  uploads.metadata.mockResolvedValueOnce('metadata-cid');
+  let submit!: (hash: string) => void;
+  const approval = new Promise<string>(resolve => {
+    submit = resolve;
+  });
+  runtime.registerTrack.mockReturnValueOnce(approval);
+  await mountedStudio(async visit => {
+    const studio = await visit(deps);
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = studio.registerRights();
+    });
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    const identity: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    await visit({ ...deps, draftBlocked: true });
+    expect(identity.preflightSignal?.aborted).toBe(false);
+    vi.stubGlobal('document', new EventTarget());
+    await act(async () => {
+      submit('0x1234');
+      await pending;
+    });
+    expect(runtime.waitForTransaction.mock.calls.map(([hash]: readonly unknown[]) => hash)).toEqual(['0x1234']);
+  });
+});
+
+it('remembers an audio transfer across an automatic runtime retry but starts fresh on the next Publish', async () => {
+  let feedback: TransactionFeedback | null = null;
+  const deps = hostedDraft(value => {
+    feedback = typeof value === 'function' ? value(feedback) : value;
+  });
+  const unavailable = new PublicationCapacityError({ kind: 'preflight-unavailable' });
+  uploads.backend.mockReturnValueOnce(true).mockReturnValueOnce(true);
+  uploads.audio
+    .mockImplementationOnce(async (_audio, _hash, identity: BackendUploadIdentity) => {
+      identity.onAudioTransfer?.('send');
+      identity.onAudioTransfer?.('accepted');
+      return { ref: 'audio-b', runtimeAddress: '0x0000000000000000000000000000000000000003' };
+    })
+    .mockRejectedValueOnce(unavailable)
+    .mockRejectedValueOnce(unavailable);
+  await mountedStudio(async visit => {
+    const studio = await visit(deps);
+    await act(async () => studio.registerRights());
+    expect(uploads.audio).toHaveBeenCalledTimes(2);
+    const first: BackendUploadIdentity = uploads.audio.mock.calls[0][2];
+    expect(uploads.audio.mock.calls[1][2].preflightSignal).toBe(first.preflightSignal);
+    expect(feedback).toMatchObject({
+      message: expect.stringContaining('A previous audio transfer started'),
+      recoveryAction: { label: 'Retry with this draft' },
+      steps: undefined
+    });
+    await act(async () => {
+      feedback!.recoveryAction!.run();
+    });
+    expect(uploads.audio).toHaveBeenCalledTimes(3);
+    const retry: BackendUploadIdentity = uploads.audio.mock.calls[2][2];
+    expect(retry.preflightSignal).not.toBe(first.preflightSignal);
+    expect(retry.preflightSignal?.aborted).toBe(false);
+    expect(feedback).toMatchObject({ message: expect.stringContaining('Your audio file wasn’t sent this time'), steps: undefined });
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
   });
 });
 
@@ -745,6 +866,132 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
     uploads.audio.mockReset();
     uploads.cover.mockReset();
     uploads.metadata.mockReset();
+  });
+
+  it('retires the stale discard button if another tab changed this preparation', async () => {
+    let feedback: TransactionFeedback | null = null;
+    const first = hostedDraft(update => {
+      feedback = typeof update === 'function' ? update(feedback) : update;
+    });
+    const discard = vi.fn().mockRejectedValue(new DOMException('Changed preparation', 'AbortError'));
+    uploads.backend.mockReturnValueOnce(true);
+    uploads.audio.mockRejectedValueOnce(new AudioPreparationError('Retry limit', discard, false));
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      await act(async () => {
+        await studio.registerRights();
+      });
+      expect(feedback!.recoveryAction?.label).toBe('Discard failed preparation');
+      await act(async () => {
+        feedback!.recoveryAction!.run();
+      });
+      expect(feedback).toMatchObject({
+        title: 'Check preparation',
+        message: 'Preparation may continue in the background. Review your draft before publishing.'
+      });
+      expect(feedback!.recoveryAction).toBeUndefined();
+      expect(uploads.audio).toHaveBeenCalledOnce();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+    });
+  });
+
+  async function hostedUploads() {
+    // Use the real authorization and upload code, including its 401 retry.
+    // The wallet, storage and HTTP responses remain local fixtures.
+    vi.resetModules();
+    vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.test');
+    const service = await vi.importActual<typeof import('../services/pinata')>('../services/pinata');
+    const sessions = await import('../services/keyService');
+    const signIn = vi.spyOn(sessions, 'ensureDotifySessionForSigner').mockResolvedValue('artist-session');
+    vi.spyOn(sessions, 'clearStoredSession').mockImplementation(() => {});
+    vi.spyOn(await import('../services/publicArtworkCache'), 'loadPublicArtwork').mockResolvedValue('blob:fixture');
+    uploads.backend.mockReturnValueOnce(true);
+    uploads.audio.mockImplementation(service.uploadProtectedAudio);
+    uploads.cover.mockImplementation(service.uploadFileToPinata);
+    uploads.metadata.mockImplementation(service.uploadJsonToPinata);
+    return signIn;
+  }
+
+  it.each(['room', 'account'] as const)('leaves a saved audio job alone on %s and back during its status read', async change => {
+    const signIn = await hostedUploads();
+    const id = '11111111-1111-4111-8111-111111111111';
+    let feedback: TransactionFeedback | null = null;
+    const first = hostedDraft(update => {
+      feedback = typeof update === 'function' ? update(feedback) : update;
+    });
+    const key = `dotify.audio-preparation.v1:https://api.test:420420417:${first.activeEvmAddress}:${first.draftAudio!.hash}`;
+    const storage = new Map([[key, id]]);
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k)
+    });
+    let release!: (r: Response) => void;
+    const response = new Promise<Response>(resolve => {
+      release = resolve;
+    });
+    const send = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected follow-up')).mockReturnValueOnce(response);
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      let publication!: Promise<void>;
+      await act(async () => {
+        publication = studio.registerRights();
+      });
+      expect(send).toHaveBeenCalledWith('https://api.test/api/uploads/audio/jobs/' + id, expect.objectContaining({ method: 'GET' }));
+      const other = '0x0000000000000000000000000000000000000002';
+      const changed = await visit(
+        change === 'room'
+          ? { ...first, draftBlocked: true }
+          : { ...first, activeEvmAddress: other, connectedWallet: { method: 'extension', label: 'B', evmAddress: other } }
+      );
+      if (change === 'account') expect(changed.rightsStatus).toBe('No audio file selected');
+      await visit(first);
+      await act(async () => {
+        release(Response.json({ id, state: 'failed', attempts: 1 }));
+        await publication;
+      });
+      expect((await visit(first)).rightsStatus).toBe('Preparation may continue in the background. Review your draft before publishing.');
+      expect(feedback).toBeNull();
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(signIn).toHaveBeenCalledTimes(1);
+      expect(storage.get(key)).toBe(id);
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+      expect(uploads.cover).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['accepted', 'rejected'] as const)('does not reopen a stale dialog when discard is %s after entering a Room and returning', async result => {
+    let feedback: TransactionFeedback | null = null;
+    const first = hostedDraft(update => {
+      feedback = typeof update === 'function' ? update(feedback) : update;
+    });
+    let finish!: () => void;
+    const discard = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          finish = () => (result === 'accepted' ? resolve() : reject(new DOMException('Discard result arrived late', 'AbortError')));
+        })
+    );
+    uploads.backend.mockReturnValueOnce(true);
+    uploads.audio.mockRejectedValueOnce(new AudioPreparationError('Retry limit', discard, false));
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      await act(async () => {
+        await studio.registerRights();
+      });
+      expect(feedback!.recoveryAction?.label).toBe('Discard failed preparation');
+      act(() => feedback!.recoveryAction!.run());
+      expect(discard).toHaveBeenCalledOnce();
+      feedback = null;
+      await visit({ ...first, draftBlocked: true });
+      await visit(first);
+      await act(async () => {
+        finish();
+      });
+      expect(feedback).toBeNull();
+      expect(uploads.audio).toHaveBeenCalledOnce();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+    });
   });
 
   it.each([
@@ -759,19 +1006,7 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
     { purpose: 'metadata', change: 'room and back', retry: true },
     { purpose: 'cover', change: 'none', retry: true }
   ])('delays $purpose authorization (retry=$retry) across $change', async ({ purpose, change, retry }) => {
-    // Use the real authorization and upload code, including its 401 retry.
-    // The wallet, storage and HTTP responses remain local fixtures.
-    vi.resetModules();
-    vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.test');
-    const service = await vi.importActual<typeof import('../services/pinata')>('../services/pinata');
-    const sessions = await import('../services/keyService');
-    const signIn = vi.spyOn(sessions, 'ensureDotifySessionForSigner').mockResolvedValue('artist-session');
-    vi.spyOn(sessions, 'clearStoredSession').mockImplementation(() => {});
-    vi.spyOn(await import('../services/publicArtworkCache'), 'loadPublicArtwork').mockResolvedValue('blob:fixture');
-    uploads.backend.mockReturnValueOnce(true);
-    uploads.audio.mockImplementation(service.uploadProtectedAudio);
-    uploads.cover.mockImplementation(service.uploadFileToPinata);
-    uploads.metadata.mockImplementation(service.uploadJsonToPinata);
+    const signIn = await hostedUploads();
     const artist = '0x0000000000000000000000000000000000000001';
     const first = publicationDeps({
       currentChainId: 420420417,

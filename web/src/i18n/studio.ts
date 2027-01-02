@@ -232,6 +232,8 @@ export const studioMessages = {
     'La publication est en pause. La protection du compte artiste n’a pas été vérifiée pour cette version de Paseo. L’écoute, les salles et la gestion des titres restent disponibles.',
   'Audio ready': 'Son prêt',
   'Import interrupted. Check your draft before continuing.': 'Import interrompu. Vérifie ton brouillon avant de continuer.',
+  'Preparation may continue in the background. Review your draft before publishing.':
+    'La préparation peut continuer en arrière-plan. Vérifie ton brouillon avant de publier.',
   'Preparation paused. Review your draft before publishing.': 'Préparation en pause. Vérifie ton brouillon avant de publier.',
   Untitled: 'Sans titre',
   'Check visibility': 'Vérifier la visibilité',
@@ -523,6 +525,11 @@ export const studioMessages = {
   'Statement Store rejected the sign-in request (noAllowance).': 'Statement Store a refusé la connexion (noAllowance).',
   'Retry with this draft': 'Réessayer avec ce brouillon',
   'Check capacity and retry': 'Vérifier la capacité et réessayer',
+  'Dotify couldn’t check available space': 'Dotify n’a pas pu vérifier l’espace disponible',
+  'A previous audio transfer started. Keep this draft open and try again in a moment.':
+    'Un premier envoi de l’audio a commencé. Garde ce brouillon ouvert et réessaie dans un instant.',
+  'Your audio file wasn’t sent this time. Keep this draft open and try again in a moment.':
+    'Ton fichier audio n’a pas été envoyé cette fois-ci. Garde ce brouillon ouvert et réessaie dans un instant.',
   'Music storage needs authorization': 'Stockage en attente d’autorisation',
   'More space is needed for music': 'Capacité de publication insuffisante',
   'Your artist account has reached its track limit': 'Limite de titres atteinte pour ton compte artiste',

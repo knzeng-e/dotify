@@ -1,6 +1,8 @@
 // The application's storage choice. There is no retry across providers.
 import assert from 'node:assert/strict';
-import { BULLETIN_PUBLICATION_MS, type BulletinPublicationProgress } from './bulletinLimits.js';
+import { aborted } from 'node:util';
+import { BULLETIN_CUSTODY_READ_MS, BULLETIN_PUBLICATION_MS, type BulletinPublicationProgress } from './bulletinLimits.js';
+import { withDeadline } from './deadline.js';
 import { assertFreshContentKey } from './freshContentKey.js';
 import type { ContentKeyVaultConfigInput } from './keyVault.js';
 import {
@@ -37,7 +39,9 @@ import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
 type Reserve = { transactions: number; bytes: number; storageBytes?: number };
 export type PublicationStore = {
-  /** Read-only preflight; the authoritative check still runs immediately before storage. */
+  /** Advisory only, after the route has verified the artist and runtime. */
+  previewPreparation?: (scope: StreamingScope, owner: string, signal?: AbortSignal) => Promise<void>;
+  /** Check the uploaded recording and queue identity on enqueue or retry. */
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   publicationTimeoutMs?: number;
@@ -153,30 +157,50 @@ export async function createStreamingPublicationStore(
       throw error;
     }
   };
-  const checkReleaseQuota = async (state: ReleaseAdmissionLedger, resize = false) => {
-    // Called while the admission tail holds the new reservation.
-    // The full outstanding release budget includes all renewal obligations, so
-    // ask for the raw finalized quota rather than subtracting the floor twice.
+  const quotaSnapshot = async () => {
     // A concurrent writer may already have consumed more than our last stable
     // snapshot records. Counting its earlier remaining budget is conservative.
     const activeJob = activeSessionJob;
-    const jobs = (await idleInventories())?.jobs ?? lastStableJobs;
-    const session = selected.openSession(profile, null, { transactions: 0, bytes: 0 });
+    const idle = await idleInventories();
+    return { jobs: idle?.jobs ?? lastStableJobs, activeJob, interrupted: idle?.owner.activeJob };
+  };
+  const readReleaseStatus = async (signal?: AbortSignal) => {
+    // The transport can reject a missing or expiring grant before returning
+    // counters. Its minimum must already cover every part of this release.
+    const policy = profile.releasePolicy;
+    assert.ok(policy?.registeredArtists);
+    const budget = {
+      ...profile.budget,
+      minimumLifetimeBlocks: Math.max(profile.budget.minimumLifetimeBlocks, policy.cover.minimumLifetimeBlocks, policy.metadata.minimumLifetimeBlocks)
+    };
+    // The full outstanding release budget includes all renewal obligations, so
+    // ask for the raw finalized quota rather than subtracting the floor twice.
+    const session = selected.openSession({ ...profile, budget }, null, { transactions: 0, bytes: 0 });
     try {
       assert.ok(session.transport.genesis === profile.genesis && session.transport.account === profile.account, 'Publication transport identity changed');
-      const status = await session.transport.status(AbortSignal.timeout(30_000));
-      const requireQuota = resize ? requirePreparedReleaseQuota : requireNewReleaseQuota;
-      requireQuota(profile, state, jobs, status, activeSessionJob ?? activeJob);
+      // A stalled preview transport must release its dedicated session on
+      // disconnect or shutdown even if it has stopped observing cancellation.
+      const status = signal
+        ? await Promise.race([session.transport.status(signal), aborted(signal, session)])
+        : await session.transport.status(AbortSignal.timeout(BULLETIN_CUSTODY_READ_MS));
+      signal?.throwIfAborted();
+      assert.ok(status, 'Missing Bulletin authorization status');
+      return status;
     } finally {
       session.close();
     }
+  };
+  const checkReleaseQuota = async (state: ReleaseAdmissionLedger, requireQuota: typeof requireNewReleaseQuota) => {
+    const { jobs, activeJob } = await quotaSnapshot();
+    const status = await readReleaseStatus();
+    requireQuota(profile, state, jobs, status, activeSessionJob ?? activeJob);
   };
   const releases = profile.releasePolicy
     ? createReleasePublication(
         profile,
         async () => (await idleInventories())?.jobs ?? [],
-        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state) : undefined,
-        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state, true) : undefined
+        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state, requireNewReleaseQuota) : undefined,
+        profile.releasePolicy.registeredArtists ? state => checkReleaseQuota(state, requirePreparedReleaseQuota) : undefined
       )
     : undefined;
   const unlock = await acquireBulletinPublisherLock(profile);
@@ -237,6 +261,8 @@ export async function createStreamingPublicationStore(
   let waiting = 0;
   let tail: Promise<unknown> = Promise.resolve();
   const pendingAdmissions = new Set<Promise<string>>();
+  const pendingPreviews = new Set<Promise<void>>();
+  const stopPreviews = new AbortController();
   const assertAudioAdmission = (scope: StreamingScope, jobs: Awaited<ReturnType<typeof inventories>>['jobs'], name?: string) => {
     if (!profile.pilotScope) return;
     const audioJobs = jobs.filter(job => !isPublicAssetGeneration(job.generation));
@@ -421,6 +447,39 @@ export async function createStreamingPublicationStore(
       });
   };
   return {
+    ...(releases && profile.releasePolicy?.registeredArtists
+      ? {
+          async previewPreparation(scope: StreamingScope, owner: string, request?: AbortSignal) {
+            // Bound work before any file or RPC read. Only the local snapshot
+            // runs in the admission queue. The RPC cannot delay a new claim.
+            assert.ok(!closed && pendingPreviews.size < 2, 'Publisher is closed or busy');
+            const lifetime = request ? AbortSignal.any([request, stopPreviews.signal]) : stopPreviews.signal;
+            const task = withDeadline(lifetime, BULLETIN_CUSTODY_READ_MS, async signal => {
+              await assertPublicationBinding(options.queue, profile);
+              assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
+              const snapshot = await quotaSnapshot();
+              signal.throwIfAborted();
+              const initial = await releases.preview(scope, owner, snapshot.jobs);
+              signal.throwIfAborted();
+              if (!initial) return;
+              if (snapshot.interrupted && !activeSession) throw new PublicationAdmissionError();
+              const status = await readReleaseStatus(signal);
+              // Claims can settle during the read. Check the latest ledger
+              // against the same inventory so later stores cannot be credited
+              // against an earlier observation of the writer's remaining quota.
+              const latest = await releases.preview(scope, owner, snapshot.jobs);
+              signal.throwIfAborted();
+              if (latest) requireNewReleaseQuota(profile, latest, snapshot.jobs, status, activeSessionJob ?? snapshot.activeJob);
+            });
+            pendingPreviews.add(task);
+            try {
+              await task;
+            } finally {
+              pendingPreviews.delete(task);
+            }
+          }
+        }
+      : {}),
     async assertCanPrepare(scope, name, owner) {
       assert.ok(!closed, 'Publisher is closed');
       await assertPublicationBinding(options.queue, profile);
@@ -500,8 +559,9 @@ export async function createStreamingPublicationStore(
       // The app stops/awaits StreamingJobs first. Closing an in-flight client
       // stops observation only; its nonce barrier remains on disk for recovery.
       activeSession?.close();
+      stopPreviews.abort();
       await tail;
-      await Promise.allSettled(pendingAdmissions);
+      await Promise.allSettled([...pendingAdmissions, ...pendingPreviews]);
       await release();
     }
   };
