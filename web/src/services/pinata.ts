@@ -299,11 +299,14 @@ async function requestUploadAuthorization(identity: BackendUploadIdentity | unde
   const assertCurrent = () => assertUploadCurrent(identity);
   assertCurrent();
   const sessionAddress = identity.signer?.address ?? identity.walletClient?.account?.address;
+  // A nonce can arrive after this draft was replaced or the artist left.
+  // The shared session checks each caller again before opening a wallet.
+  const current = () => !identity.preflightSignal?.aborted && (!identity.isCurrent || identity.isCurrent());
   const ensureSession = () =>
     identity.signer
-      ? ensureDotifySessionForSigner(identity.signer, identity.chainId)
+      ? ensureDotifySessionForSigner(identity.signer, identity.chainId, current)
       : identity.walletClient
-        ? ensureDotifySession(identity.walletClient, identity.chainId)
+        ? ensureDotifySession(identity.walletClient, identity.chainId, current)
         : Promise.resolve(null);
   let sessionToken = await ensureSession();
   if (!sessionToken) throw new Error('The backend requires signed artist sessions for uploads. Sign in and try again.');
@@ -494,7 +497,9 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
       onProgress: (phase, progress) => {
         if (phase !== 'ready') report(phase, progress);
       },
-      discard: checkOnly ? undefined : discard,
+      // A lookup can report a terminal decision. Only the separate Studio
+      // confirmation calls this action, which checks the visit and receipt again.
+      discard,
       assertReady: result => {
         if (typeof result.runtimeAddress !== 'string' || !isAddress(result.runtimeAddress))
           throw new Error('The backend returned an invalid audio upload runtime.');

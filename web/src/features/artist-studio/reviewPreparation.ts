@@ -10,6 +10,7 @@ type PreparationReview = {
   runtimeAddress: string | null;
   contentHash: string;
   onReady: (audio: ProtectedAudioUpload) => void;
+  removalAction: (discard: NonNullable<AudioPreparationError['discard']>) => NonNullable<TransactionFeedback['recoveryAction']>;
   present: (notice: TransactionFeedback) => void;
 };
 
@@ -51,7 +52,12 @@ export function reviewPreparation(pending: AudioPreparationPending, review: Prep
         return;
       }
       if (error instanceof AudioPreparationError && !(error instanceof InvalidPreparationResponse)) {
-        review.present({ tone: 'error', title: 'Publication needs attention', message: error.message });
+        review.present({
+          tone: 'error',
+          title: 'Publication needs attention',
+          message: error.message,
+          recoveryAction: !error.canRetry && error.discard ? review.removalAction(error.discard) : undefined
+        });
         return;
       }
       if (pending.needsSignIn && publicationDeclined(error)) {

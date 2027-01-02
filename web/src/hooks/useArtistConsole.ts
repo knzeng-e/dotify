@@ -1535,8 +1535,54 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         });
         return;
       }
+      // A status read may offer the same review as Publish. Only the
+      // confirmation dialog can run the captured removal for this visit.
+      const removalAction = (discard: NonNullable<AudioPreparationError['discard']>): NonNullable<TransactionFeedback['recoveryAction']> => {
+        let deletionStarted = false;
+        const remove = async () => {
+          if (deletionStarted || !artistIdentity.isCurrent() || !preparation.ready()) return;
+          const finishDeletion = beginPublication();
+          if (!finishDeletion) return;
+          deletionStarted = true;
+          preparation.start(operationId, 'remove');
+          try {
+            setRightsStatus('Deleting preparation');
+            setPublicationFeedback({
+              tone: 'pending',
+              removingPreparation: true,
+              title: 'Deleting preparation',
+              message: 'Your track draft stays in Studio.'
+            });
+            await discard();
+            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+            audioUploadRef.current = null;
+            setRightsStatus('Ready to prepare your music again');
+            setPublicationFeedback({
+              tone: 'success',
+              title: 'Ready to try again',
+              message: 'Your track draft is unchanged. Publish again to prepare your music.'
+            });
+          } catch (error) {
+            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+            const code = (error as { code?: string } | null)?.code;
+            const saved = code === 'STREAMING_RECOVERY_REQUIRED';
+            const message = saved
+              ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
+              : code === 'STREAMING_REVIEW_CHANGED'
+                ? 'This preparation changed. Check it again before confirming removal.'
+                : 'Dotify could not confirm the deletion. Check the preparation before trying again.';
+            setRightsStatus(message);
+            setPublicationFeedback({ tone: 'error', title: saved ? 'Preparation is still saved' : 'Check preparation', message });
+          } finally {
+            preparation.finish(operationId);
+            finishDeletion();
+          }
+        };
+        return { label: 'Review deletion', confirmPreparationRemoval: { title: details.title }, run: () => void remove() };
+      };
       if (registrationError instanceof AudioPreparationPending && !submittedRegistrationTxHash) {
         reviewPreparation(registrationError, {
+          removalAction,
           runtimeAddress: runtimeAddress ?? null,
           contentHash: fileHash,
           begin: () => {
@@ -1561,7 +1607,6 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       }
       // The upload is stopped before approval. Keep the decision visible on
       // small screens without suggesting a transaction is still in progress.
-      let deletionStarted = false;
       const preparationStopped = registrationError instanceof AudioPreparationError && !registrationError.canRetry && !submittedRegistrationTxHash;
       setPublicationFeedback({
         tone: 'error',
@@ -1580,54 +1625,8 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
                   }
                 }
               }
-            : registrationError instanceof AudioPreparationError && registrationError.discard && !submittedRegistrationTxHash
-              ? {
-                  recoveryAction: {
-                    label: 'Review deletion',
-                    confirmPreparationRemoval: { title: details.title },
-                    run: () => {
-                      if (deletionStarted) return;
-                      const finishDeletion = beginPublication();
-                      if (!finishDeletion) return;
-                      deletionStarted = true;
-                      preparation.start(operationId, 'remove');
-                      setRightsStatus('Deleting preparation');
-                      setPublicationFeedback({
-                        tone: 'pending',
-                        removingPreparation: true,
-                        title: 'Deleting preparation',
-                        message: 'Your track draft stays in Studio.'
-                      });
-                      void registrationError.discard!()
-                        .then(() => {
-                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
-                          audioUploadRef.current = null;
-                          setRightsStatus('Ready to prepare your music again');
-                          setPublicationFeedback({
-                            tone: 'success',
-                            title: 'Ready to try again',
-                            message: 'Your track draft is unchanged. Publish again to prepare your music.'
-                          });
-                        })
-                        .catch((error: unknown) => {
-                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
-                          const code = (error as { code?: string } | null)?.code;
-                          const saved = code === 'STREAMING_RECOVERY_REQUIRED';
-                          const message = saved
-                            ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
-                            : code === 'STREAMING_REVIEW_CHANGED'
-                              ? 'This preparation changed. Check it again before confirming removal.'
-                              : 'Dotify could not confirm the deletion. Check the preparation before trying again.';
-                          setRightsStatus(message);
-                          setPublicationFeedback({ tone: 'error', title: saved ? 'Preparation is still saved' : 'Check preparation', message });
-                        })
-                        .finally(() => {
-                          preparation.finish(operationId);
-                          finishDeletion();
-                        });
-                    }
-                  }
-                }
+            : preparationStopped && registrationError.discard
+              ? { recoveryAction: removalAction(registrationError.discard) }
               : {}),
         message: buildReleaseRegistrationFailureMessage({
           error: message,

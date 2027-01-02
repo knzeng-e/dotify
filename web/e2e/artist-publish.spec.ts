@@ -2258,7 +2258,7 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
     });
   }
 
-  for (const outcome of ['retained', 'removed', 'veto', 'away'] as const) {
+  for (const outcome of ['retained', 'removed', 'veto', 'away', 'interrupted'] as const) {
     for (const french of [true, false]) {
       test('hosted Studio reviews preparation · ' + outcome + ' · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
         test.setTimeout(75_000);
@@ -2283,7 +2283,7 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
           if (step === 'POST /api/uploads/audio') {
             expect(req.headers().authorization).toBe('Bearer upload-fixture');
             if (outcome === 'away') await navigation;
-            return route.fulfill({ status: 202, json: queue });
+            return route.fulfill({ status: 202, json: outcome === 'interrupted' ? { id, state: 'queued' } : queue });
           }
           expect(req.headers().authorization).toBe('Bearer artist-fixture');
           if (step === 'POST /api/uploads/authorize') {
@@ -2291,7 +2291,10 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
             expect(contentHash).toMatch(/^0x[0-9a-f]{64}$/);
             return route.fulfill({ json: { uploadAuthorization: 'upload-fixture' } });
           }
-          if (step === 'GET ' + endpoint) return route.fulfill({ json: queue });
+          if (step === 'GET ' + endpoint) {
+            if (outcome === 'interrupted' && requests.length <= 5) return route.abort('failed');
+            return route.fulfill({ json: queue });
+          }
           expect(step).toBe('POST ' + endpoint + '/discard');
           expect(req.postDataJSON()).toEqual({ removalReview, runtimeAddress: E2E_ARTIST_RUNTIME, contentHash });
           if (outcome === 'veto') return route.fulfill({ status: 409, json: { code: 'STREAMING_RECOVERY_REQUIRED' } });
@@ -2340,7 +2343,20 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
           await expect(remove).toHaveCount(0);
           expect(requests).toEqual(sent);
         } else {
+          if (outcome === 'interrupted') {
+            const status = 'GET ' + endpoint;
+            const check = action(french ? 'Vérifier la préparation' : 'Check preparation');
+            await expect(check).toBeVisible({ timeout: 25_000 });
+            await expect(modal).toContainText(french ? 'Enregistrement reçu' : 'Recording received');
+            await expect(review).toHaveCount(0);
+            sent.push(status, status, status);
+            expect(requests).toEqual(sent);
+            await tap(check);
+            sent.push(status);
+          }
           await expect(modal).toContainText(french ? 'La préparation a échoué trois fois' : 'Preparation failed three times');
+          await expect(action(french ? 'Relancer la préparation' : 'Retry preparation')).toHaveCount(0);
+          expect(requests).toEqual(sent);
           await page.screenshot({ path: test.info().outputPath('before-review.png'), animations: 'disabled' });
           await expect(review).toBeInViewport({ ratio: 1 });
           await expect(remove).toHaveCount(0);
@@ -2358,25 +2374,29 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
           expect(await modal.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
           expect(requests).toEqual(sent);
           await page.screenshot({ path: test.info().outputPath('review.png'), animations: 'disabled' });
-          if (keyboard) {
-            await page.keyboard.down('Enter');
-            await page.keyboard.up('Enter');
-            await expect(stay).toBeFocused();
-            await page.keyboard.press('Enter');
-          } else if (outcome === 'veto') {
-            const studio = page.url();
-            await page.goBack();
-            await expect(page).toHaveURL(studio);
+          if (outcome !== 'interrupted') {
+            if (keyboard) {
+              await page.keyboard.down('Enter');
+              await page.keyboard.up('Enter');
+              await expect(stay).toBeFocused();
+              await page.keyboard.press('Enter');
+            } else if (outcome === 'veto') {
+              const studio = page.url();
+              await page.goBack();
+              await expect(page).toHaveURL(studio);
+              await expect(modal).toHaveCount(0);
+              await expect(publish).toBeEnabled();
+              await page.goForward();
+              await expect(page).toHaveURL(studio);
+            } else await tap(stay);
             await expect(modal).toHaveCount(0);
+            expect(requests).toEqual(sent);
             await expect(publish).toBeEnabled();
-            await page.goForward();
-            await expect(page).toHaveURL(studio);
-          } else await tap(stay);
-          await expect(modal).toHaveCount(0);
+            await tap(publish);
+            await tap(review);
+            sent.push('GET ' + endpoint);
+          }
           expect(requests).toEqual(sent);
-          await expect(publish).toBeEnabled();
-          await tap(publish);
-          await tap(review);
           if (keyboard) {
             await expect(stay).toBeFocused();
             await page.keyboard.press('Tab');
@@ -2384,16 +2404,16 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
             await page.keyboard.press('Enter');
           } else await tap(remove);
           await expect(modal).toContainText(
-            outcome === 'removed' ? (french ? 'Tu peux réessayer' : 'Ready to try again') : french ? 'Préparation conservée' : 'Preparation is still saved'
+            outcome === 'veto' ? (french ? 'Préparation conservée' : 'Preparation is still saved') : french ? 'Tu peux réessayer' : 'Ready to try again'
           );
           await expect(review).toHaveCount(0);
           await expect(remove).toHaveCount(0);
-          expect(requests).toEqual([...sent, 'GET ' + endpoint, 'POST ' + endpoint + '/discard']);
+          expect(requests).toEqual([...sent, 'POST ' + endpoint + '/discard']);
           await tap(action(french ? 'Fermer' : 'Close'));
           await expect(page.getByText(/Preparation failed three times|La préparation a échoué trois fois/)).toHaveCount(0);
         }
         const saved = await marker();
-        if (outcome === 'removed') expect(saved).toEqual([]);
+        if (outcome === 'removed' || outcome === 'interrupted') expect(saved).toEqual([]);
         else expect(saved).toEqual([expect.stringMatching('^' + id + ':')]);
         expect(JSON.stringify(saved)).not.toContain(removalReview);
         expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);

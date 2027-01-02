@@ -190,7 +190,11 @@ and custody safely; do not erase them as part of an application rollback.
 ## Review a stopped preparation
 
 On the review candidate, a failed job with three counted attempts can offer
-**Review deletion** inside Studio. The confirmation names the recording and
+**Review deletion** inside Studio. The same choice is available when
+[Check preparation](publication-comparison.md) recovers the decision after a lost
+reply. That lookup reads the accepted job once. It cannot retry, delete files or
+register the track. Only a separate confirmation starts a removal request.
+The confirmation names the recording and
 starts with **Keep files** focused. Back dismisses it where the host permits
 browser navigation. Returning to the listener app while preparation finishes
 keeps the name and removal controls in Studio. The artist can keep the files

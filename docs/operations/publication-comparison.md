@@ -45,6 +45,7 @@ before returning a signature to the Product SDK.
 | --- | --- |
 | **Upload unconfirmed** | Dotify has no usable acknowledgement for a file or its details. Keep this tab open. **Resume preparation** (*Reprendre la préparation*) may send the file again. If the service already supplied a usable job ID, Studio checks that job first. |
 | **Recording received** | Keep the original draft and account open. **Check preparation** reads only the accepted recording. If this browser could not save the reference, closing the tab can lose that link. |
+| **Review deletion** | A [stopped preparation](streaming-publication.md#review-a-stopped-preparation) can qualify for removal after three attempts. Checking opens no deletion request. Review the recording and keep the files or confirm removal separately. |
 | **Sign in and check** | The previous session has expired. Use this action to sign in and read the status. It cannot approve a publication. |
 | **Music ready** | Review the draft, then choose **Publish this track** when ready. Checking stops before the cover, track details and publication approval. |
 | **Couldn’t check preparation** | Check again in this tab. Starting another publication may send the file again. If Studio reports a specific storage limit instead, follow its instructions before retrying. |
@@ -67,6 +68,13 @@ check. Opening the status neither signs nor submits anything. A completed
 result belongs to this account and network in the current tab. Closing that
 result or beginning another publication retires it. Changing the account or
 recording also ends any action tied to the previous upload.
+
+An upload sign-in belongs to the current draft. Before showing the approval
+or sending its reply, Studio checks that the visit is still active, including
+after a session expires. Replacing a file or joining a Room cannot dismiss a
+wallet prompt that is already open. Another active request from the same
+account and signing identity may still need the same sign-in. Accepted
+preparations survive a change of view.
 
 ## Capture each run
 

@@ -380,7 +380,7 @@ describe('backend upload authorization', () => {
     expect(form.get('contentHash')).toBe(contentHash);
     expect((form.get('cover') as File).name).toBe('cover.png');
 
-    expect(sessionMocks.ensureDotifySessionForSigner).toHaveBeenCalledWith(signer, 420420417);
+    expect(sessionMocks.ensureDotifySessionForSigner).toHaveBeenCalledWith(signer, 420420417, expect.any(Function));
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
       'https://api.test/api/uploads/authorize',
@@ -866,6 +866,32 @@ describe('saved audio preparation and the Studio visit', () => {
       }
     }
   );
+
+  it.each(['allowed', 'malformed', 'stale'] as const)('checks a stopped preparation without submitting a retry or deletion (%s)', async kind => {
+    const v = await visit();
+    vi.useFakeTimers();
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ id, state: 'queued' }))
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockRejectedValueOnce(new TypeError('network'));
+    const task = v.start().catch(error => error);
+    await vi.advanceTimersByTimeAsync(5600);
+    const paused = await task;
+    expect(paused).toMatchObject({ name: 'AudioPreparationPending', check: expect.any(Function) });
+    v.fetch.mockClear();
+    v.fetch.mockResolvedValueOnce(
+      Response.json({ id, state: 'failed', attempts: 3, reason: 'RETRY_LIMIT', removalReview: kind === 'malformed' ? 'unknown' : removalReview })
+    );
+    const stopped = await paused.check().catch((error: unknown) => error);
+    expect(stopped).toMatchObject({ canRetry: false, discard: kind === 'malformed' ? undefined : expect.any(Function) });
+    if (kind === 'stale') {
+      v.leave();
+      await expect(stopped.discard()).rejects.toMatchObject({ name: 'AbortError' });
+    }
+    expect(v.fetch.mock.calls.map(([url, opts]) => [url, opts?.method])).toEqual([[statusUrl, 'GET']]);
+    expect(v.data.get(key)).toBe(id);
+  });
 
   it('resumes the exact preparation once without an upload on a current visit', async () => {
     const v = await visit();
