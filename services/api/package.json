@@ -41,7 +41,7 @@
     "test:artist-recordings": "node --import tsx --test --test-concurrency=1 scripts/research/artistRecordings.test.mjs scripts/research/recordingApproval.test.mjs scripts/research/recordingRecovery.test.mjs scripts/research/recordingWatch.test.mjs scripts/research/recordingBudget.test.mjs scripts/research/recordingStudio.test.mjs scripts/research/recordingCost.test.mjs scripts/research/recordingQueue.test.mjs scripts/research/recordingSchedule.test.mjs scripts/research/recordingBatch.test.mjs scripts/research/recordingExtension.test.mjs",
     "bulletin:development:initialize": "node dist/scripts/initializeFreshBulletinDevelopment.js",
     "research:bulletin-layout": "node --import tsx scripts/measure-bulletin-compact-layout.mjs",
-    "test:storage-model": "node --import tsx --test scripts/research/storageComparison.test.mjs",
+    "test:storage-model": "node --import tsx --test scripts/research/storageComparison.test.mjs scripts/research/studioComparison.test.mjs scripts/research/publicationCost.test.mjs",
     "bulletin:backup-published": "node dist/scripts/backupPublishedBulletin.js",
     "test:track-backup": "node --import tsx --test src/services/bulletinTrackBackup.test.ts",
     "bulletin:check-track-backup": "node dist/scripts/bulletinTrackBackup.js",
