@@ -296,6 +296,7 @@ export function artistHost(dir, runtime = '11') {
     state,
     cycle,
     init: () => initializeRecordings(dir, who, cap),
-    writer: (adapter = port) => artistWriter(dir, who, cap, wire, adapter, clock)
+    wire,
+    writer: (adapter = port, protocol = wire) => artistWriter(dir, who, cap, protocol, adapter, clock)
   };
 }

@@ -7,8 +7,7 @@ import fsPromises, { mkdtemp, readFile, readdir, realpath, rename, rm, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
-import { artistWriter } from '../../src/services/artistPublication/writer.ts';
-import { artistHost, cap, makeDraft, start, wire } from './recordingFixture.mjs';
+import { artistHost, cap, makeDraft, start } from './recordingFixture.mjs';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
@@ -434,15 +433,14 @@ test('choice: changing a saved file or discarding the draft after selection prev
 });
 
 async function heldVisit(t) {
-  const { root, directory, who, nonceDirectory, key, open, input, port, state } = await setup(t);
+  const { directory, nonceDirectory, key, open, input, port, state, writer, wire } = await setup(t);
   const { ticket } = await open().stage(input);
   const selection = await open().select(ticket, 6);
   const reference = selection.reference();
   await selection.decide('hold');
   const { wallet: sign, ...connection } = port;
-  const launch = (adapter, protocol = wire) =>
-    artistWriter(root, who, cap, protocol, adapter, () => state.clock).reopenPreparation({ nonceDirectory, deriveKey: () => Buffer.from(key) });
-  return { directory, connection, launch, reference, state, sign };
+  const launch = (adapter, protocol) => writer(adapter, protocol).reopenPreparation({ nonceDirectory, deriveKey: () => Buffer.from(key) });
+  return { directory, connection, launch, reference, state, sign, wire };
 }
 
 test('Host visit keeps the receiver of the wallet and the review factory', async t => {
@@ -468,7 +466,7 @@ test('Host visit keeps the receiver of the wallet and the review factory', async
 });
 
 test('Host visit stops at disconnect or expiry during request construction before asking the wallet', async t => {
-  const { connection, launch, reference, state } = await heldVisit(t);
+  const { connection, launch, reference, state, wire } = await heldVisit(t);
   for (const reason of ['disconnect', 'expired']) {
     const controller = new AbortController();
     const wallet = t.mock.fn(async () => 'declined');
