@@ -503,6 +503,12 @@ test.describe('track gestures', () => {
     await expect.poll(turns).toEqual(['next', 'previous', 'next']);
     await expect(source(page)).toHaveJSProperty('paused', false);
     await expect(cover.locator('img')).toHaveCount(1);
+    // Playback has advanced naturally. Keep Previous inside its three-second
+    // window even while WebKit waits for the reduced-motion layout to settle.
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(source(page)).toHaveJSProperty('paused', true);
+    await page.getByRole('slider', { name: 'Seek' }).press('Home');
+    await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeLessThan(1);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await previous.click();
     await expect(heading).toHaveText('E2E Public Room Track');

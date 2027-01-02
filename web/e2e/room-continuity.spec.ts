@@ -48,7 +48,6 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
           };
         });
       const host = await hostContext.newPage();
-      const guest = await guestContext.newPage();
       await host.route('**/__dotify_e2e__/room-sequence.wav', async route => {
         await new Promise(resolve => setTimeout(resolve, 1_000));
         await route.fulfill({ contentType: 'audio/wav', body: toneWav(660) });
@@ -64,12 +63,33 @@ for (const capture of ['standard', 'without-native-api', 'classic']) {
       const code = host.getByTestId('room-code');
       await expect(code).toHaveText(/[A-Z0-9]{4,}/);
       const roomId = (await code.textContent())!.trim();
-      // This fixture explicitly autoplays. Wait for the actual media element,
-      // rather than toggling from a UI label that can lag the playing event.
-      // A toggle during that gap can pause the tone we are about to measure.
+      // Measure one active source before opening the guest page. A different
+      // foreground page can suspend a host that is still starting its graph.
+      // Keep the two original readiness budgets and require the current
+      // element to be playing when the clock advances.
       const hostAudio = host.locator('audio.native-player-source').first();
-      await expect(hostAudio).toHaveJSProperty('paused', false);
-      await expect.poll(() => hostAudio.evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0);
+      try {
+        await expect(hostAudio).toHaveJSProperty('paused', false);
+        await expect
+          .poll(() =>
+            hostAudio.evaluate((audio: HTMLAudioElement) => ({
+              paused: audio.paused,
+              ready: audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA,
+              started: audio.currentTime > 0
+            }))
+          )
+          .toEqual({ paused: false, ready: true, started: true });
+      } catch (error) {
+        const events = await host
+          .evaluate(async () => {
+            const path = '/src/features/player/audioOutputLifecycle.ts';
+            return (await import(path)).audioOutputObservations();
+          })
+          .catch(() => null);
+        if (events) await testInfo.attach('host-audio-start', { body: JSON.stringify(events), contentType: 'application/json' });
+        throw error;
+      }
+      const guest = await guestContext.newPage();
       await guest.goto(`/${classic ? '?ui=classic' : ''}#/rooms/${roomId}`);
       if (!classic) await expect(guest.locator('html')).toHaveAttribute('data-dotify-preview', 'lagon');
       await guest.getByLabel('Your name or nickname').fill('Continuous listener');
