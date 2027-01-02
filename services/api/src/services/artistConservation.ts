@@ -94,6 +94,22 @@ export function artistForecast(plan: ConservationPlan, read: RenewalRead, start:
   };
 }
 
+export function artistBudget(plan: ConservationPlan, read: RenewalRead, start: number) {
+  return {
+    schema: 'dotify.artist-budget.v1',
+    writes: 0,
+    head: read.head,
+    blockHash: read.blockHash,
+    genesis: read.genesis,
+    payer: read.renewalAccount,
+    grant: read.authorization,
+    grantAbsent: read.grantAbsent,
+    checks: read.checks,
+    severity: read.severity,
+    ...artistForecast(plan, read, start)
+  };
+}
+
 // UTC elapsed days to the agreed review date, independent of chain expiry.
 export function reviewWindow(until: number | null, now: number) {
   if (!until || until <= now) return null;
