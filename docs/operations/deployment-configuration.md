@@ -521,7 +521,11 @@ Fly/Netlify environment variables; no service capacity or hosted load is accepte
 The [Bulletin conservation commands](bulletin-conservation.md) run separately
 from deployment. Preserve the verified outer Product index and icon alongside
 the delivery receipt. Keep catalog and Product writer plans separate. Only the
-operator selects the public read endpoints. No environment variable, hosted
+operator selects the public read endpoints. Optional [freshness checks](bulletin-conservation.md#check-the-age-of-a-conservation-report)
+use one dedicated private directory per exact plan, an accurate operator
+clock and a provider with finalized block timestamps. Keep this state
+separate from custody and the artist monitor. Its exit status needs an
+independent consumer to notify an operator. No environment variable, hosted
 service, renewal or scheduler is added.
 
 For the [private recording estimate](artist-renewals.md#size-the-recordings-still-on-bulletin)
@@ -531,8 +535,14 @@ Reconcile the payer, registrations and excluded tracks before acting.
 
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
-It adds no production setting. Keep the existing music writer until the
-real Host, approval count, recovery and independent payer checks pass.
+The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
+has no public route or production setting. On an earlier rehearsal volume,
+[reopen the originals](artist-funded-recordings.md#reopen-an-earlier-inventory)
+before quoting, watching or resuming. Keep the existing music writer until
+the real Host, approval count, recovery and independent payer checks pass.
+Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwork)
+with its monitor and Studio reader. Older readers can reject a two-file
+report. Preserve the journal and receipts on rollback.
 
 ### Artist renewal worker
 
@@ -600,6 +610,12 @@ release build includes the exercise. Removing the flag and restarting
 Vite restores the ordinary editor without changing any registration.
 
 On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STORAGE_TRIAL=true` additionally enables the [disposable storage test](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks). It requires both client flags above, a signed-in Product owner on chain 420420417, an explicitly enrolled monitor policy and fresh owner-scoped status. Host network, metadata, signer and quota checks also apply. Leave the flag unset on shared builds. Never publish the private trial record in diagnostics. Preserve the account, policy and device until the operator verifies cancellation. Disabling the UI alone leaves recurring registrations active.
+
+During qualification verify [receipt recovery](artist-renewals.md#recover-a-missing-test-receipt)
+on the actual Host. Keep the matching client with any pending device record
+during rollback. It can contain the transaction digest and finalized head
+needed for a read-only check. No extra endpoint, permission or flag is needed.
+History support must be verified on each target Host.
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
@@ -1035,6 +1051,16 @@ service namespace, key profile or publication setting.
 ## Studio support agreements and Room privacy
 
 Roll out the signaling service with Room announcement protocol 1 before the matching Web and Product clients. The default Room tip review sends only the runtime and recording when the track has no host share. The signaling service must accept this track-only request, and the client does not retry it with wallet details on an older server. Updated clients require protocol 1 for an opted-in announcement. Updated servers require the per-tip disclosure key before posting to chat. During a mixed-version rollout a payment can succeed while the announcement is unavailable. When reverting clients, keep the permission check on the signaling service.
+
+Deploy the matching signaling service before clients that recheck the payout
+account at wallet handoff. No new key, grant, origin or schema is required.
+Rehearse a host account change, a disconnect during review and a late
+confirmation after a track change with disposable identities. Verify the
+old account unlinks, the guest sees the revised split before approval and
+the saved receipt reopens only on the original work. Keep live transfers
+and artist policy activation subject to their own approval. A server restart
+drops Room state and pending chat permissions. It cannot revoke a signed
+proof or a submitted payment.
 
 Exercise Studio agreement import and export with synthetic beneficiaries. Check that the artist can read a compatible finalized rule before enabling activation. A policy activation is a separate artist-authorized transaction and survives a Web rollback. The worksheet, agreement files and host-selected setlist are private local exports. Exclude these files and announcement keys from operator logs and support bundles. The [contribution design](../design/native-contributions.md#two-party-support-agreements) describes the external visibility of signatures, reads and native payments.
 

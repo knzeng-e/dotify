@@ -350,6 +350,24 @@ describe('createProductCdmRuntimeWriter', () => {
     expect(musicRoyPayAccess.tx).toHaveBeenCalledTimes(1);
   });
 
+  it('rechecks the Room after Product setup and before any progress or signature', async () => {
+    const tx = vi.fn(async () => ({ ok: true as const, value: { ok: true, txHash } }));
+    const onStatus = vi.fn();
+    const beforeSubmit = vi.fn(async () => {
+      throw new Error('Review this Room again.');
+    });
+    const writer = createProductCdmRuntimeWriter({
+      nativeTokenDecimals: 10,
+      contracts: { getDirectoryContract: () => ({}), getFactoryContract: () => ({}), getRuntimeContract: () => ({ musicGiftContribute: { tx } }) }
+    });
+    await expect(
+      writer.contributionCall!(runtime, 'musicGiftContribute', [hash], 1_000_000_000_000_000_000n, undefined, onStatus, beforeSubmit)
+    ).rejects.toThrow('Review this Room again.');
+    expect(beforeSubmit).toHaveBeenCalledOnce();
+    expect(tx).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalled();
+  });
+
   it('retains the finalized native contribution block for receipt recovery', async () => {
     const block = { hash: txHash, number: 123, index: 2 };
     const musicGiftContribute = {

@@ -8,6 +8,7 @@ import { bulletinBytes, bulletinHex, createBulletinCodecs } from './bulletinRece
 import { conservationPlanSchema, conservationSnapshotSchema, type ConservationPlan, type ConservationSnapshot } from './bulletinConservation.js';
 import { assessRenewalAccount, remainingRenewalBytes } from './bulletinRenewalCheck.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
+import { createDeadline } from './deadline.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
 const integer = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -44,6 +45,12 @@ export async function readTimedRenewal(input: unknown, account: string, request:
   const { snapshot, codecs, rpc, retention } = sample;
   const read = { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
   return { read, blockTime };
+}
+
+// A provider can advance monotonically while still returning old blocks.
+export async function readTimedConservation(input: unknown, request: BulletinRpc, signal: AbortSignal) {
+  const sample = await inspectInventory(conservationPlanSchema.parse(input), request, signal);
+  return { snapshot: sample.snapshot, blockTime: await finalizedTime(sample) };
 }
 
 export function assertRenewalAccount(account: string) {
@@ -90,7 +97,7 @@ async function inspectInventory(
   const rpc = async (method: string, params: unknown[]) => {
     assert.ok(methods.has(method), 'Conservation RPC method is not read-only');
     signal.throwIfAborted();
-    const deadline = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+    const { signal: deadline, dispose } = createDeadline(signal, 10_000);
     let abort: () => void = () => undefined;
     try {
       return await Promise.race([
@@ -106,6 +113,7 @@ async function inspectInventory(
       ]);
     } finally {
       deadline.removeEventListener('abort', abort);
+      dispose();
     }
   };
   assert.equal(hash.parse(await rpc('chain_getBlockHash', [0])), plan.identity.genesis, 'Wrong conservation genesis');

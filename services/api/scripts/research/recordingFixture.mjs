@@ -44,7 +44,7 @@ export const sum = list => list.reduce((n, x) => n + x.bytes, 0);
 const signal = new AbortController().signal;
 const binary = process.env.DOTIFY_TEST_FFMPEG;
 assert.ok(binary, 'Pass the reviewed FFmpeg binary through DOTIFY_TEST_FFMPEG');
-function testNoise(seed) {
+export function testNoise(seed) {
   const frames = 48000 * 9;
   const data = Buffer.alloc(44 + frames * 2);
   data.write('RIFF', 0);
@@ -65,29 +65,18 @@ function testNoise(seed) {
   }
   return data;
 }
-export async function makeDraft(dir, artist, seed = 1) {
-  const key = randomBytes(32);
+// The return-from-capacity rehearsal starts before encoding. Reuse the
+// unsigned source itself to count real FFmpeg calls through a restart.
+export async function recordingInput(artist, seed = 1) {
   const master = testNoise(seed);
   const scope = { chainId: artist.chainId, runtimeAddress: artist.runtime, contentHash: txDigest(master), keyVersion: 'dotify-content-key-v3' };
-  const ledgerDir = join(dir, randomBytes(12).toString('hex'));
-  await initializeStreamingNonceLedger(ledgerDir);
-  const encoded = await encodeStreamingRelease({ master, key, scope, ledger: new StreamingNonceLedger(ledgerDir), ffmpegPath: binary, signal });
-  const audio = encoded.files.map(f => ({ path: f.name, bytes: f.bytes }));
   const image = await sharp({ create: { width: 720, height: 720, channels: 3, background: { r: 11, g: 28, b: artist.runtime.endsWith('11') ? 35 : 61 } } })
     .png()
     .toBuffer();
   const cover = (await createResponsiveCover(image, 'png')).files;
-  const coverGraph = await measurePublicAssetGraph(cover, 'cover', scope, signal);
-  const root = (await buildBulletinMediaGraph(audio, signal)).root;
-  const release = {
+  const details = {
     schema: 'dotify.track.v2',
     createdAt: '2026-08-31T00:00:00.000Z',
-    assets: {
-      audioCID: 'dotify:enc:v3:key-v3:ipfs://' + root,
-      coverCID: 'ipfs://' + coverGraph.root + '/cover/640.webp',
-      encrypted: true,
-      keyVersion: scope.keyVersion
-    },
     track: {
       contentHash: scope.contentHash,
       title: 'Test noise ' + seed,
@@ -116,6 +105,33 @@ export async function makeDraft(dir, artist, seed = 1) {
     },
     royalties: [],
     settlement: { target: 'evm', royaltyBps: 0, pricePlanck: '1' }
+  };
+  return { master, scope, cover, details };
+}
+export async function makeDraft(dir, artist, seed = 1) {
+  const key = randomBytes(32);
+  const {
+    master,
+    scope,
+    cover,
+    details: { schema, createdAt, ...rest }
+  } = await recordingInput(artist, seed);
+  const ledgerDir = join(dir, randomBytes(12).toString('hex'));
+  await initializeStreamingNonceLedger(ledgerDir);
+  const encoded = await encodeStreamingRelease({ master, key, scope, ledger: new StreamingNonceLedger(ledgerDir), ffmpegPath: binary, signal });
+  const audio = encoded.files.map(f => ({ path: f.name, bytes: f.bytes }));
+  const coverGraph = await measurePublicAssetGraph(cover, 'cover', scope, signal);
+  const root = (await buildBulletinMediaGraph(audio, signal)).root;
+  const release = {
+    schema,
+    createdAt,
+    assets: {
+      audioCID: 'dotify:enc:v3:key-v3:ipfs://' + root,
+      coverCID: 'ipfs://' + coverGraph.root + '/cover/640.webp',
+      encrypted: true,
+      keyVersion: scope.keyVersion
+    },
+    ...rest
   };
   const files = { audio, cover, metadata: [{ path: 'release.json', bytes: Buffer.from(JSON.stringify(release)) }] };
   const draft = await prepareRecording(scope, files, key, signal);

@@ -40,21 +40,135 @@ function fixture() {
     transactionHash: hash,
     shares: []
   };
+  const wallet = vi.fn(async () => hash);
   return {
     intent,
     storage,
     receipt,
-    send: vi.fn(async () => hash),
+    wallet,
+    send: vi.fn(async (beginSubmission: () => void) => {
+      beginSubmission();
+      return wallet();
+    }),
     confirm: vi.fn(async () => receipt),
     recover: vi.fn(async () => undefined as ContributionReceipt | undefined),
     currentAccount: () => true
   };
 }
 describe('persistent contributions', () => {
+  it('only journals at wallet handoff, even during a slow Room reconfirmation', async () => {
+    const input = fixture();
+    const key = contributionStorageKey(input.intent);
+    const wallet = vi.fn(async () => input.receipt.transactionHash);
+    const seen: (string | null)[] = [];
+    const result = await runContribution({
+      ...input,
+      send: async beginSubmission => {
+        seen.push(input.storage.getItem(key));
+        await Promise.resolve();
+        seen.push(input.storage.getItem(key));
+        beginSubmission();
+        seen.push(input.storage.getItem(key));
+        return wallet();
+      }
+    });
+    expect(seen.slice(0, 2)).toEqual([null, null]);
+    expect(seen[2]).toContain(input.receipt.id);
+    expect(wallet).toHaveBeenCalledOnce();
+    expect(result.status).toBe('confirmed');
+  });
+  it('never sends if another tab made a reservation during the Room recheck', async () => {
+    const input = fixture();
+    const key = contributionStorageKey(input.intent);
+    const existing = JSON.stringify({ id: zeroHash, amount: '17' });
+    const wallet = vi.fn(async () => input.receipt.transactionHash);
+    const result = await runContribution({
+      ...input,
+      send: async beginSubmission => {
+        input.storage.setItem(key, existing);
+        beginSubmission();
+        return wallet();
+      }
+    });
+    expect(wallet).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: 'uncertain', id: zeroHash });
+    expect(input.storage.getItem(key)).toBe(existing);
+  });
+  it('a stale payer loses the right to hand off without leaving a pending journal', async () => {
+    const input = fixture();
+    const key = contributionStorageKey(input.intent);
+    let active = true;
+    const wallet = vi.fn(async () => input.receipt.transactionHash);
+    const result = await runContribution({
+      ...input,
+      currentAccount: () => active,
+      send: async beginSubmission => {
+        active = false;
+        beginSubmission();
+        return wallet();
+      }
+    });
+    expect(wallet).not.toHaveBeenCalled();
+    expect(result.status).toBe('failed');
+    expect(input.storage.getItem(key)).toBeNull();
+  });
+
+  it.each(['submit', 'recover'])('keeps the paying listener’s review available when navigation retires the %s observer', async mode => {
+    const input = fixture();
+    const scope = input.intent;
+    const key = contributionStorageKey(scope);
+    let active = true;
+    const check = {
+      ...input,
+      scope,
+      currentAccount: () => active,
+      confirm: vi.fn(async () => {
+        active = false;
+        return input.receipt;
+      })
+    };
+    if (mode === 'recover') {
+      await runContribution({ ...input, confirm: vi.fn().mockRejectedValue(new Error('Still pending')) });
+      await recoverSavedContribution(check);
+    } else await runContribution(check);
+    expect(input.send).toHaveBeenCalledOnce();
+    expect(check.confirm).toHaveBeenCalledOnce();
+    expect(input.storage.getItem(key)).toContain(input.receipt.transactionHash);
+    expect(input.storage.getItem(key)).not.toContain('announcement');
+    expect(input.storage.getItem(contributionStorageKey({ ...scope, sender: `0x${'2'.repeat(40)}` }))).toBeNull();
+    expect(input.storage.getItem(contributionStorageKey({ ...scope, context: { contentHash: input.receipt.transactionHash } }))).toBeNull();
+    const result = await recoverSavedContribution({ ...input, scope });
+    expect(result).toMatchObject({ status: 'confirmed', receipt: input.receipt });
+    expect(input.storage.getItem(key)).toBeNull();
+    expect(input.send).toHaveBeenCalledOnce();
+  });
+  it.each([true, false])('shares a pending check with the returning payer only while they are still here (watching %s)', async watching => {
+    const input = fixture();
+    const scope = input.intent;
+    const key = contributionStorageKey(scope);
+    let awake = true;
+    const submit = runContribution({
+      ...input,
+      currentAccount: () => awake,
+      confirm: async () => {
+        awake = false;
+        return input.receipt;
+      }
+    });
+    const receipt = recoverSavedContribution({ ...input, scope, currentAccount: () => watching });
+    const results = await Promise.all([submit, receipt]);
+    expect(results[0]).toMatchObject({ status: 'confirmed' });
+    expect(input.send).toHaveBeenCalledOnce();
+    expect(input.confirm).not.toHaveBeenCalled();
+    expect(input.storage.getItem(key) === null).toBe(watching);
+  });
   it('persists the finalized native block and reuses it on recovery without sending again', async () => {
     const input = fixture();
     const nativeBlock = { number: 123, hash: input.receipt.transactionHash, index: 2 };
-    const send = vi.fn(async () => ({ hash: input.receipt.transactionHash, nativeBlock }));
+    const send = vi.fn(async (beginSubmission: () => void) => {
+      beginSubmission();
+      return { hash: input.receipt.transactionHash, nativeBlock };
+    });
     input.confirm.mockRejectedValueOnce(new Error('read-back interrupted'));
     expect((await runContribution({ ...input, send })).status).toBe('uncertain');
     expect((await recoverSavedContribution({ ...input, scope: input.intent })).status).toBe('confirmed');
@@ -73,11 +187,19 @@ describe('persistent contributions', () => {
       nativeTokenDecimals: 10,
       contracts: { getDirectoryContract: () => ({}), getFactoryContract: () => ({}), getRuntimeContract: () => ({ musicGiftContribute: { tx } }) }
     });
-    const send = vi.fn(async () => {
+    const send = vi.fn(async (beginSubmission: () => void) => {
       let nativeBlock: NativeContributionBlock | undefined;
-      const hash = await writer.contributionCall!(input.intent.runtime, 'musicGiftContribute', [], undefined, block => {
-        nativeBlock = block;
-      });
+      const hash = await writer.contributionCall!(
+        input.intent.runtime,
+        'musicGiftContribute',
+        [],
+        undefined,
+        block => {
+          nativeBlock = block;
+        },
+        undefined,
+        async () => beginSubmission()
+      );
       return { hash, nativeBlock };
     });
     const confirm = vi.fn(async (_hash: Hash, _id: Hash, nativeBlock?: NativeContributionBlock) => {
@@ -126,7 +248,7 @@ describe('persistent contributions', () => {
   });
   it('never resends an uncertain transaction without a hash', async () => {
     const input = fixture();
-    input.send.mockRejectedValueOnce(new Error('host disconnected'));
+    input.wallet.mockRejectedValueOnce(new Error('host disconnected'));
     await runContribution(input);
     await runContribution(input);
     expect(input.send).toHaveBeenCalledTimes(1);
@@ -137,7 +259,7 @@ describe('persistent contributions', () => {
   it('preserves the original host timeout through empty read-back, later RPC errors and reload', async () => {
     const input = fixture();
     const timeout = 'Transaction timed out after 300s. The transaction may still be processing on-chain.';
-    input.send.mockRejectedValueOnce(new Error(timeout));
+    input.wallet.mockRejectedValueOnce(new Error(timeout));
     const expected = { status: 'uncertain', technicalMessage: timeout, id: input.receipt.id, hash: undefined };
     expect(await runContribution(input)).toMatchObject(expected);
     expect(await runContribution(input)).toMatchObject(expected);
@@ -156,7 +278,7 @@ describe('persistent contributions', () => {
     setItem.mockImplementationOnce(input.storage.setItem).mockImplementationOnce(() => {
       throw new Error('storage unavailable');
     });
-    input.send.mockRejectedValueOnce(new Error('host timeout'));
+    input.wallet.mockRejectedValueOnce(new Error('host timeout'));
     expect(await runContribution({ ...input, storage: { ...input.storage, setItem } })).toMatchObject({
       status: 'uncertain',
       technicalMessage: 'host timeout'
@@ -167,7 +289,7 @@ describe('persistent contributions', () => {
   });
   it('recovers a saved contribution after reload using only its account and work scope', async () => {
     const input = fixture();
-    input.send.mockRejectedValueOnce(new Error('host disconnected after submission'));
+    input.wallet.mockRejectedValueOnce(new Error('host disconnected after submission'));
     expect((await runContribution(input)).status).toBe('uncertain');
     const scope = {
       network: input.intent.network,
@@ -195,7 +317,7 @@ describe('persistent contributions', () => {
   });
   it('clears a proven pre-submit failure but not an ambiguous failure', async () => {
     const input = fixture();
-    input.send.mockRejectedValueOnce(new SupportNotSubmittedError(new Error('insufficient funds')));
+    input.wallet.mockRejectedValueOnce(new SupportNotSubmittedError(new Error('insufficient funds')));
     expect((await runContribution(input)).status).toBe('failed');
     expect(input.storage.getItem(contributionStorageKey(input.intent))).toBeNull();
   });
@@ -208,7 +330,7 @@ describe('persistent contributions', () => {
       }
     };
     expect((await runContribution({ ...input, storage })).status).toBe('failed');
-    expect(input.send).not.toHaveBeenCalled();
+    expect(input.wallet).not.toHaveBeenCalled();
   });
   it('refuses an account change and a mismatched receipt', async () => {
     const input = fixture();

@@ -4,41 +4,10 @@ import assert from 'node:assert/strict';
 import { conservationSnapshotSchema, conservationTemplateSchema, type ConservationPlan } from '../bulletinConservation.js';
 import { BULLETIN_RPC_READ_MS } from '../bulletinLimits.js';
 import { integer } from '../bulletinMediaState.js';
-import { withDeadline } from '../deadline.js';
-import { active, unregistered, validateReading } from './admission.js';
-import { configuration, exclusive, inventory, type Configuration, type Identity, type Limits, type State } from './ledger.js';
-import type { archive, Reading } from './read.js';
-
-type Reader = Pick<ReturnType<typeof archive>, 'observe' | 'finalizedHead'>;
-const expiry = integer.max(0xffffffff - 1);
-
-function observe(reader: Reader, config: Configuration, state: State, plan: ConservationPlan, owner: AbortSignal) {
-  return withDeadline(owner, BULLETIN_RPC_READ_MS, async signal => {
-    // Release the account lock even when a disconnected reader never replies.
-    let abort!: () => void;
-    const interrupted = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-    });
-    try {
-      const read = structuredClone(await Promise.race([reader.observe(structuredClone(plan), signal), interrupted]));
-      signal.throwIfAborted();
-      const point = validateReading(read, state, config, plan);
-      if ('inventoryAccount' in read) assert.equal(read.inventoryAccount, config.who.account);
-      const pending = state.open?.pending?.point;
-      if (pending) {
-        assert.ok(point.head >= pending.head && point.nonce >= pending.nonce, 'Observation predates the outbox');
-        if (point.head === pending.head) assert.ok(point.blockHash === pending.blockHash && point.nonce === pending.nonce, 'Conflicting observation');
-      }
-      const tip = await Promise.race([reader.finalizedHead(signal), interrupted]);
-      signal.throwIfAborted();
-      assert.equal(tip, point.blockHash);
-      return read;
-    } finally {
-      signal.removeEventListener('abort', abort);
-    }
-  });
-}
+import { observeRecordingPlan, type Reader } from './observation.js';
+import { active, unregistered } from './admission.js';
+import { configuration, exclusive, inventory, type Identity, type Limits, type State } from './ledger.js';
+import type { Reading } from './read.js';
 
 function activeSchedule(read: Reading, plan: ConservationPlan) {
   // The pinned runtime sweeps at period + 1. Review dates and pending stops
@@ -106,20 +75,6 @@ function summarize(state: State, read: Reading, checkedAt: number, plan: Conserv
   const retiring = titles.find(t => t.stopping)?.ids;
   assert.ok(state.open?.kind !== 'stop' || retiring, 'Missing retirement target');
   const positions = new Map(read.blocks.map(b => [b.cid, b]));
-  for (const { registration, expiresAt, renewal, state, absenceConfirmed } of read.blocks) {
-    if (registration !== null) {
-      assert.ok(!absenceConfirmed, 'Conflicting registration');
-      assert.ok(
-        typeof registration.own === 'boolean' && typeof registration.recurring === 'boolean' && typeof registration.paid === 'boolean',
-        'Invalid registration'
-      );
-    }
-    if (state === 'retained') assert.ok(renewal === 'registered' || renewal === 'eligible' || renewal === 'refused', 'Unknown renewal state');
-    if (expiresAt !== null) {
-      const stored = expiry.parse(expiresAt) - read.retention;
-      assert.ok(stored > 0 && stored <= read.head, 'Invalid storage height');
-    }
-  }
   function counts(ids: Iterable<string>) {
     const blocks = { total: 0, active: 0, prepaid: 0, uncovered: 0, retiring: 0, shared: 0, missing: 0, expired: 0 };
     for (const cid of ids) {
@@ -179,7 +134,7 @@ export async function watchRecordings(root: string, artist: Identity, bounds: Li
         config,
         tracks.flatMap(t => t.sources)
       );
-      const read = await observe(reader, config, state, plan, signal);
+      const read = await observeRecordingPlan(reader, config, state, plan, signal);
       const checkedAt = integer.min(state.lastSeen).parse(clock());
       assert.ok(checkedAt - state.lastSeen < BULLETIN_RPC_READ_MS, 'Expired observation');
       return { ...common, checkedAt, ...summarize(state, read, checkedAt, plan) };
