@@ -145,6 +145,34 @@ machine can discover a route when host candidates fail. Audio still passes
 through the browsers. The test measures the received signal and closes the
 socket at teardown. Other platforms use the original host candidates alone.
 
+Before interpreting a compact signal failure, inspect `sampleCapture()` in the
+Playwright trace. Each poll pairs the normalized source, capture track, media
+position and downstream probe in one browser call. A tone at the source with a
+silent probe directs attention to capture. Silence at both points leaves the
+cause open. A positive check requires the downstream probe to be running and
+to detect the tone.
+The control disables the live capture track, requires the source tone to
+continue while the running probe loses it, then restores capture and requires
+the tone again. Both cold pages require exactly one explicit load with a
+source before Play. These observations use the generated tone only.
+
+For a storage comparison failure, open `storage-first-play.json` in the
+failed test’s results when the page is still available at teardown. It
+keeps the first frame, the first frame with the source tone, the final
+frame and the number of frames checked. Inspect the media and probe clocks
+alongside the capture track and output events. Zero frames means the test
+never sampled first playback. The same ten-second window and downstream
+tone check apply to replica reads. Playback by the Room guest is measured
+separately after the local tone is confirmed.
+
+In the standard → compact → standard check, each selection uses a different
+audio element. On replacement the previous capture track must end and the
+normalization context must close. Inspect the selection step and `sourceOutput`
+for the matching attach and retire events. Each new selection must decrypt
+its own first segment and deliver the downstream tone. The fixture waits for
+context closure to isolate the readings. It does not measure overlap, handoff
+latency or adoption of a preloaded element in the live player.
+
 The WebKit compatibility Room case first requires measured source PCM after an
 explicit Play gesture and pauses the source before connecting the loopback
 guest. This avoids starting every WebKit audio/RTC consumer against an unprimed
