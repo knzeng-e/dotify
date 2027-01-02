@@ -55,6 +55,98 @@ async function space(t, root, id, { generated = false } = {}) {
   return { ...host, input, key, draft, prepare, reopen, transcode, journal };
 }
 
+test('a Host review adapter cannot reserve a direct draft outside preparation', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected transport'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-direct-choice-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const host = artistHost(root);
+  await host.init();
+  const { draft, key } = await makeDraft(root, host.who);
+  t.after(() => key.fill(0));
+  const choice = { kind: 'publish', months: 12 };
+  const proposal = await host.writer().review(draft, choice);
+  assert.deepEqual(proposal.reasons, []);
+  const { wallet, ...connection } = host.port;
+  const adapter = { ...connection, forReview: () => assert.fail() };
+  assert.throws(() => host.writer({ ...adapter, wallet }), /Choose one artist wallet/);
+  await assert.rejects(host.writer(adapter).review(draft, choice, proposal.consent), /held preparation/);
+  assert.equal((await host.writer().review(draft, choice, proposal.consent)).held, true);
+  assert.equal(host.state.signed, 0);
+});
+
+test('one Host review belongs to the exact held choice and one affordable attempt', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-held-choice-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artist = await space(t, root, '68');
+  const { state, draft, reopen, port } = artist;
+  const { wallet: _device, ...connections } = port;
+  const forReview = t.mock.fn(() => async () => 'declined');
+  const returning = () => reopen({ ...connections, forReview });
+  const hold = async months => {
+    const offer = await artist.prepare().select(draft.ticket, months);
+    assert.equal(offer.status, 'offered');
+    const reference = offer.reference();
+    assert.match(reference, /^[a-f0-9]{64}$/);
+    assert.ok(!JSON.stringify(offer).includes(reference));
+    await offer.decide('hold');
+    return reference;
+  };
+  const old = await hold(6);
+  const former = await returning();
+  const prior = await former.reviewNext(old);
+  await (await returning()).release();
+  const other = await hold(12);
+  await assert.rejects(prior.approve(), /Resume the exact held recording/);
+  const revised = await returning();
+  assert.equal(revised.months, 12);
+  await assert.rejects(revised.reviewNext(old), /handoff unavailable/);
+  const change = await revised.reviewNext(other);
+  assert.equal(change.months, 12);
+  await revised.release();
+  const pinned = await hold(6);
+  const current = await returning();
+  await assert.rejects(current.reviewNext(old), /handoff unavailable/);
+  await assert.rejects(current.reviewNext(other), /handoff unavailable/);
+  const next = () => current.reviewNext(pinned);
+  const before = await artist.journal();
+  const one = await next(),
+    two = await next();
+  assert.ok(Object.isFrozen(one));
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(one))).sort(), ['asset', 'bytes', 'completed', 'expiresAt', 'months', 'op', 'status', 'total']);
+  assert.ok(!before.includes(pinned));
+  assert.equal(await artist.journal(), before);
+  await assert.rejects(one.approve(), /handoff unavailable/);
+  // Even an obsolete answer consumes the outstanding invitation.
+  await assert.rejects(two.approve(), /handoff unavailable/);
+  const late = await next();
+  state.clock = late.expiresAt;
+  assert.equal((await late.approve()).status, 'review-expired');
+  const moved = await next();
+  state.head += 10;
+  await assert.rejects(moved.approve(), /handoff unavailable/);
+  const short = await next();
+  state.head++;
+  const grant = state.grant;
+  state.grant = null;
+  assert.equal((await short.approve()).status, 'blocked');
+  assert.equal((await next()).status, 'blocked');
+  state.head++;
+  state.grant = grant;
+  await assert.rejects(short.approve(), /handoff unavailable/);
+  assert.equal(forReview.mock.callCount(), 0);
+  assert.equal((await current.next()).status, 'review-required');
+  const fresh = await next();
+  const [left, right] = await Promise.allSettled([fresh.approve(), fresh.approve()]);
+  assert.equal(left.status, 'fulfilled');
+  assert.equal(left.value.status, 'declined');
+  assert.equal(right.status, 'rejected');
+  assert.equal(forReview.mock.callCount(), 1);
+  assert.equal(state.signed, 0);
+  assert.equal(state.actions.length, 0);
+  assert.equal(artist.transcode.mock.callCount(), 1);
+  assert.equal(current.completed, 0);
+});
+
 async function complete(artist, months, selected) {
   // The protected headroom is a grant requirement, never a set of
   // extra wallet prompts or debits against this recording.

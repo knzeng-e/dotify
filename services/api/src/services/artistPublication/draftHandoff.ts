@@ -8,6 +8,7 @@ import { authenticate, type Recovery } from './draftEncoding.js';
 import { readDraft } from './draftFiles.js';
 import type { Configuration, Outbox, State } from './ledger.js';
 import type { Anchor } from './protocol.js';
+import { choiceReference } from './stepReview.js';
 import { fingerprint, type Prepared } from './recording.js';
 
 export const draftLifetime = 7 * 86400000;
@@ -71,7 +72,7 @@ export function reserve(state: State, draft: Prepared, selected: Choice, point: 
 // A second review supersedes the first, even if the recording, clock,
 // account and finalized block all stayed unchanged. The reference is
 // private bookkeeping. Only the original session gets a decision callback.
-export function offerFor(state: State, months: Term, expiresAt: number, reviewed: Quote) {
+export function offerFor(state: State, months: Term, expiresAt: number, reviewed: Quote, recording: string) {
   const entry = state.preparation;
   assert.ok(entry?.point && reviewed.summary.months === months && !reviewed.summary.alreadyEnrolled);
   const { head, nonce } = entry.point;
@@ -80,7 +81,8 @@ export function offerFor(state: State, months: Term, expiresAt: number, reviewed
   const deadline = Math.min(checkedAt + 60_000, expiresAt);
   const decision = fingerprint(['dotify.private-choice.v1', randomUUID(), state.binding, entry.ticket, entry.point, months, consent, checkedAt, deadline]);
   entry.offer = decision;
-  return { ticket: entry.ticket, decision, head, nonce, months, consent, checkedAt, deadline };
+  const reference = choiceReference(state.binding, recording, months, { ticket: entry.ticket, decision });
+  return { ticket: entry.ticket, decision, head, nonce, months, consent, checkedAt, deadline, reference };
 }
 export type Offer = ReturnType<typeof offerFor>;
 

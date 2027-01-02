@@ -170,7 +170,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         let offer: Offer | undefined;
         if (months !== undefined) {
           const reviewed = quote(reading, config, scope, { kind: 'publish', months }, draft, state);
-          if (!reviewed.summary.reasons.length) offer = offerFor(state, months, review.expiresAt, reviewed);
+          if (!reviewed.summary.reasons.length) offer = offerFor(state, months, review.expiresAt, reviewed, draft.id);
         }
         await persist();
         const readyAt = await confirmedTime(state, persist, review.expiresAt);
@@ -243,7 +243,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
       if (months !== 6 && months !== 12) throw unavailable();
       const { offer, ...details } = await compare(ticket, months);
       if (!offer) return { status: 'blocked', months, ...details } as const;
-      return { status: 'offered', months, ...details, deadline: offer.deadline, decide: decision(offer) } as const;
+      return { status: 'offered', months, ...details, deadline: offer.deadline, reference: () => offer.reference, decide: decision(offer) } as const;
     },
     discard: (ticket: string) =>
       locked(async (state, persist) => {

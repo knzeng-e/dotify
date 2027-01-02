@@ -13,7 +13,7 @@
     "catalog:reindex": "tsx src/scripts/reindexCatalog.ts",
     "test:recording-catalog": "node --import tsx --test --test-concurrency=1 scripts/research/recordingCatalog.test.mjs",
     "test:artist-inventory": "node --import tsx --test scripts/research/artistInventoryJourney.test.mjs",
-    "test:recording-host-journal": "node --import tsx --test scripts/research/recordingHostJournal.test.mjs",
+    "test:recording-host-journal": "node --import tsx --test --test-concurrency=1 scripts/research/recordingHostJournal.test.mjs scripts/research/recordingHeldHost.test.mjs",
     "test:recording-host": "node --import tsx --test scripts/research/recordingHost.test.mjs",
     "key-custody:rehearse": "tsx src/scripts/keyCustodyRecoveryRehearsal.ts",
     "test:artist-recovery": "node --import tsx --test src/services/portability/handoff.test.ts",
