@@ -1,5 +1,5 @@
 import { it, expect } from 'vitest';
-import { estimateDeadline, readStoragePlan, storageReminders } from './storagePlan';
+import { estimateDeadline, readStoragePlan, releaseDeadline, storageReminders } from './storagePlan';
 const now = Date.UTC(2026, 7, 31),
   runtime = '0x' + '01'.repeat(20),
   hash = '0x' + '02'.repeat(32);
@@ -46,6 +46,37 @@ it('cannot release a different draft and never presents an expired hold', () => 
   expect(readStoragePlan(data, runtime, hash, false, now)?.held?.hash).toBe(hash);
   expect(readStoragePlan(data, runtime, '0x' + '03'.repeat(32), false, now)?.options).toHaveLength(0);
   expect(readStoragePlan(data, runtime, hash, false, now + 30000)).toBeNull();
+});
+it('allows only the displayed pending hold to be released while the grant is unavailable', () => {
+  const other = '0x' + '03'.repeat(32);
+  const hold = { hash, months: 12, accepted: false, until: options[1].until, holdUntil: now + 30001 };
+  const read = (plans: unknown[], status = 'allowance', published = false) =>
+    readStoragePlan(
+      {
+        ...result,
+        drafts: [{ ...draft, status }],
+        tracks: published ? [{ hash, runtime, status: 'scheduled', until: now + 86400000, reviewWindow: 7 }] : [],
+        choices: [{ ...choices, plans, options: [] }]
+      },
+      runtime,
+      hash,
+      published,
+      now
+    );
+  for (const status of ['allowance', 'review']) {
+    const plan = read([hold], status)!;
+    expect(plan.options).toEqual([]);
+    expect(releaseDeadline(plan, hash, 12)).toBe(hold.holdUntil);
+    expect(releaseDeadline(plan, other, 12)).toBeNull();
+    expect(releaseDeadline(plan, hash, 6)).toBeNull();
+    expect(read([], status)).toBeNull();
+  }
+  expect(read([hold, { ...hold, hash: other }])).toBeNull();
+  expect(read([hold, { ...hold, holdUntil: now + 60000 }])).toBeNull();
+  expect(read([hold], 'review', true)).toBeNull();
+  for (const holdUntil of [null, undefined, String(hold.holdUntil), now + 0.5, now]) expect(read([{ ...hold, holdUntil }])).toBeNull();
+  expect(releaseDeadline(read([{ ...hold, accepted: true, holdUntil: null }])!, hash, 12)).toBeNull();
+  expect(releaseDeadline(readStoragePlan(result, runtime, hash, false, now)!, hash, 12)).toBeNull();
 });
 it('surfaces urgent owner-only alerts, suppresses stale and duplicate evidence', () => {
   const row = { hash, runtime, status: 'scheduled', until: now + 5 * 86400000, reviewWindow: 7 };

@@ -27,7 +27,10 @@ const choice = z
     previousUntil: positive.nullable()
   })
   .strict();
-export const planRequest = choice.extend({ action: z.enum(['reserve', 'extend', 'release']) }).strict();
+export const planRequest = z.discriminatedUnion('action', [
+  choice.extend({ action: z.enum(['reserve', 'extend']) }).strict(),
+  choice.extend({ action: z.literal('release'), holdUntil: positive }).strict()
+]);
 export type Request = z.infer<typeof planRequest>;
 
 const reviewPair = z.object({ six: z.boolean(), year: z.boolean() }).strict();
@@ -300,8 +303,10 @@ export function choosePlan(
   const { items, mine, held, released, fits, initialOperations } = availability(plans, draft, offer, observedAt, now);
   const old = mine.find(a => a.hash === hash);
   if (action === 'release') {
-    // A replay of an old release cannot free a later reservation.
+    // The same observation may straddle a natural expiry. A delayed
+    // release must name the hold displayed, even for an identical rebooking.
     requirePlan(old && !old.accepted && !existing && old.months === months && previousUntil === null && observedAt >= old.observedAt);
+    requirePlan(input.holdUntil === old.recorded + day);
     plans.cancelled[runtime] = observedAt;
     plans.agreements = items.filter(a => a !== old);
   } else {

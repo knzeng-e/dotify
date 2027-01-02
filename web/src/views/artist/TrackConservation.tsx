@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useWalletContext } from '../../app/providers';
 import { artistVisitSession } from '../../features/artist-studio/artistVisitSession';
 import { useStudioCopy } from '../../i18n/studioViews';
-import { estimateDeadline, readStoragePlan, type StoragePlan } from '../../features/artist-studio/storagePlan';
+import { estimateDeadline, readStoragePlan, releaseDeadline, type StoragePlan } from '../../features/artist-studio/storagePlan';
 import { StoragePlanPanel } from './StoragePlanPanel';
 import { CoverageDetails } from './CoverageDetails';
 
@@ -110,7 +110,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
           setReading(result ? 'waiting' : 'unknown');
           return;
         }
-        const next = target ? readStoragePlan(data, runtime, target, !!hash, Date.now()) : null;
+        const next = target && result.observedAt > afterRelease.current ? readStoragePlan(data, runtime, target, !!hash, Date.now()) : null;
         if (next?.options.some(o => o.reviewGrant !== undefined) || ('coverage' in result && result.coverage?.budget)) {
           const deadline = estimateDeadline(data, runtime, result.observedAt);
           if (deadline <= Date.now()) {
@@ -128,7 +128,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     }
   }
   async function savePlan(action: 'reserve' | 'extend' | 'release', months: 6 | 12) {
-    if (!plan || !target || saving === 'busy') return;
+    if (!plan || !target || saving === 'busy' || request) return;
     const controller = new AbortController();
     active.current?.abort();
     active.current = controller;
@@ -146,6 +146,8 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     };
     try {
       checkDeadline();
+      const holdUntil = action === 'release' ? releaseDeadline(plan, target, months) : undefined;
+      if (holdUntil === null) throw Error();
       const token = await artistVisitSession({
         account: wallet.connectedWallet?.evmAddress,
         signer,
@@ -160,7 +162,15 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
-        body: JSON.stringify({ action, months, runtime: runtime.toLowerCase(), hash: target, previousUntil: plan.previousUntil, observedAt: plan.observedAt })
+        body: JSON.stringify({
+          action,
+          months,
+          runtime: runtime.toLowerCase(),
+          hash: target,
+          previousUntil: plan.previousUntil,
+          observedAt: plan.observedAt,
+          holdUntil
+        })
       });
       if (!response.ok) throw Error();
       if (controller.signal.aborted) return;
@@ -190,6 +200,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
     if (
       !mayAsk ||
       request ||
+      saving === 'busy' ||
       !reading ||
       typeof reading === 'string' ||
       reading.status !== 'allowance' ||
@@ -302,7 +313,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
         {mayAsk && !request && reading && typeof reading !== 'string' && reading.status === 'allowance' && (
           <>
             <p>{t('The wallet may allocate storage to a separate app account. Check your artist account again afterwards.')}</p>
-            <button className='secondary-action compact-action' type='button' onClick={() => void ask()}>
+            <button className='secondary-action compact-action' type='button' disabled={saving === 'busy'} onClick={() => void ask()}>
               {t('Request app storage')}
             </button>
           </>

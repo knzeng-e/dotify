@@ -31,6 +31,7 @@ export function readStoragePlan(input: unknown, runtime: string, hash: string, e
     held &&
     (!digest.test(held.hash) ||
       typeof held.accepted !== 'boolean' ||
+      (extension && !held.accepted) ||
       (held.months !== 6 && held.months !== 12) ||
       !future(held.until) ||
       (held.accepted ? held.holdUntil !== null : !future(held.holdUntil!)))
@@ -85,6 +86,15 @@ export function readStoragePlan(input: unknown, runtime: string, hash: string, e
   return { options: list, held: null, previousUntil, observedAt: data.observedAt };
 }
 export type StoragePlan = NonNullable<ReturnType<typeof readStoragePlan>>;
+
+// A later hold can have the same recording and period. Only the displayed
+// draft's exact deadline identifies the reservation the artist chose to free.
+export function releaseDeadline(plan: StoragePlan, hash: string, months: 6 | 12) {
+  const { held, previousUntil } = plan;
+  if (previousUntil !== null || held?.accepted !== false || held.hash !== hash || held.months !== months || !Number.isSafeInteger(held.holdUntil))
+    return null;
+  return held.holdUntil;
+}
 
 // Wallet reminders use only an existing session. No notification or signature
 // is requested from a visitor opening a Room or a public artist profile.

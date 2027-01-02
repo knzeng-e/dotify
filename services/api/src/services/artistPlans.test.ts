@@ -115,7 +115,7 @@ test('a competing hold changes the preview only while active and a release canno
   assert.deepEqual(view(start + day - 1), full);
   assert.deepEqual(view(start + day), ok);
   const released = structuredClone(plans);
-  const release = { ...a.request, action: 'release' as const };
+  const release = { ...a.request, action: 'release' as const, holdUntil: start + day };
   choosePlan(released, release, a.draft, a.offer, start, start + 1);
   assert.deepEqual(previewAvailability(released, b.draft, offer, start, start + 1), ok);
   assert.deepEqual(previewAvailability(released, a.draft, a.offer, start, start + 1), { status: 'released', reserve: false, extend: false });
@@ -339,10 +339,26 @@ test('an unconfirmed grant keeps the active reserve even when its artist has no 
     ['shortfall', 'review']
   );
 });
+test('a delayed release after natural expiry cannot cancel the replacement on the same observation', () => {
+  const { offer, request, draft } = setup();
+  const plans = emptyPlans();
+  choosePlan(plans, request, draft, offer, start, start);
+  const holdUntil = start + day;
+  const observedAt = holdUntil - 1000;
+  const repeat = { ...request, observedAt };
+  const cancel = { ...repeat, action: 'release' as const, holdUntil };
+  choosePlan(plans, repeat, draft, offer, observedAt, holdUntil + 1000);
+  const replacement = structuredClone(plans);
+  assert.throws(() => choosePlan(plans, cancel, draft, offer, observedAt, holdUntil + 1001));
+  assert.deepEqual(plans, replacement);
+  choosePlan(plans, { ...cancel, holdUntil: holdUntil + day + 1000 }, draft, offer, observedAt, holdUntil + 1002);
+  assert.equal(plans.agreements.length, 0);
+});
+
 test('a released draft cannot be replayed and an old request cannot cancel a later hold', () => {
   const { offer, request, draft } = setup(),
     p = emptyPlans();
-  const cancel = { ...request, action: 'release' as const };
+  const cancel = { ...request, action: 'release' as const, holdUntil: start + day };
   choosePlan(p, request, draft, offer, start, start);
   choosePlan(p, cancel, draft, offer, start, start);
   assert.throws(() => choosePlan(p, request, draft, offer, start, start));
@@ -455,7 +471,7 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
       await api.inject({
         method: 'POST',
         url: url + '/plan',
-        payload: { ...request, action: 'release', observedAt },
+        payload: { ...request, action: 'release', observedAt, holdUntil: held.choices[0].plans[0].holdUntil },
         headers: { authorization: 'Bearer mine' }
       })
     ).statusCode,
@@ -566,7 +582,7 @@ test('a legacy planning journal needs a new observation, while the independent r
   const url = '/api/artist/availability';
   const headers = { authorization: 'Bearer mine' };
   const read = () => api.inject({ url, headers });
-  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release' }, headers });
+  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release', holdUntil: observedAt + day }, headers });
   assert.equal((await read()).statusCode, 409);
   assert.equal((await release()).statusCode, 409);
   const independent = await reader.inject({ url, headers });
@@ -627,11 +643,11 @@ async function reservationPool(t: TestContext) {
   );
   const base = '/api/artist/availability';
   const get = (who: typeof a) => api.inject({ url: base, headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' } });
-  const update = (who: typeof a, time: number, action: 'reserve' | 'release' = 'reserve') =>
+  const update = (who: typeof a, time: number, holdUntil?: number) =>
     api.inject({
       method: 'POST',
       url: base + '/plan',
-      payload: { ...who.request, action, observedAt: time },
+      payload: { ...who.request, ...(holdUntil ? { action: 'release', holdUntil } : {}), observedAt: time },
       headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' }
     });
   // Each draft holds 160 bytes. Both cannot fit in a pool of 319 bytes.
@@ -661,7 +677,8 @@ test('two existing holds share a shrinking pool without double counting or losin
   await observe(dir, planning, project(later, false, '319'));
   await check(a, 'shortfall');
   await check(b, 'shortfall');
-  assert.equal((await update(a, later, 'release')).statusCode, 200);
+  const deadline = (await get(a)).json().choices[0].plans[0].holdUntil;
+  assert.equal((await update(a, later, deadline)).statusCode, 200);
   await check(b, 'fits');
   assert.equal((await get(a)).json().drafts[0].status, 'released');
 });
@@ -802,7 +819,7 @@ test('only the artist sees a review for the chosen period, invalidated immediate
   const next = { ...a.request, observedAt: time, hash: '0x' + 'ab'.repeat(32) };
   await post(next);
   assert.deepEqual(flags((await get()).extensions[0].options), [undefined, undefined]);
-  await post({ ...next, action: 'release' });
+  await post({ ...next, action: 'release', holdUntil: time + day });
   time = (await observe()).view.observedAt;
   assert.deepEqual(flags((await get()).extensions[0].options), [false, true]);
   await post({ ...a.request, action: 'extend', observedAt: time, previousUntil: initial.view.tracks[0].until });
