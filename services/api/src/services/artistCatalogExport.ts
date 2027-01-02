@@ -57,7 +57,11 @@ function observationAge(snapshot: CatalogSnapshot, now: number, pollMs: number) 
   return age;
 }
 
-export function observedCatalog(monitor: Monitor, row: CatalogObservation, confirmations: number, pollMs = 10_000) {
+type CatalogScope = Pick<Monitor, 'chainId' | 'directoryAddress'> & {
+  artists: ReadonlyArray<Pick<Monitor['artists'][number], 'owner' | 'runtime'>>;
+};
+
+export function observedCatalog(monitor: CatalogScope, row: CatalogObservation, confirmations: number, pollMs = 10_000) {
   const base = catalogSnapshotSchema.parse(row.content);
   const progress = progressSchema.parse(row.progress);
   // Reject unknown fields too, especially exclusions or arrays in progress.

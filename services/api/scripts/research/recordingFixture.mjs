@@ -44,8 +44,8 @@ export const sum = list => list.reduce((n, x) => n + x.bytes, 0);
 const signal = new AbortController().signal;
 const binary = process.env.DOTIFY_TEST_FFMPEG;
 assert.ok(binary, 'Pass the reviewed FFmpeg binary through DOTIFY_TEST_FFMPEG');
-export function testNoise(seed) {
-  const frames = 48000 * 9;
+export function testNoise(seed, durationSeconds = 9) {
+  const frames = 48000 * durationSeconds;
   const data = Buffer.alloc(44 + frames * 2);
   data.write('RIFF', 0);
   data.writeUInt32LE(data.length - 8, 4);
@@ -67,8 +67,8 @@ export function testNoise(seed) {
 }
 // The return-from-capacity rehearsal starts before encoding. Reuse the
 // unsigned source itself to count real FFmpeg calls through a restart.
-export async function recordingInput(artist, seed = 1) {
-  const master = testNoise(seed);
+export async function recordingInput(artist, seed = 1, durationSeconds = 9) {
+  const master = testNoise(seed, durationSeconds);
   const scope = { chainId: artist.chainId, runtimeAddress: artist.runtime, contentHash: txDigest(master), keyVersion: 'dotify-content-key-v3' };
   const image = await sharp({ create: { width: 720, height: 720, channels: 3, background: { r: 11, g: 28, b: artist.runtime.endsWith('11') ? 35 : 61 } } })
     .png()
@@ -81,12 +81,12 @@ export async function recordingInput(artist, seed = 1) {
       contentHash: scope.contentHash,
       title: 'Test noise ' + seed,
       artistName: 'Synthetic',
-      description: '',
-      durationSeconds: 9,
+      description: 'Generated test audio',
+      durationSeconds,
       accessMode: 'classic',
       priceDot: '1',
-      requiredPersonhood: '',
-      zone: ''
+      requiredPersonhood: 'None',
+      zone: 'Studio'
     },
     editorial: {
       releaseKind: 'single',
@@ -103,19 +103,19 @@ export async function recordingInput(artist, seed = 1) {
       copyrightNotice: '',
       masterNotice: ''
     },
-    royalties: [],
-    settlement: { target: 'evm', royaltyBps: 0, pricePlanck: '1' }
+    royalties: [{ recipient: artist.owner ?? '0x' + '22'.repeat(20), bps: 10000 }],
+    settlement: { target: 'evm', royaltyBps: 10000, pricePlanck: '1000000000000000000' }
   };
   return { master, scope, cover, details };
 }
-export async function makeDraft(dir, artist, seed = 1) {
+export async function makeDraft(dir, artist, seed = 1, durationSeconds = 9) {
   const key = randomBytes(32);
   const {
     master,
     scope,
     cover,
     details: { schema, createdAt, ...rest }
-  } = await recordingInput(artist, seed);
+  } = await recordingInput(artist, seed, durationSeconds);
   const ledgerDir = join(dir, randomBytes(12).toString('hex'));
   await initializeStreamingNonceLedger(ledgerDir);
   const encoded = await encodeStreamingRelease({ master, key, scope, ledger: new StreamingNonceLedger(ledgerDir), ffmpegPath: binary, signal });
@@ -150,9 +150,10 @@ function emit(op, cid, who) {
       : event('DataRenewal', op === 'enable' ? 'RenewalEnabled' : 'AutoRenewalDisabled', { who, content_hash, recurring: true });
   return codecs.builder.buildStorage('System', 'Events').value.enc([targeted, event('System', 'ExtrinsicSuccess', { dispatch_info: info })]);
 }
-export function artistHost(dir, runtime = '11') {
-  const secret = secretFromSeed(randomBytes(32)),
-    pub = getPublicKey(secret);
+// A rehearsal can use the same disposable Product identity for wallet
+// approvals before and after the writer session.
+export function artistHost(dir, runtime = '11', secret = secretFromSeed(randomBytes(32))) {
+  const pub = getPublicKey(secret);
   const signer = getTxCreator(pub, 'Sr25519', b => sign(secret, b));
   const owner = deriveProductAccountH160(pub);
   const account = AccountId(42).dec(pub);

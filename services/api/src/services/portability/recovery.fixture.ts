@@ -1,3 +1,4 @@
+import './isolated.fixture.js';
 // Run as a fresh process, with no inherited issuer, session, listener or
 // content keys. Only public, synthetic catalog data and a sealed package cross.
 import assert from 'node:assert/strict';

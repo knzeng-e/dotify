@@ -146,14 +146,19 @@ original backup. A generated cover cannot replace a missing uploaded file.
 6. Reconcile from a trusted finalized archive. Match the exact transaction,
    successful dispatch, operation event and observed position. Retrieve
    every encrypted and public block independently before marking storage
-   covered. The review period starts at that check. Publishing terms on the
-   artist runtime, catalog inclusion, access checks and actual listening
-   still need their own evidence.
+   covered. The review period starts at that check. After the artist submits
+   the terms, [check the runtime and catalog](artist-recording-catalog.md).
+   Access checks and actual listening still need their own evidence.
 7. `portfolio` returns the complete private conservation plan, review dates,
    receipt fingerprints and coverage counts for enrolled recordings. Pass
    the plan to the [conservation check](bulletin-conservation.md). Keep
    monitoring while the artist is away. An elapsed review date cannot
    turn off an existing on-chain registration.
+
+Before removing working files, [save and check a private copy of the completed
+recording](bulletin-track-backup.md#save-one-completed-recording-before-discarding-its-files).
+A portfolio lists dependencies. Rebuilding the original title also needs the
+matching bytes and an independently recoverable key.
 
 ## Read the budget
 
@@ -364,16 +369,18 @@ when the artist reserves the work. Neither clock promises retention.
    `release()` to free the slot. For partial completion use `withdraw()`,
    wait for outstanding prepayments and confirm the exact cancellation
    plan as described under [retirement](#interruptions-and-retirement).
-8. **Retire explicitly.** Expiry stops new offers. It leaves the private
-   files in place. `discard(ticket)` requires the same verified artist and
-   intact files, even after expiry. Finish or resolve any outstanding
-   publication first. Before discarding a completed recording, rebuild it
-   from the private backup with the working files unavailable to the check
-   and the key recovered separately. If that check fails or the recovery
-   path is unavailable, keep the working files. A catalog entry or storage
-   receipt cannot restore them. The operator owns this check. The rehearsal
-   can still discard a disposable fixture without it. Retirement keeps
-   existing tracks, receipts and nonce history intact.
+8. **Retire explicitly.** Expiry stops new offers and keeps the private
+   files. Resolve any open publication first. Retirement requires intact
+   files and the same verified artist, even after expiry.
+   - If the portfolio has no entry for the master, use `discard(ticket)`.
+     This includes an unpublished draft or a fully withdrawn recording.
+   - If the master is enrolled, even under a different title, first
+     [recover the enrolled edition independently](bulletin-track-backup.md#retire-a-covered-preparation).
+     Then use `discard(ticket, restored)` with a fresh, pinned recovery in
+     the same custody process. A catalog entry or storage receipt cannot
+     restore the files. If verification fails, keep the working copy.
+
+   Retirement preserves tracks, receipts and nonce history.
 
 The ledger keeps the last finalized block number, hash and account nonce
 observed for a reservation or update. Releasing a hold and discarding a
@@ -384,7 +391,8 @@ the next accepted update. Keep the matching reader with the ledger when
 rolling back. Older strict readers cannot open the additional fields.
 
 If a commit stops partway through, preserve the account directory,
-`recording-draft.pending` or `recording-draft.retired`, the nonce ledger
+any `recording-draft.pending`, `recording-draft.copying` or
+`recording-draft.retired` entry, the nonce ledger
 and the custody key. Stop the worker and inspect the journal and inventory
 together. A directory sync can fail after a rename. Do not retry the store,
 promote a temporary directory, clear the lock or create a new ledger to
