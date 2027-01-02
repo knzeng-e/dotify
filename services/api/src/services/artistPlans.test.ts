@@ -28,6 +28,7 @@ import {
   ongoing,
   previewPlan,
   previewAvailability,
+  pricePendingHolds,
   withPlans,
   poolOffers
 } from './artistPlans.js';
@@ -845,6 +846,75 @@ test('period reviews compare the whole draft to both counters and expiry, with o
   assert.equal(review(95, 940)?.year, true);
   assert.equal(review(96, 939)?.year, true);
   assert.equal(review(96, 940, 5257000)?.year, true);
+});
+
+test('an active window covers the rolling reserve exactly once without rewriting a pending choice', () => {
+  const { request, offer, draft, scope } = setup();
+  const other = setup(2);
+  const plans = emptyPlans();
+  choosePlan(plans, request, draft, offer, start, start);
+  choosePlan(plans, other.request, other.draft, other.offer, start, start);
+  const before = structuredClone(plans);
+  assert.equal(before.agreements[0].commitment, 160);
+  for (const now of [start + 1, start + 2]) {
+    pricePendingHolds(plans, scope, true, now);
+    assert.deepEqual(plans.agreements[0], { ...before.agreements[0], commitment: 30 });
+    assert.deepEqual(plans.agreements[1], before.agreements[1]);
+  }
+  pricePendingHolds(plans, scope, false, start + 3);
+  assert.deepEqual(plans, before);
+  pricePendingHolds(plans, scope, true, start + day);
+  assert.deepEqual(plans, before);
+  assert.deepEqual(ongoing(plans, start + day), []);
+});
+
+test('a pending second track keeps one rolling reserve when the first term ends', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const { state } = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  state.terms[a.request.runtime + ':' + a.request.hash].until = start + 2;
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: state });
+  let time = (await run(319)).view.observedAt;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  const session = async (token: string) => ({ valid: true as const, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' });
+  await api.register(artistAvailability(model, dir, session, config.planningDirectory));
+  const url = '/api/artist/availability';
+  const reserve = (artist: typeof a, hash: string) =>
+    api.inject({
+      method: 'POST',
+      url: url + '/plan',
+      headers: { authorization: artist === a ? 'Bearer a' : 'Bearer b' },
+      payload: { ...artist.request, hash, observedAt: time }
+    });
+  const getB = async () => {
+    const reply = await api.inject({ url, headers: { authorization: 'Bearer b' } });
+    assert.equal(reply.statusCode, 200);
+    return reply.json();
+  };
+  const held = await reserve(a, '0x' + '02'.repeat(32));
+  assert.equal(held.statusCode, 200);
+  assert.equal(held.json().plans[0].holdUntil, start + 1 + day);
+  const [reservation] = (await readPlans(config.planningDirectory!)).agreements;
+  assert.equal(reservation.commitment, 30);
+  const { view } = await run(319);
+  time = view.observedAt;
+  assert.equal(view.tracks[0].status, 'ended');
+  assert.deepEqual((await readPlans(config.planningDirectory!)).agreements, [{ ...reservation, commitment: 160 }]);
+  // Both drafts need 30 bytes each, plus one 130-byte reserve per account.
+  const blocked = await getB();
+  assert.equal(blocked.drafts[0].status, 'shortfall');
+  assert.deepEqual(blocked.choices[0].options, []);
+  assert.equal(blocked.trials[b.draft.runtime].available, false);
+  const hash = '0x' + '03'.repeat(32);
+  assert.equal((await reserve(b, hash)).statusCode, 409);
+  time = (await run(320)).view.observedAt;
+  const available = await getB();
+  assert.equal(available.choices[0].options.length, 2);
+  assert.equal(available.trials[b.draft.runtime].available, true);
+  assert.equal((await reserve(b, hash)).statusCode, 200);
 });
 
 test('a review date inside the observation window retires only that artist’s estimate', async t => {

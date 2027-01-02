@@ -174,6 +174,18 @@ export function makeOffer(
     head: read.head
   });
 }
+// The last term can end (or the first one start) during a 24-hour
+// hold. The same observation that prices active windows must move that
+// reserve onto or off the hold, even if this artist has no new offer.
+// The agreed recording size and the time of the decision stay fixed.
+export function pricePendingHolds(plans: Plans, scope: EnrollmentPolicy, active: boolean, now: number) {
+  const [artist] = scope.artists;
+  for (const hold of ongoing(plans, now)) {
+    if (hold.accepted || hold.runtime !== artist.runtime) continue;
+    assert.ok(hold.owner === artist.owner && hold.binding === artistBinding(scope));
+    hold.commitment = positive.parse(hold.bytes + (active ? 0 : scope.maxBytes));
+  }
+}
 // Compare all participating accounts against the smallest chain headroom
 // seen in this pass. Reserve the existing policy windows before new drafts.
 export function poolOffers(

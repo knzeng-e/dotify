@@ -17,7 +17,7 @@ import type { Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
 import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
-import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
+import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, pricePendingHolds, withPlans, type Offer } from '../services/artistPlans.js';
 import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
@@ -148,10 +148,12 @@ async function run() {
         const draft = draftStorage(scope, profile, read, now, { terms, read, blockers: report.summary.blockers });
         const pendingBytes = read.blocks.filter(b => terms.held.has(b.cid) && !b.registration).reduce((sum, b) => sum + b.bytes, 0);
         const offer = makeOffer(scope, draft, read, pendingBytes);
-        if (terms.held.size) active.add(runtime);
+        const hasWindow = terms.held.size > 0;
+        if (plans) pricePendingHolds(plans, scope, hasWindow, now);
+        if (hasWindow) active.add(runtime);
         windows.push({
           remaining: read.remainingChainRenewBytes,
-          obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
+          obligations: hasWindow ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
         if (offer && !unmatched.length && !conflicts.size) {
           if (planning) offer.reviews = portfolio.forDraft(draft);

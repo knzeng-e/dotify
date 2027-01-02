@@ -212,6 +212,12 @@ pending first registrations **once**, then test each draft against what
 remains. An empty artist needs room for their first reserve too. Only the
 planner can save an offer or hold capacity between requests.
 
+If the last term ends during a 24-hour hold, the next observation counts
+the rolling reserve with the pending draft. When an active term covers
+that reserve again, the hold counts only its original draft bytes. The
+artist’s choice, recording limits and hold deadline stay the same even if
+there is no new offer for that account.
+
 For example, two active reserves of 130 bytes each need 260 bytes in total.
 With all other checks healthy, 200 bytes produces a blocking alert
 (`shared-renewal-reserve`, exit 3). The track moves to review even if every
