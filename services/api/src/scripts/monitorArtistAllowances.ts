@@ -12,14 +12,32 @@ import { acquireBulletinPublisherLock } from '../services/bulletinPublisherLock.
 import { readBulletinPublisherProfile } from '../services/bulletinPublisherProfile.js';
 import { checkBulletinRenewal, readArtistGrant } from '../services/bulletinConservationRpc.js';
 import { statusSchema } from '../services/artistRenewalStatus.js';
-import { recordingCoverage, type Coverage } from '../services/recordingCoverage.js';
+import { firstTermReview, portfolioReview } from '../services/artistTermReviews.js';
+import type { Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
-import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
-import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, withPlans, type Offer } from '../services/artistPlans.js';
+import { artistScope, draftStorage, inspectArtist, monitorSchema, type Grant } from '../services/artistAllowance.js';
+import {
+  applyPlans,
+  artistBinding,
+  commitObservedPlans,
+  initializePlans,
+  makeOffer,
+  minimumGrantWindow,
+  poolOffers,
+  pricePendingHolds,
+  withPlans,
+  type Offer
+} from '../services/artistPlans.js';
 import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
+// Only a confirmed lapse or a grant inside the renewal margin
+// permits a release-only projection. Missing evidence is ambiguous.
+function releaseWindow(read: Grant) {
+  return read.authorization === null ? read.grantAbsent === true : read.grantAbsent === false && read.authorization.expiresAt <= read.head + minimumGrantWindow;
+}
+
 const history = z.record(z.string().regex(/^0x[0-9a-f]{40}$/), journalSchema);
 const filename = 'artist-terms.json';
 class BoundedSocket extends WebSocket {
@@ -82,6 +100,7 @@ async function run() {
     const snapshot = planning ? await withPlans(planning, async p => p, false) : null;
     const plans = structuredClone(snapshot);
     const offers: Record<string, Offer> = {};
+    const holdReleases: Record<string, string> = {};
     const coverage: Record<string, Coverage> = {};
     const windows: Array<{ remaining: string; obligations: bigint }> = [];
     const active = new Set<string>();
@@ -113,8 +132,14 @@ async function run() {
           passes.push(compareObservations(scope, previous, grant, new Map(), now));
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
+          const pending = plans && pricePendingHolds(plans, scope, false, now);
           const offer = makeOffer(scope, draft, grant);
-          if (offer && !unmatched.length) offers[runtime] = offer;
+          if (offer && !unmatched.length) {
+            if (planning) offer.reviews = firstTermReview(scope, draft, grant, now);
+            offers[runtime] = offer;
+          } else if (!unmatched.length && pending && draft.storeBlocks && releaseWindow(grant)) {
+            holdReleases[runtime] = artistBinding(scope);
+          }
           drafts.push(draft);
           reports.push({
             runtime,
@@ -129,9 +154,10 @@ async function run() {
         let terms = enroll(scope, old, plan, now, inactive);
         const conflicts = plans ? applyPlans(plans, scope, plan, old, terms.state, now) : new Set<string>();
         if (plans) terms = enroll(scope, terms.state, plan, now, inactive);
-        const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal);
+        const read = await checkBulletinRenewal(plan, scope.payer, (method, params) => client._request(method, params), signal, { activeTerms: terms.held });
         const report = inspectArtist(scope, terms, plan, read);
-        const detail = recordingCoverage(scope, terms, plan, read, catalog);
+        const portfolio = portfolioReview(scope, terms, plan, read, catalog);
+        const detail = portfolio.detail;
         if (unmatched.length || conflicts.size) detail.budget = null;
         coverage[runtime] = detail;
         passes.push(compareObservations(scope, previous, read, terms.held, now, plan.warningBlocks, plan.criticalBlocks));
@@ -143,12 +169,21 @@ async function run() {
         const draft = draftStorage(scope, profile, read, now, { terms, read, blockers: report.summary.blockers });
         const pendingBytes = read.blocks.filter(b => terms.held.has(b.cid) && !b.registration).reduce((sum, b) => sum + b.bytes, 0);
         const offer = makeOffer(scope, draft, read, pendingBytes);
-        if (terms.held.size) active.add(runtime);
+        const hasWindow = terms.held.size > 0;
+        const pending = plans && pricePendingHolds(plans, scope, hasWindow, now);
+        if (hasWindow) active.add(runtime);
         windows.push({
           remaining: read.remainingChainRenewBytes,
-          obligations: terms.held.size ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
+          obligations: hasWindow ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
-        if (offer && !unmatched.length && !conflicts.size) offers[runtime] = offer;
+        if (!unmatched.length && !conflicts.size) {
+          if (offer) {
+            if (planning) offer.reviews = portfolio.forDraft(draft);
+            offers[runtime] = offer;
+          } else if (pending && draft.storeBlocks && releaseWindow(read)) {
+            holdReleases[runtime] = artistBinding(scope);
+          }
+        }
         drafts.push(draft);
         prior[runtime] = terms.state;
         tracks.push(...report.status);
@@ -173,15 +208,24 @@ async function run() {
         if (coverage[runtime]) coverage[runtime].budget = null;
         report.draft.status = 'review';
         delete offers[runtime];
+        delete holdReleases[runtime];
         for (const t of tracks) if (t.runtime === runtime && t.status !== 'recover' && t.status !== 'ended') t.status = 'review';
       }
       return { runtime, observedExpiryMoves: metrics.moved, lostRegistrations: metrics.lost, renewAllowanceDecrease: delta };
     });
     watch.counts.blocking = reports.filter(r => r.blockers.length).length;
-    watch.counts.reminders = reports.reduce(
-      (n, r) => n + ('reviews' in r ? r.reviews.length : 0) + (r.draft.status !== 'fits' && !r.blockers.length ? 1 : 0),
-      0
-    );
+    // Use only the current portfolio after the observation checks. An offer
+    // for a longer term is not a commitment. Report one budget reminder per
+    // artist even when the next draft is also short.
+    const artists = reports.map(r => ({
+      ...r,
+      allowanceReminder: coverage[r.runtime]?.budget?.reviewGrant ? 'active-term' : undefined
+    }));
+    watch.counts.reminders = artists.reduce((count, artist) => {
+      const reviews = 'reviews' in artist ? artist.reviews.length : 0;
+      const budget = !artist.blockers.length && (artist.allowanceReminder === 'active-term' || artist.draft.status !== 'fits');
+      return count + reviews + Number(budget);
+    }, 0);
     const trials: NonNullable<z.infer<typeof statusSchema>['trials']> = {};
     for (const { runtime, trial, maxBytes } of config.artists) {
       if (!trial) continue;
@@ -194,7 +238,12 @@ async function run() {
         reserveBytes: maxBytes + report.draft.bytes,
         reserveOperations: report.draft.operations,
         floor: report.head,
-        available: trial.admitUntil > now && report.draft.status === 'fits' && !report.blockers.length && !tracks.some(t => t.runtime === runtime)
+        available:
+          !holdReleases[runtime] &&
+          trial.admitUntil > now &&
+          report.draft.status === 'fits' &&
+          !report.blockers.length &&
+          !tracks.some(t => t.runtime === runtime)
       };
     }
     const view = statusSchema.parse({
@@ -205,9 +254,10 @@ async function run() {
       drafts,
       ...(Object.keys(coverage).length ? { coverage } : {}),
       ...(Object.keys(trials).length ? { trials } : {}),
+      ...(Object.keys(holdReleases).length ? { holdReleases } : {}),
       ...(planning ? { offers } : {})
     });
-    const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };
+    const result = { observedAt: now, writesOnBulletin: 0, artists, comparisons };
     if (mode === '--observe') {
       const saveTerms = () => save(config.directory, filename, history.parse(prior));
       if (planning) {

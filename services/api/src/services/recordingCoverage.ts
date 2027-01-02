@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { artistInventory, type RenewalRead } from './artistConservation.js';
+import { artistInventory, reviewWindow, termEnd, type RenewalRead } from './artistConservation.js';
 import type { Enrollment, EnrollmentPolicy } from './artistRenewalPolicy.js';
 import type { ConservationPlan } from './bulletinConservation.js';
 import { integer } from './bulletinMediaState.js';
@@ -116,6 +116,10 @@ export function catalogBinding(snapshot: CatalogSnapshot, runtime: string) {
 }
 
 export function recordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead, snapshot: CatalogSnapshot): Coverage {
+  return projectRecordingCoverage(policy, terms, plan, read, snapshot).detail;
+}
+
+export function projectRecordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead, snapshot: CatalogSnapshot) {
   const [{ runtime, owner }] = policy.artists;
   assert.ok(policy.artists.length === 1 && snapshot.chainId === policy.chainId && snapshot.directoryAddress.toLowerCase() === policy.directoryAddress);
   assert.ok(snapshot.artists.some(a => a.runtimeAddress.toLowerCase() === runtime && a.artistAddress.toLowerCase() === owner));
@@ -181,15 +185,28 @@ export function recordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, p
     });
   }
 
-  function estimate() {
+  // The target date ends a plan, but only a confirmed stop ends a
+  // recurring charge. An unresolved registration outside the active
+  // horizons makes a whole-account estimate incomplete.
+  const unpriced = read.blocks.some(b => {
+    if (horizons.has(b.cid)) return false;
+    if (b.state === 'missing' || b.state === 'expired') return b.absenceConfirmed !== true || b.registration !== null;
+    if (!live(b) || b.renewal === 'unknown' || b.renewal === 'not-retained') return true;
+    return b.registration ? b.registration.own && b.registration.recurring : b.renewal === 'registered';
+  });
+  function estimate(continueThrough?: number) {
     const grant = read.authorization;
-    if (!grant || grant.expiresAt <= read.head || !titles || terms.issues.length || terms.state.pending) return null;
+    if (unpriced || !grant || grant.expiresAt <= read.head || !titles || terms.issues.length || terms.state.pending) return null;
     const window = positive.parse(read.retention);
     const first = { operations: 0, bytes: 0 },
       later = { operations: 0, bytes: 0 };
-    const until = Math.max(...horizons.values());
+    const until = Math.max(continueThrough ?? 0, ...horizons.values());
     let reviewGrant = false;
-    for (const [cid, end] of horizons) {
+    for (const [cid, term] of horizons) {
+      // The current statement describes the commitments on file. For a
+      // new decision, allow all registrations to run until the last date.
+      // An earlier date does not automatically stop a recurring charge.
+      const end = continueThrough === undefined ? term : until;
       const item = byCid.get(cid)!;
       if (!live(item) || (!active(item) && (item.registration || item.renewal !== 'eligible'))) return null;
       const expires = item.expiresAt!;
@@ -216,11 +233,23 @@ export function recordingCoverage(policy: EnrollmentPolicy, terms: Enrollment, p
     if (BigInt(grant.remainingTransactions) < required('operations') || BigInt(grant.remainingRenewBytes) < required('bytes')) reviewGrant = true;
     return { titles, distinct: horizons.size, until, first, later, reserve, reviewGrant };
   }
-  return coverageSchema.parse({
+  const detail = coverageSchema.parse({
     stamp: catalogBinding(snapshot, runtime),
     head: read.head,
     grantEnd: read.authorization?.expiresAt ?? null,
     tracks,
     budget: estimate()
   });
+  function extension(hash: string, previousUntil: number, months: 6 | 12) {
+    const key = runtime + ':' + hash,
+      track = inventory.get(key);
+    if (!detail.budget || !track || terms.state.terms[key]?.until !== previousUntil || !reviewWindow(previousUntil, now)) return null;
+    return estimate(termEnd(previousUntil, months));
+  }
+  const ends = [...inventory.keys()].flatMap(key => {
+    const previousUntil = terms.state.terms[key]?.until;
+    return reviewWindow(previousUntil, now) ? [{ hash: key.split(':')[1], previousUntil }] : [];
+  });
+  const ready = !unpriced && !terms.issues.length && !terms.state.pending && (!titles || !!detail.budget);
+  return { detail, ready, ends, extension, estimateThrough: (until: number) => estimate(until) };
 }
