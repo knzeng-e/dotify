@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { CID } from 'multiformats/cid';
 import { z } from 'zod';
 import { canonicalCheckpointDirectory, checkpointHash, checkpointMetadata } from './bulletinCheckpointFiles.js';
-import { conservationPlanSchema } from './bulletinConservation.js';
+import { conservationPlanSchema, type ConservationPlan } from './bulletinConservation.js';
 import { inventoryBulletinDirectory } from './bulletinDirectoryInventory.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { withVerifiedPublishedBulletinArchive } from './bulletinPublishedArchive.js';
@@ -52,7 +52,29 @@ function checkedJson(bytes: Uint8Array): unknown {
   return parsed;
 }
 
+type Role = (typeof kinds)[number];
+export type VerifiedTrackGraph = {
+  root: string;
+  files: ReadonlyMap<string, number>;
+  readBlock: (cid: string, signal: AbortSignal) => Promise<Uint8Array>;
+};
+type VerifiedTrack = {
+  account: string;
+  runtimeAddress: string;
+  hash: string;
+  sources: ConservationPlan['sources'];
+  graphs: ReadonlyMap<Role, VerifiedTrackGraph>;
+  signal: AbortSignal;
+};
+
 export async function checkBulletinTrackBackup(descriptorFile: string, owner: AbortSignal) {
+  const { summary } = await withVerifiedBulletinTrackBackup(descriptorFile, owner, async () => undefined);
+  return summary;
+}
+
+// Private offline consumers must finish inside all archive guards. Keep
+// readers scoped to this call. No result leaves until the final file checks.
+export async function withVerifiedBulletinTrackBackup<T>(descriptorFile: string, owner: AbortSignal, consume: (track: VerifiedTrack) => Promise<T>) {
   const signal = AbortSignal.any([owner, AbortSignal.timeout(360_000)]);
   const descriptor = await privateInput(descriptorFile, 64 * 1024, signal);
   const { schema, planFile, expectedPlanSha256, runtimeAddress, hash, archives } = descriptorSchema.parse(checkedJson(descriptor));
@@ -75,8 +97,24 @@ export async function checkBulletinTrackBackup(descriptorFile: string, owner: Ab
   const unique = new Map<string, number>();
   // Nest the archive guards. Every role is verified on entry and again
   // after reading the others. This still needs immutable snapshots.
-  async function visit(index: number): Promise<void> {
-    if (index === archives.length) return;
+  const graphs = new Map<Role, VerifiedTrackGraph>();
+  const lifetime = new AbortController();
+  async function visit(index: number): Promise<T> {
+    signal.throwIfAborted();
+    if (index === archives.length) {
+      try {
+        return await consume({
+          account: plan.identity.account,
+          runtimeAddress: runtimeAddress.toLowerCase(),
+          hash: hash.toLowerCase(),
+          sources,
+          graphs,
+          signal
+        });
+      } finally {
+        lifetime.abort();
+      }
+    }
     const { kind, directory, manifestSha256 } = archives[index];
     const raw = await privateInput(join(directory, 'archive.json'), 1024 * 1024, signal);
     assert.equal(checkpointHash(raw), manifestSha256, 'Archive manifest changed');
@@ -84,7 +122,7 @@ export async function checkBulletinTrackBackup(descriptorFile: string, owner: Ab
     const source = sources.find(s => s.kind === kind);
     assert.ok(source, 'Missing role');
     const expected = new Map(source.blocks.map(b => [b.cid, b.bytes]));
-    await withVerifiedPublishedBulletinArchive(directory, manifestSha256, signal, async ({ root, readBlock }) => {
+    return withVerifiedPublishedBulletinArchive(directory, manifestSha256, signal, async ({ root, readBlock }) => {
       assert.ok(root === source.root, 'Archive root differs from recording');
       const { blocks, files } = await inventoryBulletinDirectory(root, readBlock, signal);
       assert.ok(files.has(requiredPath[kind]), 'Archive directory differs from role');
@@ -96,18 +134,29 @@ export async function checkBulletinTrackBackup(descriptorFile: string, owner: Ab
         unique.set(cid, bytes);
       }
       counts[kind] = blocks.length;
-      await visit(index + 1);
+      graphs.set(kind, {
+        root,
+        files,
+        async readBlock(cid, owner) {
+          const active = AbortSignal.any([owner, lifetime.signal]);
+          const bytes = await readBlock(cid, active);
+          active.throwIfAborted();
+          return bytes;
+        }
+      });
+      return visit(index + 1);
     });
   }
-  await visit(0);
+  const value = await visit(0);
   assert.ok(rawPlan.equals(await privateInput(planFile, 2 * 1024 * 1024, signal)), 'Plan changed during verification');
   assert.ok(descriptor.equals(await privateInput(descriptorFile, 64 * 1024, signal)), 'Descriptor changed during verification');
   signal.throwIfAborted();
-  return {
+  const summary = {
     audioBlocks: counts.audio,
     coverBlocks: counts.cover,
     metadataBlocks: counts.metadata,
     uniqueBlocks: unique.size,
     uniqueBytes: [...unique.values()].reduce((sum, bytes) => sum + bytes, 0)
   };
+  return { summary, value };
 }
