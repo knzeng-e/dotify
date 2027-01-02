@@ -188,7 +188,7 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
   let now = start;
   const run = async (
     remaining: number,
-    mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' = 'registered',
+    mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' | 'first-grant-absent' = 'registered',
     grant?: { expiresAt: number; remainingTransactions: number; remainingRenewBytes: string; remainingStoreBytes: string }
   ) => {
     now++;
@@ -196,6 +196,7 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
       config.artists.map(({ account }, i) => {
         const plan = i === 1 && emptySecond ? null : graph(i + 1);
         const head = 1000 + (now - start) * 2 + i;
+        const grantAbsent = mode === 'first-grant-absent' && i === 0;
         const read = {
           genesis: config.genesis,
           inventoryAccount: profile.account,
@@ -205,10 +206,10 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
           head,
           blockHash: '0x' + head.toString(16).padStart(64, '0'),
           authorization:
-            mode === 'unconfirmed' && i === 1
+            grantAbsent || (mode === 'unconfirmed' && i === 1)
               ? null
               : (grant ?? { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' }),
-          grantAbsent: false,
+          grantAbsent,
           blocks: plan?.sources.map(({ root }, j) => {
             const pending = mode === 'pending' && i === 0 && j === 0;
             return {
@@ -897,12 +898,15 @@ test('a pending second track keeps one rolling reserve when the first term ends'
   const held = await reserve(a, '0x' + '02'.repeat(32));
   assert.equal(held.statusCode, 200);
   assert.equal(held.json().plans[0].holdUntil, start + 1 + day);
-  const [reservation] = (await readPlans(config.planningDirectory!)).agreements;
+  const planning = config.planningDirectory;
+  assert.ok(planning);
+  const [reservation] = (await readPlans(planning)).agreements;
   assert.equal(reservation.commitment, 30);
-  const { view } = await run(319);
+  const { view } = await run(319, 'first-grant-absent');
+  assert.equal(view.offers?.[a.draft.runtime], undefined);
   time = view.observedAt;
   assert.equal(view.tracks[0].status, 'ended');
-  assert.deepEqual((await readPlans(config.planningDirectory!)).agreements, [{ ...reservation, commitment: 160 }]);
+  assert.deepEqual((await readPlans(planning)).agreements, [{ ...reservation, commitment: 160 }]);
   // Both drafts need 30 bytes each, plus one 130-byte reserve per account.
   const blocked = await getB();
   assert.equal(blocked.drafts[0].status, 'shortfall');
