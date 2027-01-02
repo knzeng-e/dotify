@@ -23,6 +23,7 @@ const descriptor = { root: graph.root, playbackBlockCids: [graph.root, cidFor(co
 const fixture = {
   schema: 'dotify.synthetic-bulletin-codec.v1',
   keyHex: '47'.repeat(32),
+  scope: { chainId: 1, runtimeAddress: 'synthetic', contentHash: 'tone', keyVersion: 'v1' },
   graphs: { standard: descriptor, compact: descriptor },
   blocks: Object.fromEntries(graph.blocks.map(({ cid, bytes }) => [cid, Buffer.from(bytes).toString('base64')]))
 };
@@ -88,7 +89,13 @@ test('agreement storage is charged on reserved bytes with integer prices and exp
 test('a standard recording reopens from a verified archive after the original store is lost', async () => {
   const source = structuredClone(fixture);
   const original = source.blocks;
-  const open = await prepareStandardReadback(source);
+  const bind = await prepareStandardReadback(source);
+  const scope = { ...fixture.scope, chainId: fixture.scope.chainId + 1 };
+  const graphs = structuredClone(fixture.graphs);
+  graphs.standard.playbackBlockCids.pop();
+  assert.throws(() => bind({ ...fixture, scope }), /Catalogue scope changed/);
+  assert.throws(() => bind({ ...fixture, graphs }), /Standard graph changed/);
+  const open = bind(fixture);
   // Replacing a reference would leave earlier aliases to the source usable.
   assert.equal(Object.keys(original).length, 0);
   assert.equal(Object.keys(source.blocks).length, 0);

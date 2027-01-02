@@ -50,7 +50,14 @@ export async function prepareStandardReadback(fixture: BulletinCodecFixture) {
     assert.equal(Object.keys(restored).length, captured.blocks);
     // Each browser starts with a new in-memory store. The standard reader
     // verifies CIDs and the playback boundary on this copy again.
-    return freshReader({ schema, graphs, scope, keyHex, blocks: restored });
+    const open = freshReader({ schema, graphs, scope, keyHex, blocks: restored });
+    // The comparison server loads its catalogue separately after simulated
+    // loss. Its Host filter and key scope must still name this same recording.
+    return (catalogue: Pick<BulletinCodecFixture, 'scope' | 'graphs'>) => {
+      assert.deepEqual(catalogue.scope, scope, 'Catalogue scope changed');
+      assert.deepEqual(catalogue.graphs.standard, graphs.standard, 'Standard graph changed');
+      return open;
+    };
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

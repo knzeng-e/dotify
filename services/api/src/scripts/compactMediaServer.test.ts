@@ -18,10 +18,11 @@ const loadFixture = async (): Promise<BulletinCodecFixture> => JSON.parse(await 
 const comparison = process.argv[3] === '--compare-storage';
 // The archive exercise consumes its source before a separate fixture for
 // other comparisons is even loaded. /reset only selects a prepared reader.
-const readback = comparison ? await prepareStandardReadback(await loadFixture()) : undefined;
+const bindReadback = comparison ? await prepareStandardReadback(await loadFixture()) : undefined;
 const fixture = await loadFixture();
 assert.equal(fixture.schema, 'dotify.synthetic-bulletin-codec.v1');
 assert.equal(fixture.keyHex, Buffer.alloc(32, 71).toString('hex'), 'Public synthetic key only');
+const readback = bindReadback?.(fixture);
 const app = Fastify();
 await app.register(cors, { origin: ['http://127.0.0.1:5293', 'http://127.0.0.1:5295'] });
 let reader: ReturnType<typeof createMediaDeliveryReader>;
