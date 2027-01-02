@@ -127,9 +127,7 @@ function handleUploadError(error: unknown, request: FastifyRequest, reply: Fasti
   if (error instanceof PinataError) {
     const providerStatus = error.providerStatus;
     const storageStatus =
-      typeof providerStatus === 'number' && Number.isInteger(providerStatus) && providerStatus >= 400 && providerStatus <= 599
-        ? providerStatus
-        : undefined;
+      typeof providerStatus === 'number' && Number.isInteger(providerStatus) && providerStatus >= 400 && providerStatus <= 599 ? providerStatus : undefined;
     const failure = { stage, ...(storageStatus === undefined ? {} : { storageStatus }) };
     // Provider messages/bodies can contain submitted data or credentials.
     request.log.warn({ code: 'UPLOAD_STORAGE_FAILED', ...failure }, 'Release asset storage failed');
@@ -269,7 +267,7 @@ export function createUploadRoutes(
       const session = await sessionForJob(request, reply);
       if (!session) return;
       try {
-        await jobs!.discard(request.params.id, session.address, session.chainId);
+        await jobs!.discard(request.params.id, session.address, session.chainId, request.body);
         return reply.status(204).send();
       } catch (error) {
         if (error instanceof StreamingJobError)
@@ -277,7 +275,9 @@ export function createUploadRoutes(
             error:
               error.code === 'STREAMING_RECOVERY_REQUIRED'
                 ? 'Your music is saved. A previous storage operation needs to be checked before this preparation can be removed. Please contact the Dotify operator.'
-                : 'Only a failed preparation can be removed by its artist.',
+                : error.code === 'STREAMING_REVIEW_CHANGED'
+                  ? 'Check this preparation again before confirming removal.'
+                  : 'Only a failed preparation can be removed by its artist.',
             code: error.code
           });
         throw error;
@@ -472,8 +472,7 @@ export function createUploadRoutes(
         }
 
         if (!fileBuffer || fileBuffer.length === 0) return badRequest(reply, 'No cover image received. Include the file as field "cover".');
-        if (contentHash !== undefined && !contentHashSchema.safeParse(contentHash).success)
-          return badRequest(reply, 'Invalid cover release identity.');
+        if (contentHash !== undefined && !contentHashSchema.safeParse(contentHash).success) return badRequest(reply, 'Invalid cover release identity.');
         if (fileBuffer.length > lease.payload.maxBytes) {
           return reply.status(413).send({ error: 'Cover image exceeds its authorized byte budget.', code: 'UPLOAD_BUDGET_EXCEEDED' });
         }
@@ -490,11 +489,7 @@ export function createUploadRoutes(
             return badRequest(reply, 'Animated covers are not supported. Save the frame you want to share as a still image.', 'UPLOAD_MEDIA_INVALID');
           }
           request.log.info('Cover image processing rejected the uploaded bytes');
-          return badRequest(
-            reply,
-            'Choose a valid still JPEG or PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.',
-            'UPLOAD_MEDIA_INVALID'
-          );
+          return badRequest(reply, 'Choose a valid still JPEG or PNG up to 40 megapixels, or a still WebP or GIF up to 6 megapixels.', 'UPLOAD_MEDIA_INVALID');
         }
         fileBuffer.fill(0);
         fileBuffer = undefined;

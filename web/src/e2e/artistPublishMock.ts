@@ -18,6 +18,7 @@ export type ArtistPublishE2eScenario =
   | 'missing-wallet'
   | 'network-mismatch'
   | 'storage-check'
+  | 'storage-removal'
   | 'upload-failure'
   | 'animated-cover'
   | 'transaction-failure'
@@ -113,6 +114,7 @@ export function getArtistPublishE2eScenario(): ArtistPublishE2eScenario {
     requested === 'missing-wallet' ||
     requested === 'network-mismatch' ||
     requested === 'storage-check' ||
+    requested === 'storage-removal' ||
     requested === 'upload-failure' ||
     requested === 'animated-cover' ||
     requested === 'transaction-failure' ||

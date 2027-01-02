@@ -3,7 +3,7 @@ import { parsePublicationCapacity, PublicationCapacityError } from '../features/
 import { bulletinAssetUrl, fetchBulletinPublicAsset } from './bulletinPublicAssets';
 import {
   AudioPreparationPending,
-  readPreparationId,
+  readPreparationHandle,
   waitForAudioPreparation,
   type AudioPreparationPhase,
   type AudioPreparationProgress
@@ -187,6 +187,8 @@ export type BackendUploadErrorBody = {
 };
 
 export type BackendUploadIdentity = {
+  /** Studio binds an optional removal review to its current artist space. */
+  preparationRuntime?: string;
   contentHash?: string;
   chainId: number;
   // Signed sessions and grants can outlive the Studio visit that requested them.
@@ -341,19 +343,20 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   if (!API_URL) throw new Error('Backend API is not configured (VITE_DOTIFY_API_URL).');
   const principal = identity?.signer?.address ?? identity?.walletClient?.account?.address;
   const storageKey = `dotify.audio-preparation.v1:${API_URL}:${identity?.chainId}:${principal?.toLowerCase()}:${contentHash.toLowerCase()}`;
-  const saved = readPreparationId(storageKey);
-  let held = saved !== null;
+  let held = readPreparationHandle(storageKey);
+  const saved = held?.slice(0, 36);
   const assertCurrent = (id: string) => {
     identity?.preflightSignal?.throwIfAborted();
     assertUploadCurrent(identity);
-    const savedId = readPreparationId(storageKey);
+    const handle = readPreparationHandle(storageKey);
     // Once a handle exists, removal in another tab also ends this visit.
     // A fresh job still works when the browser has no storage at all.
-    if (savedId ? savedId !== id : held)
+    if ((handle && handle.slice(0, 36) !== id) || (held && handle !== held))
       throw new DOMException('Preparation may continue in the background. Review your draft before publishing.', 'AbortError');
-    held = savedId !== null;
+    held = handle;
   };
-  const requestJob = async (id: string, retry: boolean | 'discard' = false): Promise<unknown> => {
+  const requestJob = async (id: string, retry: boolean | { removalReview: string; runtimeAddress: string } = false): Promise<unknown> => {
+    const removal = typeof retry === 'object' ? retry : null;
     if (!identity) throw new Error('Connect your artist account to resume audio preparation.');
     const session = () =>
       identity.signer
@@ -368,9 +371,10 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
     if (!token) throw new Error('Sign in to resume preparing your music.');
     const send = (value: string) => {
       assertCurrent(id);
-      return fetch(`${API_URL}/api/uploads/audio/jobs/${id}${retry === 'discard' ? '/discard' : retry ? '/retry' : ''}`, {
+      return fetch(`${API_URL}/api/uploads/audio/jobs/${id}${removal ? '/discard' : retry ? '/retry' : ''}`, {
         method: retry ? 'POST' : 'GET',
-        headers: { Authorization: `Bearer ${value}` },
+        headers: { Authorization: `Bearer ${value}`, ...(removal ? { 'Content-Type': 'application/json' } : {}) },
+        ...(removal ? { body: JSON.stringify({ ...removal, contentHash }) } : {}),
         redirect: 'error',
         cache: 'no-store',
         signal: AbortSignal.timeout(15_000)
@@ -392,19 +396,25 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
         code: typeof body?.code === 'string' ? body.code : undefined
       });
     }
+    // Generic 2xx replies (including a still-pending operation) do not confirm removal.
+    if (removal && response.status !== 204) throw new Error('Unconfirmed preparation removal.');
     const body: unknown = response.status === 204 ? null : await response.json();
     assertCurrent(id);
     return body;
   };
-  const discard = async (id: string) => {
-    await requestJob(id, 'discard');
-    assertCurrent(id);
-    try {
-      localStorage.removeItem(storageKey);
-    } catch {
-      /* No secret is stored. */
-    }
-  };
+  const runtimeAddress = identity?.preparationRuntime;
+  const discard =
+    runtimeAddress && isAddress(runtimeAddress)
+      ? async (id: string, removalReview: string) => {
+          await requestJob(id, { removalReview, runtimeAddress });
+          assertCurrent(id);
+          try {
+            localStorage.removeItem(storageKey);
+          } catch {
+            /* No secret is stored. */
+          }
+        }
+      : undefined;
   const complete = async (job: unknown, resumeId?: string): Promise<ProtectedAudioUpload> => {
     const data = await waitForAudioPreparation({
       job,
@@ -450,7 +460,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
       assertCurrent(saved);
       try {
         localStorage.removeItem(storageKey);
-        held = false;
+        held = null;
       } catch {
         /* Storage can be unavailable. */
       }
@@ -578,7 +588,8 @@ function audioUploadRef(upload: ProtectedAudioUpload): string {
  * demo key (best-effort, not a production boundary) and pinned directly.
  */
 export async function uploadProtectedAudio(audio: ProtectedAudioSource, contentHash: string, identity?: BackendUploadIdentity): Promise<ProtectedAudioUpload> {
-  if (isArtistPublishE2e) {
+  // The hosted rehearsal exercises the real upload client against intercepted loopback responses.
+  if (isArtistPublishE2e && !(import.meta.env.DEV && API_URL === 'http://127.0.0.1:5329' && getArtistPublishE2eScenario() === 'storage-removal')) {
     void audio;
     void contentHash;
     getArtistPublishE2eCid('audio');

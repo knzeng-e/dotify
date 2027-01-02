@@ -2,6 +2,7 @@ import { PublicationCapacityError } from './publicationCapacity';
 import { describe, it, expect, vi } from 'vitest';
 import { waitForAudioPreparation, AudioPreparationError, AudioPreparationPending, audioPreparationLabel } from './streamingPreparation';
 const id = '12345678-1234-4234-8234-123456789abc';
+const removalReview = '033153f8-ae41-485a-8be2-b29c89eb17e9';
 it('does not retry or discard a persisted publication admission refusal', async () => {
   const request = vi.fn(),
     discard = vi.fn();
@@ -122,18 +123,63 @@ describe('artist streaming preparation', () => {
   });
 });
 
-it('exposes discard only after a known failed state and waits for explicit action', async () => {
+it.each([
+  {},
+  { discardable: false },
+  { removalReview: 'yes' },
+  { removalReview: true },
+  { removalReview, retryableAdmission: true },
+  { removalReview, attempts: undefined },
+  { removalReview, attempts: 2 },
+  { removalReview, attempts: 4 },
+  { removalReview, attempts: '3' },
+  { removalReview, failure: { capacity: {} } },
+  { removalReview, reason: 'PUBLICATION_NOT_ADMITTED' },
+  { removalReview, reason: 'OTHER' }
+])('needs an explicit, consistent storage decision before offering removal %o', async detail => {
+  const request = vi.fn();
+  const discard = vi.fn();
+  await expect(
+    waitForAudioPreparation({
+      job: { id, state: 'failed', attempts: 3, reason: 'RETRY_LIMIT', ...detail },
+      storageKey: 'guard',
+      request,
+      discard,
+      retryFailed: true
+    })
+  ).rejects.toMatchObject({ canRetry: false, discard: undefined });
+  expect(request).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+});
+
+it.each(['STREAMING_RETRY_LIMIT', 'STREAMING_RECOVERY_REQUIRED', undefined])('a lost or refused retry cannot authorize deletion (%s)', async code => {
+  const request = vi.fn().mockRejectedValue(Object.assign(new Error('Retry blocked'), { code }));
+  const discard = vi.fn();
+  await expect(
+    waitForAudioPreparation({
+      job: { id, state: 'failed', attempts: 2 },
+      storageKey: 'retry',
+      request,
+      discard,
+      retryFailed: true
+    })
+  ).rejects.toMatchObject({ canRetry: !code, discard: undefined });
+  expect(request).toHaveBeenCalledExactlyOnceWith(id, true);
+  expect(discard).not.toHaveBeenCalled();
+});
+
+it.each(['RETRY_LIMIT', undefined])('waits for explicit removal after the server clears exhausted files (%s)', async reason => {
   const discard = vi.fn().mockResolvedValue(undefined);
   let failure: unknown;
   try {
-    await waitForAudioPreparation({ job: { id, state: 'failed' }, storageKey: 'synthetic', request: vi.fn(), discard });
+    await waitForAudioPreparation({ job: { id, state: 'failed', attempts: 3, reason, removalReview }, storageKey: 'synthetic', request: vi.fn(), discard });
   } catch (error) {
     failure = error;
   }
   expect(failure).toBeInstanceOf(AudioPreparationError);
   expect(discard).not.toHaveBeenCalled();
   await (failure as AudioPreparationError).discard!();
-  expect(discard).toHaveBeenCalledWith(id);
+  expect(discard).toHaveBeenCalledWith(id, removalReview);
 });
 
 it('distinguishes storage refusal and exhausted attempts without losing the saved job', async () => {
@@ -155,7 +201,7 @@ it('distinguishes storage refusal and exhausted attempts without losing the save
       discard,
       retryFailed: true
     })
-  ).rejects.toMatchObject({ canRetry: false, message: expect.stringContaining('retry limit') });
+  ).rejects.toMatchObject({ canRetry: false, discard: undefined, message: expect.stringContaining('for review') });
   expect(request).not.toHaveBeenCalled();
   expect(discard).not.toHaveBeenCalled();
 });

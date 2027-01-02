@@ -111,9 +111,7 @@ function multipartHeaders(authorization?: string) {
 
 function multipartFile(fieldName: string, filename: string, contentType: string, content: Buffer, contentHash?: string) {
   return Buffer.concat([
-    Buffer.from(
-      `--${BOUNDARY}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`
-    ),
+    Buffer.from(`--${BOUNDARY}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`),
     content,
     Buffer.from(
       contentHash === undefined
@@ -643,14 +641,7 @@ describe('authorized upload routes', () => {
     assert.equal(response.statusCode, 200);
     assert.equal(response.json().ref, 'ipfs://responsive-cover-cid/cover/640.webp');
     assert.equal(response.json().responsive.placeholder, 'ipfs://responsive-cover-cid/cover/placeholder.webp');
-    assert.deepEqual(pinnedPaths, [
-      'cover/placeholder.webp',
-      'cover/64.webp',
-      'cover/160.webp',
-      'cover/320.webp',
-      'cover/640.webp',
-      'cover/original.png'
-    ]);
+    assert.deepEqual(pinnedPaths, ['cover/placeholder.webp', 'cover/64.webp', 'cover/160.webp', 'cover/320.webp', 'cover/640.webp', 'cover/original.png']);
     assert.deepEqual(pinMetadata, { app: 'dotify', type: 'responsive-cover', variants: '64,160,320,640', original: 'metadata-stripped' });
     assert.ok(!JSON.stringify(pinMetadata).includes(privateMarker));
     assert.ok(!logs.join('').includes(privateMarker) && !response.body.includes(privateMarker));
@@ -1014,129 +1005,141 @@ describe('POST /api/uploads/metadata', () => {
 });
 
 describe('asynchronous streaming upload boundary', () => {
-  it('requires a scoped upload, returns only an owned job, and restricts progress/retry to its session', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'dotify-stream-upload-'));
-    const directory = path.join(root, 'state');
-    await initializeStreamingJobs(directory);
-    let removalAllowed = true;
-    const jobs = new StreamingJobs({
-      directory,
-      canDiscard: async () => removalAllowed,
-      deriveKey: () => Buffer.alloc(32, 7),
-      authority: async () => true,
-      transcode: async () => {
-        throw new Error('not needed for admission');
-      },
-      pin: async () => {
-        throw new Error('not needed');
-      }
-    });
-    try {
-      await jobs.start(false);
-      const server = await buildApp({
-        jobs,
-        routeDeps: {
-          verifySessionToken: token =>
-            token === SESSION_TOKEN
-              ? { valid: true, address: ADDRESS, chainId: CHAIN_ID, jti: 'artist' }
-              : token === 'other-artist'
-                ? { valid: true, address: '0x9999999999999999999999999999999999999999', chainId: CHAIN_ID, jti: 'other' }
-                : { valid: false, code: 'SESSION_INVALID', reason: 'Invalid' }
+  for (const veto of [false, true])
+    it(`scopes upload, progress, retry and the exact removal review to the artist (storage veto ${veto})`, async () => {
+      const root = await mkdtemp(path.join(tmpdir(), 'dotify-stream-upload-'));
+      const directory = path.join(root, 'state');
+      await initializeStreamingJobs(directory);
+      let removalAllowed = true;
+      const jobs = new StreamingJobs({
+        directory,
+        canDiscard: async () => removalAllowed,
+        deriveKey: () => Buffer.alloc(32, 7),
+        authority: async () => true,
+        transcode: async () => {
+          throw new Error('not needed for admission');
+        },
+        pin: async () => {
+          throw new Error('not needed');
         }
       });
-      const rejected = await server.inject({
-        method: 'POST',
-        url: '/api/uploads/audio',
-        headers: multipartHeaders(),
-        payload: multipartAudio(audioBytes, audioHash)
-      });
-      assert.equal(rejected.statusCode, 401);
-      const authorization = (await authorize(server, 'audio', audioBytes.length)).json().uploadAuthorization;
-      const response = await server.inject({
-        method: 'POST',
-        url: '/api/uploads/audio',
-        headers: multipartHeaders(authorization),
-        payload: multipartAudio(audioBytes, audioHash)
-      });
-      assert.equal(response.statusCode, 202);
-      assert.equal(response.headers['cache-control'], 'no-store');
-      const job = response.json();
-      assert.equal(job.state, 'queued');
-      assert.equal(job.result, undefined);
-      assert(!response.body.includes('contentKey'));
-      assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}` })).statusCode, 401);
-      assert.equal(
-        (await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } })).statusCode,
-        200
-      );
-      assert.equal(
-        (await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: 'Bearer other-artist' } })).statusCode,
-        404
-      );
-      assert.equal(
-        (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${job.id}/retry`, headers: { authorization: 'Bearer other-artist' } }))
-          .statusCode,
-        404
-      );
-      assert.equal(
-        (
-          await server.inject({
+      try {
+        await jobs.start(false);
+        const server = await buildApp({
+          jobs,
+          routeDeps: {
+            verifySessionToken: token =>
+              token === SESSION_TOKEN
+                ? { valid: true, address: ADDRESS, chainId: CHAIN_ID, jti: 'artist' }
+                : token === 'other-artist'
+                  ? { valid: true, address: '0x9999999999999999999999999999999999999999', chainId: CHAIN_ID, jti: 'other' }
+                  : { valid: false, code: 'SESSION_INVALID', reason: 'Invalid' }
+          }
+        });
+        const rejected = await server.inject({
+          method: 'POST',
+          url: '/api/uploads/audio',
+          headers: multipartHeaders(),
+          payload: multipartAudio(audioBytes, audioHash)
+        });
+        assert.equal(rejected.statusCode, 401);
+        const authorization = (await authorize(server, 'audio', audioBytes.length)).json().uploadAuthorization;
+        const response = await server.inject({
+          method: 'POST',
+          url: '/api/uploads/audio',
+          headers: multipartHeaders(authorization),
+          payload: multipartAudio(audioBytes, audioHash)
+        });
+        assert.equal(response.statusCode, 202);
+        assert.equal(response.headers['cache-control'], 'no-store');
+        const job = response.json();
+        assert.equal(job.state, 'queued');
+        assert.equal(job.result, undefined);
+        assert(!response.body.includes('contentKey'));
+        assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}` })).statusCode, 401);
+        assert.equal(
+          (await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: `Bearer ${SESSION_TOKEN}` } })).statusCode,
+          200
+        );
+        assert.equal((await server.inject({ url: `/api/uploads/audio/jobs/${job.id}`, headers: { authorization: 'Bearer other-artist' } })).statusCode, 404);
+        assert.equal(
+          (await server.inject({ method: 'POST', url: `/api/uploads/audio/jobs/${job.id}/retry`, headers: { authorization: 'Bearer other-artist' } }))
+            .statusCode,
+          404
+        );
+        assert.equal(
+          (
+            await server.inject({
+              method: 'POST',
+              url: '/api/uploads/audio',
+              headers: multipartHeaders(authorization),
+              payload: multipartAudio(audioBytes, audioHash)
+            })
+          ).statusCode,
+          409
+        );
+        const endpoint = `/api/uploads/audio/jobs/${job.id}`;
+        const headers = { authorization: `Bearer ${SESSION_TOKEN}` };
+        const review = async () => {
+          const response = await server.inject({ url: endpoint, headers });
+          assert.equal(response.statusCode, 200);
+          assert.equal(response.headers['cache-control'], 'no-store');
+          return response.json();
+        };
+        const remove = (payload?: Record<string, unknown>, authorization = headers.authorization) =>
+          server.inject({
             method: 'POST',
-            url: '/api/uploads/audio',
-            headers: multipartHeaders(authorization),
-            payload: multipartAudio(audioBytes, audioHash)
-          })
-        ).statusCode,
-        409
-      );
-      const owned = JSON.parse(await (await import('node:fs/promises')).readFile(path.join(directory, 'jobs.json'), 'utf8')).jobs[0];
-      assert.equal(
-        (
-          await server.inject({
-            method: 'POST',
-            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
-            headers: { authorization: `Bearer ${SESSION_TOKEN}` }
-          })
-        ).statusCode,
-        409
-      );
-      await jobs.runNext();
-      removalAllowed = false;
-      const protectedRemoval = await server.inject({
-        method: 'POST',
-        url: `/api/uploads/audio/jobs/${owned.id}/discard`,
-        headers: { authorization: `Bearer ${SESSION_TOKEN}` }
-      });
-      assert.equal(protectedRemoval.statusCode, 409);
-      assert.equal(protectedRemoval.json().code, 'STREAMING_RECOVERY_REQUIRED');
-      assert.match(protectedRemoval.json().error, /music is saved/);
-      removalAllowed = true;
-      assert.equal(
-        (
-          await server.inject({
-            method: 'POST',
-            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
-            headers: { authorization: 'Bearer other-artist' }
-          })
-        ).statusCode,
-        404
-      );
-      assert.equal(
-        (
-          await server.inject({
-            method: 'POST',
-            url: `/api/uploads/audio/jobs/${owned.id}/discard`,
-            headers: { authorization: `Bearer ${SESSION_TOKEN}` }
-          })
-        ).statusCode,
-        204
-      );
-      assert.equal(jobs.get(owned.id, ADDRESS, CHAIN_ID), null);
-    } finally {
-      await jobs.stop();
-      await rm(root, { recursive: true, force: true });
-    }
-  });
+            url: endpoint + '/discard',
+            headers: { authorization },
+            payload
+          });
+        assert.equal((await remove()).json().code, 'STREAMING_JOB_ACTIVE');
+        await jobs.runNext();
+        for (let attempt = 1; attempt < 3; attempt++) {
+          const failed = await review();
+          assert.equal(failed.attempts, attempt);
+          assert.equal(failed.removalReview, undefined);
+          assert.equal((await remove()).json().code, 'STREAMING_REVIEW_CHANGED');
+          assert.equal((await server.inject({ method: 'POST', url: endpoint + '/retry', headers })).statusCode, 200);
+          await jobs.runNext();
+        }
+        const exhausted = await review();
+        assert.equal(exhausted.state, 'failed');
+        assert.equal(exhausted.attempts, 3);
+        assert.match(exhausted.removalReview, /^[0-9a-f-]{36}$/);
+        const payload = { removalReview: exhausted.removalReview, runtimeAddress: RUNTIME, contentHash: audioHash };
+        assert.equal((await remove(payload, 'Bearer other-artist')).statusCode, 404);
+        for (const stale of [
+          undefined,
+          { ...payload, runtimeAddress: ADDRESS },
+          { ...payload, contentHash: '0x' + '91'.repeat(32) },
+          { ...payload, removalReview: job.id }
+        ]) {
+          const denied = await remove(stale);
+          assert.equal(denied.statusCode, 409);
+          assert.equal(denied.json().code, 'STREAMING_REVIEW_CHANGED');
+          assert(!denied.body.includes(exhausted.removalReview));
+        }
+        removalAllowed = !veto;
+        const decision = await remove(payload);
+        assert.equal(decision.headers['cache-control'], 'no-store');
+        if (veto) {
+          assert.equal(decision.statusCode, 409);
+          assert.equal(decision.json().code, 'STREAMING_RECOVERY_REQUIRED');
+          assert.match(decision.json().error, /music is saved/);
+          assert.equal((await review()).removalReview, undefined);
+          removalAllowed = true;
+          assert.equal((await remove(payload)).json().code, 'STREAMING_REVIEW_CHANGED');
+        } else {
+          assert.equal(decision.statusCode, 204);
+          assert.equal(jobs.get(job.id, ADDRESS, CHAIN_ID), null);
+          assert.equal((await remove(payload)).statusCode, 404);
+        }
+      } finally {
+        await jobs.stop();
+        await rm(root, { recursive: true, force: true });
+      }
+    });
 });
 
 it('refuses audio publication without a streaming worker instead of producing an older format', async () => {

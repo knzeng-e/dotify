@@ -934,7 +934,9 @@ function ReleaseEditor({
                     ? t('Check again')
                     : t('Check visibility')
                 : isRegistering
-                  ? t('Publishing…')
+                  ? rightsStatus === 'Deleting preparation'
+                    ? t('Deleting preparation')
+                    : t('Publishing…')
                   : publicationQuarantined
                     ? t('Publishing paused')
                     : artistStudioLocked

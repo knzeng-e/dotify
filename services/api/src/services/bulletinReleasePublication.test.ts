@@ -687,7 +687,9 @@ it('retains failed audio past seven days when the pin finished before the queue 
     now += eightDays;
     queue = queueFor(c, publisher, transcode, () => now);
     await queue.start(false);
-    await assert.rejects(queue.discard(id, owner, scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
+    assert.equal(await store.canDiscard(`stream-${id}`, 'failed'), false);
+    assert.equal(queue.get(id, owner, scope.chainId)?.removalReview, undefined);
+    await assert.rejects(queue.discard(id, owner, scope.chainId, undefined), { code: 'STREAMING_REVIEW_CHANGED' });
     await queue.runNext();
     assert.equal(queue.get(id, owner, scope.chainId)?.state, 'failed');
     assert.ok((await readdir(join(c.queue, 'jobs'))).includes(id));
@@ -909,7 +911,9 @@ for (const refusal of ['quota', 'authorization'] as const) {
       const released = await owner();
       assert.equal(released.nextNonce, initialNonce);
       assert.equal(released.activeJob, null);
-      await assert.rejects(queue.discard(job.id, first.owner, first.scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
+      assert.equal(await store.canDiscard(`stream-${job.id}`, 'failed'), false);
+      assert.equal(queue.get(job.id, first.owner, first.scope.chainId)?.removalReview, undefined);
+      await assert.rejects(queue.discard(job.id, first.owner, first.scope.chainId, undefined), { code: 'STREAMING_REVIEW_CHANGED' });
       await queue.stop();
       await store.close();
 
@@ -1438,7 +1442,9 @@ it('protects an enlarged release reservation if the publisher stops before creat
     assert.ok(ledger.releases[0].audioReservation.root, 'reservation already binds the encrypted graph');
     await assert.rejects(access(join(c.profile.directory, `stream-${job.id}.json`)), { code: 'ENOENT' });
     assert.equal(c.writes, 0);
-    await assert.rejects(queue.discard(job.id, c.owner.address, scope.chainId), { code: 'STREAMING_RECOVERY_REQUIRED' });
+    assert.equal(await store.canDiscard(`stream-${job.id}`, 'failed'), false);
+    assert.equal(queue.get(job.id, c.owner.address, scope.chainId)?.removalReview, undefined);
+    await assert.rejects(queue.discard(job.id, c.owner.address, scope.chainId, undefined), { code: 'STREAMING_REVIEW_CHANGED' });
   } finally {
     await queue.stop();
     await store.close();

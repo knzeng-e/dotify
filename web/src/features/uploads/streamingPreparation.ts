@@ -23,12 +23,14 @@ type Job = {
   progress?: AudioPreparationProgress;
   reason?: string;
   retryableAdmission?: boolean;
+  removalReview?: string;
   attempts?: number;
   failure?: { stage?: string; storageStatus?: number; capacity?: unknown };
   id: string;
   state: AudioPreparationPhase;
   result?: { ref: string; runtimeAddress: string; contentHash: string; keyVersion: string };
 };
+const retainedForReview = 'Dotify is keeping these files for review. Contact the Dotify team before trying again.';
 const phases: AudioPreparationPhase[] = ['queued', 'encoding', 'encrypting', 'publishing', 'ready', 'failed'];
 export const AUDIO_PREPARATION_LABELS: Record<AudioPreparationPhase, string> = {
   queued: 'Your music is queued',
@@ -44,10 +46,12 @@ export function audioPreparationLabel(phase: AudioPreparationPhase, progress?: A
     ? 'Checking your saved audio'
     : `${Math.floor((100 * progress.storedBlocks) / progress.totalBlocks)}% of audio blocks confirmed`;
 }
-export function readPreparationId(key: string): string | null {
+export function readPreparationHandle(key: string): string | null {
   try {
-    const id = localStorage.getItem(key);
-    return id && /^[0-9a-f-]{36}$/.test(id) ? id : null;
+    const handle = localStorage.getItem(key);
+    // A server can reuse a job ID. A local revision keeps an old response
+    // from erasing a new upload's handle. Accept the previous bare ID too.
+    return handle && /^[0-9a-f-]{36}(?::[0-9a-f-]{36})?$/.test(handle) ? handle : null;
   } catch {
     return null;
   }
@@ -63,7 +67,7 @@ export async function waitForAudioPreparation(input: {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   retryFailed?: boolean;
-  discard?: (id: string) => Promise<void>;
+  discard?: (id: string, review: string) => Promise<void>;
 }) {
   const now = input.now ?? Date.now;
   const started = now();
@@ -80,7 +84,7 @@ export async function waitForAudioPreparation(input: {
     if (!id) {
       id = job.id;
       try {
-        if (!readPreparationId(input.storageKey)) localStorage.setItem(input.storageKey, id);
+        if (!readPreparationHandle(input.storageKey)) localStorage.setItem(input.storageKey, `${id}:${crypto.randomUUID()}`);
       } catch {
         /* Server job remains durable when local storage is unavailable. */
       }
@@ -117,7 +121,10 @@ export async function waitForAudioPreparation(input: {
     }
     if (job.state === 'failed') {
       const needsAdmission = job.reason === 'PUBLICATION_NOT_ADMITTED';
-      const canRetry = (!needsAdmission || job.retryableAdmission === true) && (job.attempts === undefined || job.attempts < 3);
+      const canRetry =
+        job.reason !== 'RETRY_LIMIT' &&
+        (!needsAdmission || job.retryableAdmission === true) &&
+        (job.attempts === undefined || (Number.isSafeInteger(job.attempts) && job.attempts >= 0 && job.attempts < 3));
       if (input.retryFailed && canRetry) {
         input.retryFailed = false;
         try {
@@ -126,29 +133,44 @@ export async function waitForAudioPreparation(input: {
           input.assertCurrent?.(id);
           if (error instanceof PublicationCapacityError) throw error;
           const code = (error as { code?: string })?.code ?? '';
+          // A retry can race a different tab or an operator. Its error never grants permission to delete.
+          if (code === 'STREAMING_RETRY_LIMIT' || code === 'STREAMING_RECOVERY_REQUIRED') throw new AudioPreparationError(retainedForReview, undefined, false);
           throw new AudioPreparationError(
             error instanceof Error ? error.message : 'Preparation could not resume.',
-            code !== 'STREAMING_PUBLICATION_NOT_ADMITTED' && input.discard ? () => input.discard!(id!) : undefined,
-            !['STREAMING_RETRY_LIMIT', 'STREAMING_PUBLICATION_NOT_ADMITTED'].includes(code)
+            undefined,
+            code !== 'STREAMING_PUBLICATION_NOT_ADMITTED'
           );
         }
         continue;
       }
       const capacity = parsePublicationCapacity(job.failure?.capacity);
       if (capacity) throw capacity;
+      // Only a terminal job with an explicit positive decision may invite review.
+      // The service rechecks storage again when it receives the removal request.
+      const review = job.removalReview;
+      const offerRemoval =
+        job.attempts === 3 &&
+        (job.reason === 'RETRY_LIMIT' || job.reason === undefined) &&
+        typeof review === 'string' &&
+        /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(review) &&
+        job.retryableAdmission === undefined &&
+        job.failure?.capacity === undefined &&
+        input.discard;
       throw new AudioPreparationError(
         needsAdmission && canRetry
           ? 'Your prepared audio needs a fresh capacity check. Try publishing again to resume the same draft.'
           : needsAdmission
             ? 'Publishing is not enabled for this audio yet. Your draft is safe. Please contact the Dotify operator before trying again.'
             : !canRetry
-              ? 'This preparation has reached its retry limit. Your draft is safe. Please contact the Dotify operator to recover it.'
+              ? offerRemoval
+                ? 'Preparation failed three times. You can delete this preparation to start over.'
+                : retainedForReview
               : job.failure?.stage === 'storage' && job.failure.storageStatus === 403
                 ? 'The storage service is refusing new uploads. Your prepared music is saved. Please try again after the service is restored.'
                 : job.failure?.stage === 'storage'
                   ? 'The storage service could not save your prepared audio. Your upload is saved. Try publishing again to resume.'
                   : 'Audio preparation could not finish. Your upload is saved. Try publishing again to resume.',
-        !needsAdmission && input.discard ? () => input.discard!(id!) : undefined,
+        offerRemoval ? () => offerRemoval(id!, review) : undefined,
         canRetry
       );
     }

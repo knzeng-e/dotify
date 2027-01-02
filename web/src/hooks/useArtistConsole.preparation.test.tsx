@@ -499,7 +499,7 @@ describe('publication preparation ownership', () => {
     uploads.audio.mockRejectedValueOnce(new AudioPreparationError('Preparation reached its retry limit', discard, false));
     await artistConsole!.registerRights();
     const needsRecovery = feedbackStates[feedbackStates.length - 1]!;
-    expect(needsRecovery.recoveryAction?.label).toBe('Discard failed preparation');
+    expect(needsRecovery.recoveryAction).toMatchObject({ label: 'Review deletion', confirmPreparationRemoval: { title: 'Guarded release' } });
     needsRecovery.recoveryAction!.run();
     await vi.waitFor(() => {
       const refusal = feedbackStates[feedbackStates.length - 1]!;
@@ -1173,13 +1173,13 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
       await act(async () => {
         await studio.registerRights();
       });
-      expect(feedback!.recoveryAction?.label).toBe('Discard failed preparation');
+      expect(feedback!.recoveryAction).toMatchObject({ label: 'Review deletion', confirmPreparationRemoval: { title: 'Guarded release' } });
       await act(async () => {
         feedback!.recoveryAction!.run();
       });
       expect(feedback).toMatchObject({
         title: 'Check preparation',
-        message: 'Preparation may continue in the background. Review your draft before publishing.'
+        message: 'Dotify could not confirm the deletion. Check the preparation before trying again.'
       });
       expect(feedback!.recoveryAction).toBeUndefined();
       expect(uploads.audio).toHaveBeenCalledOnce();
@@ -1271,10 +1271,11 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
       await act(async () => {
         await studio.registerRights();
       });
-      expect(feedback!.recoveryAction?.label).toBe('Discard failed preparation');
+      expect(feedback!.recoveryAction).toMatchObject({ label: 'Review deletion', confirmPreparationRemoval: { title: 'Guarded release' } });
       act(() => feedback!.recoveryAction!.run());
       expect(discard).toHaveBeenCalledOnce();
-      feedback = null;
+      expect(feedback).toMatchObject({ tone: 'pending', removingPreparation: true, title: 'Deleting preparation' });
+      expect((await visit(first)).rightsStatus).toBe('Deleting preparation');
       await visit({ ...first, draftBlocked: true });
       await visit(first);
       await act(async () => {

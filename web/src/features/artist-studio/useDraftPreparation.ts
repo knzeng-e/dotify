@@ -14,7 +14,7 @@ export function useDraftPreparation(
 ) {
   const visit = useMemo(() => ({ scope, blocked, file, cover }), [scope, blocked, file, cover]);
   const active = useRef<typeof visit | null>(visit);
-  const preparing = useRef<{ id: string; preflight: AbortController } | null>(null);
+  const preparing = useRef<{ id: string; preflight: AbortController; removing: boolean } | null>(null);
   useLayoutEffect(() => {
     active.current = visit;
     return () => {
@@ -24,15 +24,19 @@ export function useDraftPreparation(
       preparing.current = null;
       attempt.preflight.abort();
       setFeedback(previous => (previous?.operationId === attempt.id ? null : previous));
-      setStatus('Preparation may continue in the background. Review your draft before publishing.');
+      setStatus(
+        attempt.removing
+          ? 'Dotify could not confirm the deletion. Check the preparation before trying again.'
+          : 'Preparation may continue in the background. Review your draft before publishing.'
+      );
     };
   }, [visit, setFeedback, setStatus]);
 
   return {
     ready: () => !blocked && active.current === visit,
-    start(id: string) {
+    start(id: string, operation: 'prepare' | 'remove' = 'prepare') {
       const preflight = new AbortController();
-      preparing.current = { id, preflight };
+      preparing.current = { id, preflight, removing: operation === 'remove' };
       return preflight.signal;
     },
     finish(id: string) {

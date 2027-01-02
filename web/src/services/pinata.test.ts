@@ -564,6 +564,7 @@ describe('saved audio preparation and the Studio visit', () => {
   const contentHash = '0x' + 'ab'.repeat(32);
   const key = `dotify.audio-preparation.v1:${url}:${chainId}:${signer.address}:${contentHash}`;
   const statusUrl = `${url}/api/uploads/audio/jobs/${id}`;
+  const removalReview = '033153f8-ae41-485a-8be2-b29c89eb17e9';
   const failed = { id, state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true };
   const ready = {
     id,
@@ -578,7 +579,7 @@ describe('saved audio preparation and the Studio visit', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  async function visit() {
+  async function visit(preparationRuntime = signer.address as string) {
     const { uploadAudioToBackend } = await loadPinataService({ VITE_DOTIFY_API_URL: url });
     const data = new Map([[key, id]]);
     vi.stubGlobal('localStorage', {
@@ -596,6 +597,7 @@ describe('saved audio preparation and the Studio visit', () => {
       uploadAudioToBackend(new File(['track'], 'draft.mp3'), contentHash, {
         signer,
         chainId,
+        preparationRuntime,
         isCurrent: () => current,
         preflightSignal: controller.signal,
         onAudioTransfer,
@@ -685,9 +687,43 @@ describe('saved audio preparation and the Studio visit', () => {
     expect(v.data.get(key)).toBe(id);
   });
 
+  it.each([200, 202, 204])('forgets the preparation only after the agreed deletion response (%s)', async status => {
+    const v = await visit();
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3, removalReview }))
+      .mockResolvedValueOnce(status === 204 ? new Response(null, { status }) : Response.json({ state: 'queued' }, { status }));
+    const failure = (await v.start().catch((e: unknown) => e)) as { discard: () => Promise<void> };
+    if (status === 204) await expect(failure.discard()).resolves.toBeUndefined();
+    else await expect(failure.discard()).rejects.toThrow();
+    expect(v.data.get(key)).toBe(status === 204 ? undefined : id);
+    expect(JSON.parse(String(v.fetch.mock.calls[1][1]?.body))).toEqual({ removalReview, runtimeAddress: signer.address, contentHash });
+    expect(v.data.get(key) ?? '').not.toContain(removalReview);
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('withholds removal when this draft has no runtime to compare', async () => {
+    const v = await visit('');
+    v.fetch.mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3, removalReview }));
+    await expect(v.start()).rejects.toMatchObject({ canRetry: false, discard: undefined });
+    expect(v.data.get(key)).toBe(id);
+  });
+  it('does not erase a fresh local revision when an older deletion completes with the same server ID', async () => {
+    const v = await visit();
+    const next = id + ':' + crypto.randomUUID();
+    v.fetch.mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3, removalReview })).mockImplementationOnce(async () => {
+      v.data.set(key, next);
+      return new Response(null, { status: 204 });
+    });
+    const error = (await v.start().catch((e: unknown) => e)) as { discard: () => Promise<void> };
+    await expect(error.discard()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.data.get(key)).toBe(next);
+  });
+
   it('does not ask for a new session to discard after the artist changes drafts', async () => {
     const v = await visit();
-    v.fetch.mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3 })).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3, removalReview }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const error = (await v.start().catch((e: unknown) => e)) as { discard: () => Promise<void> };
     expect(error.discard).toBeTypeOf('function');
     v.leave();
@@ -706,7 +742,8 @@ describe('saved audio preparation and the Studio visit', () => {
       return Response.json(ready, { status: 202 });
     });
     await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
-    expect(v.data.get(key)).toBe(replacement ?? id);
+    if (replacement) expect(v.data.get(key)).toBe(replacement);
+    else expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':[a-f0-9-]{36}$'));
     expect(v.onAudioPreparation).not.toHaveBeenCalled();
     expect(v.fetch).toHaveBeenCalledTimes(2);
   });
@@ -787,7 +824,8 @@ describe('saved audio preparation and the Studio visit', () => {
       Response.json({ ...ready, result: { ...ready.result, contentHash: '0x' + 'ef'.repeat(32) } }, { status: resumed ? 200 : 202 })
     );
     await expect(v.start()).rejects.toThrow('Prepared audio does not match this release.');
-    expect(v.data.get(key)).toBe(id);
+    if (resumed) expect(v.data.get(key)).toBe(id);
+    else expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':[a-f0-9-]{36}$'));
     expect(v.fetch).toHaveBeenCalledTimes(resumed ? 1 : 2);
   });
 

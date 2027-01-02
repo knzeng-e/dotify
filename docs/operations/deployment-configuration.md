@@ -1018,6 +1018,17 @@ the cursor is settled, the first resumes the same draft, and their retained
 files fit the [private queue](streaming-publication.md#queue-retention).
 Preserve the existing volume and all unresolved records across the upgrade.
 
+For [reviewed preparation removal](streaming-publication.md#review-a-stopped-preparation),
+deploy custody before the matching Studio. Forward the authenticated JSON
+request body and the exact HTTP status. Disable body logging and caching
+on job routes. An older client cannot confirm removal with the new API.
+The new Studio hides removal against an older API. It reads legacy job IDs
+and adds a local revision to new handles. Drain outstanding browser work
+before reverting clients that only recognize bare IDs. Pause manual cleanup
+before rolling custody back because older workers lack the review check.
+Test a stale review, a provider veto and a confirmed removal on disposable
+drafts. Verify that a veto preserves the original and the prepared files.
+
 For the early capacity check, update custody and the public edge before the
 clients. The edge must forward cancellation after the authorization body
 arrives. Test a disconnect during the check and an immediate retry with one

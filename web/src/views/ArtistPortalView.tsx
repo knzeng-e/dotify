@@ -46,7 +46,7 @@ export function ArtistPortalView({ children }: { children: ReactNode }) {
         </TopBar>
 
         <AccountWalletModal />
-        <TransactionModal />
+        <TransactionModal inStudio />
 
         <main className='artist-portal-main' id='artist-main'>
           {children}
