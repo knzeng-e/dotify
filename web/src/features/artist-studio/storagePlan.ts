@@ -91,8 +91,7 @@ export type StoragePlan = NonNullable<ReturnType<typeof readStoragePlan>>;
 // draft's exact deadline identifies the reservation the artist chose to free.
 export function releaseDeadline(plan: StoragePlan, hash: string, months: 6 | 12) {
   const { held, previousUntil } = plan;
-  if (previousUntil !== null || held?.accepted !== false || held.hash !== hash || held.months !== months || !Number.isSafeInteger(held.holdUntil))
-    return null;
+  if (previousUntil !== null || held?.accepted !== false || held.hash !== hash || held.months !== months || !Number.isSafeInteger(held.holdUntil)) return null;
   return held.holdUntil;
 }
 

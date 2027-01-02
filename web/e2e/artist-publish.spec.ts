@@ -817,6 +817,7 @@ test('Studio holds an artist budget for this recording, then releases it without
   let plans: object[] = [];
   let selectedHash = '';
   const actions: unknown[] = [];
+  let rejectOldRelease: (() => void) | undefined;
   await page.route('**/api/artist/availability', async route => {
     await route.fulfill({
       json: {
@@ -837,6 +838,13 @@ test('Studio holds an artist budget for this recording, then releases it without
     actions.push(input);
     if (actions.length === 3) {
       status = 'shortfall';
+      await route.fulfill({ status: 409, json: {} });
+      return;
+    }
+    if (input.action === 'release' && actions.length === 4) {
+      await new Promise<void>(resolve => {
+        rejectOldRelease = resolve;
+      });
       await route.fulfill({ status: 409, json: {} });
       return;
     }
@@ -939,17 +947,27 @@ test('Studio holds an artist budget for this recording, then releases it without
   await refresh.click();
   await expect(panel).toContainText('Ton quota suffit pour démarrer.');
   await expect(release).toBeVisible();
+  // A slow release leaves this tab before expiry. The server sees
+  // a replacement booked by a second tab before that release arrives.
+  await release.click();
+  await expect.poll(() => !!rejectOldRelease).toBe(true);
+  expect(actions[3]).toEqual({ ...target, action: 'release', observedAt, holdUntil: heldUntil });
   await page.clock.setFixedTime(new Date(heldUntil));
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await expect(release).toHaveCount(0);
   const nextDeadline = heldUntil + 77 + 86400000;
   await page.clock.setFixedTime(new Date(heldUntil + 500));
   plans = [{ ...pending, holdUntil: nextDeadline, until: options()[1].until }];
+  rejectOldRelease!();
+  await expect(panel).toContainText('Modification à confirmer');
+  await expect(panel).not.toContainText('Budget libéré');
+  await expect(release).toHaveCount(0);
+  expect(actions).toHaveLength(4);
   await refresh.click();
   await expect(release).toBeVisible();
   await release.click();
   await expect(panel).toContainText('Budget libéré');
-  expect(actions[3]).toEqual({ ...target, action: 'release', observedAt, holdUntil: nextDeadline });
+  expect(actions[4]).toEqual({ ...target, action: 'release', observedAt, holdUntil: nextDeadline });
   // A stale review must not bring back the released hold.
   status = 'review';
   plans = [{ ...pending, holdUntil: nextDeadline, until: options()[1].until }];
@@ -986,7 +1004,7 @@ test('Studio holds an artist budget for this recording, then releases it without
   await reserve.click();
   await expect(reserve).toHaveCount(0);
   expect(sessions).toBe(0);
-  expect(actions).toHaveLength(4);
+  expect(actions).toHaveLength(5);
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
 });
 
