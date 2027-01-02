@@ -1,5 +1,6 @@
 import { currentLanguage } from '../i18n/language';
 import { guestPermissionMessage, hostPermissionMessage, usePlayerCopy } from '../i18n/player';
+import { createRoomCaptureDestination } from '../features/player/roomCaptureDestination';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -1128,7 +1129,7 @@ export function useSession(deps: UseSessionDeps) {
 
     const context = new contextCtor();
     const source = context.createMediaElementSource(audio);
-    const destination = context.createMediaStreamDestination();
+    const destination = createRoomCaptureDestination(context);
     const playbackGain = context.createGain();
     const monitorGain = context.createGain();
     playbackGain.gain.value = 0;
@@ -1213,7 +1214,7 @@ export function useSession(deps: UseSessionDeps) {
     const context = new contextCtor();
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const destination = context.createMediaStreamDestination();
+    const destination = createRoomCaptureDestination(context);
     // Near-silent track: enough for WebRTC negotiation, inaudible while the
     // real media element capture finishes preparing.
     gain.gain.value = 0.0001;

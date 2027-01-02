@@ -272,6 +272,13 @@ export const harness = {
           .map(row => ({ type: row.type, energy: row.totalAudioEnergy, level: row.audioLevel, sent: row.packetsSent, received: row.packetsReceived }))
       )
     ),
+  guestSignal: () => {
+    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return null;
+    const frame = new Float32Array(guestAnalyser.fftSize);
+    guestAnalyser.getFloatTimeDomainData(frame);
+    const signal = syntheticTone(frame, guestAnalyser.context.sampleRate);
+    return { ...signal, audible: signal.rms > 0.01, captureChannels: normalizedAudioCapture(audio)?.channelCount };
+  },
   signalEvidence,
   sourceEvidence,
   enableProbeInput: (enabled: boolean) => {
