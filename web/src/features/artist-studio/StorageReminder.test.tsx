@@ -16,6 +16,7 @@ const runtime = '0x' + '01'.repeat(20);
 const other = '0x' + '02'.repeat(20);
 const observedAt = Date.UTC(2027, 0, 2);
 const track = { runtime, status: 'scheduled' as const, observedAt, until: observedAt + 86400000, reviewWindow: 7 as const, expiresAt: observedAt + 600000 };
+const ended = { ...track, status: 'ended' as const, until: observedAt - 60000, reviewWindow: null };
 const grant = { runtime, status: 'grant' as const, observedAt, until: null, expiresAt: observedAt + 5000 };
 const fetch = vi.fn<typeof globalThis.fetch>();
 let root: ReturnType<typeof createRoot>;
@@ -63,17 +64,36 @@ it('keeps the single track date when the allowance check expires during a suspen
   expect(await visit()).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
   token = 'existing-session';
-  expect(await visit()).toEqual({ first: grant, count: 1, reviewBy: track.until });
+  expect(await visit()).toEqual({ first: grant, count: 1, reviewBy: track.until, reached: false });
   vi.setSystemTime(grant.expiresAt);
   act(() => {
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  expect(active).toEqual({ first: track, count: 1, reviewBy: track.until });
+  expect(active).toEqual({ first: track, count: 1, reviewBy: track.until, reached: false });
   act(() => {
     vi.advanceTimersByTime(track.expiresAt - grant.expiresAt);
   });
   expect(active).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the reached date when a fresh check warns about a different track’s allowance', async () => {
+  vi.mocked(storageReminders).mockReturnValue([grant, ended]);
+  expect(await visit()).toEqual({ first: grant, count: 1, reached: true, reviewBy: null });
+  act(() => {
+    vi.advanceTimersByTime(grant.expiresAt - observedAt);
+  });
+  expect(active).toEqual({ first: ended, count: 1, reached: true, reviewBy: null });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps one upcoming date alongside the grant and reached date, with recovery taking priority', async () => {
+  vi.mocked(storageReminders).mockReturnValue([grant, ended, track]);
+  expect(await visit()).toEqual({ first: grant, count: 2, reached: true, reviewBy: track.until });
+  const recovery = { ...track, status: 'recover' as const, until: null, reviewWindow: null };
+  vi.mocked(storageReminders).mockReturnValue([recovery, grant, ended, track]);
+  token = 'replacement-session';
+  expect(await visit()).toEqual({ first: recovery, count: 3, reached: false, reviewBy: null });
 });
 
 it('rejects late replies on account or runtime changes and clears notices on cross-tab sign-out', async () => {

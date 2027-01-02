@@ -68,28 +68,25 @@ export function useStorageReminders(runtime: string) {
   if (!token || !alerts?.length) return null;
   const first = alerts[0];
   const tracks = alerts.filter(row => row.status !== 'grant');
-  const dated = first.status === 'grant' && tracks.length === 1 ? tracks[0] : first;
+  // A new estimate can warn about a remaining recording while renewals
+  // still need checking for one whose review date has already passed.
+  const reached = first.status === 'ended' || (first.status === 'grant' && tracks.some(row => row.status === 'ended'));
+  const upcoming = tracks.filter(row => row.status === 'scheduled' && row.reviewWindow);
+  const dated = first.status === 'grant' && upcoming.length === 1 ? upcoming[0] : first;
   const reviewBy = dated.status === 'scheduled' && dated.reviewWindow ? dated.until : null;
-  return { first, count: tracks.length, reviewBy };
+  return { first, count: tracks.length, reviewBy, reached };
 }
 
 export function StorageReminder({ runtime }: { runtime: string }) {
   const t = useCopy();
   const reminder = useStorageReminders(runtime);
   if (!reminder) return null;
-  const { first, count, reviewBy } = reminder;
+  const { first, count, reviewBy, reached } = reminder;
   const date = reviewBy && t('Review storage by {date}.', { date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(reviewBy) });
   function message() {
-    switch (first.status) {
-      case 'recover':
-        return t('Some files need recovery. Open Studio to check your tracks.');
-      case 'grant':
-        return [t('Check your allowance in Studio.'), date].filter(Boolean).join(' ');
-      case 'ended':
-        return t('Review date reached. Renewals may continue.');
-      default:
-        return date || t('Check your storage in Studio.');
-    }
+    if (first.status === 'recover') return t('Some files need recovery. Open Studio to check your tracks.');
+    const notices = [reached && t('Review date reached. Renewals may continue.'), first.status === 'grant' && t('Check your allowance in Studio.'), date];
+    return notices.filter(Boolean).join(' ') || t('Check your storage in Studio.');
   }
   return (
     <p className='artist-storage-reminder' role='status'>

@@ -1235,30 +1235,39 @@ test('a published track explains a shared allowance in You and Studio through it
     expect(route.request().method()).toBe('GET');
     expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
     const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const remainingOnly = observedAt > review;
     const coverage = {
-      head: 7400,
+      head: remainingOnly ? 7420 : 7400,
       expires: 195300,
       grantEnd: 3000000,
       bytes: 10260000,
-      shared: 1,
+      shared: remainingOnly ? 0 : 1,
       all: { total: 3, retained: 3, scheduled: 3, prepaid: 3 },
       files: { audio: part, cover: part, metadata: part },
-      budget: ended
-        ? null
-        : {
-            titles: 2,
-            distinct: 5,
-            until: last,
-            reviewGrant: true,
-            first: { operations: 0, bytes: 0 },
-            later: { operations: 36, bytes: 134000000 },
-            reserve: { operations: 5, bytes: 20200000 }
-          }
+      budget:
+        ended && !remainingOnly
+          ? null
+          : {
+              titles: remainingOnly ? 1 : 2,
+              distinct: remainingOnly ? 3 : 5,
+              until: last,
+              reviewGrant: true,
+              first: { operations: 0, bytes: 0 },
+              later: remainingOnly ? { operations: 12, bytes: 41040000 } : { operations: 36, bytes: 134000000 },
+              reserve: remainingOnly ? { operations: 3, bytes: 10260000 } : { operations: 5, bytes: 20200000 }
+            }
     };
     const tracks = published.tracks.map(({ hash }) => {
       const until = hash === first.hash ? review : last;
       const reached = ended && until === review;
-      return { runtime, hash, until, status: reached ? 'ended' : 'scheduled', reviewWindow: !reached && until - observedAt <= 7 * day ? 7 : null, coverage };
+      return {
+        runtime,
+        hash,
+        until,
+        status: reached ? 'ended' : 'scheduled',
+        reviewWindow: !reached && until - observedAt <= 7 * day ? 7 : null,
+        coverage: reached ? { ...coverage, shared: 1, budget: null } : coverage
+      };
     });
     await route.fulfill({ json: { observedAt, tracks } });
   });
@@ -1323,6 +1332,18 @@ test('a published track explains a shared allowance in You and Studio through it
   await expect(panel.getByRole('button')).toHaveAccessibleName('Vérifier le suivi');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await panel.screenshot({ path: info.outputPath('review-reached-fr.png'), animations: 'disabled' });
+
+  // Only Night Lines has a new allowance estimate. Morning Light still
+  // needs review and the grant must not count as another track.
+  observedAt = review + 60000;
+  await visit(true);
+  await expect(reminder).toHaveText('Échéance atteinte. Les renouvellements peuvent continuer. Vérifie ton quota dans le Studio.');
+  await capture('review-and-allowance-fr');
+  await button('Réglages').click();
+  await page.getByRole('radio', { name: 'English' }).check();
+  await page.keyboard.press('Escape');
+  await expect(reminder).toHaveText('Review date reached. Renewals may continue. Check your allowance in Studio.');
+  await capture('review-and-allowance-en');
   expect(authRequests).toBe(0);
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(2);
 });
