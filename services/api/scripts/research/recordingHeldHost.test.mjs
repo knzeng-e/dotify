@@ -1,5 +1,5 @@
 // One private preparation, several visits to an in-memory Product Host.
-// Only the device fixture can reach the disposable artist's signer.
+// Only the device fixture can sign for the held recording.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
@@ -10,10 +10,14 @@ import { isDeepStrictEqual } from 'node:util';
 import { AccountId, decAnyMetadata, unifyMetadata } from '@polkadot-api/substrate-bindings';
 import { withProductSigner } from '../../../../web/scripts/research/recordingHostFixture.mjs';
 import { recordingApproval } from '../../../../web/src/features/artist-studio/recordingSignature.ts';
+import { renewalCycles, termEnd } from '../../src/services/artistConservation.ts';
+import { authenticate, snapshot } from '../../src/services/artistPublication/draftEncoding.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { watchRecordings } from '../../src/services/artistPublication/watch.ts';
 import { buildBulletinMediaGraph } from '../../src/services/bulletinGraph.ts';
+import { measurePublicAssetGraph } from '../../src/services/bulletinPublicAssets.ts';
 import { bulletinHex } from '../../src/services/bulletinReceipt.ts';
 import { initializeStreamingNonceLedger } from '../../src/services/streamingNonces.ts';
 import { transcodeStreamingAudio } from '../../src/services/streamingTranscoder.ts';
@@ -23,49 +27,67 @@ for (const months of [6, 12]) {
   test(`Product return for ${months} months checks the lost receipt before separate renewal and withdrawal decisions`, t => visitArtist(t, months));
 }
 
-async function visitArtist(t, months) {
+async function studio(t) {
   t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected transport'));
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-held-host-')));
   t.after(() => rm(root, { recursive: true, force: true }));
   const host = artistHost(root);
-  const { who, state } = host;
-  const { wallet: sign, ...port } = host.port;
   await host.init();
   const nonceDirectory = join(root, 'nonces');
   await initializeStreamingNonceLedger(nonceDirectory);
+  t.mock.method(Date, 'now', () => host.state.clock);
+  const broadcast = t.mock.fn(host.port.broadcast);
+  const silent = t.mock.fn(() => assert.fail('Unexpected prompt during recovery'));
+  const requests = t.mock.method(wire, 'request');
+  return { host, root, nonceDirectory, broadcast, silent, requests };
+}
+
+function recordingCustody(t, nonceDirectory) {
   const key = randomBytes(32);
   t.after(() => key.fill(0));
   const custody = { nonceDirectory, deriveKey: () => Buffer.from(key) };
   const transcode = t.mock.fn((master, signal) => transcodeStreamingAudio({ master, signal, ffmpegPath: process.env.DOTIFY_TEST_FFMPEG }));
+  return { custody, transcode };
+}
+
+async function hold(t, { host, root, nonceDirectory, broadcast, silent, requests }, months, seed = 1) {
+  const { who, state } = host;
+  const { wallet: sign, ...port } = host.port;
+  const { signed } = state;
+  const { custody, transcode } = recordingCustody(t, nonceDirectory);
   const { session, registered, observe, finalizedHead } = port;
   const prepare = artistPreparation(root, who, cap, { ...custody, transcode, session, registered, observe, finalizedHead }, () => state.clock);
-  const { ticket } = await prepare.stage(await recordingInput(who));
+  const { ticket } = await prepare.stage(await recordingInput(who, seed));
   const offer = await prepare.select(ticket, months);
   assert.equal(offer.status, 'offered');
   const pin = offer.reference();
   assert.deepEqual(await offer.decide('hold'), { status: 'held' });
   const reviewed = months === 6 ? offer.review.six : offer.review.year;
   const total = reviewed.stores + reviewed.prepayments;
-  assert.equal(state.signed, 0);
+  assert.equal(state.signed, signed);
 
-  // Derive the expected first call from custody independently of the writer.
-  const { files } = await readDraft(configuration(root, who, cap).directory, ticket, session);
-  const [block] = (await buildBulletinMediaGraph(files.audio, session)).blocks;
-  const { cid } = block;
-  const bytes = block.bytes.length;
+  // Derive the expected calls from custody independently of the writer.
+  const { files, header } = await readDraft(configuration(root, who, cap).directory, ticket, session);
+  const graphs = {
+    audio: await buildBulletinMediaGraph(files.audio, session),
+    cover: await measurePublicAssetGraph(files.cover, 'cover', header.scope, session),
+    metadata: await measurePublicAssetGraph(files.metadata, 'metadata', header.scope, session)
+  };
+  const blocks = new Map();
+  for (const [asset, graph] of Object.entries(graphs)) for (const block of graph.blocks) blocks.set(block.cid, { asset, block });
+  const additions = [...blocks.values()].filter(({ block }) => !state.blocks.has(block.cid));
+  assert.equal(offer.shared, blocks.size - additions.length);
+  assert.equal(reviewed.stores, additions.length);
+  assert.equal(reviewed.prepayments, additions.length);
   const { account, genesis } = who;
-  const { nonce, head } = state;
-  const grant = structuredClone(state.grant);
   const extensions = unifyMetadata(decAnyMetadata(metadata)).extrinsic.signedExtensions[0].map(e => e.identifier);
-  t.mock.method(Date, 'now', () => state.clock);
-  const broadcast = t.mock.fn(port.broadcast);
-  const silent = t.mock.fn(() => assert.fail('Unexpected prompt during recovery'));
   const reopen = overrides => host.writer({ ...port, broadcast, forReview: silent, ...overrides }).reopenPreparation(custody);
-  const requests = t.mock.method(wire, 'request');
 
-  async function prompt(op, outcome) {
+  async function prompt(op, outcome, { part = additions[0], completed = op === 'enable' ? 1 : 0, afterSign } = {}) {
+    const { asset, block } = part;
+    const { cid } = block;
+    const bytes = block.bytes.length;
     const expiresAt = state.clock + 60_000;
-    const completed = op === 'enable' ? 1 : 0;
     const point = { nonce: state.nonce, head: state.head, blockHash: at(state.head) };
     const expected = wire.request(account, point, { op, cid }, block);
     const before = requests.mock.callCount();
@@ -83,6 +105,7 @@ async function visitArtist(t, months) {
       assert.ok(joinHex('additionalSigned') === bulletinHex(expected.additional), 'Different anchor');
       if (outcome === 'Rejected' || outcome === 'PermissionDenied') return { tag: outcome };
       const signed = await sign(expected);
+      afterSign?.();
       if (outcome === 'left') visit.abort();
       return bulletinHex(signed);
     };
@@ -99,14 +122,28 @@ async function visitArtist(t, months) {
       assert.equal(held.completed, completed);
       assert.deepEqual(await held.next(), { status: 'review-required' });
       const { approve, ...step } = await held.reviewNext(pin);
-      assert.deepEqual(step, { status: 'offered', op, asset: 'audio', bytes, months, completed, total: op === 'disable' ? 1 : total, expiresAt });
+      assert.deepEqual(step, { status: 'offered', op, asset, bytes, months, completed, total: op === 'disable' ? 1 : total, expiresAt });
       assert.equal(forReview.mock.callCount(), 0);
       const result = await approve();
       assert.equal(forReview.mock.callCount(), 1);
+      if (result.status === 'blocked') await assert.rejects(approve(), /handoff unavailable/);
       if (outcome === 'left') await assert.rejects(held.reviewNext(pin), /handoff unavailable/);
       return result;
     });
   }
+
+  return { prepare, ticket, pin, reviewed, total, transcode, additions, cover: graphs.cover, count: blocks.size, reopen, prompt };
+}
+
+async function visitArtist(t, months) {
+  const setup = await studio(t);
+  const { host, broadcast, silent } = setup;
+  const { state } = host;
+  const { prepare, ticket, pin, total, transcode, additions, reopen, prompt } = await hold(t, setup, months);
+  const { cid, bytes: data } = additions[0].block;
+  const bytes = data.length;
+  const { nonce, head } = state;
+  const grant = structuredClone(state.grant);
 
   for (const [outcome, status] of [
     ['Rejected', 'declined'],
@@ -188,3 +225,135 @@ async function visitArtist(t, months) {
   assert.equal(silent.mock.callCount(), 0);
   assert.equal(transcode.mock.callCount(), 1);
 }
+
+// Enrol the existing title via the direct writer fixture. It has no staged
+// working copy. The next recording uses only the Product approval adapter.
+async function annualRecording(t, { host, nonceDirectory }) {
+  const { custody, transcode } = recordingCustody(t, nonceDirectory);
+  const input = snapshot(await recordingInput(host.who));
+  const { draft } = await authenticate({ ...custody, transcode }, input.scope, input, host.port.session);
+  const writer = host.writer();
+  const choice = { kind: 'publish', months: 12 };
+  const offer = await writer.review(draft, choice);
+  assert.equal((await writer.review(draft, choice, offer.consent)).held, true);
+  const total = offer.stores + offer.prepayments;
+  for (let completed = 1; completed <= total; completed++) {
+    assert.deepEqual(await writer.next(draft), { status: 'confirmed', completed, total });
+    host.state.clock += 6000;
+  }
+  const done = await writer.next(draft);
+  assert.equal(done.status, 'covered');
+  assert.equal(done.actions, total);
+  assert.equal(transcode.mock.callCount(), 1);
+  return done;
+}
+
+async function complete({ host }, { additions, total, prompt, reopen, pin, transcode }) {
+  let completed = 0;
+  for (const part of additions) {
+    for (const op of ['store', 'enable']) {
+      const result = await prompt(op, 'approve', { part, completed });
+      assert.deepEqual(result, { status: 'confirmed', completed: ++completed, total });
+      host.state.clock += 6000;
+    }
+  }
+  const held = await reopen();
+  assert.deepEqual(await held.reviewNext(pin), { status: 'complete' });
+  const done = await held.next();
+  assert.equal(done.status, 'covered');
+  assert.equal(done.actions, total);
+  assert.equal(await reopen(), null);
+  assert.equal(transcode.mock.callCount(), 1);
+  return done;
+}
+
+test('a second Product recording needs fresh approval when the grant no longer covers the earlier annual term', async t => {
+  const setup = await studio(t);
+  const { host, broadcast, silent } = setup;
+  const { state } = host;
+  const annual = await annualRecording(t, setup);
+  const before = await host.writer().portfolio();
+  const earlier = new Set(state.blocks.keys());
+  const cover = before.plan.sources.find(source => source.kind === 'cover');
+  assert.equal(before.tracks[0].receipts, annual.receipts);
+  assert.equal(before.tracks[0].until, termEnd(before.tracks[0].start, 12));
+
+  const second = await hold(t, setup, 6, 2);
+  const { reviewed, additions, total, prompt, pin, reopen } = second;
+  assert.equal(second.cover.root, cover.root);
+  assert.ok(cover.blocks.length > 0);
+  assert.equal(second.count - additions.length, cover.blocks.length);
+  assert.equal(reviewed.term.throughBlock, state.head + (annual.until - state.clock) / 6000);
+
+  // Even a standalone six-month publication paying for its own cover
+  // would fit. Only the combined forecast is one transaction short.
+  const six = renewalCycles(state.clock, 6, state.retention).cycles;
+  const year = renewalCycles(state.clock, 12, state.retention).cycles;
+  const required = cap.maxBlocks + total + (year - 1) * (earlier.size + additions.length);
+  assert.equal(reviewed.term.operations, required);
+  assert.equal(reviewed.term.afterEarlierReviews, (year - six) * additions.length);
+  const short = { ...state.grant, remainingTransactions: required - 1 };
+  assert.ok(short.remainingTransactions >= cap.maxBlocks + (six + 1) * second.count);
+  const { nonce, chain, signed } = state;
+  const blocked = await prompt('store', 'approve', {
+    afterSign() {
+      state.head++;
+      state.clock += 6000;
+      state.grant = { ...short };
+    }
+  });
+  assert.deepEqual(blocked, { status: 'blocked', reasons: ['term-operations'] });
+  assert.equal(state.signed, signed + 1);
+  assert.equal(broadcast.mock.callCount(), 0);
+  assert.equal(state.actions.length, annual.actions);
+  assert.equal(state.receipts.size, annual.actions);
+  assert.equal(state.nonce, nonce);
+  assert.equal(state.chain, chain);
+  assert.deepEqual(state.grant, short);
+  const waiting = await reopen();
+  assert.equal(waiting.pending, false);
+  assert.equal(waiting.completed, 0);
+  assert.deepEqual(await waiting.reviewNext(pin), blocked);
+  const { observe, finalizedHead } = host.port;
+  const watch = () => watchRecordings(setup.root, host.who, cap, { observe, finalizedHead }, () => state.clock);
+  const paused = await watch();
+  assert.equal(paused.coverage, 'partial');
+  assert.deepEqual(paused.pending, { kind: 'publish', reconciling: false });
+  assert.equal(paused.nextReviewAt, annual.until);
+  assert.equal(paused.blocks.active, earlier.size);
+
+  state.head++;
+  state.clock += 6000;
+  state.grant.remainingTransactions++;
+  const restored = structuredClone(state.grant);
+  const ready = await reopen();
+  assert.deepEqual(await ready.next(), { status: 'review-required' });
+  assert.equal(state.signed, signed + 1);
+  const done = await complete(setup, second);
+  const bytes = additions.reduce((sum, { block }) => sum + BigInt(block.bytes.length), 0n);
+  assert.equal(state.signed, signed + 1 + total);
+  assert.equal(broadcast.mock.callCount(), total);
+  assert.equal(silent.mock.callCount(), 0);
+  assert.equal(state.receipts.size, annual.actions + total);
+  assert.equal(state.nonce, nonce + total);
+  assert.equal(state.grant.remainingTransactions, restored.remainingTransactions - total);
+  assert.equal(BigInt(state.grant.remainingStoreBytes), BigInt(restored.remainingStoreBytes) - bytes);
+  assert.equal(BigInt(state.grant.remainingRenewBytes), BigInt(restored.remainingRenewBytes) - bytes);
+  assert.equal(state.chain, chain - bytes);
+  assert.ok(state.actions.slice(annual.actions).every(({ cid }) => !earlier.has(cid)));
+  assert.equal(new Set(state.actions.map(({ op, cid }) => op + cid)).size, annual.actions + total);
+  assert.equal((await second.prepare.pending()).ticket, second.ticket);
+  const portfolio = await host.writer().portfolio();
+  assert.equal(portfolio.tracks.length, 2);
+  assert.deepEqual(portfolio.tracks[0], before.tracks[0]);
+  assert.equal(portfolio.tracks[1].receipts, done.receipts);
+  assert.equal(portfolio.tracks[1].until, termEnd(state.clock, 6));
+  assert.equal(portfolio.prepaid, earlier.size + additions.length);
+  assert.equal(portfolio.uncovered, 0);
+  const covered = await watch();
+  assert.equal(covered.coverage, 'complete');
+  assert.equal(covered.nextReviewAt, done.until);
+  assert.equal(covered.blocks.shared, cover.blocks.length);
+  assert.equal(covered.blocks.active, portfolio.prepaid);
+  assert.equal(covered.funding.sufficient, true);
+});

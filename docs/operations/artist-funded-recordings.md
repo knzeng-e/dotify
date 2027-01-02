@@ -96,6 +96,15 @@ after the prepaid cycle. This private path has no Studio route.
    After the last receipt, `next()` verifies the files.
    Listing a title in the catalog is still a separate artist decision.
 
+The two-track exercise starts with an annual recording in the direct
+writer fixture. A second recording uses the same cover, a separate key
+and a six-month decision in the simulated Host. While the artist approves
+the first step, the available budget drops one operation below the total
+needed for both titles. The signed call stays local. The annual recording
+keeps its receipts and deadline. Restoring capacity lets the artist review
+the same step again. Only a fresh approval can send it. The shared cover
+is stored and funded once.
+
 The original test adapter with a direct `wallet` exercises the writer
 separately. Never supply both adapters or switch between them to recover a
 missing approval. Keep the reference, review, transaction and recording
