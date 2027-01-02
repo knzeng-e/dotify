@@ -72,6 +72,7 @@ function checkBounds(files: DraftFiles | Index['files']) {
 }
 
 const live = (directory: string) => join(directory, 'recording-draft');
+const copying = (directory: string) => live(directory) + '.copying';
 async function exists(path: string) {
   try {
     await lstat(path);
@@ -185,18 +186,50 @@ export async function saveDraft(
   return ticket;
 }
 
-// Retirement needs the same proof, but can stream the checksums without
-// retaining a second recording in memory.
-async function verify(directory: string, ticket: string, signal: AbortSignal, files?: DraftFiles) {
+async function readIndex(directory: string, ticket: string, signal: AbortSignal) {
   signal.throwIfAborted();
   digest.parse(ticket);
   assert.ok(await hasDraft(directory), 'No recording draft');
-  const path = live(directory);
-  const raw = await checkpointMetadata(join(path, 'index.json'), indexLimit, signal);
+  const raw = await checkpointMetadata(join(live(directory), 'index.json'), indexLimit, signal);
   assert.ok(checkpointHash(raw) === ticket, 'Recording draft ticket differs');
   const index = indexSchema.parse(JSON.parse(raw.toString('utf8')));
   assert.ok(raw.equals(Buffer.from(JSON.stringify(index))), 'Noncanonical recording draft');
   checkBounds(index.files);
+  return index;
+}
+
+// Claim under the account lock. The copy may then outlive that lock, so
+// retirement and other copies must respect this marker across processes.
+// A crash or replacement requires inspection. Never sweep a stale marker.
+export async function claimDraftCopy(directory: string, ticket: string, signal: AbortSignal) {
+  const { header } = await readIndex(directory, ticket, signal);
+  const path = copying(directory);
+  signal.throwIfAborted();
+  await mkdir(path, { mode: 0o700 });
+  const owner = await lstat(path, { bigint: true });
+  const check = async () => {
+    const now = await lstat(path, { bigint: true });
+    assert.ok(now.isDirectory() && now.dev === owner.dev && now.ino === owner.ino && now.ctimeNs === owner.ctimeNs, 'Draft copy marker changed');
+  };
+  const release = async () => {
+    await check();
+    await rmdir(path);
+    await sync(directory);
+  };
+  try {
+    await sync(directory);
+    return { header, check, release };
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+// Retirement needs the same proof, but can stream the checksums without
+// retaining a second recording in memory.
+async function verify(directory: string, ticket: string, signal: AbortSignal, files?: DraftFiles) {
+  const index = await readIndex(directory, ticket, signal);
+  const path = live(directory);
   const names = new Set(['index.json']);
   let count = 0;
   for (const kind of kinds)
@@ -226,6 +259,8 @@ export async function readDraft(directory: string, ticket: string, signal: Abort
 }
 
 export async function discardDraft(directory: string, ticket: string, signal: AbortSignal, confirm: () => Promise<void>): Promise<void> {
+  signal.throwIfAborted();
+  assert.ok(!(await exists(copying(directory))), 'Recording draft copy in progress');
   await verify(directory, ticket, signal);
   const path = live(directory);
   const retired = path + '.retired';
@@ -234,6 +269,7 @@ export async function discardDraft(directory: string, ticket: string, signal: Ab
   // Confirmation can take time. Recheck the exact inventory before
   // retiring it. The accepted operation now owns its own lifetime.
   const { count } = await verify(directory, ticket, new AbortController().signal);
+  assert.ok(!(await exists(copying(directory))), 'Recording draft copy in progress');
   // Commit retirement before unlinking anything. Finish only this inventory
   // even if the session disconnects, and never sweep an unexpected file.
   await rename(path, retired);

@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { artistHost, cap, makeDraft, start } from './recordingFixture.mjs';
+import { archiveCompletedRecording } from '../../src/services/artistPublication/localBackup.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
@@ -660,29 +662,58 @@ test('authority, limits and a fresh finalized reading remain mandatory after res
   assert.equal((await open().review(ticket)).head, state.head);
 });
 
-test('discard waits for a separate writer to finish and preserves the enrolled recording and receipts', async t => {
-  const { open, input, directory, port, key, writer, state } = await setup(t);
-  const { ticket } = await open().stage(input);
-  const { files } = await readDraft(directory, ticket, port.session);
-  const draft = await prepareRecording(input.scope, files, key, port.session);
-  const choice = { kind: 'publish', months: 6 };
-  const { consent, stores, prepayments } = await writer().review(draft, choice);
-  const publisher = writer();
-  assert.ok((await publisher.review(draft, choice, consent)).held);
-  await assert.rejects(open().discard(ticket), unavailable);
-  // Only the independent local Host fixture can sign these simulated calls.
-  for (let i = 0; i < stores + prepayments; i++) assert.equal((await publisher.next(draft)).status, 'confirmed');
-  const result = await publisher.next(draft);
-  assert.equal(result.status, 'covered');
-  const portfolio = await writer().portfolio();
-  assert.equal(portfolio.tracks[0].receipts, result.receipts);
-  assert.equal(portfolio.tracks[0].content, input.scope.contentHash);
-  await assert.rejects(open().review(ticket), unavailable);
-  await open().discard(ticket);
-  assert.equal(await open().pending(), null);
-  assert.deepEqual(await writer().portfolio(), portfolio);
-  assert.equal(state.signed, stores + prepayments);
-});
+for (const revised of [false, true])
+  test(`discard waits for a separate writer and protects the enrolled ${revised ? 'retitled' : 'original'} recording`, async t => {
+    const { open, input, directory, port, key, writer, state, root, who, transcode } = await setup(t);
+    const { ticket } = await open().stage(input);
+    const { files } = await readDraft(directory, ticket, port.session);
+    if (revised) {
+      const metadata = JSON.parse(files.metadata[0].bytes.toString());
+      metadata.track.title = 'New title for the same recording';
+      files.metadata = [{ ...files.metadata[0], bytes: Buffer.from(JSON.stringify(metadata)) }];
+    }
+    const draft = await prepareRecording(input.scope, files, key, port.session);
+    const choice = { kind: 'publish', months: 6 };
+    const { consent, stores, prepayments } = await writer().review(draft, choice);
+    const publisher = writer();
+    assert.ok((await publisher.review(draft, choice, consent)).held);
+    await assert.rejects(open().discard(ticket), unavailable);
+    // Only the independent local Host fixture can sign these simulated calls.
+    for (let i = 0; i < stores + prepayments; i++) assert.equal((await publisher.next(draft)).status, 'confirmed');
+    const result = await publisher.next(draft);
+    assert.equal(result.status, 'covered');
+    const portfolio = await writer().portfolio();
+    assert.equal(portfolio.tracks[0].receipts, result.receipts);
+    assert.equal(portfolio.tracks[0].content, input.scope.contentHash);
+    await assert.rejects(open().review(ticket), unavailable);
+    await assert.rejects(open().discard(ticket), unavailable);
+    await assert.rejects(open().discard(ticket, draft), unavailable);
+    assert.equal((await open().pending()).ticket, ticket);
+    assert.deepEqual(await writer().portfolio(), portfolio);
+    assert.equal(state.signed, stores + prepayments);
+
+    // An independent writer can change the release title without changing
+    // the master. Only the edition actually enrolled can authorize retirement.
+    const parent = await temporary();
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const destination = join(parent, 'verified');
+    const archived = await archiveCompletedRecording({ root, artist: who, bounds: cap, destination, draft, signal: port.session }, () => state.clock);
+    const copy = await recoverArchivedRecording({
+      descriptorFile: join(destination, 'recovery.json'),
+      descriptorSha256: archived.descriptorSha256,
+      artist: who,
+      bounds: cap,
+      approved: archived.approved,
+      keyVersion: archived.keyVersion,
+      releaseKey: key,
+      signal: port.session
+    });
+    await open().discard(ticket, copy);
+    assert.equal(await open().pending(), null);
+    assert.deepEqual(await writer().portfolio(), portfolio);
+    assert.equal(state.signed, stores + prepayments);
+    assert.equal(transcode.mock.callCount(), 1);
+  });
 
 test('a stale finalized head, malformed grant or conflicting payer cannot produce an estimate', async t => {
   const { open, state, port, input } = await setup(t);

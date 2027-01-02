@@ -264,6 +264,9 @@ jobs:
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
+      - name: Back up one completed recording without a network or key
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:local-recording-backup
+
       - name: Verify artist-funded recordings with two isolated wallets
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
 
@@ -272,6 +275,9 @@ jobs:
 
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
+
+      - name: Recover an approved recording after its working files are gone
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-archive
 
       - name: Rehearse artist recovery on an independent reader
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery

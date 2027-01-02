@@ -3,17 +3,14 @@ import assert from 'node:assert/strict';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
 import { CID } from 'multiformats/cid';
-import * as dagPB from '@ipld/dag-pb';
 import { blake2b } from '@noble/hashes/blake2';
 import { checkpointHash, checkpointMetadata, canonicalCheckpointDirectory } from './bulletinCheckpointFiles.js';
 import { withVerifiedPublishedBulletinArchive } from './bulletinPublishedArchive.js';
-import { readArchivedBulletinMaster } from './bulletinArchivedMaster.js';
+import { openArchivedAudio } from './bulletinArchivedAudio.js';
 import { recoveredContentKeySchema } from './recoveredContentKeySchema.js';
 import { deriveReleaseKeyMaterial } from './contentKeyMaterial.js';
 import { parseStreamingReference } from './streamingReference.js';
-import { readBulletinMediaPath, BULLETIN_GRAPH_MAX } from './bulletinGraph.js';
-import { readAuthenticatedCompactObject } from './bulletinCompactReader.js';
-import { parseStreamingManifest, verifyStreamingManifest, validateStreamingScope, decryptStreamingObject } from './streamingFormat.js';
+import { validateStreamingScope, decryptStreamingObject } from './streamingFormat.js';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const planSchema = z
@@ -125,26 +122,9 @@ export async function authenticateArchivedReleaseKey(
   assert.ok(reference && reference.keyVersion === plan.scope.keyVersion, 'Mismatched archive key version');
   return withVerifiedPublishedBulletinArchive(directory, plan.archiveManifestSha256, signal, async archive => {
     assert.equal(archive.root, reference.root, 'Published archive differs from expected release root');
-    let calls = 0,
-      bytes = 0;
-    const readBlock = async (cid: string, owner: AbortSignal) => {
-      assert.ok(++calls <= 32768, 'Published audio read-count bound exceeded');
-      const block = await archive.readBlock(cid, owner);
-      bytes += block.length;
-      assert.ok(bytes <= 4 * BULLETIN_GRAPH_MAX, 'Published audio read-byte bound exceeded');
-      return block;
-    };
-    const rootNode = dagPB.decode(await readBlock(archive.root, signal));
-    assert.deepEqual(
-      rootNode.Links.map(link => link.Name).sort(),
-      ['96', '160', '320', 'archive', 'manifest.json', ...(reference.layout === 'rendition-pack-v1' ? ['layout.json'] : [])].sort(),
-      'Published audio physical layout differs from expected reference'
-    );
-    const manifestBytes = await readBulletinMediaPath(readBlock, archive.root, 'manifest.json', 256 * 1024, signal);
-    const manifest = parseStreamingManifest(manifestBytes);
-    verifyStreamingManifest(manifest, releaseKey, plan.scope);
+    const { manifest, master, renditions } = await openArchivedAudio(archive, reference.layout, plan.scope, releaseKey, signal);
     let authenticatedObjects = 0;
-    const encryptedMaster = await readArchivedBulletinMaster({ root: archive.root, encryptedLength: manifest.master.encryptedLength, readBlock, signal });
+    const encryptedMaster = await master();
     try {
       const plain = decryptStreamingObject(encryptedMaster, releaseKey, manifest, manifest.master);
       try {
@@ -156,21 +136,7 @@ export async function authenticateArchivedReleaseKey(
     } finally {
       encryptedMaster.fill(0);
     }
-    for (const object of manifest.renditions.flatMap(r => [r.init, ...r.segments])) {
-      signal.throwIfAborted();
-      const encrypted =
-        reference.layout === 'unixfs-files-v1'
-          ? await readBulletinMediaPath(readBlock, archive.root, object.path, object.encryptedLength, signal)
-          : await readAuthenticatedCompactObject({
-              readBlock,
-              root: archive.root,
-              manifestBytes,
-              key: releaseKey,
-              scope: plan.scope,
-              objectPath: object.path,
-              maxBytes: object.encryptedLength,
-              signal
-            });
+    for await (const { object, encrypted } of renditions()) {
       try {
         decryptStreamingObject(encrypted, releaseKey, manifest, object).fill(0);
         authenticatedObjects++;

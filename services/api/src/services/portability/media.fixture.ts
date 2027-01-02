@@ -136,33 +136,85 @@ export async function generate(t: TestContext, recipientPublic: import('node:cry
   };
 }
 
-export async function decode(directory: string, plan: Plan, w: Work, key: Buffer) {
+export async function decode(directory: string, plan: Plan, w: Work, key: Buffer, signal = guarded(), expectedSeconds?: number) {
   const ref = parseStreamingReference(w.audioRef, s => CID.parse(s));
-  assert.ok(ref);
-  const signal = guarded(),
-    scope = scopeFor(plan, w);
+  assert.ok(ref && ref.keyVersion === w.keyVersion);
+  const scope = scopeFor(plan, w);
   const binary = process.env.DOTIFY_TEST_FFMPEG;
   assert.ok(binary);
   await withVerifiedPublishedBulletinArchive(directory, w.archiveManifestSha256, signal, async ({ root, readBlock }) => {
+    assert.equal(root, ref.root);
     const manifestBytes = await readBulletinMediaPath(readBlock, root, 'manifest.json', 256 * 1024, signal);
     const manifest = parseStreamingManifest(manifestBytes);
     verifyStreamingManifest(manifest, key, scope);
     const rendition = manifest.renditions[1];
+    if (expectedSeconds !== undefined) assert.ok(rendition.segments.length > 1);
     const parts: Buffer[] = [];
-    for (const o of [rendition.init, ...rendition.segments]) {
-      const encrypted =
-        ref.layout === 'unixfs-files-v1'
-          ? await readBulletinMediaPath(readBlock, root, o.path, o.encryptedLength, signal)
-          : await readAuthenticatedCompactObject({ readBlock, root, manifestBytes, key, scope, objectPath: o.path, maxBytes: o.encryptedLength, signal });
-      parts.push(decryptStreamingObject(encrypted, key, manifest, o));
+    let input: Buffer | undefined;
+    try {
+      for (const o of [rendition.init, ...rendition.segments]) {
+        const encrypted =
+          ref.layout === 'unixfs-files-v1'
+            ? await readBulletinMediaPath(readBlock, root, o.path, o.encryptedLength, signal)
+            : await readAuthenticatedCompactObject({ readBlock, root, manifestBytes, key, scope, objectPath: o.path, maxBytes: o.encryptedLength, signal });
+        parts.push(decryptStreamingObject(encrypted, key, manifest, o));
+      }
+      signal.throwIfAborted();
+      input = Buffer.concat(parts);
+      verifyAudio(binary, input, manifest.durationSeconds, expectedSeconds);
+      if (expectedSeconds !== undefined) {
+        // The first fragments contain actual audio. A player that drops
+        // the final fragment must still fail the duration check.
+        const partial = input.subarray(0, input.length - parts[parts.length - 1].length);
+        assert.throws(() => verifyAudio(binary, partial, manifest.durationSeconds, expectedSeconds), {
+          code: 'ERR_ASSERTION',
+          message: 'Decoded duration does not match the manifest'
+        });
+      }
+    } finally {
+      input?.fill(0);
+      for (const part of parts) part.fill(0);
     }
-    const audio = execFileSync(
-      binary,
-      ['-nostdin', '-v', 'error', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-ar', '24000', '-ac', '1', '-f', 's16le', 'pipe:1'],
-      { env: { PATH: process.env.PATH }, input: Buffer.concat(parts), timeout: 15000, maxBuffer: 1024 * 1024 }
-    );
-    assert.ok(audio.length >= 48000 && audio.some((_, i) => !(i % 2) && Math.abs(audio.readInt16LE(i)) > 300));
-    audio.fill(0);
-    for (const part of parts) part.fill(0);
   });
+}
+
+function verifyAudio(binary: string, input: Buffer, manifestSeconds: number, expectedSeconds?: number) {
+  let audio: Buffer | undefined;
+  try {
+    const rate = 24000;
+    audio = execFileSync(
+      binary,
+      [
+        '-nostdin',
+        '-v',
+        'error',
+        '-xerror',
+        '-protocol_whitelist',
+        'pipe',
+        '-f',
+        'mp4',
+        '-i',
+        'pipe:0',
+        '-ar',
+        String(rate),
+        '-ac',
+        '1',
+        '-f',
+        's16le',
+        'pipe:1'
+      ],
+      { env: { PATH: process.env.PATH }, input, stdio: 'pipe', timeout: 15000, maxBuffer: 1024 * 1024 }
+    );
+    const samples = audio.length / 2;
+    assert.ok(Number.isInteger(samples) && samples >= 2 * rate);
+    assert.ok(Math.abs(samples / rate - manifestSeconds) <= 0.2, 'Decoded duration does not match the manifest');
+    if (expectedSeconds !== undefined) assert.ok(Math.abs(samples / rate - expectedSeconds) <= 0.2);
+    for (const start of [0, samples - rate]) {
+      let energy = 0;
+      for (let i = start; i < start + rate; i++) energy += (audio.readInt16LE(i * 2) / 32768) ** 2;
+      assert.ok(Math.sqrt(energy / rate) > 0.001, 'Expected signal at both ends of the recording');
+    }
+  } finally {
+    audio?.fill(0);
+  }
 }
