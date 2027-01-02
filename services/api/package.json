@@ -12,6 +12,8 @@
     "start": "node dist/index.js",
     "catalog:reindex": "tsx src/scripts/reindexCatalog.ts",
     "test:artist-inventory": "node --import tsx --test scripts/research/artistInventoryJourney.test.mjs",
+    "test:recording-host-journal": "node --import tsx --test scripts/research/recordingHostJournal.test.mjs",
+    "test:recording-host": "node --import tsx --test scripts/research/recordingHost.test.mjs",
     "key-custody:rehearse": "tsx src/scripts/keyCustodyRecoveryRehearsal.ts",
     "test:artist-recovery": "node --import tsx --test src/services/portability/handoff.test.ts",
     "bulletin:rehearse-backup": "node --import tsx scripts/rehearse-bulletin-restore.mjs",
