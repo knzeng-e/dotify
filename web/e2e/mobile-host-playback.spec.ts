@@ -80,8 +80,10 @@ test.afterEach(async ({ page }, info) => {
   }
 });
 
-async function openRoom(page: Page, autoplay = false) {
-  await page.goto(`/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eCapture=web-audio&e2eAutoplay=${autoplay ? 'on' : 'off'}`);
+async function openRoom(page: Page, autoplay = false, delayed = false) {
+  await page.goto(
+    `/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eCapture=web-audio&e2eAutoplay=${autoplay ? 'on' : 'off'}${delayed ? '&e2eTrackDelay=on' : ''}`
+  );
   await page.getByRole('button', { name: 'Open a room', exact: true }).click();
   await page.getByRole('button', { name: 'Select E2E Public Room Track', exact: true }).click();
   await page.getByLabel('Your name or nickname').fill('Mobile host');
@@ -155,42 +157,45 @@ test('mobile host silences residual audio, switches while paused and resumes the
 });
 
 test('a delayed capture fetch cannot replace the newer paused selection', async ({ page }) => {
-  let releaseFetch!: () => void;
-  const gate = new Promise<void>(resolve => {
-    releaseFetch = resolve;
+  // WebKit can label the media request and fetch alike. Hold only the
+  // explicit Room copy until the host has returned to the original track.
+  await page.addInitScript(() => {
+    const load = window.fetch.bind(window);
+    const gate = new Promise<void>(resolve => Reflect.set(window, '__finishCapture', resolve));
+    window.fetch = async (...args) => {
+      const response = await load(...args);
+      if (args[0] !== '/__dotify_e2e__/room-sequence.wav') return response;
+      const read = response.blob.bind(response);
+      response.blob = async () => {
+        const blob = await read();
+        Reflect.set(window, '__readingCapture', true);
+        await gate;
+        Reflect.set(window, '__readCapture', true);
+        return blob;
+      };
+      return response;
+    };
   });
-  let captureRequested = false;
   let wave = Buffer.alloc(0);
-  await page.route('**/__dotify_e2e__/room-sequence.wav', async route => {
-    if (route.request().resourceType() === 'fetch') {
-      captureRequested = true;
-      await gate;
-    }
-    await route.fulfill({ contentType: 'audio/wav', body: wave });
-  });
-  try {
-    await page.goto('/?e2eRoom=public&e2eSync=on&e2eCapture=web-audio&e2eCatalog=sequence&e2eTrackDelay=on');
-    await page.getByRole('button', { name: /^Play E2E Public Room Track by Dotify Room Host,/ }).click();
-    const audio = page.locator('audio.native-player-source').first();
-    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-    const original = await audio.getAttribute('src');
-    wave = Buffer.from(original!.split(',')[1], 'base64');
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await page.getByRole('button', { name: 'Pause', exact: true }).click();
-    await page.getByRole('button', { name: 'Next track', exact: true }).click();
-    await expect.poll(() => captureRequested).toBe(true);
-    await page.getByRole('button', { name: 'Previous track', exact: true }).click();
-    await expect(page.locator('.track-copy h2')).toHaveText('E2E Public Room Track');
-    releaseFetch();
-    await page.waitForTimeout(400);
-    await expect(audio).toHaveAttribute('src', original!);
-    await expect(audio).toHaveJSProperty('paused', true);
-    await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: 'Play', exact: true }).click();
-    await expect(audio).toHaveJSProperty('paused', false);
-  } finally {
-    releaseFetch();
-  }
+  await page.route('**/__dotify_e2e__/room-sequence.wav', route => route.fulfill({ contentType: 'audio/wav', body: wave }));
+  await openRoom(page, false, true);
+  const audio = page.locator('audio.native-player-source').first();
+  const original = await audio.getAttribute('src');
+  wave = Buffer.from(original!.split(',')[1], 'base64');
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await page.getByRole('button', { name: 'Next track', exact: true }).click();
+  await page.waitForFunction(() => Reflect.get(window, '__readingCapture'));
+  await page.getByRole('button', { name: 'Previous track', exact: true }).click();
+  await expect(page.locator('.track-copy h2')).toHaveText('E2E Public Room Track');
+  await page.evaluate(() => Reflect.get(window, '__finishCapture')());
+  await page.waitForFunction(() => Reflect.get(window, '__readCapture'));
+  await expect(audio).toHaveAttribute('src', original!);
+  await expect(audio).toHaveJSProperty('paused', true);
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(audio).toHaveJSProperty('paused', false);
+  await expect(audio).toHaveAttribute('src', original!);
 });
 
 test('opening a room with another track re-arms playback after a solo pause', async ({ page }) => {
@@ -239,7 +244,7 @@ for (const pause of ['transport', 'native'] as const)
   });
 
 for (const pause of ['system', 'native'] as const)
-  test(`a ${pause} pause rejects an unsolicited foreground play until explicit Play`, async ({ page }) => {
+  test(`a ${pause} pause rejects an unsolicited foreground play until explicit Play`, async ({ page, isMobile }) => {
     await installMediaSessionProbe(page);
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'clipboard', {
@@ -275,6 +280,7 @@ for (const pause of ['system', 'native'] as const)
     await expect(audio).toHaveJSProperty('paused', false);
 
     // Copy before reloading. A native element pause is not a Media Session command.
+    if (isMobile) await page.getByRole('button', { name: 'Back to Music', exact: true }).click();
     await page.getByRole('button', { name: 'You', exact: true }).click();
     await page.getByRole('button', { name: 'About Dotify', exact: true }).click();
     expect(await page.evaluate(() => Reflect.get(window, '__supportCopy'))).toBeUndefined();
@@ -346,6 +352,50 @@ test('re-preparing a playing managed source for a room retains its position', as
     .toEqual({ replaced: true, resumed: true });
 });
 
+async function openRemoteTrackCatalog(page: Page) {
+  // Exercise the existing compressed fixture through the real normalization graph.
+  // PCM data-URL capture is not a reliable energy probe on WebKit.
+  await page.route('**/__dotify_e2e__/room-sequence.wav', route =>
+    route.fulfill({
+      contentType: 'audio/mpeg',
+      body: readFileSync('e2e/fixtures/continuity-tone.mp3')
+    })
+  );
+  await page.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eCapture=web-audio&e2eAutoplay=on&e2eTrackDelay=on');
+  await page.evaluate(async () => {
+    const modulePath = '/src/features/player/audioNormalization.ts';
+    const { registerAudioGain } = await import(modulePath);
+    registerAudioGain('/__dotify_e2e__/room-sequence.wav', 0);
+  });
+}
+
+test('opening a Room from a paused solo URL prepares the same track at its position', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await instrumentOutput(page);
+  await openRemoteTrackCatalog(page);
+  await page.getByRole('button', { name: /^Play Second room track by/ }).click();
+  const audio = page.locator('audio.native-player-source').first();
+  await expect(audio).toHaveJSProperty('paused', false);
+  // Use elapsed playback. A plain 200 response may not support byte-range seeking.
+  await expect.poll(() => audio.evaluate((current: HTMLAudioElement) => current.currentTime)).toBeGreaterThan(0.5);
+  await page.getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(audio).toHaveAttribute('src', '/__dotify_e2e__/room-sequence.wav');
+  await expect(audio).toHaveJSProperty('paused', true);
+  const position = await audio.evaluate((current: HTMLAudioElement) => current.currentTime);
+  expect(position).toBeGreaterThan(0.5);
+  await page.getByRole('button', { name: 'Open a room', exact: true }).click();
+  await page.getByLabel('Your name or nickname').fill('Same title');
+  await page.getByRole('button', { name: 'Open the room', exact: true }).click();
+  await expect(page.getByTestId('room-code')).toHaveText(/[A-Z0-9]{4,}/);
+  await expect(audio).toHaveAttribute('src', /^blob:/);
+  await expect
+    .poll(() => audio.evaluate((current: HTMLAudioElement) => ({ paused: current.paused, position: current.currentTime })))
+    .toEqual({ paused: true, position: expect.closeTo(position, 1) });
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.locator('.cover')).toHaveAttribute('data-live', 'true');
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__hostOutputs').at(-1)?.rms() ?? -1)).toBeGreaterThan(0.01);
+});
+
 for (const paused of [false, true]) {
   test(`closing a room preserves the host's ${paused ? 'paused' : 'playing'} source and solo output`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 320, height: 844 });
@@ -364,20 +414,7 @@ for (const paused of [false, true]) {
         };
       });
     }
-    // Exercise the existing compressed fixture through the real normalization graph.
-    // PCM data-URL capture is not a reliable energy probe on WebKit.
-    await page.route('**/__dotify_e2e__/room-sequence.wav', route =>
-      route.fulfill({
-        contentType: 'audio/mpeg',
-        body: readFileSync('e2e/fixtures/continuity-tone.mp3')
-      })
-    );
-    await page.goto('/?e2eRoom=public&e2eSync=on&e2eCatalog=sequence&e2eCapture=web-audio&e2eAutoplay=on&e2eTrackDelay=on');
-    await page.evaluate(async () => {
-      const modulePath = '/src/features/player/audioNormalization.ts';
-      const { registerAudioGain } = await import(modulePath);
-      registerAudioGain('/__dotify_e2e__/room-sequence.wav', 0);
-    });
+    await openRemoteTrackCatalog(page);
     await page.getByRole('button', { name: 'Open a room', exact: true }).click();
     await page.getByRole('button', { name: 'Select Second room track', exact: true }).click();
     await page.getByLabel('Your name or nickname').fill('Continuing host');
@@ -421,10 +458,46 @@ for (const paused of [false, true]) {
     await page.getByRole('button', { name: 'Close mini-player', exact: true }).click();
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__hostOutputs').at(-1).context.state)).toBe('closed');
     expect(await page.evaluate(() => (Reflect.get(window, '__continuingAudio') as HTMLAudioElement).getAttribute('src'))).toBeNull();
+    await page.evaluate(() => {
+      const starts: string[] = [];
+      Reflect.set(window, '__replayStarts', starts);
+      window.addEventListener('dotify:host-audio-startup', event => {
+        const { phase } = (event as CustomEvent).detail;
+        if (phase === 'source-selected' || phase === 'media-playing') starts.push(phase);
+      });
+    });
     await page.getByRole('button', { name: /^Play Second room track by/ }).click();
-    await expect(audio).toHaveJSProperty('paused', false);
-    expect(await audio.evaluate(element => element !== Reflect.get(window, '__continuingAudio'))).toBe(true);
-    expect(await audio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeLessThan(5);
-    await expect.poll(rms).toBeGreaterThan(0.01);
+    // Require one audible solo element. Observing the brief initial URL before
+    // a stale Room copy replaces it must not pass the restart check.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const current = document.querySelector<HTMLAudioElement>('audio.native-player-source');
+          const output = Reflect.get(window, '__hostOutputs').at(-1);
+          return {
+            fresh: !!current && current !== Reflect.get(window, '__continuingAudio'),
+            source: current?.getAttribute('src'),
+            playingFromStart: !!current && !current.paused && current.currentTime > 0 && current.currentTime < 5,
+            running: output?.context.state,
+            audible: output?.rms() > 0.01,
+            starts: Reflect.get(window, '__replayStarts')
+          };
+        })
+      )
+      .toEqual({
+        fresh: true,
+        source: '/__dotify_e2e__/room-sequence.wav',
+        playingFromStart: true,
+        running: 'running',
+        audible: true,
+        starts: ['source-selected', 'media-playing']
+      });
+    const replay = await audio.elementHandle();
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(audio).toHaveJSProperty('paused', true);
+    await expect.poll(rms).toBeLessThan(0.0001);
+    expect(await audio.evaluate((element, previous) => element === previous, replay)).toBe(true);
+    await expect(audio).toHaveAttribute('src', '/__dotify_e2e__/room-sequence.wav');
+    expect(await page.evaluate(() => Reflect.get(window, '__replayStarts'))).toEqual(['source-selected', 'media-playing']);
   });
 }

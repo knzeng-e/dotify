@@ -1240,6 +1240,11 @@ export function useSession(deps: UseSessionDeps) {
       return source;
     }
 
+    // Solo playback shares host mode and media callbacks with a Room.
+    // Only a pending or admitted Room needs an HTTP source copied for
+    // capture. Even a cache hit would replace the playing solo element.
+    if (!owner || owner.aborted) return null;
+
     // loadedmetadata, play and playing can all arrive before the first
     // download finishes. Only the first call may replace this element.
     // A replay of the same URL on a new element owns a separate attempt.
