@@ -35,6 +35,20 @@ async function interrupted(t) {
   return { host, draft, writer, item, plan, recover, tx, proof };
 }
 
+test('cancelling one inclusion lookup stops before reading the block without closing the archive', async () => {
+  const session = new AbortController();
+  const owner = new AbortController();
+  const methods = [];
+  const ops = archive(async method => {
+    methods.push(method);
+    owner.abort();
+    return at(100);
+  }, session.signal);
+  await assert.rejects(ops.included({ at: at(90), height: 90, index: 0 }, owner.signal), { name: 'AbortError' });
+  assert.deepEqual(methods, ['chain_getFinalizedHead']);
+  assert.equal(await ops.finalizedHead(session.signal), at(100));
+});
+
 test('cancelling the watcher during genesis lookup prevents all later account and CID reads', async t => {
   const { plan } = await interrupted(t);
   const watch = new AbortController();
@@ -285,9 +299,9 @@ test('the archive pins the receipt, prepayment and later spent position to separ
   assert.equal(latest.blocks[0].expiresAt - first.blocks[0].expiresAt, state.retention + 1);
   const recovered = await recover({
     ...ops,
-    finalized: async pending => {
+    finalized: async (pending, _after, signal) => {
       assert.equal(pending, tx);
-      return ops.included({ ...historical, index });
+      return ops.included({ ...historical, index }, signal);
     }
   });
   assert.equal(recovered.completed, 2);
