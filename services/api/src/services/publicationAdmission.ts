@@ -1,3 +1,11 @@
+/** Another job owns the writer. This audio has not begun a storage attempt. */
+export class PublicationBlockedError extends Error {
+  constructor() {
+    super('Previous publication requires reconciliation');
+    this.name = 'PublicationBlockedError';
+  }
+}
+
 /** A configured storage allowance does not admit every future artist release. */
 export class PublicationAdmissionError extends Error {
   readonly code = 'STREAMING_PUBLICATION_NOT_ADMITTED';

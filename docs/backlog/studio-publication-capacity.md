@@ -62,6 +62,12 @@ separate local signatures from actual Host approval and renewal.
 - Compare a granted and an unavailable/exhausted writer grant with a finalized read. Confirm that wallet-free listeners can still play a previously published fixture during the fixture's retention window when the grant expires.
 - Record deployed environment and signer, grant source, artist approval and catalogue readback. Distinguish a local rehearsal from verified self-service.
 
+### When two drafts are waiting
+
+When the writer is idle, an artist already waiting goes before a draft returning after a capacity shortfall. An explicit retry joins the end of the queue, including when Studio sends the same draft again. The worker keeps the original job, its prepared audio and its reservation. The order survives a restart. Leaving the draft alone never requests a refill or starts a retry.
+
+The shared writer records `activeJob` through final verification. This can happen when a reply is lost or a publication runs out of capacity partway through. That job takes priority until it finishes or an operator resolves the interruption. Other drafts wait without spending attempts. If a cover or metadata write takes the writer during audio preparation and leaves a different job active, the worker returns the prepared audio to the queue without charging the attempt. The worker stops on an invalid idle owner record. See [the queue tests](../../services/api/src/services/streamingJobs.test.ts) and [the writer rehearsal](../../services/api/src/services/bulletinReleasePublication.test.ts) for the local restart and lost-reply cases.
+
 ### Return after a capacity shortfall
 
 The [private preparation rehearsal](../operations/artist-funded-recordings.md#reopen-a-protected-draft-before-the-first-store)

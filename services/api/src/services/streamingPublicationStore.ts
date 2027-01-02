@@ -28,7 +28,7 @@ import { assertPublicationBinding, readBulletinPublisherProfile, type BulletinPu
 import { pinFilesToPinata, type PinataFile } from './pinata.js';
 import { parseStreamingManifest } from './streamingFormat.js';
 import type { StreamingScope } from './streamingFormat.js';
-import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
 import { CoverReservationConflictError, releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
 import { releaseQuotaReserve, requireNewReleaseQuota, requirePreparedReleaseQuota } from './bulletinReleaseCapacity.js';
@@ -41,6 +41,8 @@ export type PublicationStore = {
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   publicationTimeoutMs?: number;
+  /** Advisory queue order only. Publication still checks the cursor under the writer lock. */
+  publicationTurn?: () => Promise<PublicationTurn>;
   retryPreparedAdmission?: boolean;
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin(files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void): Promise<string>;
@@ -48,6 +50,7 @@ export type PublicationStore = {
   canDiscard(name: string): Promise<boolean>;
   close(): Promise<void>;
 };
+export type PublicationTurn = 'available' | 'busy' | { reconcile: string };
 export type PublisherDependencies = {
   loadSigner(profile: BulletinPublisherProfile): Promise<BulletinSigner>;
   openSession(
@@ -60,12 +63,16 @@ export type PublisherDependencies = {
     close(): void;
   };
 };
-async function inventories(profile: BulletinPublisherProfile) {
+async function readPublicationOwner(profile: BulletinPublisherProfile) {
   const owner = ownerSchema.parse(await load(join(profile.directory, 'owner.json')));
   assert.equal(owner.account, profile.account);
   assert.equal(owner.genesis, profile.genesis);
   assert.equal(new Set(owner.jobs).size, owner.jobs.length, 'Duplicate publication inventory');
   assert.ok(!owner.activeJob || owner.jobs.includes(owner.activeJob), 'Missing active inventory');
+  return owner;
+}
+async function inventories(profile: BulletinPublisherProfile) {
+  const owner = await readPublicationOwner(profile);
   const jobs = [];
   for (const name of owner.jobs) {
     const job = jobSchema.parse(await load(join(profile.directory, `${name}.json`)));
@@ -268,8 +275,10 @@ export async function createStreamingPublicationStore(
       assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
       const { owner, jobs } = await inventories(profile);
       lastStableJobs = jobs;
+      // A cover or metadata submission can take the cursor while audio encodes.
+      // Check under the writer lock, before either audio path can make a write.
+      if (!asset && owner.activeJob && owner.activeJob !== name) throw new PublicationBlockedError();
       if (releases) {
-        assert.ok(!owner.activeJob || owner.activeJob === name || asset, 'Previous publication requires reconciliation');
         let graph: Awaited<ReturnType<typeof buildPublicAssetGraph>> | undefined;
         let dependencies: Awaited<ReturnType<typeof inventories>>['jobs'] = [];
         let budget = profile.budget;
@@ -473,6 +482,23 @@ export async function createStreamingPublicationStore(
           }
         }
       : {}),
+    async publicationTurn() {
+      assert.ok(!closed, 'Publisher is closed');
+      // Don't spend a different artist's attempt while a publication is in
+      // flight. Only the small owner record is needed for an idle poll.
+      if (waiting) return 'busy';
+      // Each accepted write synchronously replaces the tail. Even a cover
+      // that finishes during our read can unlink the open owner file.
+      const observed = tail;
+      try {
+        const { activeJob } = await readPublicationOwner(profile);
+        if (tail !== observed) return 'busy';
+        return activeJob ? { reconcile: activeJob } : 'available';
+      } catch (error) {
+        if (tail !== observed) return 'busy';
+        throw error;
+      }
+    },
     pin: (files, name, signal, onProgress) => publish(files, name, signal, undefined, onProgress),
     ...(assetPolicy || releases
       ? {

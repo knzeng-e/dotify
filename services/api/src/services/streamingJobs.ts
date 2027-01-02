@@ -1,3 +1,4 @@
+import type { PublicationTurn } from './streamingPublicationStore.js';
 import { CID } from 'multiformats/cid';
 import { parseStreamingReference } from './streamingReference.js';
 import { withDeadline } from './deadline.js';
@@ -28,7 +29,7 @@ import { initializeStreamingNonceLedger, StreamingNonceLedger, STREAM_NONCE_SCHE
 import { encodeStreamingRelease } from './streamingEncoder.js';
 import type { EncodedStreamingAudio } from './streamingTranscoder.js';
 import { PinataError, type PinataFile } from './pinata.js';
-import { PublicationAdmissionError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
 const MAX_QUEUED = 4,
   MAX_SOURCE_BYTES = 200 * 1024 * 1024,
   RETENTION_MS = 7 * 24 * 60 * 60_000;
@@ -89,6 +90,7 @@ export async function initializeStreamingJobs(directory: string) {
   await syncDir(path.dirname(directory));
 }
 export type StreamingJobDeps = {
+  publicationTurn?: () => Promise<PublicationTurn>;
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   directory: string;
@@ -311,6 +313,9 @@ export class StreamingJobs {
     await this.checkAdmission(job.scope, `stream-${job.id}`, job.owner);
     if (job.attempts >= MAX_ATTEMPTS) throw new StreamingJobError('STREAMING_RETRY_LIMIT', 409);
     if (this.jobs.filter(j => !['ready', 'failed'].includes(j.state)).length >= MAX_QUEUED) throw new StreamingJobError('STREAMING_QUEUE_BUSY', 429);
+    // A retry is a new turn, even when a capacity refusal refunded the
+    // attempt. Keep the same job, prepared graph and reservation on disk.
+    this.jobs = [...this.jobs.filter(other => other !== job), job];
     job.state = 'queued';
     delete job.reason;
     this.failures.delete(job.id);
@@ -384,7 +389,14 @@ export class StreamingJobs {
   private async execute() {
     const job = await this.exclusive(async () => {
       await this.prune();
-      const next = this.jobs.find(j => j.state === 'queued');
+      const waiting = this.jobs.filter(j => j.state === 'queued');
+      if (!waiting.length) return null;
+      const turn = this.deps.publicationTurn ? await this.deps.publicationTurn() : 'available';
+      if (turn === 'busy' || this.abort.signal.aborted) return null;
+      // A lost receipt leaves a durable writer barrier. Only its owner,
+      // explicitly queued again, can reconcile it. Never retry a failed job
+      // on its own or spend the next artist's attempts while blocked.
+      const next = turn === 'available' ? waiting[0] : waiting.find(j => `stream-${j.id}` === turn.reconcile);
       if (!next) return null;
       next.attempts++;
       next.state = 'encoding';
@@ -501,6 +513,18 @@ export class StreamingJobs {
       // Nonce reservations are never removed with job files.
       await rm(this.folder(job.id), { recursive: true, force: true }).catch(() => undefined);
     } catch (error) {
+      if (stage === 'storage' && error instanceof PublicationBlockedError) {
+        // Preserve the prepared output and queue position until the writer clears.
+        await this.exclusive(async () => {
+          job.attempts--;
+          job.state = 'queued';
+          delete job.reason;
+          this.failures.delete(job.id);
+          job.updatedAt = this.now();
+          await this.save();
+        });
+        return;
+      }
       const failure = { stage, ...(error instanceof PinataError && error.providerStatus ? { storageStatus: error.providerStatus } : {}) };
       if (!signal.aborted) this.deps.onFailure?.({ jobId: job.id, ...failure });
       await this.exclusive(async () => {

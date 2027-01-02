@@ -284,6 +284,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         },
         transcode,
         assertCanPrepare: publication.assertCanPrepare,
+        publicationTurn: publication.publicationTurn,
         admitPreparation: publication.admitPreparation,
         pin: publication.pin,
         audioReference: publication.audioReference,
