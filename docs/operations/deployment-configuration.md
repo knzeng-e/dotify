@@ -521,13 +521,23 @@ Fly/Netlify environment variables; no service capacity or hosted load is accepte
 The [Bulletin conservation commands](bulletin-conservation.md) run separately
 from deployment. Preserve the verified outer Product index and icon alongside
 the delivery receipt. Keep catalog and Product writer plans separate. Only the
-operator selects the public read endpoints. No environment variable, hosted
+operator selects the public read endpoints. Optional [freshness checks](bulletin-conservation.md#check-the-age-of-a-conservation-report)
+use one dedicated private directory per exact plan, an accurate operator
+clock and a provider with finalized block timestamps. Keep this state
+separate from custody and the artist monitor. Its exit status needs an
+independent consumer to notify an operator. No environment variable, hosted
 service, renewal or scheduler is added.
 
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
-It adds no production setting. Keep the existing music writer until the
-real Host, approval count, recovery and independent payer checks pass.
+The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
+has no public route or production setting. On an earlier rehearsal volume,
+[reopen the originals](artist-funded-recordings.md#reopen-an-earlier-inventory)
+before quoting, watching or resuming. Keep the existing music writer until
+the real Host, approval count, recovery and independent payer checks pass.
+Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwork)
+with its monitor and Studio reader. Older readers can reject a two-file
+report. Preserve the journal and receipts on rollback.
 
 ### Artist renewal worker
 
