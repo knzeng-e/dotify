@@ -153,12 +153,10 @@ export function usePlayback(deps: UsePlaybackDeps) {
   // so reading it through a ref keeps skip/handleEnded callbacks stable.
   const onOpenTrackRef = useRef(onOpenTrack);
   const onLineupChangeRef = useRef(onLineupChange);
-  useEffect(() => {
+  useLayoutEffect(() => {
     onOpenTrackRef.current = onOpenTrack;
-  }, [onOpenTrack]);
-  useEffect(() => {
     onLineupChangeRef.current = onLineupChange;
-  }, [onLineupChange]);
+  }, [onOpenTrack, onLineupChange]);
 
   const playbackHistoryRef = useRef<string[]>([]);
   const selectedTrackIdRef = useRef(selectedTrackId);

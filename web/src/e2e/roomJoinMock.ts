@@ -15,6 +15,7 @@
 // wallet, and never request or receive a content key. This mock exposes a
 // per-context content-key counter so the spec can assert that boundary.
 
+import type { KeyRequestPurpose } from '../services/keyService';
 import type { CatalogTrack } from '../shared/types';
 
 export const isRoomJoinE2e = import.meta.env.VITE_E2E_ROOM_JOIN === 'true';
@@ -257,6 +258,7 @@ export type RoomJoinE2eState = {
 declare global {
   interface Window {
     __DOTIFY_E2E_ROOM_JOIN__?: RoomJoinE2eState;
+    __DOTIFY_E2E_ROOM_KEY__?: (purpose: KeyRequestPurpose) => Promise<void>;
   }
 }
 
@@ -300,11 +302,12 @@ export function getRoomJoinE2eState(): RoomJoinE2eState {
   return window.__DOTIFY_E2E_ROOM_JOIN__;
 }
 
-export function recordRoomJoinE2eKeyRequest(authorized: boolean) {
+export function recordRoomJoinE2eKeyRequest(authorized: boolean, purpose: KeyRequestPurpose) {
   if (typeof window === 'undefined') return;
   const state = getRoomJoinE2eState();
   state.keyRequests += 1;
   if (!authorized) state.deniedKeyRequests += 1;
+  return window.__DOTIFY_E2E_ROOM_KEY__?.(purpose);
 }
 
 export function recordRoomJoinE2eOffer() {

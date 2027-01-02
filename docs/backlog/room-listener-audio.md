@@ -1,5 +1,34 @@
 # Mobile-host Room startup and listening continuity
 
+## Changing tracks while opening a Room
+
+For [#395](https://github.com/knzeng-e/dotify/issues/395), include a change
+from the system media controls during startup. Before the creation request
+leaves this device, changing the track cancels the pending opening and keeps
+playback solo. Once sent, the opening owns a single visit. A new selection
+needs permission to share in that Room even if the room code has yet to
+arrive. Leaving or replacing the visit invalidates the pending result, including
+when a later Room has the same code. A temporarily disconnected host can
+resume the same visit.
+
+Only a ready, unencrypted local source outside the pilot can go straight to
+capture. Protected and policy-managed sources take the Room access path
+even when their solo audio is already loaded. A paused track keeps its
+position when sharing is allowed. A failed or timed-out change clears the
+retired stream and credits.
+
+On Web and Product, switch from a public recording to an authorized protected
+one during admission. Check both orders of the Room confirmation and access
+response. Confirm the selected track advances, the guest hears it and the
+credits match. Deny a second selection and confirm the guest stops hearing the
+old source, clears the previous credits and waits in the same Room. A later
+allowed title should restore sound without a new invitation.
+
+The [local browser scenario](../../web/e2e/room-creation.spec.ts) holds the
+Room acknowledgement or the simulated key. Its playback clock and outgoing
+title cannot establish audibility on another device. Keep device evidence
+separate from the earlier startup checks below.
+
 ## Bounded Bulletin repeat check accepted, 2026-11-17
 
 [The Eskapade baseline and repeat](implementation/evidence/bulletin-room-baseline-2026-11-17.md)
