@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -149,6 +149,16 @@ export async function assetFixture(
     queue,
     profile,
     profileFile,
+    // Simulate the short window between the durable owner and job writes.
+    async beforeFirstJobSave(name: string, visit: () => Promise<void>) {
+      const file = join(profile.directory, name + '.json');
+      await rename(file, file + '.uncommitted');
+      try {
+        await visit();
+      } finally {
+        await rename(file + '.uncommitted', file);
+      }
+    },
     policyFile,
     policy,
     owner,

@@ -232,6 +232,8 @@ export const studioMessages = {
     'La publication est en pause. La protection du compte artiste n’a pas été vérifiée pour cette version de Paseo. L’écoute, les salles et la gestion des titres restent disponibles.',
   'Audio ready': 'Son prêt',
   'Import interrupted. Check your draft before continuing.': 'Import interrompu. Vérifie ton brouillon avant de continuer.',
+  'Preparation may continue in the background. Review your draft before publishing.':
+    'La préparation peut continuer en arrière-plan. Vérifie ton brouillon avant de publier.',
   'Preparation paused. Review your draft before publishing.': 'Préparation en pause. Vérifie ton brouillon avant de publier.',
   Untitled: 'Sans titre',
   'Check visibility': 'Vérifier la visibilité',
@@ -545,6 +547,11 @@ export const studioMessages = {
   'Statement Store rejected the sign-in request (noAllowance).': 'Statement Store a refusé la connexion (noAllowance).',
   'Retry with this draft': 'Réessayer avec ce brouillon',
   'Check capacity and retry': 'Vérifier la capacité et réessayer',
+  'Dotify couldn’t check available space': 'Dotify n’a pas pu vérifier l’espace disponible',
+  'A previous audio transfer started. Keep this draft open and try again in a moment.':
+    'Un premier envoi de l’audio a commencé. Garde ce brouillon ouvert et réessaie dans un instant.',
+  'Your audio file wasn’t sent this time. Keep this draft open and try again in a moment.':
+    'Ton fichier audio n’a pas été envoyé cette fois-ci. Garde ce brouillon ouvert et réessaie dans un instant.',
   'Music storage needs authorization': 'Stockage en attente d’autorisation',
   'More space is needed for music': 'Capacité de publication insuffisante',
   'Your artist account has reached its track limit': 'Limite de titres atteinte pour ton compte artiste',
@@ -586,7 +593,22 @@ export const studioMessages = {
   'Check preparation': 'Vérifier la préparation',
   'Review prepared track': 'Revoir le titre préparé',
   'Retry preparation': 'Relancer la préparation',
-  'Discard failed preparation': 'Supprimer la préparation incomplète',
+  'Preparation failed three times. You can delete this preparation to start over.': 'La préparation a échoué trois fois. Tu peux la supprimer et recommencer.',
+  'Dotify is keeping these files for review. Contact the Dotify team before trying again.':
+    'Dotify garde les fichiers de cette préparation pour vérification. Contacte l’équipe Dotify avant de reprendre.',
+  'Dotify could not confirm the deletion. Check the preparation before trying again.':
+    'La suppression reste à confirmer. Vérifie la préparation avant de réessayer.',
+  'This preparation changed. Check it again before confirming removal.': 'La préparation a changé. Vérifie-la avant de confirmer la suppression.',
+  'Deleting preparation': 'Suppression en cours',
+  'Your track draft stays in Studio.': 'Ton brouillon reste dans le Studio.',
+  'Review deletion': 'Vérifier avant de supprimer',
+  'Delete this preparation?': 'Supprimer cette préparation ?',
+  'Dotify will remove this preparation’s files from the queue. Your Studio draft and the original on your device stay intact.':
+    'Dotify retirera de la file les fichiers de cette préparation. Ton brouillon reste dans le Studio et l’original sur ton appareil.',
+  'Preparation stopped. Return to your draft in Studio to review it.':
+    'La préparation s’est arrêtée. Retrouve ton brouillon dans le Studio pour faire le point.',
+  'Keep files': 'Garder les fichiers',
+  'Delete preparation': 'Supprimer la préparation',
   'Ready to prepare your music again': 'Tout est prêt pour préparer ta musique à nouveau',
   'Ready to try again': 'Tu peux réessayer',
   'Your track draft is unchanged. Publish again to prepare your music.': 'Ton brouillon est intact. Relance la publication pour préparer ta musique.',

@@ -29,6 +29,33 @@ starts authenticated upload and storage, then opens the artist wallet for
 release registration. The [file and quota limits](../reference/request-limits.md#artist-upload-limits)
 apply to files chosen from the device.
 
+With the [early capacity check](../reference/request-limits.md#artist-upload-limits)
+candidate, **Publish this track** sends the file fingerprint and size first.
+If the shared writer cannot confirm space, keep this draft open. **Retry with
+this draft** checks again with the same file, price and payment split. The
+browser can lose a local draft on reload. A previous transfer may already
+have started if the artist space changed. Check for an existing preparation
+before starting over.
+
+When returning to saved audio, the candidate checks the existing job first.
+Changing the account, network, room or selected files pauses the visit.
+A late job response cannot start a second attempt, remove a different job
+or request another session. A sign-in already in progress can still prompt,
+and work accepted by the service can still finish. Return with the same
+artist and file to check it. With the saved identifier, resuming can retry
+an eligible failed job once without sending the audio again. Only a scoped
+`STREAMING_JOB_NOT_FOUND` response can retire an expired job during this
+lookup. A generic 404 or a result for another file leaves the handle intact.
+If another tab removed or replaced it, check the draft again.
+
+For a matched rollout, use a test artist and a synthetic track. Confirm that
+a known slot refusal or unavailable read prevents the audio POST. Restore the
+writer and retry once. Check that the artist still reviews the same credits
+and that only one preparation starts. If another draft wins the last slot
+after the check, the actual reservation can still refuse this one. A bigger
+encoded graph can also need more space later. This check covers the shared
+writer only. It offers no artist-funded retention term.
+
 The registered-artist 0.1.106 delivery reserves the measured encrypted audio
 graph when it exceeds the base allowance. The matching 0.1.107 delivery
 extends this to the validated cover and metadata graphs, preserving the
@@ -75,6 +102,35 @@ publication dialog. This rechecks the current wallet and release and resumes
 existing preparation when available. Keep the browser draft and the source files
 until the catalogue confirms the release. Only the operator can change the
 server-managed grant or admission ledger.
+
+### When the shared writer runs out mid-publication
+
+The custody candidate checks the remaining stores and one renewal of the
+whole graph before requesting each signature. It includes earlier stores still
+waiting for finality. For registered artists it reads other titles’ reservations
+after receiving the network response, so a draft accepted during that wait
+also counts. These checks on the shared allowance do not schedule renewals
+or charge an artist's wallet.
+
+- If quota or authorization runs out at that last check, later stores in the
+  session stop too. Only the unused tail of the request sequence can be
+  released. A clean stop preserves the prepared graph and its unspent budget.
+  A debit can appear in the allowance just before its receipt reaches the
+  writer. Check the same draft again after receipts settle before requesting
+  a refill. The apparent shortfall can clear without using more allowance.
+  Another artist can proceed once capacity and the durable records agree,
+  no sends remain unresolved and the finalized account nonce matches.
+- If a request may already have reached the signer, keep its recorded attempt
+  and reconcile the exact submission before any retry. A missing file, a quota
+  error during readback or a missing reply cannot establish that nothing was
+  sent. An older unresolved intent stays blocked across an upgrade.
+- After an interrupted update, leave both journals and the queue intact.
+  A stale nonce, inconsistent cursors or an outstanding transaction requires
+  reconciliation. If another title has partial receipts, the maintenance-only
+  recovery command may refuse to continue. Preserve both preparations for
+  operator review. Never edit counters or remove a lock to force progress.
+
+For the private storage impact, see [queue retention](streaming-publication.md#queue-retention).
 
 ### Check listening during a capacity stop
 

@@ -108,6 +108,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   let streaming: StreamingJobs | undefined;
   let publicAssets: Parameters<typeof createUploadRoutes>[2];
+  let previewPreparation: Parameters<typeof createUploadRoutes>[3];
   // Five trusted-header samples per process, with no IP, token, wallet, room
   // or location attached. Use the same resolver as rate limiting, not a second
   // interpretation of the proxy headers. Direct/health probes consume no samples.
@@ -274,6 +275,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           }
         };
       }
+      previewPreparation = publication.previewPreparation;
       streaming = new StreamingJobs({
         directory: config.STREAMING_STATE_PATH,
         deriveKey: deriveContentKeyBytes,
@@ -304,7 +306,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         await publication.close();
       });
     }
-    await app.register(createUploadRoutes(undefined, streaming, publicAssets), { prefix: '/api/uploads' });
+    await app.register(createUploadRoutes(undefined, streaming, publicAssets, previewPreparation), { prefix: '/api/uploads' });
   }
   if (config.API_ROLE !== 'custody') {
     const catalog = options.catalog ?? defaultCatalogReadModel;
