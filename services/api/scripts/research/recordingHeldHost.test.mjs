@@ -9,14 +9,17 @@ import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { AccountId, decAnyMetadata, unifyMetadata } from '@polkadot-api/substrate-bindings';
 import { withProductSigner } from '../../../../web/scripts/research/recordingHostFixture.mjs';
+import { requestArtistStorage } from '../../../../web/src/features/artist-studio/productStorage.ts';
 import { recordingApproval } from '../../../../web/src/features/artist-studio/recordingSignature.ts';
 import { renewalCycles, termEnd } from '../../src/services/artistConservation.ts';
 import { authenticate, snapshot } from '../../src/services/artistPublication/draftEncoding.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
+import { fingerprint } from '../../src/services/artistPublication/recording.ts';
 import { watchRecordings } from '../../src/services/artistPublication/watch.ts';
 import { buildBulletinMediaGraph } from '../../src/services/bulletinGraph.ts';
+import { load } from '../../src/services/bulletinMediaState.ts';
 import { measurePublicAssetGraph } from '../../src/services/bulletinPublicAssets.ts';
 import { bulletinHex } from '../../src/services/bulletinReceipt.ts';
 import { initializeStreamingNonceLedger } from '../../src/services/streamingNonces.ts';
@@ -225,6 +228,127 @@ async function visitArtist(t, months) {
   assert.equal(silent.mock.callCount(), 0);
   assert.equal(transcode.mock.callCount(), 1);
 }
+
+test('a Studio allocation still needs the original artist’s finalized allowance and approval to renew a paid store', async t => {
+  const setup = await studio(t);
+  const { host, root, broadcast, silent } = setup;
+  const { state, who } = host;
+  const other = artistHost(root, '22');
+  await other.init();
+  assert.notEqual(who.account, other.who.account);
+  const sendOther = t.mock.fn(other.port.broadcast);
+  // The artists can prepare together. Only one simulated device signs at a time.
+  const [a, b] = await Promise.all([hold(t, setup, 6), hold(t, { ...setup, host: other, broadcast: sendOther }, 12, 2)]);
+  const review = async ({ reopen, pin }, overrides) => (await reopen(overrides)).reviewNext(pin);
+  const { cid, bytes } = a.additions[0].block;
+  const { nonce, chain, head, clock } = state;
+  function advance(height) {
+    for (const artist of [state, other.state]) {
+      artist.head = height;
+      artist.clock = clock + (height - head) * 6000;
+    }
+  }
+  const grant = structuredClone(state.grant);
+  assert.deepEqual(await a.prompt('store', 'approve'), { status: 'confirmed', completed: 1, total: a.total });
+  const { directory } = configuration(root, who, cap);
+  const receipt = tx => load(join(directory, tx + '.json'));
+  const [store] = state.receipts.keys();
+  const paid = await receipt(store);
+  assert.deepEqual(paid.action, { op: 'store', cid });
+  const prior = await review(a);
+  assert.equal(prior.status, 'offered');
+  assert.equal(prior.op, 'enable');
+
+  // Both allowances fall one operation short of their terms. The first
+  // store already settled, so A needs one fewer operation than at review.
+  const remaining = a.reviewed.term.operations - 1;
+  advance(state.head + 1);
+  state.grant.remainingTransactions = remaining - 1;
+  other.state.grant.remainingTransactions = b.reviewed.term.operations - 1;
+  const blocked = { status: 'blocked', reasons: ['term-operations'] };
+  assert.deepEqual(await prior.approve(), blocked);
+  assert.deepEqual(await review(b), blocked);
+  const short = structuredClone(state.grant);
+  function onlyStore() {
+    assert.equal(silent.mock.callCount(), 0);
+    assert.equal(state.signed, 1);
+    assert.equal(broadcast.mock.callCount(), 1);
+    assert.equal(state.nonce, nonce + 1);
+    assert.equal(state.chain, chain);
+    assert.equal(state.receipts.size, 1);
+    assert.deepEqual(state.actions, [{ op: 'store', cid }]);
+  }
+
+  // Studio checks the connected artist around the allocation dialog. The
+  // reply names no beneficiary and changes neither archive in this fixture.
+  const productPublicKey = bulletinHex(AccountId(42).enc(who.account));
+  const identity = async () => ({ evmAddress: who.owner, productPublicKey });
+  const ask = (request, signal = new AbortController().signal) => requestArtistStorage({ address: who.owner, productPublicKey }, signal, { identity, request });
+  assert.equal(await ask(async () => ({ ok: true, value: ['Rejected'] })), 'declined');
+  const left = new AbortController();
+  const late = Promise.withResolvers();
+  const departed = ask(() => {
+    left.abort();
+    return late.promise;
+  }, left.signal);
+  const allocated = { ok: true, value: ['Allocated'] };
+  assert.equal(await ask(async () => allocated), 'check-again');
+  late.resolve(allocated);
+  assert.equal(await departed, 'changed');
+  assert.deepEqual(await review(a), blocked);
+  assert.deepEqual(state.grant, short);
+  onlyStore();
+
+  // B's annual allowance could cover A's six months. Reject even a
+  // current read that pairs A's stored files with B's funded account.
+  advance(state.head + 1);
+  other.state.grant.remainingTransactions++;
+  assert.ok(other.state.grant.remainingTransactions > remaining);
+  const wrongAccount = async plan => ({ ...(await host.port.observe(plan)), renewalAccount: other.who.account, authorization: other.state.grant });
+  await assert.rejects(review(a, { observe: wrongAccount }), /handoff unavailable/);
+  assert.deepEqual(await b.prompt('store', 'approve'), { status: 'confirmed', completed: 1, total: b.total });
+  assert.deepEqual(await b.prompt('enable', 'approve'), { status: 'confirmed', completed: 2, total: b.total });
+  assert.equal(sendOther.mock.callCount(), 2);
+  assert.equal(other.state.signed, 2);
+  advance(other.state.head);
+  assert.deepEqual(await review(a), blocked);
+  assert.deepEqual(state.grant, short);
+  onlyStore();
+
+  // Even the exact remaining allowance cannot revive the spent approval.
+  advance(state.head + 1);
+  state.grant.remainingTransactions = remaining;
+  await assert.rejects(prior.approve(), /handoff unavailable/);
+  const ready = await a.reopen();
+  assert.equal(ready.completed, 1);
+  assert.deepEqual(await ready.next(), { status: 'review-required' });
+  assert.deepEqual(await a.prompt('enable', 'Rejected'), { status: 'declined' });
+  onlyStore();
+  assert.deepEqual(await a.prompt('enable', 'approve'), { status: 'confirmed', completed: 2, total: a.total });
+  assert.equal(state.signed, 2);
+  assert.equal(broadcast.mock.callCount(), 2);
+  assert.equal(state.nonce, nonce + 2);
+  assert.equal(state.receipts.size, 2);
+  assert.deepEqual(state.actions, [
+    { op: 'store', cid },
+    { op: 'enable', cid }
+  ]);
+  const [, enable] = state.receipts.keys();
+  const renewed = await receipt(enable);
+  const { open } = await load(join(directory, 'recordings.json'));
+  assert.ok(isDeepStrictEqual(await receipt(store), paid));
+  assert.ok(renewed.previous === fingerprint(paid));
+  assert.ok(open.chain === fingerprint(renewed));
+  assert.ok(open.handoff.ticket === a.ticket);
+  assert.equal(open.cursor, 2);
+  assert.equal(open.pending, null);
+  assert.equal(state.grant.remainingTransactions, remaining - 1);
+  assert.equal(BigInt(state.grant.remainingStoreBytes), BigInt(grant.remainingStoreBytes) - BigInt(bytes.length));
+  assert.equal(BigInt(state.grant.remainingRenewBytes), BigInt(grant.remainingRenewBytes) - BigInt(bytes.length));
+  assert.equal(state.chain, chain - BigInt(bytes.length));
+  assert.equal(a.transcode.mock.callCount(), 1);
+  assert.equal(b.transcode.mock.callCount(), 1);
+});
 
 // Enrol the existing title via the direct writer fixture. It has no staged
 // working copy. The next recording uses only the Product approval adapter.

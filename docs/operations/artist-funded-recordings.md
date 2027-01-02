@@ -105,6 +105,20 @@ keeps its receipts and deadline. Restoring capacity lets the artist review
 the same step again. Only a fresh approval can send it. The shared cover
 is stored and funded once.
 
+A separate two-artist case starts with a confirmed store and one operation
+missing from each artist's budget. A positive reply to the Studio
+`BulletinAllowance` request means the account can be checked again. It
+does not identify the beneficiary. Funding the second artist's annual
+budget leaves the first recording on hold. The six-month recording needs
+a fresh observation for its own account, enough for the remaining work,
+then a new decision about renewal. The first receipt stays in place.
+
+Run `npx vitest run src/views/artist/TrackConservation.product.test.tsx` from
+`web` with its dependencies installed to check the Studio side. The
+component test uses simulated Product and read-only API replies. It checks
+that leaving the account discards late results and that a grant request
+does not save a term, send a recording or request a second allocation.
+
 The original test adapter with a direct `wallet` exercises the writer
 separately. Never supply both adapters or switch between them to recover a
 missing approval. Keep the reference, review, transaction and recording
