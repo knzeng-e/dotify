@@ -47,6 +47,7 @@ const snapshot: CatalogSnapshot = {
   releases: []
 };
 const children: ChildProcess[] = [];
+const apiStartupMs = 15_000;
 const tokens = (key = secret, previous?: string) =>
   createSessionTokenService({ epoch: identity.sessionEpoch, masterSecret: () => key, previousSecret: () => previous });
 const post = (origin: string, path: string, body: unknown) =>
@@ -84,7 +85,7 @@ async function api(role: 'edge' | 'custody', custodyOrigin = 'http://127.0.0.1:1
       throw new Error(`API fixture exited before ready: ${errors}`);
     }),
     new Promise<never>((_, reject) => {
-      const timeout = setTimeout(() => reject(new Error('API fixture start timed out')), 15_000);
+      const timeout = setTimeout(() => reject(new Error('API fixture start timed out')), apiStartupMs);
       timeout.unref();
     })
   ]);
@@ -141,6 +142,27 @@ async function waitForAdvisoryLockRelease(pid: number): Promise<void> {
     await delay(10);
   }
   assert.fail('The terminated backend must release its advisory locks before takeover');
+}
+
+// Both API fixtures load the full application. A cold import may outlast a
+// fixed number of failed probes. Keep startup independent of the shutdown
+// deadline and fail immediately if the real process exits before readiness.
+async function waitForCustodyReady(child: ChildProcess, origin: string) {
+  const startup = AbortSignal.timeout(apiStartupMs);
+  while (!startup.aborted) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      assert.fail(`Custody exited before readiness (${child.exitCode ?? child.signalCode})`);
+    }
+    try {
+      const response = await fetch(`${origin}/health`, { signal: AbortSignal.any([startup, AbortSignal.timeout(200)]) });
+      await response.body?.cancel();
+      if (response.ok && !startup.aborted) return;
+    } catch {
+      // The socket may not be listening yet.
+    }
+    await delay(50);
+  }
+  assert.fail('The real custody entrypoint did not become healthy before the startup deadline');
 }
 
 describe('W36 real PostgreSQL / independent API processes', () => {
@@ -616,17 +638,7 @@ describe('W36 real PostgreSQL / independent API processes', () => {
       child.stdout?.resume();
       child.stderr?.resume();
       try {
-        let ready = false;
-        for (let attempt = 0; attempt < 100; attempt++) {
-          try {
-            ready = (await fetch(`${origin}/health`, { signal: AbortSignal.timeout(200) })).ok;
-          } catch {
-            /* startup */
-          }
-          if (ready) break;
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
-        assert.ok(ready, 'The real entrypoint must start before shutdown');
+        await waitForCustodyReady(child, origin);
         const exit = once(child, 'exit');
         if (reason === 'signal') child.kill('SIGTERM');
         else {

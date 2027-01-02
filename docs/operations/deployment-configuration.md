@@ -528,6 +528,11 @@ separate from custody and the artist monitor. Its exit status needs an
 independent consumer to notify an operator. No environment variable, hosted
 service, renewal or scheduler is added.
 
+For the [private recording estimate](artist-renewals.md#size-the-recordings-still-on-bulletin)
+keep the full plan. A conditional first prepayment that would eat into the
+protected reserve raises a critical alert even if the basic inventory fits.
+Reconcile the payer, registrations and excluded tracks before acting.
+
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
 The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)
@@ -551,6 +556,11 @@ missing checkpoint, conflicting content at the same block, a stalled
 height past the freshness limit and a lost track. Test rollback and loss
 of the reader's grant before enabling the service. Provisioning and
 invocation remain separate operator actions.
+
+The private [recording check](artist-recording-catalog.md#wire-a-private-reader)
+can reuse this observation through an adapter. Keep the same exporter grant
+and test the read-only Asset Hub client against canonical block hashes before
+using this check with an artist. No new environment variable is required.
 
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable
@@ -605,6 +615,12 @@ release build includes the exercise. Removing the flag and restarting
 Vite restores the ordinary editor without changing any registration.
 
 On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STORAGE_TRIAL=true` additionally enables the [disposable storage test](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks). It requires both client flags above, a signed-in Product owner on chain 420420417, an explicitly enrolled monitor policy and fresh owner-scoped status. Host network, metadata, signer and quota checks also apply. Leave the flag unset on shared builds. Never publish the private trial record in diagnostics. Preserve the account, policy and device until the operator verifies cancellation. Disabling the UI alone leaves recurring registrations active.
+
+During qualification verify [receipt recovery](artist-renewals.md#recover-a-missing-test-receipt)
+on the actual Host. Keep the matching client with any pending device record
+during rollback. It can contain the transaction digest and finalized head
+needed for a read-only check. No extra endpoint, permission or flag is needed.
+History support must be verified on each target Host.
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
