@@ -267,6 +267,9 @@ jobs:
       - name: Verify artist-funded recordings with two isolated wallets
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
 
+      - name: Reopen a protected draft before an artist's first store
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-preparation
+
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
