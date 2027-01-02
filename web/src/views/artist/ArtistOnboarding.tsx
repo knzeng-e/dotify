@@ -116,11 +116,6 @@ export function ArtistOnboarding() {
               {t('We found {tracks} for this account. Check for an existing profile before creating one.', { tracks: trackCountLabel(t, releases) })}
             </p>
           )}
-          {showStatus && (
-            <p className='registration-status' role='status'>
-              {t.known(artistRegistrationStatus)}
-            </p>
-          )}
           <button
             className={connectedWallet ? 'primary-action' : 'secondary-action'}
             type='button'
@@ -158,6 +153,12 @@ export function ArtistOnboarding() {
                 <ChevronDown size={15} aria-hidden='true' />
               </button>
             </div>
+          )}
+          {/* A late profile lookup must not move any action under a held pointer. */}
+          {showStatus && (
+            <p className='registration-status' role='status'>
+              {t.known(artistRegistrationStatus)}
+            </p>
           )}
         </div>
       </section>
