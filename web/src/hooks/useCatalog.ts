@@ -562,14 +562,14 @@ export function useCatalog(deps: UseCatalogDeps) {
     return selection;
   }
 
-  function armAudioStartupDeadline(selection: ActiveTrackSelection, onPreparationFailure?: () => void) {
+  function armAudioStartupDeadline(selection: ActiveTrackSelection, retireStaleAudience: () => boolean, onTimeout: () => void) {
     if (!isTrackSelectionCurrent(selection) || selection.startupDeadline !== undefined) return;
     // Start after authorization, so waiting for a wallet signature consumes no
     // media budget. Bound retries, compatibility downloads and native readiness
     // together; a transport that keeps dribbling bytes must not trap the UI.
     selection.startupDeadline = setTimeout(
       () => {
-        if (!isTrackSelectionCurrent(selection) || !selection.pending) return;
+        if (!isTrackSelectionCurrent(selection) || !selection.pending || retireStaleAudience()) return;
         selection.terminalReported = true;
         publishHostAudioStartupMetric({
           phase: 'error',
@@ -587,7 +587,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         setAudioRecovery(null);
         setAudioStartupStatus(null);
         setPlaybackFailure({ trackId: selection.source, kind: 'audio-unavailable' });
-        onPreparationFailure?.();
+        onTimeout();
       },
       Math.max(0, Math.min(AUDIO_STARTUP_TIMEOUT_MS, (selection.mediaDeadlineMs ?? nowMs() + AUDIO_STARTUP_TIMEOUT_MS) - nowMs()))
     );
@@ -825,7 +825,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     // track. Record the request so the spec can prove listeners stay at zero.
     if (isRoomJoinE2eProtectedHash(contentHash)) {
       const authorized = roomJoinE2eHostHasAccess();
-      recordRoomJoinE2eKeyRequest(authorized);
+      await recordRoomJoinE2eKeyRequest(authorized, purpose);
       return authorized ? new Uint8Array(32).fill(9) : null;
     }
 
@@ -937,6 +937,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         metric({ phase: 'error', errorKind: 'key-unavailable' });
         throw error;
       }
+      if (!isCurrent()) throw createAbortError();
       onAuthorized?.();
       metric({ phase: 'key-authorized' });
       // A decoded Blob is reusable media, not an authorization grant. Recheck
@@ -948,12 +949,15 @@ export function useCatalog(deps: UseCatalogDeps) {
         return cached;
       }
       if (!options?.speculative) setAudioStartupStatus('Preparing audio');
+      const chainId = runtimeAdapterConfig.kind === 'product-cdm' ? PRODUCT_DEVNET_EVM_CHAIN_ID : (await resolveEvmChain(ethRpcUrl)).id;
+      controllerSignal.throwIfAborted();
+      if (!isCurrent()) throw createAbortError();
       const prepared = await createStreamingPlayback({
         audioRef,
         cid: encryptedRefToCID(audioRef),
         key,
         scope: {
-          chainId: runtimeAdapterConfig.kind === 'product-cdm' ? PRODUCT_DEVNET_EVM_CHAIN_ID : (await resolveEvmChain(ethRpcUrl)).id,
+          chainId,
           runtimeAddress: release.runtimeAddress.toLowerCase(),
           contentHash: contentHash.toLowerCase(),
           keyVersion: release.keyVersion
@@ -1002,6 +1006,17 @@ export function useCatalog(deps: UseCatalogDeps) {
   }
 
   /** Keep the current solo source alive while its authenticated Room Blob loads. */
+  // A selected title changes before its URL. Only a settled selection and
+  // its own media element can offer a position to a new audience.
+  function currentRoomSource(track: CatalogTrack) {
+    const active = activeTrackSelectionRef.current;
+    const audio = localAudioRef.current;
+    if (!active || active.source !== track.id || !isTrackSelectionCurrent(active) || selectedTrackIdRef.current !== track.id) return null;
+    if (track.active === false || trackSelectionPending || audioSourcePending || accessGate || playbackFailure) return null;
+    if (!audioSource || audioSourceRef.current !== audioSource || !audio || audio.error || audio.ended || audio.readyState < 1) return null;
+    return audio.getAttribute('src') === audioSource ? audioSource : null;
+  }
+
   async function prepareCurrentTrackForRoom(track: CatalogTrack, signal: AbortSignal) {
     const outgoing = activeTrackSelectionRef.current;
     const source = audioSourceRef.current;
@@ -1093,6 +1108,27 @@ export function useCatalog(deps: UseCatalogDeps) {
     // request may use host grants or announce a selection to signaling.
     const forRoomCapture = playbackOptions.forRoomCapture === true;
     const purpose: KeyRequestPurpose = forRoomCapture ? 'room_host' : 'individual';
+    // Called only while this selection still owns the player. Its outgoing
+    // element was detached before authorization, so it cannot be resumed.
+    function retireStaleAudience() {
+      if (audienceMatches()) return false;
+      retireActiveTrackSelection(true);
+      setResolvedAudioSource(null);
+      setAudioSourcePending(false);
+      setTrackSelectionPending(false);
+      setAudioStartupStatus(null);
+      return true;
+    }
+    function clearRoomTrack() {
+      if (!forRoomCapture) return;
+      setLocalStreamReady?.(false);
+      closeHostPeers?.();
+      socketEmit?.('room:track', null);
+    }
+    function onMediaTimeout() {
+      clearRoomTrack();
+      playbackOptions.onPreparationFailure?.();
+    }
     // Transfer ownership before pausing the outgoing element triggers speculative
     // cancellation. A protected candidate still requires a live W34 grant.
     const canAdopt =
@@ -1231,7 +1267,7 @@ export function useCatalog(deps: UseCatalogDeps) {
                 current,
                 undefined,
                 () => {
-                  armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
+                  armAudioStartupDeadline(selection, retireStaleAudience, onMediaTimeout);
                   if (freeKeyChecksAccess && current()) {
                     freeKeyAccessConfirmed = true;
                     setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: true }));
@@ -1282,16 +1318,13 @@ export function useCatalog(deps: UseCatalogDeps) {
       setResolvedAudioSource(audioUrl);
       if (audioUrl && continuation) setAudioContinuation({ ...continuation, source: audioUrl });
       setAudioSourcePending(false);
-      if (audioUrl) armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
+      if (audioUrl) armAudioStartupDeadline(selection, retireStaleAudience, onMediaTimeout);
       if (!audioUrl) setAudioStartupStatus(null);
 
-      if (forRoomCapture && !audioUrl) {
-        if (setLocalStreamReady) setLocalStreamReady(false);
-        if (closeHostPeers) closeHostPeers();
-      }
+      if (!audioUrl) clearRoomTrack();
 
       if (forRoomCapture && socketEmit) {
-        socketEmit('room:track', createTrackInfoFromCatalog(track));
+        if (audioUrl) socketEmit('room:track', createTrackInfoFromCatalog(track));
         // Rooms always carry the full track: a host who cannot play a track
         // streams nothing (kept on the wire for protocol compatibility).
         socketEmit('room:playback-mode', { playbackMode: 'full' });
@@ -1316,14 +1349,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       }
       throw error;
     } finally {
-      if (isTrackSelectionCurrent(selection)) {
-        setAudioSourcePending(false);
-        if (!audienceMatches()) {
-          retireActiveTrackSelection(true);
-          setTrackSelectionPending(false);
-          setAudioStartupStatus(null);
-        }
-      }
+      if (isTrackSelectionCurrent(selection) && !retireStaleAudience()) setAudioSourcePending(false);
       if (isTrackSelectionCurrent(selection) && !waitsForMediaReadiness) {
         clearTimeout(selection.startupDeadline);
         selection.pending = false;
@@ -2062,6 +2088,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         ? Promise.resolve({ name: track.artist, recipient: E2E_CLASSIC_TRACK.artistAddress!, releaseTitle: track.title })
         : resolveDonationArtist(track, runtimeReader),
     prepareQueuedContentKeys,
+    currentRoomSource,
     prepareCurrentTrackForRoom,
     prepareNextPlayback,
     cancelNextPlayback: () => standbyAudio.clear(),

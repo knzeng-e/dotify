@@ -60,14 +60,14 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   }
 
   function handleOpenTrack(track: CatalogTrack, source: 'transport' | 'catalog' = 'transport') {
-    const showAccessGateOnDenied = session.mode === 'host' && Boolean(session.roomId);
+    const audience = session.beginPlaybackSelection();
     setPlayerDismissed(false);
     // A skip or automatic advance keeps the current surface (including a draft in Studio).
     // Both paths still run the very same access and source checks in selectTrack.
     const choose = source === 'catalog' ? catalog.openTrack : catalog.selectTrack;
-    void choose(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, showAccessGateOnDenied, {
-      forRoomCapture: showAccessGateOnDenied,
-      currentAudience: () => session.modeRef.current === 'host' && session.roomIdRef.current === session.roomId
+    void choose(track, audience.socketEmit, session.setLocalStreamReady, audience.closeHostPeers, audience.forRoomCapture, {
+      forRoomCapture: audience.forRoomCapture,
+      currentAudience: audience.current
     });
   }
 

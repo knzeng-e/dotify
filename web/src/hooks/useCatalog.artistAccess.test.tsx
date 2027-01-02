@@ -10,6 +10,7 @@ import type { TransactionFeedback } from '../shared/types';
 import { useCatalog, type UseCatalogDeps } from './useCatalog';
 
 const ports = vi.hoisted(() => ({
+  chain: vi.fn(),
   canAccess: vi.fn(),
   hasPaid: vi.fn(),
   readTrack: vi.fn(),
@@ -32,7 +33,7 @@ vi.mock('../features/runtime/runtimeReaderProvider', () => ({
   createRuntimeReader: () => ({ canAccess: ports.canAccess, hasPaid: ports.hasPaid, readTrack: ports.readTrack })
 }));
 vi.mock('../features/runtime/runtimeWriterProvider', () => ({ createRuntimeWriter: () => ({ payForAccess: ports.pay, waitForTransaction: async () => {} }) }));
-vi.mock('../shared/config/contracts', () => ({ resolveEvmChain: async () => ({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } }) }));
+vi.mock('../shared/config/contracts', () => ({ resolveEvmChain: ports.chain }));
 vi.mock('../features/catalog/streamingPlayback', () => ({ createStreamingPlayback: ports.createSource }));
 vi.mock('../services/keyService', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/keyService')>()),
@@ -121,6 +122,7 @@ beforeEach(() => {
   vi.stubGlobal('window', Object.assign(new EventTarget(), { document: ownerDocument, HTMLIFrameElement: class {}, location: { search: '' }, setTimeout }));
   const container = Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument });
   root = createRoot(container as unknown as HTMLElement);
+  ports.chain.mockResolvedValue({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } });
   ports.cache.mockReturnValue({ items: [release] });
   ports.canAccess.mockResolvedValue(true);
   ports.readTrack.mockResolvedValue({ artist, active: true, requiredPersonhood: 0, accessMode: 1, pricePlanck: BigInt(release.priceWei) });
@@ -203,7 +205,91 @@ it('marks encrypted Free playback as Free without a wallet, signed key or prelim
   expect(catalog.audioSource).toBe('blob:test');
 });
 
-it.each([false, true])('sends track information to signaling only while explicitly hosting, including after a denial (hosting %s)', async forRoomCapture => {
+it.each(['key', 'chain'])('stops after late %s resolution before reading media for a retired host visit', async step => {
+  ports.cache.mockReturnValue({ items: [{ ...release, accessMode: 'free', priceWei: '0', priceDot: '0' }] });
+  await connect(null);
+  act(() => catalog.setAudioSource('blob:outgoing'));
+  let current = true;
+  let finish!: () => void;
+  const delayed = step === 'key' ? ports.requestFreeKey : ports.chain;
+  delayed.mockClear();
+  delayed.mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = () => resolve(step === 'key' ? { access: 'allowed', contentKey: '08'.repeat(32) } : { id: 420420417 });
+    })
+  );
+  const emit = vi.fn();
+  const close = vi.fn();
+  let selection!: ReturnType<typeof catalog.selectTrack>;
+  await act(async () => {
+    selection = catalog.selectTrack(catalog.catalogTracks[0], emit, undefined, close, true, { forRoomCapture: true, currentAudience: () => current });
+  });
+  expect(ports.requestFreeKey.mock.calls[0][2]).toBe('room_host');
+  expect(delayed).toHaveBeenCalledOnce();
+  current = false;
+  await act(async () => {
+    finish();
+    await selection;
+  });
+  expect(ports.createSource).not.toHaveBeenCalled();
+  expect(emit).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(catalog.audioSource).toBeNull();
+  expect(catalog.trackSelectionPending).toBe(false);
+  await act(async () => {
+    await catalog.selectTrack(catalog.catalogTracks[0]);
+  });
+  expect(catalog.audioSource).toBe('blob:test');
+  expect(ports.requestFreeKey.mock.lastCall?.[2]).toBe('individual');
+});
+
+it.each([false, true])('clears a stalled selection only for the host visit that still owns it (current %s)', async active => {
+  ports.cache.mockReturnValue({ items: [{ ...release, accessMode: 'free', priceWei: '0', priceDot: '0' }] });
+  await connect(null);
+  act(() => catalog.setAudioSource('blob:outgoing'));
+  vi.useFakeTimers();
+  try {
+    let finish!: () => void;
+    ports.chain.mockReturnValueOnce(
+      new Promise(resolve => {
+        finish = () => resolve({ id: 420420417 });
+      })
+    );
+    const emit = vi.fn();
+    const close = vi.fn();
+    const failed = vi.fn();
+    let current = true;
+    let selection!: ReturnType<typeof catalog.selectTrack>;
+    await act(async () => {
+      selection = catalog.selectTrack(catalog.catalogTracks[0], emit, undefined, close, true, {
+        forRoomCapture: true,
+        currentAudience: () => current,
+        onPreparationFailure: failed
+      });
+    });
+    expect(ports.requestFreeKey).toHaveBeenCalledOnce();
+    current = active;
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(catalog.trackSelectionPending).toBe(false);
+    expect(catalog.audioSource).toBeNull();
+    expect(catalog.playbackFailure?.kind).toBe(active ? 'audio-unavailable' : undefined);
+    expect(close).toHaveBeenCalledTimes(active ? 1 : 0);
+    expect(failed).toHaveBeenCalledTimes(active ? 1 : 0);
+    expect(emit.mock.calls).toEqual(active ? [['room:track', null]] : []);
+    await act(async () => {
+      await catalog.selectTrack(catalog.catalogTracks[0]);
+      finish();
+      await selection;
+    });
+    expect(catalog.audioSource).toBe('blob:test');
+    expect(ports.createSource).toHaveBeenCalledOnce();
+    expect(emit.mock.calls).toEqual(active ? [['room:track', null]] : []);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])('clears only the hosting room after denial without advertising a locked track (hosting %s)', async forRoomCapture => {
   const emit = vi.fn();
   const close = vi.fn();
   await connect(null);
@@ -212,7 +298,14 @@ it.each([false, true])('sends track information to signaling only while explicit
   });
   expect(ports.requestKey).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledTimes(forRoomCapture ? 1 : 0);
-  expect(emit.mock.calls.map(call => call[0])).toEqual(forRoomCapture ? ['room:track', 'room:playback-mode'] : []);
+  expect(emit.mock.calls).toEqual(
+    forRoomCapture
+      ? [
+          ['room:track', null],
+          ['room:playback-mode', { playbackMode: 'full' }]
+        ]
+      : []
+  );
 });
 
 it('prepares the current audience even if the previous source keeps playing after a Room transition', async () => {
