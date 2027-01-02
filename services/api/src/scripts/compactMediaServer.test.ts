@@ -14,7 +14,12 @@ import { rehearse } from './storageComparison.fixture.js';
 
 const file = process.argv[2];
 assert.ok(file, 'Explicit synthetic fixture required');
-const fixture: BulletinCodecFixture = JSON.parse(await readFile(file, 'utf8'));
+const loadFixture = async (): Promise<BulletinCodecFixture> => JSON.parse(await readFile(file, 'utf8'));
+const comparison = process.argv[3] === '--compare-storage';
+// The archive exercise consumes its source before a separate fixture for
+// other comparisons is even loaded. /reset only selects a prepared reader.
+const readback = comparison ? await prepareStandardReadback(await loadFixture()) : undefined;
+const fixture = await loadFixture();
 assert.equal(fixture.schema, 'dotify.synthetic-bulletin-codec.v1');
 assert.equal(fixture.keyHex, Buffer.alloc(32, 71).toString('hex'), 'Public synthetic key only');
 const app = Fastify();
@@ -23,8 +28,6 @@ let reader: ReturnType<typeof createMediaDeliveryReader>;
 const calls: string[] = [];
 const objects: string[] = [];
 let blockBytes = 0;
-const comparison = process.argv[3] === '--compare-storage';
-const readback = comparison ? await prepareStandardReadback(fixture) : undefined;
 let candidate: ReturnType<typeof rehearse> | undefined;
 const read = (cid: string) => {
   // No fallback to the in-memory source during a provider comparison.

@@ -24,6 +24,7 @@ export function reopenStandardGraph(directory: string, digest: string, expected:
   });
 }
 
+// Consumes the disposable input, including aliases to its original map.
 export async function prepareStandardReadback(fixture: BulletinCodecFixture) {
   const { root, blocks, total } = inventory(fixture, 'standard');
   const signal = AbortSignal.timeout(30_000);
@@ -42,8 +43,9 @@ export async function prepareStandardReadback(fixture: BulletinCodecFixture) {
     });
     assert.equal(captured.totalBytes, total);
     assert.equal(captured.blocks, blocks.size);
-    blocks.clear();
     const { schema, graphs, scope, keyHex } = fixture;
+    blocks.clear();
+    for (const cid of Object.keys(fixture.blocks)) delete fixture.blocks[cid];
     const restored = await reopenStandardGraph(destination, captured.manifestSha256, graphs.standard, signal);
     assert.equal(Object.keys(restored).length, captured.blocks);
     // Each browser starts with a new in-memory store. The standard reader

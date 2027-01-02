@@ -123,6 +123,13 @@ for (const [layout, fault] of trials) {
         primaryNodeWrites: 0,
         counts: { failed: 0, rejected: 0, replicaReads: 0 }
       });
+      // A dispatch attempt alone could have failed over to the Web API.
+      const manifest = state.metrics.find(m => m.phase === 'gateway-selected' && m.objectPath === 'manifest.json');
+      expect(manifest).toMatchObject({
+        gatewayUrl: mode === 'host' ? 'polkadot:bulletin' : expect.stringContaining(api),
+        gatewayRecovered: false,
+        fromCache: false
+      });
       expect(guestMs).toBeGreaterThan(0);
     }
     await info.attach(readback ? 'bulletin-restored-listening' : 'storage-sample', {

@@ -87,8 +87,11 @@ test('agreement storage is charged on reserved bytes with integer prices and exp
 
 test('a standard recording reopens from a verified archive after the original store is lost', async () => {
   const source = structuredClone(fixture);
+  const original = source.blocks;
   const open = await prepareStandardReadback(source);
-  source.blocks = {};
+  // Replacing a reference would leave earlier aliases to the source usable.
+  assert.equal(Object.keys(original).length, 0);
+  assert.equal(Object.keys(source.blocks).length, 0);
   const first = open();
   assert.equal(first.info.archiveVerified, true);
   assert.equal(first.info.fault, 'recovered');
