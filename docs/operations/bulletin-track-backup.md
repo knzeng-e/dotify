@@ -114,6 +114,10 @@ snapshot across disks. Keep the inputs immutable.
 
 ## Decide what can happen next
 
+The [cold listening rehearsal](dev-quality-gates.md#hear-a-recovered-bulletin-recording)
+checks whether a listener and a guest can hear a synthetic recording after
+loss of the source store.
+
 Success establishes an inventory match for the selected recording. The checker
 relies on the supplied pins and plan. It cannot establish their provenance,
 inspect the original registration, reproduce the thumbnail or confirm live

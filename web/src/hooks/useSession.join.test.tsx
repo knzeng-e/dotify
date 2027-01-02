@@ -734,6 +734,28 @@ it.each([false, true])('observes only the current connected guest while the QA p
 
 const delayedSource = '/__dotify_e2e__/room-sequence.wav';
 
+it.each([false, true])('leaves a solo URL playing until this visit opens a Room (cached %s)', async cached => {
+  const fetchAudio = vi.fn(async () => new Response('test audio'));
+  vi.stubGlobal('fetch', fetchAudio);
+  const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:prepared');
+  if (cached) deps.resolvedAudioSourcesRef.current.set(delayedSource, 'blob:previous');
+  await selectHostTrack(delayedSource);
+  // Solo metadata, play and playing all use the same local player.
+  for (let i = 0; i < 3; i++) await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  expect(fetchAudio).not.toHaveBeenCalled();
+  expect(objectUrl).not.toHaveBeenCalled();
+  expect(deps.setAudioSource).not.toHaveBeenCalled();
+  expect(session.localStreamReady).toBe(false);
+
+  act(() => {
+    session.beginRoomCreation();
+  });
+  await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  expect(fetchAudio).toHaveBeenCalledTimes(cached ? 0 : 1);
+  expect(objectUrl).toHaveBeenCalledTimes(cached ? 0 : 1);
+  expect(deps.setAudioSource).toHaveBeenCalledExactlyOnceWith(cached ? 'blob:previous' : 'blob:prepared');
+});
+
 async function openWithPendingSource() {
   const response = deferred<Response>();
   const fetchAudio = vi.fn(() => response.promise);
