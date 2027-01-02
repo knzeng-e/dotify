@@ -93,6 +93,10 @@ import { storeArtistName } from '../features/artist-studio/artistCredit';
 const runtimeAdapterConfig = resolveRuntimeAdapterConfig(import.meta.env);
 const productHostConfig = resolveProductHostConfig(import.meta.env);
 
+// Feedback only needs to distinguish attempts within this page. Starting a
+// publication must not depend on browser UUID support.
+let publicationSequence = 0;
+
 const runtimeBootstrapSteps = [
   {
     label: 'Claim your artist space',
@@ -1032,7 +1036,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     const timing = startPublicationTiming(isArtistPublishE2e);
     let preparingAssets = true;
     let audioSent = false;
-    const operationId = `publication:${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`}`;
+    const operationId = `publication:${++publicationSequence}`;
     const preflightSignal = preparation.start(operationId);
     const setPublicationFeedback = (feedback: TransactionFeedback, start = false) => {
       if (!artistIdentity.isCurrent()) return;

@@ -155,20 +155,37 @@ it.each([
   expect(discard).not.toHaveBeenCalled();
 });
 
-it('rejects a removal review attached to a publishing update before following it to ready', async () => {
+it.each([
+  { state: 'failed', attempts: 2, reason: 'PREPARATION_FAILED' },
+  { state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true },
+  { state: 'queued' },
+  { state: 'encoding' },
+  { state: 'encrypting' },
+  { state: 'publishing', progress: { storedBlocks: 1, totalBlocks: 3 } }
+])('keeps the saved handle and sends no request when a resumable $state job includes a removal review', async job => {
   const request = vi.fn().mockResolvedValue(ready);
   const discard = vi.fn();
-  await expect(
-    waitForAudioPreparation({
-      job: { id, state: 'publishing', progress: { storedBlocks: 1, totalBlocks: 3 }, removalReview },
-      storageKey: 'mixed',
-      request,
-      sleep: async () => {},
-      discard
-    })
-  ).rejects.toThrow('Invalid audio preparation');
-  expect(request).not.toHaveBeenCalled();
-  expect(discard).not.toHaveBeenCalled();
+  const storage = { setItem: vi.fn(), removeItem: vi.fn() };
+  vi.stubGlobal('localStorage', storage);
+  try {
+    await expect(
+      waitForAudioPreparation({
+        job: { id, ...job, removalReview },
+        resumeId: id,
+        retryFailed: true,
+        storageKey: 'mixed',
+        request,
+        sleep: async () => {},
+        discard
+      })
+    ).rejects.toMatchObject({ canRetry: false, discard: undefined, message: expect.stringContaining('Invalid audio preparation') });
+    expect(request).not.toHaveBeenCalled();
+    expect(discard).not.toHaveBeenCalled();
+    expect(storage.setItem).not.toHaveBeenCalled();
+    expect(storage.removeItem).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it.each(['STREAMING_RETRY_LIMIT', 'STREAMING_RECOVERY_REQUIRED', undefined])('a lost or refused retry cannot authorize deletion (%s)', async code => {

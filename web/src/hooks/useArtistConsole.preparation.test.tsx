@@ -1160,6 +1160,33 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
     uploads.metadata.mockReset();
   });
 
+  it('starts preparation and releases the publication lock on each attempt when randomUUID throws', async () => {
+    let feedback: TransactionFeedback | null = null;
+    const deps = hostedDraft(update => {
+      feedback = typeof update === 'function' ? update(feedback) : update;
+    });
+    uploads.backend.mockReturnValueOnce(true).mockReturnValueOnce(true);
+    uploads.audio.mockRejectedValue(new AudioPreparationError('Preparation interrupted'));
+    await mountedStudio(async visit => {
+      vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+        throw new Error('randomUUID unavailable');
+      });
+      const first = await visit(deps);
+      await act(async () => first.registerRights());
+      expect(uploads.audio).toHaveBeenCalledOnce();
+      expect(feedback).toMatchObject({ tone: 'error', recoveryAction: { label: 'Retry preparation' } });
+      const firstOperation = feedback!.operationId;
+      const next = await visit(deps);
+      expect(next.isRegistering).toBe(false);
+      await act(async () => next.registerRights());
+      expect(uploads.audio).toHaveBeenCalledTimes(2);
+      expect(feedback!.operationId).not.toEqual(firstOperation);
+      expect((await visit(deps)).isRegistering).toBe(false);
+      expect(uploads.cover).not.toHaveBeenCalled();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+    });
+  });
+
   it('retires the stale discard button if another tab changed this preparation', async () => {
     let feedback: TransactionFeedback | null = null;
     const first = hostedDraft(update => {

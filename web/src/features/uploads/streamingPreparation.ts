@@ -112,7 +112,7 @@ export async function waitForAudioPreparation(input: {
     if (
       (job.state !== 'publishing' && progress !== undefined) ||
       (job.state !== 'ready' && job.result !== undefined) ||
-      (job.state !== 'failed' && job.removalReview !== undefined)
+      (job.removalReview !== undefined && (job.state !== 'failed' || job.attempts !== 3))
     )
       throw new AudioPreparationError('Invalid audio preparation response.', undefined, false);
     if (
