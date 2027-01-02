@@ -39,6 +39,7 @@ export const statusSchema = z
     observedAt: integer,
     drafts: z.array(draftSchema).max(64).optional(),
     offers: z.record(address, offerSchema).optional(),
+    holdReleases: z.record(address, z.string().regex(/^0x[0-9a-f]{64}$/)).optional(),
     coverage: z.record(address, coverageSchema).optional(),
     trials: z.record(address, trialProjection).optional(),
     tracks: z
@@ -56,6 +57,7 @@ export const statusSchema = z
       .max(64)
   })
   .strict()
+  .refine(({ offers, holdReleases }) => !holdReleases || (offers && Object.keys(holdReleases).every(runtime => !offers[runtime])), 'Conflicting plan access')
   .refine(({ drafts }) => !drafts || new Set(drafts.map(d => d.runtime)).size === drafts.length, 'Duplicate artist scope')
   .refine(({ tracks }) => new Set(tracks.map(t => t.runtime + ':' + t.hash)).size === tracks.length, 'Duplicate track');
 
