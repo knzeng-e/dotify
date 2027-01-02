@@ -154,10 +154,8 @@ export function PlayerView({ terms, onShowCreateModal, onShowJoinModal }: Player
   const onCopySessionLink = session.copySessionLink;
   const onSetAccessGate = catalog.setAccessGate;
   const onPayForTrackAccess = (track: CatalogTrack) => {
-    void catalog.payForTrackAccess(track, session.socketEmit, session.setLocalStreamReady, session.closeHostPeers, false, {
-      forRoomCapture: Boolean(roomId),
-      current: () => session.modeRef.current === 'host' && session.roomIdRef.current === roomId
-    });
+    const audience = session.beginPlaybackSelection();
+    void catalog.payForTrackAccess(track, audience.socketEmit, session.setLocalStreamReady, audience.closeHostPeers, false, audience);
   };
   const onShowSupportWalletModal = () => openWalletModal('support');
   const onNavigateToListen = () => {
