@@ -513,7 +513,7 @@ export const studioMessages = {
   'Saving track details': 'Enregistrement des détails',
   'Dotify is saving the listening and support choices attached to this track.': 'Dotify enregistre les conditions d’écoute et de soutien de ce titre.',
   'E2E registration transaction rejected.': 'Transaction d’inscription de test refusée.',
-  'Waiting for your approval to confirm': 'En attente de confirmation de ton accord',
+  'Sending your approval. Dotify is waiting for confirmation.': 'Envoi de ton accord en cours. Dotify attend la confirmation.',
   'Your approval was submitted. Dotify is waiting for confirmation.': 'Ton accord a été envoyé. Dotify attend la confirmation.',
   'E2E registration transaction timed out.': 'Délai de la transaction de test dépassé.',
   'Checking that the track is visible': 'Vérification de la visibilité',

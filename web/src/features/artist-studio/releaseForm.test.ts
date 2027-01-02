@@ -231,6 +231,10 @@ describe('release publication disclosure helpers', () => {
     const complete = buildReleasePublicationRoadmap('complete', txHash);
 
     expect(submitted?.map(step => step.status)).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
+    const broadcast = buildReleasePublicationRoadmap('registry', undefined, { broadcastObserved: true });
+    expect(broadcast?.map(step => step.status)).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
+    expect(broadcast?.every(step => step.txHash === undefined)).toBe(true);
+    expect(buildReleasePublicationRoadmap('registry')?.[2].status).toBe('active');
     expect(catalog?.map(step => step.status)).toEqual(['complete', 'complete', 'complete', 'active']);
     expect(complete?.every(step => step.status === 'complete')).toBe(true);
   });

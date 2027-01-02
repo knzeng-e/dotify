@@ -265,14 +265,24 @@ export function buildReleaseTechnicalFacts(input: {
   return facts;
 }
 
-export function buildReleasePublicationRoadmap(stage: ReleasePublicationStage, txHash?: `0x${string}`): TransactionFeedback['steps'] {
+export function buildReleasePublicationRoadmap(
+  stage: ReleasePublicationStage,
+  txHash?: `0x${string}`,
+  options?: { broadcastObserved: boolean }
+): TransactionFeedback['steps'] {
   const activeIndex = stage === 'complete' ? PUBLICATION_ROADMAP_STEPS.length : PUBLICATION_ROADMAP_STEPS.findIndex(step => step.id === stage);
   const boundedIndex = activeIndex < 0 ? 0 : activeIndex;
 
   return PUBLICATION_ROADMAP_STEPS.map((step, index) => {
     const isComplete = stage === 'complete' || index < boundedIndex;
     const isActive = index === boundedIndex;
-    const status = isComplete ? 'complete' : isActive && step.id === 'registry' && txHash ? 'submitted' : isActive ? 'active' : 'upcoming';
+    const status = isComplete
+      ? 'complete'
+      : isActive && step.id === 'registry' && (txHash || options?.broadcastObserved)
+        ? 'submitted'
+        : isActive
+          ? 'active'
+          : 'upcoming';
 
     return {
       label: step.id === 'assets' && !isComplete ? 'Save your music' : step.label,

@@ -128,8 +128,12 @@ export function createRuntimeWriter(deps: RuntimeWriterDeps): RuntimeWritePort {
     },
     createRuntime: factoryAddress => portForWrite().then(port => port.createRuntime(factoryAddress)),
     installRuntimeStep: factoryAddress => portForWrite().then(port => port.installRuntimeStep(factoryAddress)),
-    registerTrack: (runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting) =>
-      portForWrite().then(port => port.registerTrack(runtimeAddress, registration, onSubmitting)),
+    registerTrack: (runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting, onBroadcast) =>
+      portForWrite().then(port =>
+        config.kind === 'product-cdm' && onBroadcast
+          ? port.registerTrack(runtimeAddress, registration, onSubmitting, onBroadcast)
+          : port.registerTrack(runtimeAddress, registration, onSubmitting)
+      ),
     updateMetadata: (runtimeAddress, contentHash, title, description, metadataRef, expectedMetadataRef) =>
       portForWrite().then(port => {
         if (!port.updateMetadata) throw new Error('This artist runtime needs the metadata editing upgrade.');

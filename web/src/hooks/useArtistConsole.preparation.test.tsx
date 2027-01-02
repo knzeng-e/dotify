@@ -17,6 +17,7 @@ import type { BackendUploadIdentity, ProtectedAudioUpload } from '../services/pi
 const receipt = vi.hoisted(() => vi.fn());
 vi.mock('../features/runtime/publicationReceipt', () => ({ readPublicationReceipt: receipt }));
 const runtime = vi.hoisted(() => ({
+  contributionConfirmationMode: undefined as 'finalized-event' | undefined,
   getNativeTokenDecimals: vi.fn(async () => 10),
   ensureContract: vi.fn(async () => true),
   resolveArtistRuntime: vi.fn(async (): Promise<string | null> => '0x0000000000000000000000000000000000000002'),
@@ -702,10 +703,9 @@ async function mountedStudio(test: (visit: (deps: UseArtistConsoleDeps) => Promi
   }
 }
 
-function approvedDraft() {
+function approvedDraft(audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44)) {
   const account = '0x0000000000000000000000000000000000000001';
   const address = '0x0000000000000000000000000000000000000002';
-  const audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44);
   const finished = vi.fn();
   let feedback: TransactionFeedback | null = null;
   const refresh = vi.fn<UseArtistConsoleDeps['refreshCatalogFromRegistry']>();
@@ -861,6 +861,85 @@ it.each(['reference', 'no reference'] as const)('checks a lost publication respo
     expect(finished).toHaveBeenCalledExactlyOnceWith(first.activeEvmAddress, exact.hash, true);
     expect(uploads.metadata).toHaveBeenCalledOnce();
   });
+});
+
+it.each([true, false])('waits for Product finality and exports measurements only with a broadcast (observed %s)', async observed => {
+  const { first, exact, refresh, feedback } = approvedDraft('dotify:enc:v3:key-v2:ipfs://bafykbzacec2bpys6cfd23kbnvg4p7fidf6laimhd5afshs32sgilt74gkybhw');
+  let finalize!: () => void;
+  const finality = new Promise<void>(resolve => {
+    finalize = resolve;
+  });
+  runtime.contributionConfirmationMode = 'finalized-event';
+  runtime.registerTrack.mockImplementationOnce(async (_space, _registration, beforeSending, onBroadcast) => {
+    beforeSending();
+    if (observed) onBroadcast();
+    await finality;
+    return '0x' + '44'.repeat(32);
+  });
+  refresh.mockResolvedValueOnce([exact]);
+  try {
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      let submitted!: Promise<unknown>;
+      await act(async () => {
+        submitted = studio.registerRights();
+      });
+      expect(runtime.registerTrack).toHaveBeenCalledOnce();
+      expect(feedback()?.tone).toBe('pending');
+      expect(feedback()?.txHash).toBeUndefined();
+      expect(feedback()?.steps?.some(step => step.status === 'submitted')).toBe(observed);
+      expect(refresh).not.toHaveBeenCalled();
+      await act(async () => {
+        finalize();
+        await submitted;
+      });
+      expect(feedback()).toMatchObject({ tone: 'success', title: 'Track published' });
+      expect(feedback()?.technicalFacts?.some(fact => fact.label === 'Publication timings')).toBe(observed);
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    });
+  } finally {
+    finalize();
+    runtime.contributionConfirmationMode = undefined;
+  }
+});
+
+it('treats a Product broadcast as sending until finality and only checks the catalog after an interruption', async () => {
+  const { first, exact, refresh, feedback } = approvedDraft();
+  let duringBroadcast: TransactionFeedback | null = null;
+  runtime.contributionConfirmationMode = 'finalized-event';
+  runtime.registerTrack.mockImplementationOnce(async (_space, _registration, beforeSending, onBroadcast) => {
+    beforeSending();
+    onBroadcast();
+    duringBroadcast = feedback();
+    throw new Error('private transport failure');
+  });
+  refresh.mockResolvedValueOnce([exact]);
+  try {
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      await act(async () => studio.registerRights());
+      expect(duringBroadcast).toMatchObject({
+        tone: 'pending',
+        title: 'Waiting for confirmation',
+        proofKind: 'substrate-extrinsic',
+        message: 'Sending your approval. Dotify is waiting for confirmation.',
+        steps: expect.arrayContaining([expect.objectContaining({ status: 'submitted', txHash: undefined })])
+      });
+      expect(feedback()).toMatchObject({ publicationVisibility: 'unconfirmed', recoveryAction: { label: 'Check again' } });
+      expect(refresh).not.toHaveBeenCalled();
+      await act(async () => feedback()?.recoveryAction?.run());
+      expect(feedback()).toMatchObject({ tone: 'success', title: 'Track visible' });
+      expect(feedback()?.txHash).toBeUndefined();
+      expect(feedback()?.facts).toBeUndefined();
+      expect(receipt).not.toHaveBeenCalled();
+      expect(runtime.registerTrack).toHaveBeenCalledOnce();
+      expect(runtime.waitForTransaction).not.toHaveBeenCalled();
+      expect(refresh).toHaveBeenCalledOnce();
+    });
+  } finally {
+    runtime.contributionConfirmationMode = undefined;
+  }
 });
 
 it('shows a verified listing without treating its unconfirmed reference as proof', async () => {

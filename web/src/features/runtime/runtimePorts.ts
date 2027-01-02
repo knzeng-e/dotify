@@ -128,8 +128,14 @@ export interface RuntimeWritePort {
   readFinalizedContributionLogs?(hash: Hash, block: NativeContributionBlock): Promise<NativeContributionLog[]>;
   createRuntime(factoryAddress: Address): Promise<Hash>;
   installRuntimeStep(factoryAddress: Address): Promise<Hash>;
-  /** Called after local preparation, just before a request can reach the signer. */
-  registerTrack(runtimeAddress: Address, registration: RuntimeTrackRegistration, onSubmitting?: () => void): Promise<Hash>;
+  registerTrack(
+    runtimeAddress: Address,
+    registration: RuntimeTrackRegistration,
+    /** Recheck this visit before a request can reach the signer. May stop submission. */
+    onSubmitting?: () => void,
+    /** First observed Product broadcast only. Informational, without any receipt or authority to retry. */
+    onBroadcast?: () => void
+  ): Promise<Hash>;
   updateMetadata?(
     runtimeAddress: Address,
     contentHash: Hash,

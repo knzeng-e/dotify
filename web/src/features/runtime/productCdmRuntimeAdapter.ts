@@ -9,6 +9,7 @@ import {
   MAX_ROYALTY_SPLITS,
   MAX_RUNTIME_TRACKS,
   assertBoundedCount,
+  type PaymentLifecycle,
   type RuntimeAccessPolicyUpdate,
   type RuntimeDirectoryEntry,
   type RuntimeReadPort,
@@ -376,7 +377,7 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
       return txContract(deps.contracts.getFactoryContract(factoryAddress), 'installRuntimeStep', [{ waitFor: 'finalized' }]);
     },
 
-    async registerTrack(runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting) {
+    async registerTrack(runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting, onBroadcast) {
       const decimals = Number(await queryContract(deps.contracts.getRuntimeContract(runtimeAddress), 'musicRegNativeDecimals'));
       if (decimals !== deps.nativeTokenDecimals)
         throw new ProductCdmNativeValueError('The artist space and connected network payment precisions do not match. No transaction was submitted.');
@@ -395,6 +396,22 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
       // The SDK runs a dry run inside .tx before asking the Host. Fence the
       // visit at the prompt and again before handing a signature to the SDK.
       const approval = signer ? createProductPaymentApproval(signer, check) : null;
+      let pendingBroadcast = onBroadcast;
+      const onStatus = (status: PaymentLifecycle) => {
+        approval?.observe(status);
+        if (!pendingBroadcast || status === 'signing') return;
+        // A duplicate, reordered or late delivery cannot move the timing
+        // boundary past inclusion or affect the signer's replay safeguards.
+        const notify = pendingBroadcast;
+        pendingBroadcast = undefined;
+        if (status === 'broadcasting') {
+          try {
+            notify();
+          } catch {
+            // A failed observation must never interrupt confirmation.
+          }
+        }
+      };
       try {
         const contract = deps.contracts.getRuntimeContract(runtimeAddress);
         check();
@@ -414,7 +431,7 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
           },
           registration.royaltyRecipients,
           registration.royaltyShares,
-          { waitFor: 'finalized', ...(approval ? { signer: approval.signer, onStatus: approval.observe } : {}) }
+          { waitFor: 'finalized', ...(approval ? { signer: approval.signer } : {}), ...(approval || onBroadcast ? { onStatus } : {}) }
         ]);
       } catch (error) {
         approval?.close();
@@ -430,6 +447,7 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
         if (approval) throw new RuntimeRegistrationStopped('No signature was sent. Review your draft and try again.');
         throw error;
       } finally {
+        pendingBroadcast = undefined;
         approval?.close();
       }
     },

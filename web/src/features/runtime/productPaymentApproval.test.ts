@@ -3,6 +3,7 @@ import { submitAndWatch, TxTimeoutError } from '@parity/product-sdk-tx';
 import { createProductPaymentApproval, type ProductPaymentSigner } from './productPaymentApproval';
 import { createProductCdmRuntimeWriter } from './productCdmRuntimeAdapter';
 import { submissionUncertain } from '../artist-studio/publicationRecovery';
+import { startPublicationTiming } from '../artist-studio/publicationTiming';
 import { RuntimeRegistrationStopped } from './runtimePorts';
 import type { ProductCdmContractMethod } from './productCdmRuntimeAdapter';
 import { createSupportPaymentFlow, SupportNotSubmittedError } from '../payments/supportPayment';
@@ -166,7 +167,7 @@ describe('the publishing artist owns the Product signing visit', () => {
     artistName: 'Artist',
     description: 'Note',
     imageRef: 'cover',
-    audioRef: 'encrypted',
+    audioRef: 'dotify:enc:v3:key-v2:bulletin-pack-v1://bafykbzacec2bpys6cfd23kbnvg4p7fidf6laimhd5afshs32sgilt74gkybhw',
     metadataRef: 'metadata',
     artistContractRef: 'artist',
     accessMode: 2,
@@ -189,6 +190,101 @@ describe('the publishing artist owns the Product signing visit', () => {
         })
       }
     });
+
+  function publicationClock() {
+    let now = 0;
+    const timing = startPublicationTiming(true, () => now);
+    timing.mark('prepared');
+    timing.mark('audio');
+    timing.assets(details.audioRef, false, true);
+    timing.mark('details');
+    timing.mark('approval');
+    return {
+      timing,
+      broadcast: vi.fn(() => timing.mark('submitted')),
+      advance(ms: number) {
+        now += ms;
+      }
+    };
+  }
+
+  it('splits approval, confirmation and catalog time at the first Product broadcast and finalized result', async () => {
+    const signer = signerFor(Promise.resolve('0xsigned'));
+    const { timing, broadcast, advance } = publicationClock();
+    const recorded = deferred<void>();
+    const finality = deferred<void>();
+    const writer = writerFor(signer, async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      expect(options.waitFor).toBe('finalized');
+      await sign(options.signer);
+      advance(20);
+      options.onStatus('signing');
+      expect(broadcast).not.toHaveBeenCalled();
+      advance(30);
+      options.onStatus('broadcasting');
+      advance(100);
+      options.onStatus('broadcasting');
+      recorded.resolve();
+      await finality.promise;
+      options.onStatus('in-block');
+      advance(900);
+      options.onStatus('finalized');
+      return { ok: true, value: { ok: true, txHash: hash } };
+    });
+    let finished = false;
+    const pending = writer.registerTrack(runtime, details, undefined, broadcast).then(result => {
+      finished = true;
+      return result;
+    });
+    await Promise.race([recorded.promise, pending]);
+    expect(finished).toBe(false);
+    expect(broadcast).toHaveBeenCalledExactlyOnceWith();
+    finality.resolve();
+    await expect(pending).resolves.toBe(hash);
+    await writer.waitForTransaction(hash, 'publication');
+    timing.mark('confirmed');
+    timing.checkingCatalog();
+    advance(140);
+    const report = timing.visible()?.details.find(fact => fact.copyValue);
+    expect(JSON.parse(report!.copyValue!).ms).toMatchObject({ approval: 50, confirmation: 1000, catalog: 140, total: 1190 });
+    expect(broadcast).toHaveBeenCalledOnce();
+    expect(signer).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, 'in-block', 'finalized'] as const)('omits timings when the broadcast is missing or follows %s', async status => {
+    const { timing, broadcast } = publicationClock();
+    let notify!: Options['onStatus'];
+    const writer = writerFor(signerFor(Promise.resolve('0xsigned')), async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      notify = options.onStatus;
+      await sign(options.signer);
+      if (status) {
+        notify(status);
+        notify('broadcasting');
+      }
+      return { ok: true, value: { ok: true, txHash: hash } };
+    });
+    await expect(writer.registerTrack(runtime, details, undefined, broadcast)).resolves.toBe(hash);
+    notify('broadcasting');
+    timing.mark('confirmed');
+    timing.checkingCatalog();
+    expect(timing.visible()).toBeNull();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('keeps waiting for a receipt if the publication observer throws', async () => {
+    const observer = vi.fn(() => {
+      throw new Error('Observation unavailable');
+    });
+    const writer = writerFor(signerFor(Promise.resolve('0xsigned')), async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      await sign(options.signer);
+      options.onStatus('broadcasting');
+      return { ok: true, value: { ok: true, txHash: hash } };
+    });
+    await expect(writer.registerTrack(runtime, details, undefined, observer)).resolves.toBe(hash);
+    expect(observer).toHaveBeenCalledOnce();
+  });
 
   it.each(['dry run', 'wallet prompt'])('stops a switched visit during the %s before it can broadcast', async phase => {
     const processing = deferred<void>();
@@ -305,8 +401,10 @@ describe('the publishing artist owns the Product signing visit', () => {
 
   it('does not turn a cancelled SDK watcher into permission to sign again', async () => {
     const signer = signerFor(Promise.resolve('0xsigned'));
+    const broadcast = vi.fn();
+    const unsubscribe = vi.fn();
     let seen: unknown;
-    const writer = writerFor(signer, async (...args: unknown[]) => {
+    const tx = vi.fn(async (...args: unknown[]) => {
       const options = args[3] as Options;
       expect(options.waitFor).toBe('finalized');
       const result = await submitAndWatch(
@@ -318,7 +416,7 @@ describe('the publishing artist owns the Product signing visit', () => {
                   observer.next({ type: 'broadcasted', txHash: hash });
                   observer.error(new Error('Subscription cancelled'));
                 });
-                return { unsubscribe() {} };
+                return { unsubscribe };
               }
             };
           }
@@ -329,13 +427,22 @@ describe('the publishing artist owns the Product signing visit', () => {
       if (!result.ok) seen = result.error;
       return result;
     });
+    const writer = writerFor(signer, tx);
     let sent = false;
     const result = await writer
-      .registerTrack(runtime, details, () => {
-        sent = true;
-      })
+      .registerTrack(
+        runtime,
+        details,
+        () => {
+          sent = true;
+        },
+        broadcast
+      )
       .catch(e => e);
     expect(seen).toMatchObject({ name: 'TxSigningRejectedError' });
     expect(submissionUncertain(result, sent, false)).toBe(true);
+    expect(broadcast).toHaveBeenCalledExactlyOnceWith();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    expect(tx).toHaveBeenCalledOnce();
   });
 });

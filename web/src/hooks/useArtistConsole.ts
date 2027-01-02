@@ -1382,24 +1382,37 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       requestedApproval = true;
       timing.mark('approval');
       const proofKind = runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction';
-      let sending = false;
-      try {
-        const txHash = await runtimeWriter.registerTrack(targetRuntimeAddress, registration, () => {
-          if (!artistIdentity.isCurrent()) throw new Error('Artist account changed');
-          sending = true;
-        });
-        submittedRegistrationTxHash = txHash;
+      const showSubmitted = (txHash?: `0x${string}`) => {
         timing.mark('submitted');
-        setRightsStatus('Waiting for your approval to confirm');
+        if (!artistIdentity.isCurrent()) return;
+        setRightsStatus('Waiting for confirmation');
         setPublicationFeedback({
           tone: 'pending',
           title: 'Waiting for confirmation',
-          message: 'Your approval was submitted. Dotify is waiting for confirmation.',
+          message:
+            proofKind === 'substrate-extrinsic'
+              ? 'Sending your approval. Dotify is waiting for confirmation.'
+              : 'Your approval was submitted. Dotify is waiting for confirmation.',
           txHash,
           proofKind,
           technicalFacts: releasePublicationTechnicalFacts(targetRuntimeAddress),
-          steps: buildReleasePublicationRoadmap(publicationStage, txHash)
+          steps: buildReleasePublicationRoadmap(publicationStage, txHash, { broadcastObserved: true })
         });
+      };
+      let sending = false;
+      try {
+        const beforeSending = () => {
+          if (!artistIdentity.isCurrent()) throw new Error('Artist account changed');
+          sending = true;
+        };
+        const txHash =
+          proofKind === 'substrate-extrinsic'
+            ? await runtimeWriter.registerTrack(targetRuntimeAddress, registration, beforeSending, () => showSubmitted())
+            : await runtimeWriter.registerTrack(targetRuntimeAddress, registration, beforeSending);
+        submittedRegistrationTxHash = txHash;
+        // The Product writer already waited for finality. Without an observed
+        // broadcast the sample stays incomplete, even on a successful receipt.
+        if (proofKind === 'evm-transaction') showSubmitted(txHash);
         await runtimeWriter.waitForTransaction(txHash, 'publication');
       } catch (error) {
         const hash = submittedRegistrationTxHash;
