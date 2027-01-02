@@ -17,6 +17,7 @@ const address = z.string().regex(/^0x[0-9a-f]{40}$/);
 const hash = z.string().regex(/^0x[0-9a-f]{64}$/);
 const months = z.union([z.literal(6), z.literal(12)]);
 const day = 86_400_000;
+export const minimumGrantWindow = 20_000;
 const filename = 'artist-plans.json';
 const choice = z
   .object({
@@ -166,7 +167,13 @@ export function makeOffer(
   },
   pendingBytes = 0
 ): Offer | undefined {
-  if (!draft.storeBlocks || !read.authorization || read.authorization.expiresAt <= read.head + 20000 || !Number.isSafeInteger(pendingBytes) || pendingBytes < 0)
+  if (
+    !draft.storeBlocks ||
+    !read.authorization ||
+    read.authorization.expiresAt <= read.head + minimumGrantWindow ||
+    !Number.isSafeInteger(pendingBytes) ||
+    pendingBytes < 0
+  )
     return;
   return offerSchema.parse({
     binding: artistBinding(scope),
@@ -183,11 +190,14 @@ export function makeOffer(
 // The agreed recording size and the time of the decision stay fixed.
 export function pricePendingHolds(plans: Plans, scope: EnrollmentPolicy, active: boolean, now: number) {
   const [artist] = scope.artists;
+  let pending = false;
   for (const hold of ongoing(plans, now)) {
     if (hold.accepted || hold.runtime !== artist.runtime) continue;
     assert.ok(hold.owner === artist.owner && hold.binding === artistBinding(scope));
     hold.commitment = positive.parse(hold.bytes + (active ? 0 : scope.maxBytes));
+    pending = true;
   }
+  return pending;
 }
 // Compare all participating accounts against the smallest chain headroom
 // seen in this pass. Reserve the existing policy windows before new drafts.
@@ -258,25 +268,36 @@ export class PlanConflict extends Error {}
 function requirePlan(condition: unknown): asserts condition {
   if (!condition) throw new PlanConflict('Check your plan again');
 }
+// A missing offer alone is ambiguous. The monitor records a separate
+// permission for lapsed or expiring grants. The journal digest covers it
+// and it can only authorize releasing the existing draft.
+type PlanAccess = Offer | { releaseOnly: true; binding: string };
+export function planAccess(view: Projection, runtime: string): PlanAccess | undefined {
+  const binding = view.holdReleases?.[runtime];
+  return binding ? { releaseOnly: true, binding } : view.offers?.[runtime];
+}
+
 // Both the preview and the decision run under the plan lock. A monitor
 // observation prices active terms. Only pending, unexpired holds still
 // compete for the remaining shared capacity at request time.
-function availability(plans: Plans, draft: DraftStorage, offer: Offer, observedAt: number, now: number) {
-  requirePlan(offer.grantUntil > offer.head + 20000 && draft.storeBlocks && draft.storeBlocks * 2 <= draft.operations);
+function availability(plans: Plans, draft: DraftStorage, offer: PlanAccess, observedAt: number, now: number) {
+  requirePlan(draft.storeBlocks && draft.storeBlocks * 2 <= draft.operations);
+  requirePlan('releaseOnly' in offer || offer.grantUntil > offer.head + minimumGrantWindow);
   const items = ongoing(plans, now);
   const mine = items.filter(a => a.runtime === draft.runtime);
   requirePlan(mine.every(a => a.binding === offer.binding && a.owner === draft.owner));
   const held = mine.some(a => !a.accepted);
   const released = (plans.cancelled[draft.runtime] ?? 0) >= observedAt;
   const commitments = items.reduce((sum, a) => (a.accepted ? sum : sum + BigInt(a.commitment)), 0n);
-  const fits = commitments + (held ? 0n : BigInt(offer.held)) <= BigInt(offer.chainFree);
+  const fits = !('releaseOnly' in offer) && commitments + (held ? 0n : BigInt(offer.held)) <= BigInt(offer.chainFree);
   return { items, mine, held, released, fits, initialOperations: draft.storeBlocks * 2 };
 }
 
-export function previewAvailability(plans: Plans, draft: DraftStorage, offer: Offer, observedAt: number, now: number) {
+export function previewAvailability(plans: Plans, draft: DraftStorage, offer: PlanAccess, observedAt: number, now: number) {
   const { held, released, fits } = availability(plans, draft, offer, observedAt, now);
   // A matching hold remains visible for release. Never count that hold a
   // second time or identify a competing reservation in an artist response.
+  if ('releaseOnly' in offer) return { status: draft.status, reserve: false, extend: false };
   let status: DraftStorage['status'] | 'released' = draft.status;
   if (status === 'fits') {
     if (released) status = 'released';
@@ -289,7 +310,7 @@ export function choosePlan(
   plans: Plans,
   input: Request,
   draft: DraftStorage,
-  offer: Offer,
+  offer: PlanAccess,
   observedAt: number,
   now: number,
   existing?: {
@@ -310,6 +331,7 @@ export function choosePlan(
     plans.cancelled[runtime] = observedAt;
     plans.agreements = items.filter(a => a !== old);
   } else {
+    requirePlan(!('releaseOnly' in offer));
     if (
       old &&
       old.observedAt === observedAt &&

@@ -16,11 +16,28 @@ import { firstTermReview, portfolioReview } from '../services/artistTermReviews.
 import type { Coverage } from '../services/recordingCoverage.js';
 import { enrolledPlan } from '../services/artistRenewalInventory.js';
 import { enroll, initialJournal, journalSchema } from '../services/artistRenewalPolicy.js';
-import { artistScope, draftStorage, inspectArtist, monitorSchema } from '../services/artistAllowance.js';
-import { applyPlans, commitObservedPlans, initializePlans, makeOffer, poolOffers, pricePendingHolds, withPlans, type Offer } from '../services/artistPlans.js';
+import { artistScope, draftStorage, inspectArtist, monitorSchema, type Grant } from '../services/artistAllowance.js';
+import {
+  applyPlans,
+  artistBinding,
+  commitObservedPlans,
+  initializePlans,
+  makeOffer,
+  minimumGrantWindow,
+  poolOffers,
+  pricePendingHolds,
+  withPlans,
+  type Offer
+} from '../services/artistPlans.js';
 import { blankWatch, collectWatch, compareObservations, watchFile, watchHealth, watchSchema, type WatchPass } from '../services/artistWatch.js';
 
 const [file, mode = '--check', ...rest] = process.argv.slice(2);
+// Only a confirmed lapse or a grant inside the renewal margin
+// permits a release-only projection. Missing evidence is ambiguous.
+function releaseWindow(read: Grant) {
+  return read.authorization === null ? read.grantAbsent === true : read.grantAbsent === false && read.authorization.expiresAt <= read.head + minimumGrantWindow;
+}
+
 const history = z.record(z.string().regex(/^0x[0-9a-f]{40}$/), journalSchema);
 const filename = 'artist-terms.json';
 class BoundedSocket extends WebSocket {
@@ -83,6 +100,7 @@ async function run() {
     const snapshot = planning ? await withPlans(planning, async p => p, false) : null;
     const plans = structuredClone(snapshot);
     const offers: Record<string, Offer> = {};
+    const holdReleases: Record<string, string> = {};
     const coverage: Record<string, Coverage> = {};
     const windows: Array<{ remaining: string; obligations: bigint }> = [];
     const active = new Set<string>();
@@ -114,10 +132,13 @@ async function run() {
           passes.push(compareObservations(scope, previous, grant, new Map(), now));
           windows.push({ remaining: grant.remainingChainRenewBytes, obligations: 0n });
           if (unmatched.length) draft.status = 'review';
+          const pending = plans && pricePendingHolds(plans, scope, false, now);
           const offer = makeOffer(scope, draft, grant);
           if (offer && !unmatched.length) {
             if (planning) offer.reviews = firstTermReview(scope, draft, grant, now);
             offers[runtime] = offer;
+          } else if (!unmatched.length && pending && draft.storeBlocks && releaseWindow(grant)) {
+            holdReleases[runtime] = artistBinding(scope);
           }
           drafts.push(draft);
           reports.push({
@@ -149,15 +170,19 @@ async function run() {
         const pendingBytes = read.blocks.filter(b => terms.held.has(b.cid) && !b.registration).reduce((sum, b) => sum + b.bytes, 0);
         const offer = makeOffer(scope, draft, read, pendingBytes);
         const hasWindow = terms.held.size > 0;
-        if (plans) pricePendingHolds(plans, scope, hasWindow, now);
+        const pending = plans && pricePendingHolds(plans, scope, hasWindow, now);
         if (hasWindow) active.add(runtime);
         windows.push({
           remaining: read.remainingChainRenewBytes,
           obligations: hasWindow ? BigInt(scope.maxBytes) + BigInt(pendingBytes) : 0n
         });
-        if (offer && !unmatched.length && !conflicts.size) {
-          if (planning) offer.reviews = portfolio.forDraft(draft);
-          offers[runtime] = offer;
+        if (!unmatched.length && !conflicts.size) {
+          if (offer) {
+            if (planning) offer.reviews = portfolio.forDraft(draft);
+            offers[runtime] = offer;
+          } else if (pending && draft.storeBlocks && releaseWindow(read)) {
+            holdReleases[runtime] = artistBinding(scope);
+          }
         }
         drafts.push(draft);
         prior[runtime] = terms.state;
@@ -183,6 +208,7 @@ async function run() {
         if (coverage[runtime]) coverage[runtime].budget = null;
         report.draft.status = 'review';
         delete offers[runtime];
+        delete holdReleases[runtime];
         for (const t of tracks) if (t.runtime === runtime && t.status !== 'recover' && t.status !== 'ended') t.status = 'review';
       }
       return { runtime, observedExpiryMoves: metrics.moved, lostRegistrations: metrics.lost, renewAllowanceDecrease: delta };
@@ -204,7 +230,12 @@ async function run() {
         reserveBytes: maxBytes + report.draft.bytes,
         reserveOperations: report.draft.operations,
         floor: report.head,
-        available: trial.admitUntil > now && report.draft.status === 'fits' && !report.blockers.length && !tracks.some(t => t.runtime === runtime)
+        available:
+          !holdReleases[runtime] &&
+          trial.admitUntil > now &&
+          report.draft.status === 'fits' &&
+          !report.blockers.length &&
+          !tracks.some(t => t.runtime === runtime)
       };
     }
     const view = statusSchema.parse({
@@ -215,6 +246,7 @@ async function run() {
       drafts,
       ...(Object.keys(coverage).length ? { coverage } : {}),
       ...(Object.keys(trials).length ? { trials } : {}),
+      ...(Object.keys(holdReleases).length ? { holdReleases } : {}),
       ...(planning ? { offers } : {})
     });
     const result = { observedAt: now, writesOnBulletin: 0, artists: reports, comparisons };

@@ -7,6 +7,7 @@ import {
   currentReviews,
   PlanConflict,
   plannedTerms,
+  planAccess,
   planRequest,
   previewAvailability,
   previewPlan,
@@ -121,14 +122,14 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           if (!parsed.success) return reply.status(400).send({});
           const input = parsed.data;
           const draft = eligible?.find(d => d.runtime === input.runtime);
-          const offer = data.offers?.[input.runtime];
+          const offer = planAccess(data, input.runtime);
           if (!draft || !offer) return reply.status(409).send({});
           const item = tracks.find(t => t.runtime === input.runtime && t.hash === input.hash);
           const active = !!snapshot.releases.find(r => r.runtimeAddress.toLowerCase() === input.runtime && r.hash.toLowerCase() === input.hash)?.active;
           return await withObservedPlans(planning, data, async plans => {
             await stillCurrent();
             choosePlan(plans, input, draft, offer, data.observedAt, Date.now(), item ? { ...item, active } : undefined);
-            return { plans: plannedTerms(plans, input.runtime, owner, Date.now()) };
+            return { plans: 'releaseOnly' in offer ? [] : plannedTerms(plans, input.runtime, owner, Date.now()) };
           });
         }
         if (planning && eligible?.length) {
@@ -138,10 +139,15 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
             data,
             async plans =>
               eligible.flatMap(d => {
-                const offer = data.offers?.[d.runtime];
+                const offer = planAccess(data, d.runtime);
                 if (!offer) return [];
                 const view = previewAvailability(plans, d, offer, data.observedAt, now);
                 current.set(d.runtime, view);
+                const terms = plannedTerms(plans, d.runtime, owner, now);
+                if ('releaseOnly' in offer) {
+                  const pending = terms.filter(p => !p.accepted && !tracks.some(t => t.runtime === d.runtime && t.hash === p.hash));
+                  return pending.length === 1 ? [{ runtime: d.runtime, options: [], extensions: [], plans: pending }] : [];
+                }
                 const reviews = crossed.has(d.runtime) ? undefined : currentReviews(plans, offer, d.runtime, data.observedAt, now);
                 const options = (previous: number | null, hash?: string) => {
                   const review = previous === null ? reviews?.draft : reviews?.extensions.find(t => t.hash === hash && t.previousUntil === previous);
@@ -156,7 +162,7 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
                     ? [{ hash: t.hash, options: options(t.until, t.hash) }]
                     : []
                 );
-                return [{ runtime: d.runtime, options: view.reserve ? options(null) : [], extensions, plans: plannedTerms(plans, d.runtime, owner, now) }];
+                return [{ runtime: d.runtime, options: view.reserve ? options(null) : [], extensions, plans: terms }];
               }),
             false
           );
