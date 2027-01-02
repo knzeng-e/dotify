@@ -62,11 +62,19 @@ export function assertRenewalAccount(account: string) {
 // existing reserve intact. This check grants no authority to use that account.
 // The wallet path pins its reviewed v16 runtime before inspecting storage.
 type ReviewedMetadata = { version: 16; verify: (bytes: Uint8Array) => void };
-export async function checkBulletinRenewal(input: unknown, account: string, request: BulletinRpc, signal: AbortSignal, reviewed?: ReviewedMetadata) {
+export async function checkBulletinRenewal(
+  input: unknown,
+  account: string,
+  request: BulletinRpc,
+  signal: AbortSignal,
+  options?: ReviewedMetadata | { activeTerms: ReadonlyMap<string, number> }
+) {
+  const reviewed = options && 'version' in options ? options : undefined;
+  const activeTerms = options && 'activeTerms' in options ? options.activeTerms : undefined;
   const inventory = conservationPlanSchema.parse(input);
   const plan = forPayer(inventory, account);
   const { snapshot, codecs, rpc, retention } = await inspectInventory(plan, request, signal, reviewed);
-  return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal)), retention };
+  return { ...(await assessRenewalAccount(inventory.identity.account, plan, snapshot, codecs, rpc, signal, activeTerms)), retention };
 }
 
 // A first publication has no CIDs yet. Read only the account and chain limits.

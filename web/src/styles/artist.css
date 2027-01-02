@@ -1173,6 +1173,7 @@ button.you-panel:hover {
   padding-inline-start: 0.85rem;
   border-inline-start: 2px solid var(--action);
 }
+.storage-choice [data-review='true'] { color: var(--warning); font-weight: 600; }
 .storage-choice [role='group'] { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .storage-choice .compact-action { min-height: 44px; white-space: normal; }
 .storage-choice .compact-action[aria-pressed='true'] { border-color: currentColor; color: var(--action); }

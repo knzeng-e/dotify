@@ -14,11 +14,13 @@ import { load, save } from './bulletinMediaState.js';
 import { blankWatch, watchFile, watchHealth } from './artistWatch.js';
 import { artistAvailability } from '../routes/artistAvailability.js';
 import { deriveProductAccountH160 } from './signatures.js';
+import { firstTermReview } from './artistTermReviews.js';
 import { artistScope, monitorSchema } from './artistAllowance.js';
 import { BULLETIN_MEDIA_GENESIS } from './bulletinHttpReader.js';
 import { initialJournal, enroll } from './artistRenewalPolicy.js';
 import {
   applyPlans,
+  artistBinding,
   choosePlan,
   commitObservedPlans,
   emptyPlans,
@@ -26,6 +28,8 @@ import {
   makeOffer,
   ongoing,
   previewPlan,
+  previewAvailability,
+  pricePendingHolds,
   withPlans,
   poolOffers
 } from './artistPlans.js';
@@ -98,6 +102,29 @@ test('holds once per artist, protects the shared chain cap, separates owners and
   assert.equal(previewPlan(a.offer, start, null, 6).until, Date.UTC(2027, 1, 28));
   assert.equal(previewPlan(a.offer, start, null, 12).until, Date.UTC(2027, 7, 31));
 });
+test('a competing hold changes the preview only while active and a release cannot be replayed against a later hold', () => {
+  const a = setup(),
+    b = setup(2),
+    plans = emptyPlans();
+  const offer = { ...b.offer, chainFree: '319' };
+  const view = (now: number) => previewAvailability(plans, b.draft, offer, now, now);
+  const ok = { status: 'fits', reserve: true, extend: true };
+  const full = { status: 'shortfall', reserve: false, extend: true };
+  assert.deepEqual(view(start), ok);
+  choosePlan(plans, a.request, a.draft, a.offer, start, start);
+  assert.deepEqual(view(start), full);
+  assert.deepEqual(view(start + day - 1), full);
+  assert.deepEqual(view(start + day), ok);
+  const released = structuredClone(plans);
+  const release = { ...a.request, action: 'release' as const, holdUntil: start + day };
+  choosePlan(released, release, a.draft, a.offer, start, start + 1);
+  assert.deepEqual(previewAvailability(released, b.draft, offer, start, start + 1), ok);
+  assert.deepEqual(previewAvailability(released, a.draft, a.offer, start, start + 1), { status: 'released', reserve: false, extend: false });
+  assert.deepEqual(previewAvailability(released, a.draft, a.offer, start + 2, start + 2), ok);
+  choosePlan(released, { ...a.request, observedAt: start + 2 }, a.draft, a.offer, start + 2, start + 2);
+  assert.throws(() => choosePlan(released, release, a.draft, a.offer, start, start + 3));
+  assert.deepEqual(previewAvailability(released, b.draft, offer, start + 2, start + 3), full);
+});
 test('a second artist cannot spend the reserved rolling window of the first', () => {
   const a = setup(),
     b = setup(2);
@@ -160,12 +187,17 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
     }))
   };
   let now = start;
-  const run = async (remaining: number, mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' = 'registered') => {
+  const run = async (
+    remaining: number,
+    mode: 'registered' | 'pending' | 'disconnected' | 'unconfirmed' | 'first-grant-absent' | 'second-grant-absent' = 'registered',
+    grant?: { expiresAt: number; remainingTransactions: number; remainingRenewBytes: string; remainingStoreBytes: string }
+  ) => {
     now++;
     const entries = Object.fromEntries(
       config.artists.map(({ account }, i) => {
         const plan = i === 1 && emptySecond ? null : graph(i + 1);
         const head = 1000 + (now - start) * 2 + i;
+        const grantAbsent = (mode === 'first-grant-absent' && i === 0) || (mode === 'second-grant-absent' && i === 1);
         const read = {
           genesis: config.genesis,
           inventoryAccount: profile.account,
@@ -175,8 +207,10 @@ async function monitor(t: TestContext, planning: boolean, emptySecond = false) {
           head,
           blockHash: '0x' + head.toString(16).padStart(64, '0'),
           authorization:
-            mode === 'unconfirmed' && i === 1 ? null : { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' },
-          grantAbsent: false,
+            grantAbsent || (mode === 'unconfirmed' && i === 1)
+              ? null
+              : (grant ?? { expiresAt: 99000, remainingTransactions: 60, remainingRenewBytes: '500', remainingStoreBytes: '500' }),
+          grantAbsent,
           blocks: plan?.sources.map(({ root }, j) => {
             const pending = mode === 'pending' && i === 0 && j === 0;
             return {
@@ -306,10 +340,26 @@ test('an unconfirmed grant keeps the active reserve even when its artist has no 
     ['shortfall', 'review']
   );
 });
+test('a delayed release after natural expiry cannot cancel the replacement on the same observation', () => {
+  const { offer, request, draft } = setup();
+  const plans = emptyPlans();
+  choosePlan(plans, request, draft, offer, start, start);
+  const holdUntil = start + day;
+  const observedAt = holdUntil - 1000;
+  const repeat = { ...request, observedAt };
+  const cancel = { ...repeat, action: 'release' as const, holdUntil };
+  choosePlan(plans, repeat, draft, offer, observedAt, holdUntil + 1000);
+  const replacement = structuredClone(plans);
+  assert.throws(() => choosePlan(plans, cancel, draft, offer, observedAt, holdUntil + 1001));
+  assert.deepEqual(plans, replacement);
+  choosePlan(plans, { ...cancel, holdUntil: holdUntil + day + 1000 }, draft, offer, observedAt, holdUntil + 1002);
+  assert.equal(plans.agreements.length, 0);
+});
+
 test('a released draft cannot be replayed and an old request cannot cancel a later hold', () => {
   const { offer, request, draft } = setup(),
     p = emptyPlans();
-  const cancel = { ...request, action: 'release' as const };
+  const cancel = { ...request, action: 'release' as const, holdUntil: start + day };
   choosePlan(p, request, draft, offer, start, start);
   choosePlan(p, cancel, draft, offer, start, start);
   assert.throws(() => choosePlan(p, request, draft, offer, start, start));
@@ -378,7 +428,9 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
   const planning = join(dir, 'planning');
   await initializePlans(planning);
   const { request, draft, offer, owner, scope } = setup();
-  const observedAt = Date.now() - 50,
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const observedAt = clock - 50,
     chainId = 420420417;
   const model = {
     getMetadata: () => ({ state: 'empty' }),
@@ -395,7 +447,7 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     artistAvailability(model, dir, async token => ({ valid: true, chainId, address: token === 'mine' ? owner : setup(2).owner, jti: '' }), planning)
   );
   const trial = { id: 'ab'.repeat(16), floor: 1, admitUntil: observedAt + 90000, available: true, reserveBytes: 100, reserveOperations: 30 };
-  await observe(dir, planning, {
+  const view = statusSchema.parse({
     chainId,
     directoryAddress: scope.directoryAddress,
     observedAt,
@@ -404,13 +456,42 @@ test('only an enrolled owner can see their disposable DevNet graph and a held pu
     offers: { [draft.runtime]: offer },
     trials: { [draft.runtime]: trial }
   });
+  await observe(dir, planning, view);
   const url = '/api/artist/availability';
   const get = (token: string) => api.inject({ url, headers: { authorization: 'Bearer ' + token } });
   assert.equal((await get('other')).body.includes(trial.id), false);
   assert.deepEqual((await get('mine')).json().trials[draft.runtime], trial);
   const res = await api.inject({ method: 'POST', url: url + '/plan', payload: { ...request, observedAt }, headers: { authorization: 'Bearer mine' } });
   assert.equal(res.statusCode, 200);
-  assert.equal((await get('mine')).json().trials[draft.runtime].available, false);
+  const held = (await get('mine')).json();
+  assert.equal(held.trials[draft.runtime].available, false);
+  assert.deepEqual(held.choices[0].options, []);
+  assert.equal(held.choices[0].plans[0].hash, request.hash);
+  assert.equal(
+    (
+      await api.inject({
+        method: 'POST',
+        url: url + '/plan',
+        payload: { ...request, action: 'release', observedAt, holdUntil: held.choices[0].plans[0].holdUntil },
+        headers: { authorization: 'Bearer mine' }
+      })
+    ).statusCode,
+    200
+  );
+  const released = (await get('mine')).json();
+  assert.equal(released.trials[draft.runtime].available, false);
+  assert.equal(released.drafts[0].status, 'released');
+  assert.deepEqual(released.choices[0].options, []);
+  assert.deepEqual(released.choices[0].plans, []);
+  assert.equal(
+    (await api.inject({ method: 'POST', url: url + '/plan', payload: { ...request, observedAt }, headers: { authorization: 'Bearer mine' } })).statusCode,
+    409
+  );
+  await observe(dir, planning, { ...view, observedAt: ++clock });
+  const available = (await get('mine')).json();
+  assert.equal(available.drafts[0].status, 'fits');
+  assert.equal(available.trials[draft.runtime].available, true);
+  assert.equal(available.choices[0].options.length, 2);
 });
 test('owner adjusts the exact draft through a fresh projection. No grant, private account or second artist leaks', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-'));
@@ -450,7 +531,7 @@ test('owner adjusts the exact draft through a fresh projection. No grant, privat
   assert.equal((await post('mine', { ...input, account: scope.payer })).statusCode, 400);
   assert.equal((await post('mine', input)).json().plans.length, 1);
   const response = await get('mine');
-  assert.equal(response.json().choices[0].options.length, 2);
+  assert.deepEqual(response.json().choices[0].options, []);
   assert.equal(response.json().choices[0].plans[0].hash, input.hash);
   assert.equal(response.headers['cache-control'], 'private, no-store');
   for (const secret of [scope.payer, owner, offer.binding, 'chainFree']) assert.ok(!response.body.includes(secret));
@@ -502,7 +583,7 @@ test('a legacy planning journal needs a new observation, while the independent r
   const url = '/api/artist/availability';
   const headers = { authorization: 'Bearer mine' };
   const read = () => api.inject({ url, headers });
-  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release' }, headers });
+  const release = () => api.inject({ method: 'POST', url: url + '/plan', payload: { ...input, action: 'release', holdUntil: observedAt + day }, headers });
   assert.equal((await read()).statusCode, 409);
   assert.equal((await release()).statusCode, 409);
   const independent = await reader.inject({ url, headers });
@@ -534,7 +615,7 @@ test('a legacy planning journal needs a new observation, while the independent r
   assert.equal((await readPlans(planning)).projection, projection);
 });
 
-test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+async function reservationPool(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), 'dotify-plan-publication-')),
     planning = join(dir, 'terms'),
     api = Fastify();
@@ -562,12 +643,12 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     artistAvailability(model, dir, async token => ({ valid: true, chainId: 42, address: token === 'A' ? a.owner : b.owner, jti: '' }), planning)
   );
   const base = '/api/artist/availability';
-  const getB = () => api.inject({ url: base, headers: { authorization: 'Bearer B' } });
-  const reserve = (who: typeof a, time: number) =>
+  const get = (who: typeof a) => api.inject({ url: base, headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' } });
+  const update = (who: typeof a, time: number, holdUntil?: number) =>
     api.inject({
       method: 'POST',
       url: base + '/plan',
-      payload: { ...who.request, observedAt: time },
+      payload: { ...who.request, ...(holdUntil ? { action: 'release', holdUntil } : {}), observedAt: time },
       headers: { authorization: who === a ? 'Bearer A' : 'Bearer B' }
     });
   // Each draft holds 160 bytes. Both cannot fit in a pool of 319 bytes.
@@ -577,10 +658,49 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     poolOffers([{ remaining, obligations: active ? 160n : 0n }], offers, drafts, new Set(active ? [a.draft.runtime] : []));
     return statusSchema.parse({ chainId: 42, directoryAddress: a.scope.directoryAddress, observedAt: time, tracks: [], offers, drafts });
   };
+  return { dir, planning, a, b, observedAt, get, update, project, next: () => ++clock };
+}
+
+test('two existing holds share a shrinking pool without double counting or losing release access', async t => {
+  const { dir, planning, a, b, observedAt, get, update, project, next } = await reservationPool(t);
+  await observe(dir, planning, project(observedAt, false, '320'));
+  for (const artist of [a, b]) assert.equal((await update(artist, observedAt)).statusCode, 200);
+  const check = async (artist: typeof a, status: string) => {
+    const view = (await get(artist)).json();
+    assert.equal(view.drafts[0].status, status);
+    assert.equal(view.choices[0].plans.length, 1);
+    assert.equal(view.choices[0].plans[0].accepted, false);
+    assert.deepEqual(view.choices[0].options, []);
+  };
+  await check(a, 'fits');
+  await check(b, 'fits');
+  const later = next();
+  await observe(dir, planning, project(later, false, '319'));
+  await check(a, 'shortfall');
+  await check(b, 'shortfall');
+  const deadline = (await get(a)).json().choices[0].plans[0].holdUntil;
+  assert.equal((await update(a, later, deadline)).statusCode, 200);
+  await check(b, 'fits');
+  assert.equal((await get(a)).json().drafts[0].status, 'released');
+});
+
+test('a hold becoming active cannot free an obsolete offer for another artist after an interrupted publication', async t => {
+  const { dir, planning, a, b, observedAt, get, update: reserve, project, next: advance } = await reservationPool(t);
+  const getB = () => get(b);
   const original = project(observedAt, false);
   await observe(dir, planning, original);
   const before = await readPlans(planning);
+  const initial = (await getB()).json();
+  assert.equal(initial.choices[0].options.length, 2);
   assert.equal((await reserve(a, observedAt)).statusCode, 200);
+  const held = await readPlans(planning);
+  // Only a generic shortfall. No identity, balance, reservation or
+  // indication of which other party used the final byte.
+  const depleted = structuredClone(initial);
+  depleted.drafts[0].status = 'shortfall';
+  depleted.choices[0].options = [];
+  assert.deepEqual((await getB()).json(), depleted);
+  assert.deepEqual(await readPlans(planning), held);
   assert.equal((await reserve(b, observedAt)).statusCode, 409);
   // A concurrent consent invalidates a monitor pass that started before the hold.
   await assert.rejects(
@@ -589,7 +709,7 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
   );
   const snapshot = await readPlans(planning);
   const next = structuredClone(snapshot);
-  const time = ++clock;
+  const time = advance();
   const material = graph(),
     terms = initialJournal(a.scope);
   applyPlans(next, a.scope, material, terms, enroll(a.scope, terms, material, time).state, time);
@@ -619,9 +739,14 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
   assert.equal((await getB()).json().drafts[0].status, 'shortfall');
   assert.equal((await reserve(b, time)).statusCode, 409);
   await assert.rejects(observe(dir, planning, project(time, true, '320')), /did not advance/);
-  const refreshed = ++clock;
+  const refreshed = advance();
   await observe(dir, planning, project(refreshed, true, '320'));
+  assert.equal((await getB()).json().choices[0].options.length, 2);
   assert.equal((await reserve(b, refreshed)).statusCode, 200);
+  const own = (await getB()).json();
+  assert.deepEqual(own.choices[0].options, []);
+  assert.equal(own.drafts[0].status, 'fits');
+  assert.equal(own.choices[0].plans[0].hash, b.request.hash);
   assert.equal((await reserve(b, refreshed)).statusCode, 200);
   const final = await readPlans(planning);
   assert.deepEqual(final.agreements[0], committed.agreements[0]);
@@ -629,4 +754,375 @@ test('a hold becoming active cannot free an obsolete offer for another artist af
     final.agreements.map(p => p.accepted),
     [true, false]
   );
+});
+
+test('only the artist sees a review for the chosen period, invalidated immediately by a hold or extension', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const terms = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: terms.state });
+  const observe = (operations = 54, bytes = 520) =>
+    run(500, 'registered', { expiresAt: 6000000, remainingTransactions: operations, remainingRenewBytes: String(bytes), remainingStoreBytes: '30' });
+  const initial = await observe();
+  let time = initial.view.observedAt;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(
+      model,
+      dir,
+      async token => ({ valid: true, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' }),
+      config.planningDirectory
+    )
+  );
+  const url = '/api/artist/availability';
+  const headers = (token: string) => ({ authorization: 'Bearer ' + token });
+  const get = async (token = 'a') => {
+    const reply = await api.inject({ url, headers: headers(token) });
+    assert.equal(reply.statusCode, 200);
+    assert.equal(reply.headers['cache-control'], 'private, no-store');
+    for (const hidden of [
+      a.scope.payer,
+      b.scope.payer,
+      'chainFree',
+      'remainingTransactions',
+      'remainingRenewBytes',
+      'reviews',
+      token === 'a' ? b.draft.runtime : a.draft.runtime
+    ])
+      assert.ok(!reply.body.includes(hidden));
+    return reply.json().choices[0];
+  };
+  const flags = (options: Array<{ reviewGrant?: boolean }>) => options.map(o => o.reviewGrant);
+  const choice = await get();
+  assert.deepEqual(flags(choice.options), [true, true]);
+  assert.deepEqual(flags(choice.extensions[0].options), [false, true]);
+  const second = await get('b');
+  assert.deepEqual(flags(second.options), [false, true]);
+  assert.doesNotMatch(JSON.stringify(initial.report), /"(?:six|year|reviewGrant|extensions)":/);
+  const post = async (input: object) => {
+    const reply = await api.inject({ url: url + '/plan', method: 'POST', headers: headers('a'), payload: input });
+    assert.equal(reply.statusCode, 200);
+    assert.ok(!reply.body.includes('reviewGrant'));
+  };
+  // Unlike the empty second account, this artist has three scheduled
+  // blocks with twelve later cycles each through the six-month review.
+  for (const [operations, bytes, short] of [
+    [89, 880, true],
+    [90, 879, true],
+    [90, 880, false]
+  ] as const) {
+    time = (await observe(operations, bytes)).view.observedAt;
+    assert.deepEqual(flags((await get()).options), [short, true]);
+  }
+  const next = { ...a.request, observedAt: time, hash: '0x' + 'ab'.repeat(32) };
+  await post(next);
+  assert.deepEqual(flags((await get()).extensions[0].options), [undefined, undefined]);
+  await post({ ...next, action: 'release', holdUntil: time + day });
+  time = (await observe()).view.observedAt;
+  assert.deepEqual(flags((await get()).extensions[0].options), [false, true]);
+  await post({ ...a.request, action: 'extend', observedAt: time, previousUntil: initial.view.tracks[0].until });
+  // Even a write at the exact observation time makes the portfolio estimate stale.
+  const changed = await get();
+  assert.deepEqual(flags(changed.options), [undefined, undefined]);
+  assert.deepEqual(flags(changed.extensions[0].options), [undefined, undefined]);
+  assert.deepEqual(flags((await get('b')).options), [false, true]);
+  const refreshed = await observe();
+  time = refreshed.view.observedAt;
+  assert.deepEqual(flags((await get()).options), [true, true]);
+  const altered = structuredClone(refreshed.view);
+  altered.offers![a.draft.runtime].reviews!.draft!.six = false;
+  await save(dir, 'availability.json', altered);
+  assert.equal((await api.inject({ url, headers: headers('a') })).statusCode, 409);
+});
+
+test('period reviews compare the whole draft to both counters and expiry, with one first prepayment', () => {
+  const { scope, draft } = setup();
+  const review = (remainingTransactions: number, remainingRenewBytes: number, expiresAt = 6000000) =>
+    firstTermReview(
+      scope,
+      draft,
+      {
+        genesis: scope.genesis,
+        renewalAccount: scope.payer,
+        remainingChainRenewBytes: '160',
+        grantAbsent: false,
+        head: 1000,
+        retention: 201600,
+        authorization: { remainingTransactions, remainingRenewBytes: String(remainingRenewBytes), remainingStoreBytes: '30', expiresAt }
+      },
+      start
+    )?.draft;
+  // 3 stores, 13 or 27 renewals of each of those blocks (including
+  // one spare window), plus the existing reserve of 12 ops and 130 bytes.
+  assert.deepEqual(review(54, 520, 2607401), { six: false, year: true });
+  assert.equal(review(53, 520)?.six, true);
+  assert.equal(review(54, 519)?.six, true);
+  assert.equal(review(54, 520, 2607400)?.six, true);
+  assert.deepEqual(review(96, 940, 5257001), { six: false, year: false });
+  assert.equal(review(95, 940)?.year, true);
+  assert.equal(review(96, 939)?.year, true);
+  assert.equal(review(96, 940, 5257000)?.year, true);
+});
+
+test('an active window covers the rolling reserve exactly once without rewriting a pending choice', () => {
+  const { request, offer, draft, scope } = setup();
+  const other = setup(2);
+  const plans = emptyPlans();
+  choosePlan(plans, request, draft, offer, start, start);
+  choosePlan(plans, other.request, other.draft, other.offer, start, start);
+  const before = structuredClone(plans);
+  assert.equal(before.agreements[0].commitment, 160);
+  for (const now of [start + 1, start + 2]) {
+    pricePendingHolds(plans, scope, true, now);
+    assert.deepEqual(plans.agreements[0], { ...before.agreements[0], commitment: 30 });
+    assert.deepEqual(plans.agreements[1], before.agreements[1]);
+  }
+  pricePendingHolds(plans, scope, false, start + 3);
+  assert.deepEqual(plans, before);
+  pricePendingHolds(plans, scope, true, start + day);
+  assert.deepEqual(plans, before);
+  assert.deepEqual(ongoing(plans, start + day), []);
+});
+
+test('a pending second track keeps one rolling reserve when the first term ends', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const { state } = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  state.terms[a.request.runtime + ':' + a.request.hash].until = start + 2;
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: state });
+  let time = (await run(319)).view.observedAt;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  const session = async (token: string) => ({ valid: true as const, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' });
+  await api.register(artistAvailability(model, dir, session, config.planningDirectory));
+  const url = '/api/artist/availability';
+  const reserve = (artist: typeof a, hash: string) =>
+    api.inject({
+      method: 'POST',
+      url: url + '/plan',
+      headers: { authorization: artist === a ? 'Bearer a' : 'Bearer b' },
+      payload: { ...artist.request, hash, observedAt: time }
+    });
+  const getB = async () => {
+    const reply = await api.inject({ url, headers: { authorization: 'Bearer b' } });
+    assert.equal(reply.statusCode, 200);
+    return reply.json();
+  };
+  const held = await reserve(a, '0x' + '02'.repeat(32));
+  assert.equal(held.statusCode, 200);
+  assert.equal(held.json().plans[0].holdUntil, start + 1 + day);
+  const planning = config.planningDirectory;
+  assert.ok(planning);
+  const [reservation] = (await readPlans(planning)).agreements;
+  assert.equal(reservation.commitment, 30);
+  const { view } = await run(319, 'first-grant-absent');
+  assert.equal(view.offers?.[a.draft.runtime], undefined);
+  time = view.observedAt;
+  assert.equal(view.tracks[0].status, 'ended');
+  assert.equal(view.holdReleases?.[a.draft.runtime], reservation.binding);
+  assert.deepEqual((await readPlans(planning)).agreements, [{ ...reservation, commitment: 160 }]);
+  // Both drafts need 30 bytes each, plus one 130-byte reserve per account.
+  const blocked = await getB();
+  assert.equal(blocked.drafts[0].status, 'shortfall');
+  assert.deepEqual(blocked.choices[0].options, []);
+  assert.equal(blocked.trials[b.draft.runtime].available, false);
+  const hash = '0x' + '03'.repeat(32);
+  assert.equal((await reserve(b, hash)).statusCode, 409);
+  time = (await run(320)).view.observedAt;
+  const available = await getB();
+  assert.equal(available.choices[0].options.length, 2);
+  assert.equal(available.trials[b.draft.runtime].available, true);
+  assert.equal((await reserve(b, hash)).statusCode, 200);
+});
+
+test('only the artist can relinquish an unpublished hold after confirmed grant loss', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  let time = (await run(319)).view.observedAt;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  let checks = 0;
+  const session = async (token: string) => ({
+    valid: true as const,
+    chainId: config.chainId,
+    address: token === 'a' ? a.owner : b.owner,
+    jti: token === 'changing' ? String(++checks) : ''
+  });
+  await api.register(artistAvailability(model, dir, session, config.planningDirectory));
+  const url = '/api/artist/availability';
+  const get = async (who: string) => {
+    const reply = await api.inject({ url, headers: { authorization: 'Bearer ' + who } });
+    assert.equal(reply.statusCode, 200);
+    return reply.json();
+  };
+  const submit = (body: Record<string, unknown>, who = 'b') =>
+    api.inject({
+      method: 'POST',
+      url: url + '/plan',
+      headers: { authorization: 'Bearer ' + who },
+      payload: { ...b.request, observedAt: time, ...body }
+    });
+  const held = await submit({});
+  assert.equal(held.statusCode, 200);
+  const [reservation] = held.json().plans;
+  const { holdUntil } = reservation;
+  const release = { action: 'release', holdUntil };
+  time = (await run(319, 'unconfirmed')).view.observedAt;
+  assert.deepEqual((await get('b')).choices, []);
+  assert.equal((await submit(release)).statusCode, 409);
+  // At exactly the safety margin the hold is releasable, but no
+  // replacement, new term or trial can be offered from that observation.
+  const head = 1000 + (time - start + 1) * 2 + 1;
+  const ending = await run(319, 'registered', {
+    expiresAt: head + 20_000,
+    remainingTransactions: 60,
+    remainingRenewBytes: '500',
+    remainingStoreBytes: '500'
+  });
+  time = ending.view.observedAt;
+  const onlyMine = [{ runtime: b.draft.runtime, options: [], extensions: [], plans: [reservation] }];
+  const atMargin = await get('b');
+  assert.deepEqual(atMargin.choices, onlyMine);
+  assert.equal(atMargin.trials[b.draft.runtime].available, false);
+  assert.equal((await submit({})).statusCode, 409);
+  const { view } = await run(319, 'second-grant-absent');
+  time = view.observedAt;
+  assert.equal(view.offers?.[b.draft.runtime], undefined);
+  const mine = await get('b');
+  assert.deepEqual(mine.choices, onlyMine);
+  assert.equal((await submit({ ...release, observedAt: ending.view.observedAt })).statusCode, 409);
+  assert.equal(mine.trials[b.draft.runtime].available, false);
+  assert.equal((await get('a')).drafts[0].status, 'shortfall');
+  assert.ok(!JSON.stringify(mine).includes(a.owner));
+  assert.ok(!JSON.stringify(mine).includes('holdReleases'));
+  assert.equal((await submit({ action: 'release' })).statusCode, 400);
+  assert.equal((await submit({ holdUntil })).statusCode, 400);
+  for (const payload of [
+    {},
+    { action: 'extend', previousUntil: time + day },
+    { ...release, holdUntil: holdUntil - 1 },
+    { ...release, months: 12 },
+    { ...release, hash: '0x' + '99'.repeat(32) }
+  ]) {
+    assert.equal((await submit(payload)).statusCode, 409);
+  }
+  assert.equal((await submit(release, 'a')).statusCode, 409);
+  const journal = config.planningDirectory;
+  assert.ok(journal);
+  const before = await readPlans(journal);
+  assert.equal((await submit(release, 'changing')).statusCode, 401);
+  assert.equal(checks, 2);
+  assert.deepEqual(await readPlans(journal), before);
+  const different = structuredClone(view);
+  assert.ok(different.holdReleases);
+  different.holdReleases[b.draft.runtime] = a.offer.binding;
+  await save(dir, 'availability.json', different);
+  assert.equal((await submit(release)).statusCode, 409);
+  assert.deepEqual(await readPlans(journal), before);
+  await save(dir, 'availability.json', view);
+  assert.deepEqual((await get('b')).choices, mine.choices);
+  const response = await submit(release);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.json(), { plans: [] });
+  assert.deepEqual((await get('b')).choices, []);
+  assert.equal((await submit(release)).statusCode, 409);
+  assert.equal((await get('a')).drafts[0].status, 'fits');
+});
+
+test('an expiring grant permits releasing a second hold without exposing or changing the accepted plan', async t => {
+  const { run, a, catalog, dir, config } = await monitor(t, true, true);
+  const planning = config.planningDirectory;
+  assert.ok(planning);
+  const runtime = a.request.runtime;
+  const scope = artistScope(config, runtime);
+  // A reserved track registered before the monitor's first pass.
+  await withPlans(planning, async plans => {
+    choosePlan(plans, a.request, a.draft, { ...a.offer, binding: artistBinding(scope) }, start, start);
+  });
+  let time = (await run(500)).view.observedAt;
+  const [accepted] = (await readPlans(planning)).agreements;
+  assert.equal(accepted.accepted, true);
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  await api.register(artistAvailability(model, dir, async () => ({ valid: true, chainId: config.chainId, address: a.owner, jti: 'artist' }), planning));
+  const url = '/api/artist/availability';
+  const headers = { authorization: 'Bearer owner' };
+  const submit = (body: Record<string, unknown>) =>
+    api.inject({
+      method: 'POST',
+      url: url + '/plan',
+      headers,
+      payload: { ...a.request, observedAt: time, hash: '0x' + '99'.repeat(32), ...body }
+    });
+  const held = await submit({});
+  assert.equal(held.statusCode, 200);
+  const pending = held.json().plans.find((p: { accepted: boolean }) => !p.accepted);
+  assert.ok(pending);
+  const nextGrant = (margin: number) => ({
+    expiresAt: 1000 + (time - start + 1) * 2 + margin,
+    remainingTransactions: 60,
+    remainingRenewBytes: '500',
+    remainingStoreBytes: '500'
+  });
+  time = (await run(500, 'registered', nextGrant(20_000))).view.observedAt;
+  const mine = await api.inject({ url, headers });
+  assert.deepEqual(mine.json().choices, [{ runtime, options: [], extensions: [], plans: [pending] }]);
+  const release = { action: 'release', holdUntil: pending.holdUntil };
+  assert.equal((await submit({ ...release, hash: a.request.hash })).statusCode, 409);
+  const done = await submit(release);
+  assert.equal(done.statusCode, 200);
+  assert.deepEqual(done.json(), { plans: [] });
+  assert.deepEqual((await readPlans(planning)).agreements, [accepted]);
+  assert.deepEqual((await api.inject({ url, headers })).json().choices, []);
+  time = (await run(500, 'registered', nextGrant(20_001))).view.observedAt;
+  const refreshed = (await api.inject({ url, headers })).json();
+  assert.equal(refreshed.choices[0].options.length, 2);
+  assert.deepEqual(
+    refreshed.choices[0].plans.map((p: { hash: string }) => p.hash),
+    [a.request.hash]
+  );
+});
+
+test('a review date inside the observation window retires only that artist’s estimate', async t => {
+  const { run, a, b, catalog, dir, config } = await monitor(t, true, true);
+  const scope = artistScope(config, a.draft.runtime);
+  const terms = enroll(scope, initialJournal(scope), graph(), start - 171 * day);
+  const deadline = start + 1000;
+  Object.values(terms.state.terms)[0].until = deadline;
+  await save(config.directory, 'artist-terms.json', { [a.draft.runtime]: terms.state });
+  await run(500, 'registered', { expiresAt: 6000000, remainingTransactions: 90, remainingRenewBytes: '880', remainingStoreBytes: '30' });
+  let time = deadline - 1;
+  t.mock.method(Date, 'now', () => time);
+  const api = Fastify();
+  t.after(() => api.close());
+  const model = { getMetadata: () => ({ state: 'fresh' }), getSnapshot: () => catalog, refresh: async () => {} } as unknown as CatalogReadModel;
+  await api.register(
+    artistAvailability(
+      model,
+      dir,
+      async token => ({ valid: true, chainId: config.chainId, address: token === 'a' ? a.owner : b.owner, jti: '' }),
+      config.planningDirectory
+    )
+  );
+  const get = async (token: string) => {
+    const reply = await api.inject({ url: '/api/artist/availability', headers: { authorization: 'Bearer ' + token } });
+    assert.equal(reply.statusCode, 200);
+    return reply.json();
+  };
+  const flags = (r: { choices: { options: { reviewGrant?: boolean }[] }[] }) => r.choices[0].options.map(o => o.reviewGrant);
+  assert.deepEqual(flags(await get('a')), [false, true]);
+  time = deadline;
+  const after = await get('a');
+  assert.equal(after.tracks[0].status, 'ended');
+  assert.deepEqual(after.choices[0].extensions, []);
+  assert.deepEqual(flags(after), [undefined, undefined]);
+  assert.deepEqual(flags(await get('b')), [false, true]);
 });

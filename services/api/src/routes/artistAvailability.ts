@@ -3,7 +3,17 @@ import { isDeepStrictEqual } from 'node:util';
 import { catalogBinding } from '../services/recordingCoverage.js';
 import { isStudioCoverFallback } from '../services/recordingSourceId.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { choosePlan, PlanConflict, plannedTerms, planRequest, previewPlan, withObservedPlans } from '../services/artistPlans.js';
+import {
+  choosePlan,
+  currentReviews,
+  PlanConflict,
+  plannedTerms,
+  planAccess,
+  planRequest,
+  previewAvailability,
+  previewPlan,
+  withObservedPlans
+} from '../services/artistPlans.js';
 import { load, privateDirectory } from '../services/bulletinMediaState.js';
 import { reviewWindow, statusSchema } from '../services/artistRenewalStatus.js';
 import type { CatalogReadModel } from '../services/catalog/readModel.js';
@@ -32,11 +42,23 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
         if (age < 0 || age >= 600000 || data.chainId !== snapshot.chainId || data.directoryAddress !== snapshot.directoryAddress.toLowerCase())
           throw new Error();
         const owner = session.address.toLowerCase();
+        // A date crossing changes the entire account estimate, including
+        // drafts and other titles. Only a new observation can determine
+        // which recurring registrations actually stopped.
+        const crossed = new Set<string>();
+        let nextReview = Infinity;
+        for (const track of data.tracks) {
+          if (track.owner !== owner || !track.until || track.until <= data.observedAt) continue;
+          if (track.until <= now) crossed.add(track.runtime);
+          else nextReview = Math.min(nextReview, track.until);
+        }
         const stillCurrent = async () => {
           const current = await verify(token);
           if (!current.valid || current.chainId !== session.chainId || current.jti !== session.jti || current.address.toLowerCase() !== owner)
             throw new SessionChanged();
-          const elapsed = Date.now() - data.observedAt;
+          const checkedAt = Date.now();
+          if (checkedAt < now || checkedAt >= nextReview) throw new Error();
+          const elapsed = checkedAt - data.observedAt;
           if (elapsed < 0 || elapsed >= 600000 || !isDeepStrictEqual(snapshot, catalog.getSnapshot()) || state !== catalog.getMetadata().state)
             throw new Error();
         };
@@ -62,7 +84,7 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           )
             throw new Error();
           if (status === 'scheduled' && track.all.scheduled !== track.all.total) throw new Error();
-          const showBudget = until && until > now && record.budget && record.budget.until >= until;
+          const showBudget = !crossed.has(runtime) && until && until > now && record.budget && record.budget.until >= until;
           return { coverage: { ...track, head: record.head, grantEnd: record.grantEnd, budget: showBudget ? record.budget : null } };
         };
         const tracks = data.tracks
@@ -109,42 +131,58 @@ export function artistAvailability(catalog: CatalogReadModel, directory: string,
           if (!parsed.success) return reply.status(400).send({});
           const input = parsed.data;
           const draft = eligible?.find(d => d.runtime === input.runtime);
-          const offer = data.offers?.[input.runtime];
+          const offer = planAccess(data, input.runtime);
           if (!draft || !offer) return reply.status(409).send({});
           const item = tracks.find(t => t.runtime === input.runtime && t.hash === input.hash);
           const active = !!snapshot.releases.find(r => r.runtimeAddress.toLowerCase() === input.runtime && r.hash.toLowerCase() === input.hash)?.active;
           return await withObservedPlans(planning, data, async plans => {
             await stillCurrent();
             choosePlan(plans, input, draft, offer, data.observedAt, Date.now(), item ? { ...item, active } : undefined);
-            return { plans: plannedTerms(plans, input.runtime, owner, Date.now()) };
+            return { plans: 'releaseOnly' in offer ? [] : plannedTerms(plans, input.runtime, owner, Date.now()) };
           });
         }
         if (planning && eligible?.length) {
+          const current = new Map<string, ReturnType<typeof previewAvailability>>();
           const choices = await withObservedPlans(
             planning,
             data,
             async plans =>
               eligible.flatMap(d => {
-                const offer = data.offers?.[d.runtime];
+                const offer = planAccess(data, d.runtime);
                 if (!offer) return [];
-                const options = (previous: number | null) => ([6, 12] as const).map(m => previewPlan(offer, data.observedAt, previous, m, d));
+                const view = previewAvailability(plans, d, offer, data.observedAt, now);
+                current.set(d.runtime, view);
+                const terms = plannedTerms(plans, d.runtime, owner, now);
+                if ('releaseOnly' in offer) {
+                  const pending = terms.filter(p => !p.accepted && !tracks.some(t => t.runtime === d.runtime && t.hash === p.hash));
+                  return pending.length === 1 ? [{ runtime: d.runtime, options: [], extensions: [], plans: pending }] : [];
+                }
+                const reviews = crossed.has(d.runtime) ? undefined : currentReviews(plans, offer, d.runtime, data.observedAt, now);
+                const options = (previous: number | null, hash?: string) => {
+                  const review = previous === null ? reviews?.draft : reviews?.extensions.find(t => t.hash === hash && t.previousUntil === previous);
+                  return ([6, 12] as const).map(m => previewPlan(offer, data.observedAt, previous, m, d, review));
+                };
                 const extensions = tracks.flatMap(t =>
+                  view.extend &&
                   t.runtime === d.runtime &&
                   t.status === 'scheduled' &&
                   t.reviewWindow &&
                   snapshot.releases.some(r => r.active && r.runtimeAddress.toLowerCase() === d.runtime && r.hash.toLowerCase() === t.hash)
-                    ? [{ hash: t.hash, options: options(t.until) }]
+                    ? [{ hash: t.hash, options: options(t.until, t.hash) }]
                     : []
                 );
-                return [
-                  { runtime: d.runtime, options: d.status === 'fits' ? options(null) : [], extensions, plans: plannedTerms(plans, d.runtime, owner, now) }
-                ];
+                return [{ runtime: d.runtime, options: view.reserve ? options(null) : [], extensions, plans: terms }];
               }),
             false
           );
-          for (const choice of choices) if (trials[choice.runtime] && choice.plans.some(p => !p.accepted)) trials[choice.runtime].available = false;
+          const liveDrafts = drafts?.map(d => {
+            const view = current.get(d.runtime);
+            if (!view) return d;
+            if (trials[d.runtime] && !view.reserve) trials[d.runtime].available = false;
+            return { ...d, status: view.status };
+          });
           await stillCurrent();
-          return { observedAt: data.observedAt, tracks, drafts, choices, ...trialData };
+          return { observedAt: data.observedAt, tracks, drafts: liveDrafts, choices, ...trialData };
         }
         await stillCurrent();
         return { observedAt: data.observedAt, tracks, ...(drafts ? { drafts } : {}), ...trialData };

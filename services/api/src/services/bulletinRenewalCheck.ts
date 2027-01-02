@@ -24,7 +24,8 @@ export async function assessRenewalAccount(
   snapshot: ConservationSnapshot,
   codecs: BulletinCodecs,
   read: Read,
-  signal: AbortSignal
+  signal: AbortSignal,
+  activeTerms?: ReadonlyMap<string, number>
 ) {
   const inventory = assessBulletinConservation(plan, snapshot);
   const { blockHash, authorization, head, requiredRenewalReserve } = inventory;
@@ -62,6 +63,7 @@ export async function assessRenewalAccount(
     }
   }
 
+  const absent = new Set<string>();
   const blocks = inventory.blocks.map(b => ({ ...b, renewal: 'not-retained' as Check }));
   let next = 0;
   await Promise.all(
@@ -70,6 +72,17 @@ export async function assessRenewalAccount(
         signal.throwIfAborted();
         const block = blocks[next++];
         if (block.state === 'retained') block.renewal = await check(block.cid);
+        else if (activeTerms && !activeTerms.has(block.cid) && (block.state === 'missing' || block.state === 'expired')) {
+          // A sweep may still be pending. Only the artist monitor needs to
+          // rule out a charge for ended titles at this exact finalized head.
+          const digest = bulletinHex(CID.parse(block.cid).multihash.digest);
+          try {
+            const value = await read('state_getStorage', [registration.keys.enc(digest), blockHash]);
+            if (value === null) absent.add(block.cid);
+          } catch {
+            signal.throwIfAborted();
+          }
+        }
       }
     })
   );
@@ -127,6 +140,6 @@ export async function assessRenewalAccount(
     checks: { grantConfirmedActive: grantActive, accountBytesFit, chainBytesFit, operationsFit, individuallyEligible: counts.eligible === blocks.length },
     counts,
     grantAbsent: snapshot.authorizationAbsent === true,
-    blocks: blocks.map(b => ({ ...b, registration: registrations.get(b.cid) ?? null }))
+    blocks: blocks.map(b => ({ ...b, registration: registrations.get(b.cid) ?? null, ...(absent.has(b.cid) ? { absenceConfirmed: true } : {}) }))
   };
 }
