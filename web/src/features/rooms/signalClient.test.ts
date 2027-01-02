@@ -56,12 +56,14 @@ describe('shouldUseStableSignalTransport', () => {
 });
 
 describe('describeSignalConnectError', () => {
-  it('keeps the useful transport and HTTP details for host diagnostics', () => {
+  it('keeps only an HTTP failure status for host diagnostics', () => {
     const error = Object.assign(new Error('fetch read error'), {
       description: 'Forbidden',
       context: { status: 403 }
     });
 
-    expect(describeSignalConnectError(error)).toBe('fetch read error - Forbidden - HTTP 403');
+    expect(describeSignalConnectError(error)).toBe('HTTP 403');
+    for (const input of ['private', new Error('https://private'), Object.assign(new Error('secret'), { context: { status: '400 secret' } })])
+      expect(describeSignalConnectError(input)).toBe('Transport unavailable');
   });
 });

@@ -1,5 +1,47 @@
 # Publication, listening reliability and CASH — execution order
 
+## Pilot decision and next work
+
+**1 January 2027 · Hold the public pilot.** [Web and Product 0.1.112](evidence/product-0.1.112-rollout-2026-12-28.md)
+are the delivered testnet clients. The [December assessment](evidence/pilot-assessment-2026-12-30.md)
+used local fixtures. It supplies no new participant or device evidence.
+1.2.0 names the readiness goal here. It does not change a client version or
+the [earlier source prerelease](https://github.com/knzeng-e/dotify/releases/tag/1.5.0).
+
+Use [`dev` at 938e5f4b](https://github.com/knzeng-e/dotify/tree/938e5f4b7a0fc558d22a9bf018d2eeb9613cd555)
+as the baseline for this assessment. The second column records what we could
+test there. The final column links the candidates still to verify together.
+[Dotify sprints](https://github.com/users/knzeng-e/projects/5) tracks their current status.
+
+| Decision | Available on the baseline | Evidence still needed |
+| --- | --- | --- |
+| Can a song survive the loss of its serving copy? | [Catalog inventory](../../operations/artist-renewals.md#export-the-committed-w36-catalog), [offline backup check](../../operations/bulletin-track-backup.md) and [listening after a grant lapses](https://github.com/knzeng-e/dotify/pull/602) with test audio. | Refresh the [inventory](https://github.com/knzeng-e/dotify/pull/603) and [estimate](https://github.com/knzeng-e/dotify/pull/609) at the same finalized block. Recover the [media](https://github.com/knzeng-e/dotify/pull/614) with the working copy unavailable and the key recovered separately. Prove a cold listen. |
+| Can an artist finish a second track without putting the first at risk? | [Studio planning](../../operations/artist-renewals.md#plan-a-track-in-studio), a [two-term quote](https://github.com/knzeng-e/dotify/pull/601) and a [two-artist rehearsal](../../operations/artist-funded-recordings.md) with generated files. The deployed Studio uses the service account. Its January 1 check found no active authorization. | Check [competing reservations](https://github.com/knzeng-e/dotify/pull/615), [return to the same draft](https://github.com/knzeng-e/dotify/pull/605) and [Host approval](https://github.com/knzeng-e/dotify/pull/617) together. Prove informed choice and independent accounts on actual devices, exact charges, catalog readback and a real renewal with the artist offline. Use the [layout comparison](https://github.com/knzeng-e/dotify/pull/604) for sizing only. |
+| Did the same people complete the listening journey? | [Shared listening](https://github.com/knzeng-e/dotify/pull/599), [Room tip checks](https://github.com/knzeng-e/dotify/pull/600) and [pilot entry checks](../../operations/pilot-release-plan.md#gono-go-record). | On matching Web and Product builds, follow one verified payment through access, first sound and a shared visit. Confirm the guest hears the right recording after an interruption. Verify credits, recipient, consent, relay and rollback on separate devices. |
+
+**First operational decision.** The [1 January check](evidence/bulletin-conservation-2027-01-01.md)
+found no registered renewal for the 348 retained music blocks. Recover
+renewal capacity for *street scriptures* first, then *Wakanda Anthem*.
+Check the separate Product grant before it lapses. Verify fresh evidence
+and explicit authority before spending any allowance.
+
+*Adang Fobe* still had 0 of 257 dependencies retained. A cached listen
+cannot establish retention. If the recording and key cannot be recovered,
+ask whether the artist wants to publish again. Respect a decision to
+leave it offline. Preserve the old catalog identity and reconcile access
+separately before making any replacement visible. The [Studio receipt check](https://github.com/knzeng-e/dotify/pull/608)
+addresses an uncertain disposable test operation only. No public Studio flow
+charges a real recording to the artist’s own storage allowance.
+
+**Outside pilot entry.** A subscription gives listening access. A copy
+carries four downloads per included track across all transfers. An included
+subscriber track needs no further subscription for download. A proof-gated
+track still needs the current holder’s own verification. [Album tests](#albums-and-artist-access-research--2026-12-30)
+and [gift review](../../design/private-gift-review.md) use simulated funds.
+Keep live CASH, certificate sales and holder benefits separate from pilot
+admission. Before offering verified listening, confirm how listeners
+consent and how Lite and Full checks work on each supported device.
+
 ## Storage roles and verification
 
 **29 December 2026 · direction toward 1.2.0.** The current Product delivery
@@ -37,7 +79,9 @@ later windows and reserve. Use it during the independent account checks.
    after interruption and another track sharing a cover. Observe a real cycle
    with the artist offline and the actual quota charged. Use the
    [two-artist rehearsal](../../operations/artist-funded-recordings.md)
-   to check the full graph first and measure Host approval counts on device.
+   to [compare both review periods](../../operations/artist-funded-recordings.md#compare-terms-before-a-store)
+   on the final files first, including a title with no artwork upload.
+   Measure Host approval counts on device.
    Test a grant refresh,
    cancellation after the last reference, lost registration and cold recovery.
    A separate signer funded by Dotify needs its own opt-in experiment.

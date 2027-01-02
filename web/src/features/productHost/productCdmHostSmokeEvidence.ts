@@ -1,4 +1,7 @@
+import { observedRecovery } from '../../../shared/observed-recovery.mjs';
 import { normalizeIpfsCid } from '../../shared/utils/ipfsCid';
+import { readProductHostInfo, sanitizeHostSoftwareObservation, type HostSoftwareObservation } from './productHostInfo';
+import { validProductHostVersion, type ProductRoomHostSurface } from './productRoomSmokeEvidence';
 
 export const PRODUCT_CDM_PAYMENT_SMOKE_EVENT = 'dotify:product-cdm-payment-smoke';
 export const PRODUCT_HOST_KEY_SMOKE_EVENT = 'dotify:product-host-key-smoke';
@@ -52,6 +55,7 @@ export type ProductHostKeySmokeMetric = {
 
 // An entitlement read proves neither a new transfer nor host approval.
 export type ProductAccessReadbackMetric = {
+  recoveredTxHash?: `0x${string}`;
   runtimeAddress: `0x${string}`;
   contentHash: `0x${string}`;
   listenerAddress: `0x${string}`;
@@ -109,6 +113,8 @@ export type ProductCdmHostSmokeEvidence = {
   schemaVersion: 2;
   capturedAt: string;
   candidate: ProductCdmHostSmokeCandidate;
+  hostSurface: ProductRoomHostSurface | null;
+  hostVersion: string | null;
   summary: { tone: ProductCdmHostSmokeTone; label: string; problemCount: number };
   context: ProductCdmHostSmokeContext;
   checks: ProductCdmHostSmokeCheck[];
@@ -120,6 +126,7 @@ export type ProductCdmHostSmokeSessionCandidate = {
   gitSha: string;
   productAppVersion: string;
   deployedCid: string;
+  host?: { surface: ProductRoomHostSurface; version: string };
 };
 
 export type ProductCdmHostSmokeSession = {
@@ -130,6 +137,25 @@ export type ProductCdmHostSmokeSession = {
 };
 
 type SmokeStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+// sessionStorage survives reloads and may be copied into a new tab. Only an
+// explicit bind in this document activates the saved evidence for collection.
+let activeCapture: { target: SmokeStorage; raw: string; session: ProductCdmHostSmokeSession } | null = null;
+let captureGeneration = Symbol();
+const failedResets = new WeakSet<SmokeStorage>();
+
+/** Stop collection immediately without removing the private, tab-scoped draft. */
+export function suspendProductCdmCapture(): void {
+  activeCapture = null;
+  captureGeneration = Symbol();
+}
+
+function beginBinding(): symbol {
+  suspendProductCdmCapture();
+  // A page returning from the back-forward cache keeps its module state.
+  if (typeof window !== 'undefined') window.addEventListener?.('pagehide', suspendProductCdmCapture, { once: true });
+  return captureGeneration;
+}
 
 function getSmokeStorage(storage?: SmokeStorage | null): SmokeStorage | null {
   if (storage !== undefined) return storage;
@@ -177,6 +203,10 @@ function optionalNumber(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function validTimestamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 function optionalPurpose(value: unknown): ProductHostKeySmokeMetric['purpose'] | undefined {
   return value === 'individual' || value === 'room_host' ? value : undefined;
 }
@@ -220,7 +250,7 @@ export function normalizeProductCdmPaymentSmokeDetail(detail: unknown): ProductC
   if (!isHexString(detail.txHash) || !isHexString(detail.runtimeAddress) || !isHexString(detail.contentHash) || !isHexString(detail.listenerAddress)) {
     return null;
   }
-  if (typeof detail.ok !== 'boolean') return null;
+  if (typeof detail.ok !== 'boolean' || !validTimestamp(detail.timestamp)) return null;
 
   return {
     txHash: detail.txHash,
@@ -233,7 +263,7 @@ export function normalizeProductCdmPaymentSmokeDetail(detail: unknown): ProductC
     attempts: Math.max(0, Math.trunc(numberOr(detail.attempts, 0))),
     ok: detail.ok,
     error: text(detail.error) ?? null,
-    timestamp: Math.max(0, Math.trunc(numberOr(detail.timestamp, Date.now())))
+    timestamp: detail.timestamp
   };
 }
 
@@ -241,7 +271,7 @@ export function normalizeProductHostKeySmokeDetail(detail: unknown): ProductHost
   if (!isRecord(detail)) return null;
   const phase = optionalKeyPhase(detail.phase);
   const path = optionalPath(detail.path);
-  if (!phase || !path) return null;
+  if (!phase || !path || !validTimestamp(detail.timestamp)) return null;
   if (detail.signatureScheme !== PRODUCT_SR25519_SIGNATURE_SCHEME) return null;
   if (!isHexString(detail.address) || !isHexString(detail.productPublicKey)) return null;
 
@@ -260,18 +290,18 @@ export function normalizeProductHostKeySmokeDetail(detail: unknown): ProductHost
     status: optionalNumber(detail.status),
     code: text(detail.code, 80),
     error: text(detail.error) ?? null,
-    timestamp: Math.max(0, Math.trunc(numberOr(detail.timestamp, Date.now())))
+    timestamp: detail.timestamp
   };
 }
 
 function normalizeOperatorObservation(detail: unknown): ProductCdmHostOperatorObservation | null {
-  if (!isRecord(detail)) return null;
+  if (!isRecord(detail) || !validTimestamp(detail.timestamp)) return null;
   if (detail.kind !== 'operator-observation' || detail.observation !== 'host-approval-explicit' || typeof detail.ok !== 'boolean') return null;
   return {
     kind: 'operator-observation',
     observation: 'host-approval-explicit',
     ok: detail.ok,
-    timestamp: Math.max(0, Math.trunc(numberOr(detail.timestamp, Date.now())))
+    timestamp: detail.timestamp
   };
 }
 
@@ -288,13 +318,14 @@ function normalizeSmokeEvent(event: unknown): ProductCdmHostSmokeEvent | null {
       typeof event.chainId !== 'number' ||
       !Number.isSafeInteger(event.chainId) ||
       event.chainId <= 0 ||
-      typeof event.timestamp !== 'number' ||
-      !Number.isFinite(event.timestamp) ||
-      event.timestamp < 0
+      !validTimestamp(event.timestamp)
     )
       return null;
     return {
       kind: 'access-readback',
+      ...(typeof event.recoveredTxHash === 'string' && /^0x[\da-f]{64}$/i.test(event.recoveredTxHash)
+        ? { recoveredTxHash: event.recoveredTxHash as `0x${string}` }
+        : {}),
       runtimeAddress: event.runtimeAddress as `0x${string}`,
       contentHash: event.contentHash as `0x${string}`,
       listenerAddress: event.listenerAddress as `0x${string}`,
@@ -323,22 +354,45 @@ export function appendProductCdmHostSmokeEvent(
   return [...events, event].slice(-limit);
 }
 
+function normalizeHost(value: unknown): ProductCdmHostSmokeSessionCandidate['host'] {
+  if (!isRecord(value) || (value.surface !== 'product-desktop' && value.surface !== 'product-web-gateway')) return;
+  if (!validProductHostVersion(value.version)) return;
+  return { surface: value.surface, version: value.version };
+}
+
+function supportsHostCapture(context: ProductCdmHostSmokeContext): boolean {
+  return context.productHostMode === 'required' && context.productHostStatus === 'available' && context.runtimeAdapterKind === 'product-cdm';
+}
+
 function normalizeSessionCandidate(value: unknown): ProductCdmHostSmokeSessionCandidate | null {
   if (!isRecord(value) || !isFullGitSha(value.gitSha) || !isProductAppVersion(value.productAppVersion)) return null;
   const deployedCid = normalizeIpfsCid(value.deployedCid);
-  return deployedCid ? { gitSha: value.gitSha, productAppVersion: value.productAppVersion, deployedCid } : null;
+  const host = normalizeHost(value.host);
+  return deployedCid ? { gitSha: value.gitSha, productAppVersion: value.productAppVersion, deployedCid, ...(host ? { host } : {}) } : null;
 }
 
-function candidateFromContext(context: ProductCdmHostSmokeContext): ProductCdmHostSmokeSessionCandidate | null {
+function candidateFromContext(context: ProductCdmHostSmokeContext, observation?: HostSoftwareObservation | null): ProductCdmHostSmokeSessionCandidate | null {
+  // Capture software attribution at bind time only. Neither the Room draft nor
+  // the browser environment can identify which Host exercised a payment.
+  const info = sanitizeHostSoftwareObservation(observation);
+  const reported = supportsHostCapture(context) && info?.status === 'reported' ? info : null;
+  const surface = reported?.platform === 'Desktop' ? 'product-desktop' : reported?.platform === 'Web' ? 'product-web-gateway' : null;
   return normalizeSessionCandidate({
     gitSha: context.buildSha,
     productAppVersion: context.productAppVersion,
-    deployedCid: context.deployedCid
+    deployedCid: context.deployedCid,
+    host: { surface, version: reported?.version }
   });
 }
 
 function sameSessionCandidate(left: ProductCdmHostSmokeSessionCandidate, right: ProductCdmHostSmokeSessionCandidate): boolean {
-  return left.gitSha === right.gitSha && left.productAppVersion === right.productAppVersion && left.deployedCid === right.deployedCid;
+  return (
+    left.gitSha === right.gitSha &&
+    left.productAppVersion === right.productAppVersion &&
+    left.deployedCid === right.deployedCid &&
+    left.host?.surface === right.host?.surface &&
+    left.host?.version === right.host?.version
+  );
 }
 
 function matchesCurrentBuild(candidate: ProductCdmHostSmokeSessionCandidate): boolean {
@@ -349,12 +403,17 @@ function matchesCurrentBuild(candidate: ProductCdmHostSmokeSessionCandidate): bo
   return true;
 }
 
-export function getProductCdmHostSmokeSession(storage?: SmokeStorage | null): ProductCdmHostSmokeSession | null {
-  const target = getSmokeStorage(storage);
-  if (!target) return null;
+function readStoredSession(target: SmokeStorage): ProductCdmHostSmokeSession | null | undefined {
+  if (failedResets.has(target)) return null;
+  let raw: string | null;
   try {
-    const raw = target.getItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
-    if (!raw) return null;
+    raw = target.getItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
+  } catch {
+    // Unknown storage state must not be overwritten as an empty session.
+    return undefined;
+  }
+  if (!raw) return null;
+  try {
     const parsed: unknown = JSON.parse(raw);
     if (
       !isRecord(parsed) ||
@@ -363,37 +422,63 @@ export function getProductCdmHostSmokeSession(storage?: SmokeStorage | null): Pr
       !Number.isFinite(Date.parse(parsed.startedAt)) ||
       !Array.isArray(parsed.events)
     ) {
-      target.removeItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
       return null;
     }
     const candidate = normalizeSessionCandidate(parsed.candidate);
     if (!candidate || !matchesCurrentBuild(candidate)) {
-      target.removeItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
       return null;
     }
+    const events = parsed.events.map(normalizeSmokeEvent);
+    if (!events.every(event => event !== null)) return null;
     return {
       schemaVersion: 2,
       startedAt: parsed.startedAt,
       candidate,
-      events: parsed.events.map(normalizeSmokeEvent).filter((event): event is ProductCdmHostSmokeEvent => Boolean(event))
+      events
     };
   } catch {
-    try {
-      target.removeItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
-    } catch {
-      // Storage may be unavailable; a malformed session still remains unusable.
-    }
     return null;
   }
 }
 
-function writeProductCdmHostSmokeSession(session: ProductCdmHostSmokeSession, storage?: SmokeStorage | null): void {
+export function getSavedProductCdmDeploymentCid(storage?: SmokeStorage | null): string | null {
   const target = getSmokeStorage(storage);
-  if (!target) return;
+  return target ? (readStoredSession(target)?.candidate.deployedCid ?? null) : null;
+}
+
+export function getProductCdmHostSmokeSession(storage?: SmokeStorage | null): ProductCdmHostSmokeSession | null {
+  if (!activeCapture) return null;
+  const target = getSmokeStorage(storage);
   try {
-    target.setItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY, JSON.stringify(session));
+    if (target === activeCapture.target && target.getItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY) === activeCapture.raw) return activeCapture.session;
   } catch {
-    // Evidence capture remains fail-closed when session storage is unavailable.
+    // A disconnected or replaced store needs an explicit bind before reuse.
+  }
+  suspendProductCdmCapture();
+  return null;
+}
+
+// Hold this only in memory across an asynchronous operation. An identical
+// deployment can be rebound while a payment or key response is outstanding.
+export function startProductCdmObservation(storage?: SmokeStorage | null): symbol | null {
+  return getProductCdmHostSmokeSession(storage) ? captureGeneration : null;
+}
+
+export function isCurrentProductCdmObservation(token: symbol | null, storage?: SmokeStorage | null): boolean {
+  return token === captureGeneration && getProductCdmHostSmokeSession(storage) !== null;
+}
+
+function writeProductCdmHostSmokeSession(session: ProductCdmHostSmokeSession, target: SmokeStorage): boolean {
+  activeCapture = null;
+  try {
+    const raw = JSON.stringify(session);
+    target.setItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY, raw);
+    if (target.getItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY) !== raw) return false;
+    failedResets.delete(target);
+    activeCapture = { target, raw, session };
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -401,16 +486,39 @@ export function getProductCdmHostSmokeSessionCandidate(storage?: SmokeStorage | 
   return getProductCdmHostSmokeSession(storage)?.candidate ?? null;
 }
 
-export function bindProductCdmHostSmokeCandidate(context: ProductCdmHostSmokeContext, storage?: SmokeStorage | null): ProductCdmHostSmokeSession | null {
-  const candidate = candidateFromContext(context);
-  if (!candidate) return null;
-  const existing = getProductCdmHostSmokeSession(storage);
+export function bindProductCdmHostSmokeCandidate(
+  context: ProductCdmHostSmokeContext,
+  storage?: SmokeStorage | null,
+  observation?: HostSoftwareObservation | null
+): ProductCdmHostSmokeSession | null {
+  beginBinding();
+  const target = getSmokeStorage(storage);
+  const candidate = candidateFromContext(context, observation);
+  if (!target || !candidate || !matchesCurrentBuild(candidate)) return null;
+  const existing = readStoredSession(target);
+  // An unavailable Host must neither resume nor erase a prior attributed run.
+  if (existing === undefined || (existing?.candidate.host && !candidate.host)) return null;
   const session: ProductCdmHostSmokeSession =
     existing && sameSessionCandidate(existing.candidate, candidate)
       ? existing
       : { schemaVersion: 2, startedAt: new Date().toISOString(), candidate, events: [] };
-  writeProductCdmHostSmokeSession(session, storage);
-  return session;
+  return writeProductCdmHostSmokeSession(session, target) ? session : null;
+}
+
+// Only an explicit bind reads public Host software. A reset or a closed panel
+// cancels this observation without touching the shared Host transport.
+export async function captureProductCdmHostSmokeCandidate(
+  context: ProductCdmHostSmokeContext,
+  signal: AbortSignal,
+  storage?: SmokeStorage | null,
+  read = readProductHostInfo
+): Promise<ProductCdmHostSmokeSession | null> {
+  if (signal.aborted) return null;
+  const generation = beginBinding();
+  const cleanBuild = import.meta.env.PROD && import.meta.env.VITE_DOTIFY_BUILD_CLEAN === 'true' && import.meta.env.VITE_E2E_READINESS_PANEL !== 'true';
+  const observation = cleanBuild && supportsHostCapture(context) ? await read(signal) : null;
+  if (signal.aborted || generation !== captureGeneration) return null;
+  return bindProductCdmHostSmokeCandidate(context, storage, observation);
 }
 
 export function readProductCdmHostSmokeEvents(storage?: SmokeStorage | null): ProductCdmHostSmokeEvent[] {
@@ -418,20 +526,30 @@ export function readProductCdmHostSmokeEvents(storage?: SmokeStorage | null): Pr
 }
 
 export function recordProductCdmHostSmokeEvent(event: ProductCdmHostSmokeEvent, storage?: SmokeStorage | null): ProductCdmHostSmokeEvent[] {
-  const session = getProductCdmHostSmokeSession(storage);
-  if (!session) return [];
-  const next = appendProductCdmHostSmokeEvent(session.events, event);
-  writeProductCdmHostSmokeSession({ ...session, events: next }, storage);
-  return next;
+  const target = getSmokeStorage(storage);
+  const session = getProductCdmHostSmokeSession(target);
+  if (!target || !session) return [];
+  const normalized = normalizeSmokeEvent(event);
+  if (!normalized) return session.events;
+  const next = appendProductCdmHostSmokeEvent(session.events, normalized);
+  if (writeProductCdmHostSmokeSession({ ...session, events: next }, target)) return next;
+  // A failed append can leave an older positive result after a denial.
+  clearProductCdmHostSmokeEvents(target);
+  return [];
 }
 
-export function clearProductCdmHostSmokeEvents(storage?: SmokeStorage | null): void {
+export function clearProductCdmHostSmokeEvents(storage?: SmokeStorage | null): boolean {
+  suspendProductCdmCapture();
   const target = getSmokeStorage(storage);
-  if (!target) return;
+  if (!target) return false;
+  failedResets.add(target);
   try {
     target.removeItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY);
+    if (target.getItem(PRODUCT_CDM_HOST_SMOKE_STORAGE_KEY) !== null) return false;
+    failedResets.delete(target);
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 
@@ -471,6 +589,14 @@ export function publishProductAccessReadbackMetric(metric: ProductAccessReadback
   dispatchSmokeEvent(PRODUCT_CDM_HOST_SMOKE_EVIDENCE_EVENT, { kind: 'access-readback' });
 }
 
+// Record a read-only retry only if this capture already observed the original
+// transaction and its unsuccessful verification. Keep both facts in order.
+export function recordPaymentRecovery(metric: ProductAccessReadbackMetric & { recoveredTxHash: `0x${string}` }) {
+  const events = readProductCdmHostSmokeEvents();
+  const read = { kind: 'access-readback' as const, ...metric };
+  if (observedRecovery(latestEvent(events, 'payment'), [...events, read], metric.chainId)) publishProductAccessReadbackMetric(metric);
+}
+
 export function recordProductCdmHostApprovalObservation(ok: boolean): ProductCdmHostOperatorObservation {
   const event: ProductCdmHostOperatorObservation = {
     kind: 'operator-observation',
@@ -498,15 +624,25 @@ function latestKeyEvent(events: ProductCdmHostSmokeEvent[]): Extract<ProductCdmH
   return latestEvent(events, 'key');
 }
 
-function latestOperatorObservation(events: ProductCdmHostSmokeEvent[]): ProductCdmHostOperatorObservation | null {
-  return latestEvent(events, 'operator-observation');
+export function productCdmHostApprovalObserved(events: ProductCdmHostSmokeEvent[]): boolean {
+  const payment = latestEvent(events, 'payment');
+  const mark = latestEvent(events, 'operator-observation');
+  return Boolean(
+    payment &&
+    mark?.observation === 'host-approval-explicit' &&
+    mark.ok === true &&
+    validTimestamp(payment.timestamp) &&
+    validTimestamp(mark.timestamp) &&
+    events.lastIndexOf(mark) > events.lastIndexOf(payment) &&
+    mark.timestamp >= payment.timestamp
+  );
 }
 
 function sameAddress(left?: string | null, right?: string | null): boolean {
   return Boolean(left && right && left.toLowerCase() === right.toLowerCase());
 }
 
-function paymentReadbackCheck(payment: Extract<ProductCdmHostSmokeEvent, { kind: 'payment' }> | null): ProductCdmHostSmokeCheck {
+function paymentReadbackCheck(payment: Extract<ProductCdmHostSmokeEvent, { kind: 'payment' }> | null, recovered: boolean): ProductCdmHostSmokeCheck {
   if (!payment) {
     return {
       id: 'payment-readback',
@@ -515,12 +651,14 @@ function paymentReadbackCheck(payment: Extract<ProductCdmHostSmokeEvent, { kind:
       detail: 'No Product CDM payment smoke event has been captured in this browser session.'
     };
   }
-  if (payment.ok && payment.hasPaid === true && payment.canAccess === true) {
+  if (recovered || (payment.ok && payment.hasPaid === true && payment.canAccess === true)) {
     return {
       id: 'payment-readback',
       label: 'Payment read-back',
       tone: 'ok',
-      detail: `Runtime read-back passed after ${payment.attempts} attempt${payment.attempts === 1 ? '' : 's'} for ${payment.contentHash}.`
+      detail: recovered
+        ? 'Paid access verified on a later check of the same transaction. No new payment was sent.'
+        : `Runtime read-back passed after ${payment.attempts} attempt${payment.attempts === 1 ? '' : 's'} for ${payment.contentHash}.`
     };
   }
   return {
@@ -533,11 +671,10 @@ function paymentReadbackCheck(payment: Extract<ProductCdmHostSmokeEvent, { kind:
 
 function keyReleaseCheck(
   events: ProductCdmHostSmokeEvent[],
-  access: ProductAccessReadbackMetric | ProductCdmPaymentSmokeMetric | null,
+  access: Extract<ProductCdmHostSmokeEvent, { kind: 'payment' | 'access-readback' }> | null,
   context: ProductCdmHostSmokeContext
 ): ProductCdmHostSmokeCheck {
-  const keys = events.filter((event): event is Extract<ProductCdmHostSmokeEvent, { kind: 'key' }> => event.kind === 'key');
-  const latest = keys.length > 0 ? keys[keys.length - 1] : null;
+  const latest = latestKeyEvent(events);
   if (!latest) {
     return {
       id: 'backend-key',
@@ -546,37 +683,50 @@ function keyReleaseCheck(
       detail: 'No Product sr25519 key/session result has been captured yet.'
     };
   }
-  if (latest.phase === 'key-error' || latest.phase === 'key-denied') {
+  // Failures carry the requested hash but no runtime. Select the last result
+  // for this track before checking the fields that only a release provides.
+  const result = events
+    .slice(access ? events.lastIndexOf(access) + 1 : 0)
+    .reverse()
+    .find(
+      (event): event is Extract<ProductCdmHostSmokeEvent, { kind: 'key' }> =>
+        event.kind === 'key' &&
+        (event.phase === 'key-allowed' || event.phase === 'key-denied' || event.phase === 'key-error') &&
+        (!access || sameAddress(event.contentHash, access.contentHash))
+    );
+  if (result?.phase === 'key-error' || result?.phase === 'key-denied') {
     return {
       id: 'backend-key',
       label: 'Backend key release',
       tone: 'error',
-      detail: latest.code ? `${latest.phase} (${latest.code})` : (latest.error ?? latest.phase)
+      detail: result.code ? `${result.phase} (${result.code})` : (result.error ?? result.phase)
     };
   }
-  const matchingAllowedKey = keys.find(
-    event =>
-      event.phase === 'key-allowed' &&
-      event.access === 'allowed' &&
-      event.playbackMode === 'full' &&
-      event.chainId === context.expectedChainId &&
-      sameAddress(event.address, context.listenerAddress) &&
-      sameAddress(event.productPublicKey, context.productPublicKey) &&
-      access &&
-      event.timestamp >= access.timestamp &&
-      sameAddress(event.address, access.listenerAddress) &&
-      sameAddress(event.runtime, access.runtimeAddress) &&
-      sameAddress(event.contentHash, access.contentHash)
-  );
-  if (matchingAllowedKey) {
+  const payment = latestEvent(events, 'payment');
+  if (
+    result?.phase === 'key-allowed' &&
+    access &&
+    result.access === 'allowed' &&
+    result.playbackMode === 'full' &&
+    result.chainId === context.expectedChainId &&
+    sameAddress(result.address, context.listenerAddress) &&
+    sameAddress(result.productPublicKey, context.productPublicKey) &&
+    (!payment ||
+      (access.timestamp >= payment.timestamp &&
+        sameAddress(access.runtimeAddress, payment.runtimeAddress) &&
+        sameAddress(access.contentHash, payment.contentHash))) &&
+    result.timestamp >= access.timestamp &&
+    sameAddress(result.address, access.listenerAddress) &&
+    sameAddress(result.runtime, access.runtimeAddress)
+  ) {
     return {
       id: 'backend-key',
       label: 'Backend key release',
       tone: 'ok',
-      detail: `Backend released full access through ${matchingAllowedKey.path} Product sr25519 identity.`
+      detail: `Backend released full access through ${result.path} Product sr25519 identity.`
     };
   }
-  if (keys.some(event => event.phase === 'key-allowed')) {
+  if (events.some(event => event.kind === 'key' && event.phase === 'key-allowed')) {
     return {
       id: 'backend-key',
       label: 'Backend key release',
@@ -594,12 +744,9 @@ function keyReleaseCheck(
 
 export function summarizeProductCdmHostSmokeChecks(context: ProductCdmHostSmokeContext, events: ProductCdmHostSmokeEvent[]): ProductCdmHostSmokeCheck[] {
   const payment = latestEvent(events, 'payment');
-  const access = [...events].reverse().find(event => event.kind === 'payment' || event.kind === 'access-readback') as
-    | ProductCdmPaymentSmokeMetric
-    | ProductAccessReadbackMetric
-    | undefined;
+  const access = [...events].reverse().find(event => event.kind === 'payment' || event.kind === 'access-readback');
   const latestKey = latestKeyEvent(events);
-  const latestObservation = latestOperatorObservation(events);
+  const approved = productCdmHostApprovalObserved(events);
   const eventAddresses = events.flatMap(event => {
     if (event.kind === 'payment' || event.kind === 'access-readback') return [event.listenerAddress];
     if (event.kind === 'key') return [event.address];
@@ -648,8 +795,8 @@ export function summarizeProductCdmHostSmokeChecks(context: ProductCdmHostSmokeC
     {
       id: 'host-approval',
       label: 'Host approval',
-      tone: latestObservation?.ok ? 'ok' : 'unknown',
-      detail: latestObservation?.ok
+      tone: approved ? 'ok' : 'unknown',
+      detail: approved
         ? 'Operator marked the host transaction approval prompt as explicit.'
         : 'Mark this after the Product host shows a transaction approval prompt.'
     },
@@ -659,7 +806,7 @@ export function summarizeProductCdmHostSmokeChecks(context: ProductCdmHostSmokeC
       tone: payment ? (payment.amountPlanck !== '0' ? 'ok' : 'warning') : 'unknown',
       detail: payment ? `Smoke event recorded amountPlanck=${payment.amountPlanck} for musicRoyPayAccess.` : 'No Product CDM payment amount captured yet.'
     },
-    paymentReadbackCheck(payment),
+    paymentReadbackCheck(payment, observedRecovery(payment, events, context.expectedChainId)),
     {
       id: 'access-readback',
       label: 'Existing paid access',
@@ -724,14 +871,32 @@ function sanitizeContext(context: ProductCdmHostSmokeContext): ProductCdmHostSmo
 export function buildProductCdmHostSmokeEvidence(
   context: ProductCdmHostSmokeContext,
   events: ProductCdmHostSmokeEvent[],
-  capturedAt = new Date()
+  capturedAt = new Date(),
+  boundCandidate?: ProductCdmHostSmokeSessionCandidate | null
 ): ProductCdmHostSmokeEvidence {
   const safeContext = sanitizeContext(context);
+  const host =
+    supportsHostCapture(safeContext) &&
+    boundCandidate &&
+    activeCapture?.session.candidate === boundCandidate &&
+    boundCandidate.gitSha === safeContext.buildSha &&
+    boundCandidate.productAppVersion === safeContext.productAppVersion &&
+    boundCandidate.deployedCid === safeContext.deployedCid
+      ? normalizeHost(boundCandidate.host)
+      : undefined;
   const safeEvents = events.map(normalizeSmokeEvent).filter((event): event is ProductCdmHostSmokeEvent => Boolean(event));
   const checks = summarizeProductCdmHostSmokeChecks(safeContext, safeEvents);
+  checks.push({
+    id: 'host-software',
+    label: 'Host software',
+    tone: host ? 'ok' : 'unknown',
+    detail: host ? `${host.surface} ${host.version}` : 'This capture cannot verify a Product Desktop or Web journey.'
+  });
   return {
     schemaVersion: 2,
     capturedAt: capturedAt.toISOString(),
+    hostSurface: host?.surface ?? null,
+    hostVersion: host?.version ?? null,
     candidate: {
       gitSha: safeContext.buildSha,
       productAppVersion: safeContext.productAppVersion,
@@ -742,6 +907,7 @@ export function buildProductCdmHostSmokeEvidence(
     checks,
     events: safeEvents,
     limitations: [
+      'Surface and version come from Product Host software at capture start. They do not authenticate a device or authorize a payment.',
       'This file is browser-side smoke evidence, not a substitute for Product host screenshots or Fly/API logs.',
       'No content keys, signatures, nonces, or session tokens are included.',
       'Host approval visibility is operator-marked because the web app cannot inspect native host UI.'

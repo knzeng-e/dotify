@@ -34,6 +34,77 @@ reply requires checking the original transaction before a new decision.
 This exercise measures signed calls. The number of real wallet prompts
 still needs measuring on each supported Host.
 
+## Compare terms before a store
+
+This is a custody-side check for the isolated artist writer. The regular
+Studio upload pipeline reserves service capacity before encoding and starts
+publishing as it finishes each job. Its draft estimate remains approximate.
+Do not start that pipeline to get the figures below.
+
+1. Keep the final protected audio files and either the complete six-file
+   artwork directory or an empty cover list in the trusted process. Call
+   [`prepareStudioRecording`](../../services/api/src/services/artistPublication/recording.ts)
+   with the registered scope, those files, the release key, a cancellation
+   signal and a function that builds the unsigned Studio manifest. Use the
+   actual layout. Compact input requires an explicit `rendition-pack-v1`
+   choice. This check grants no new permission to use a layout.
+2. The function receives only the public asset fields. Use those unchanged.
+   Standard audio uses its root CID. Compact audio keeps the full versioned
+   reference. An uploaded cover points to `<root>/cover/640.webp` and a
+   generated one has an empty `coverCID`. The latter has no artwork bytes to
+   store. The registry uses `dotify:cover:<content hash>` for that title.
+   Keep the exact `release.json` bytes, creation time and encrypted files
+   together for recovery. Clear the caller's key buffer when done.
+3. Call [`estimateRecording`](../../services/api/src/services/artistPublication/estimate.ts)
+   with the enrolled root, artist, limits, prepared recording and a read-only
+   adapter. Supply the session signal, current registered identity lookup,
+   archive observation and finalized head check. Both periods use the same
+   observation of the artist's draft, existing tracks and grant. The
+   adapter must be trusted with account and file identifiers. The result
+   contains counts and dates, with no draft identifier or approval token.
+4. Compare `six` and `year`. For each, `opening` includes the initial stores,
+   first renewals and the safety reserve. `forecast` includes that opening
+   amount plus later renewals across the portfolio. Do not add these totals.
+   `shortfall` gives missing operations, store bytes and renewal bytes. A
+   grant must last beyond `throughBlock`. A chain capacity limit can still
+   block the artist with all three shortfalls at zero. Check all `reasons`.
+5. The estimate briefly locks the account. It leaves no hold and creates no
+   signature or transaction. If an earlier draft is open, reconcile it
+   first. After a disconnect, stale result or incomplete read, discard
+   both estimates and check again. A choice still requires a fresh review.
+
+### Check the handoff from the existing queue
+
+The [offline queue test](../../services/api/scripts/research/recordingQueue.test.mjs)
+runs under `test:artist-recordings`. It admits generated noise, encodes it
+through the worker protocol, then intercepts the authenticated files in place
+of storage. It checks a registered artist with a generated thumbnail and a
+separately listed artist with an explicitly admitted compact layout and cover.
+It refuses another owner, an interrupted session and a stale observation.
+After a restart, the same saved files and nonce ledger produce the same
+recording ID. Restoring simulated capacity changes the shortfall without
+another encode.
+
+Only the test stops at that point. It deliberately refuses the upload,
+leaves the service reservation in place and consumes an attempt. Never use
+that stop as a pause for real artists. Before enabling this handoff in
+Studio, provide a durable state for the artist's choice, bind the term
+and all files to the same draft, and show a verified receipt before
+reporting a successful upload.
+
+### Reopen an earlier inventory
+
+Earlier local rehearsals recorded the key version only inside the recording
+fingerprint. If a journal has such entries, preserve the original directory.
+Use `prepareRecording` on each affected title's original three sets of files.
+Pass exactly these prepared recordings to
+[`recoverRecordingVersions`](../../services/api/src/services/artistPublication/ledger.ts)
+with the existing root, artist and limits. It checks every source and child
+against the original approval before saving the version labels under the
+account lock. It does not sign, replace receipts, install keys or change
+the term. A missing child, different version or changed recording needs the
+original backup. A generated cover cannot replace a missing uploaded file.
+
 ## Follow one recording
 
 1. A trusted adapter must independently verify a signed-in session and a
@@ -48,10 +119,11 @@ still needs measuring on each supported Host.
    owned private root on a single durable volume. Preserve the whole
    directory, including receipts and locks, across restarts. A missing
    directory, changed binding or stale lock requires investigation.
-3. In the custody process, call `prepareRecording` on the same encrypted
-   files used for publication. It authenticates every object, verifies the
-   original audio digest and matches the release references to the audio
-   and cover roots. The writer receives a prepared graph. Access keys,
+3. In the custody process, [prepare and compare](#compare-terms-before-a-store)
+   the new recording or call `prepareRecording` on its exact saved files.
+   Both paths authenticate every audio object, verify the original audio
+   digest and match the release to its audio and any uploaded artwork.
+   The writer receives a prepared graph. Access keys,
    plaintext and private wallet material stay out of the outbox.
 4. Call `review` to show the artist a six or twelve month review horizon,
    unique stores, first payments, retention interval in blocks and shared
@@ -222,3 +294,100 @@ execution, archive and byte server locally. Real Host approval UX, grant
 refill, a live offline renewal, independent recovery and two registered
 artists remain mandatory before changing the Studio writer. No HTTP route
 or command broadcasts from this rehearsal.
+
+## Reopen a protected draft before the first store
+
+Can an artist come back after a quota shortfall without sending the song
+again? Run the separate offline check with the same prerequisites as the
+[writer rehearsal](#local-check).
+
+```sh
+cd services/api
+DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-preparation
+```
+
+This exercise runs in private custody with a temporary ledger, nonce
+directory, generated audio, simulated wallets and an in-memory archive.
+Studio has no route to this rehearsal. The seven-day window to choose a
+term starts before encoding. The 24-hour window for new signatures starts
+when the artist reserves the work. Neither clock promises retention.
+
+1. **Prepare once.** `artistPreparation.stage` accepts the registered
+   artist's unsigned details, master and explicit artwork choice. Use all
+   six validated cover files for an upload. Pass an empty list only when
+   the artist chose generated artwork. Reject a missing or partial upload.
+   Generated artwork uses the exact lowercase master hash, the bare audio
+   root and an empty cover reference in the manifest. Registration uses
+   `dotify:cover:<hash>`. Budget only audio and metadata in that case.
+   The standard file layout needs the provisioned streaming nonce ledger
+   and a disposable copy of the exact key. One native account can hold
+   one draft. An interrupted encode still consumes its generation. Retain
+   the source and key independently.
+2. **Resume privately.** After a lost reply, call `pending` for the same
+   artist, runtime, network and budget. Only an absent ticket **and**
+   absent files mean an empty slot. The ledger anchors the inventory,
+   creation time and deadline in the private directory. Reopening checks
+   every file and authenticates the recording again. Artwork and release
+   details remain readable to custody. The checkpoint has no raw master
+   or key. Never send its ticket, contents or paths to the browser or CI.
+3. **Compare again.** `review(ticket)` reads one finalized inventory for
+   both terms. The trusted reader sees the account and block inventory.
+   Check the operation, storage and renewal gaps separately, including
+   the grant end. A new review can reflect replenished capacity without
+   re-encoding. An inconsistent finality point, account change, elapsed
+   read window or expired draft blocks the quote. A quote alone has no
+   effect on a wallet or the publication queue.
+4. **Ask for a choice.** Call `select(ticket, 6)` or `select(ticket, 12)`.
+   Show the selected term, shared block count, retention interval, opening
+   requirement, reserve, forecast and shortfalls. A blocked term cannot
+   be accepted. A shorter term needs its own decision. On an offer,
+   `decide('decline')` keeps the draft. Only `decide('hold')` reserves
+   this recording in the local queue. A newer comparison supersedes the
+   offer. The first of 60 seconds, ten finalized blocks or draft expiry
+   ends it. The artist, nonce, inventory and costs are checked again.
+5. **Resume the same work.** On restart, ask the writer for
+   `reopenPreparation({ deriveKey, nonceDirectory })` first. If it returns
+   a handle, use its progress, pending flag and deadline. A stale handle
+   must be reopened. If it returns `null`, check the portfolio and the
+   pending draft before deciding what remains. An error is never evidence
+   that a slot is empty.
+6. **Advance once.** Each explicit `next()` can request one signature.
+   The [writer checks](#follow-one-recording) still apply. When a reply
+   is missing, the next call checks the saved transaction without another
+   signature, even after both deadlines. Disconnecting stops the reads.
+   A pending transaction stays in the ledger. For new work after the
+   signing window, show the remaining cost with `resume()` and submit
+   its one-use consent on the same handle only after a fresh decision.
+   Recheck after 60 seconds, ten blocks or an account change.
+7. **Finish or stop.** After the final receipt, call `next()` to verify
+   cold retrieval and complete the portfolio entry. Before any send use
+   `release()` to free the slot. For partial completion use `withdraw()`,
+   wait for outstanding prepayments and confirm the exact cancellation
+   plan as described under [retirement](#interruptions-and-retirement).
+8. **Retire explicitly.** Expiry stops new offers. It leaves the private
+   files in place. `discard(ticket)` requires the same verified artist and
+   intact files, even after expiry. Finish or resolve any outstanding
+   publication first. Before discarding a completed recording, rebuild it
+   from the private backup with the working files unavailable to the check
+   and the key recovered separately. If that check fails or the recovery
+   path is unavailable, keep the working files. A catalog entry or storage
+   receipt cannot restore them. The operator owns this check. The rehearsal
+   can still discard a disposable fixture without it. Retirement keeps
+   existing tracks, receipts and nonce history intact.
+
+The ledger keeps the last finalized block number, hash and account nonce
+observed for a reservation or update. Releasing a hold and discarding a
+draft preserve that observation across both publication paths. A read at
+the same height must agree. A newer read cannot move the nonce backward.
+An older ledger starts with its recorded head and last spent nonce until
+the next accepted update. Keep the matching reader with the ledger when
+rolling back. Older strict readers cannot open the additional fields.
+
+If a commit stops partway through, preserve the account directory,
+`recording-draft.pending` or `recording-draft.retired`, the nonce ledger
+and the custody key. Stop the worker and inspect the journal and inventory
+together. A directory sync can fail after a rename. Do not retry the store,
+promote a temporary directory, clear the lock or create a new ledger to
+make the warning disappear. Missing evidence needs operator recovery.
+Restoring both the journal and its files to the same older snapshot
+requires an independent recovery record to detect rollback.

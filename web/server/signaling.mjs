@@ -18,14 +18,16 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Server } from 'socket.io';
+import { exactKeys } from '../shared/nearby-v2.mjs';
 import { createRoomRealtimeMembers } from './room-realtime-members.mjs';
-import { createRoomContributions } from './room-contributions.mjs';
+import { createRoomContributions, HostTipError, quoteFailureMessage } from './room-contributions.mjs';
 import { createRoomLife } from './room-life.mjs';
 import { createArtistRoomActivity } from './artist-room-activity.mjs';
 import { createNearby } from './nearby.mjs';
 import { currentRoomArtist, roomProfile } from './room-profile.mjs';
 import { sameRoomTrack } from './room-track.mjs';
 import { onObjectEvent, boundedDescription, boundedCandidate, SIGNAL_LIMITS } from './signaling-boundaries.mjs';
+import { projectSignalingEvent } from './signaling-log.mjs';
 import {
   REQUEST_TEXT_MAX_LENGTH,
   CHAT_TEXT_MAX_LENGTH,
@@ -79,8 +81,7 @@ export const defaultConfig = {
   // socket id. Generous by design: honest crowds arriving together stay well
   // under it. Best-effort dampening, not a hard identity guarantee.
   joinRateLimit: { limit: 15, windowMs: 10_000 },
-  // Room creation is keyed by network like joins; the cap bounds memory and
-  // the release lookups each creation can trigger.
+  // Room creation is keyed by network like joins to bound memory use.
   roomCreateRateLimit: { limit: 10, windowMs: 60_000 },
   maxRooms: 2_000,
   // Solo presence is a public aggregate: limit each socket and send at most
@@ -164,7 +165,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     maxListeners: config.maxListenersPerRoom,
     trustProxy: config.trustProxy
   });
-  const contributionTrackRecoveries = new WeakMap();
   const realtimeMembers = createRoomRealtimeMembers();
   const clockIdentity = randomBytes(16).toString('hex');
   // One ephemeral solo-listening declaration per connected socket. No wallet,
@@ -191,8 +191,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   let soloPresenceSentAt = 0;
   let soloPresenceSent = '{}';
 
-  function logEvent(event, fields = {}) {
-    config.logger(JSON.stringify({ at: new Date().toISOString(), app: 'dotify-signal', event, ...fields }));
+  function logEvent(event, fields) {
+    const entry = projectSignalingEvent(event, fields);
+    if (entry) config.logger(JSON.stringify({ ...entry, at: new Date().toISOString(), app: 'dotify-signal' }));
   }
 
   function isOriginAllowed(origin) {
@@ -272,14 +273,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     allowRequest: (request, callback) => {
       const origin = request.headers.origin;
       const allowed = isOriginAllowed(origin);
-      if (!allowed) {
-        logEvent('origin:rejected', {
-          origin: origin ?? '<missing>',
-          referer: request.headers.referer ?? '',
-          userAgent: request.headers['user-agent'] ?? '',
-          url: request.url ?? ''
-        });
-      }
+      if (!allowed) logEvent('origin:rejected');
       callback(null, allowed);
     },
     cors: { origin: config.origins === '*' ? '*' : config.origins, methods: ['GET', 'POST'] }
@@ -295,36 +289,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
   }
   // There is deliberately no global rooms:updated broadcast. It always carried
   // an empty list, yet every playback tick sent it to every connected socket.
-
-  function recoverRoomContributionTrack(roomId, room, expectedTrack = room.track) {
-    if (!expectedTrack || expectedTrack.runtimeAddress) return;
-    const current = contributionTrackRecoveries.get(room);
-    if (current?.expectedTrack === expectedTrack) return;
-    const recovery = contributions.recoverTrack(room, expectedTrack);
-    contributionTrackRecoveries.set(room, { expectedTrack, recovery });
-    void recovery
-      .then(recoveredTrack => {
-        if (!recoveredTrack) return;
-        nearby.changed(roomId);
-        io.to(roomId).emit('room:track', recoveredTrack);
-        emitRoomArtist(roomId, room);
-        logEvent('room:track-attribution-recovered', {
-          roomId,
-          hash: recoveredTrack.hash,
-          runtimeAddress: recoveredTrack.runtimeAddress
-        });
-      })
-      .catch(error => {
-        logEvent('room:track-attribution-unavailable', {
-          roomId,
-          hash: expectedTrack.hash,
-          reason: error instanceof Error ? error.message : 'Release verification failed'
-        });
-      })
-      .finally(() => {
-        if (contributionTrackRecoveries.get(room)?.recovery === recovery) contributionTrackRecoveries.delete(room);
-      });
-  }
 
   function publicSoloPresence() {
     const counts = {};
@@ -393,7 +357,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     io.to(roomId).emit('room:closed', { reason });
     rooms.delete(roomId);
     io.in(roomId).socketsLeave(roomId);
-    logEvent(event, { roomId, listenerCount: room.listeners.size, reason });
+    logEvent(event, { listenerCount: room.listeners.size, reason });
   }
 
   function emitRealtimeRoster(room, roster) {
@@ -457,7 +421,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
   let identitySamples = 0;
   io.on('connection', socket => {
-    const onObject = (event, handler) => onObjectEvent(socket, event, handler, () => logEvent('socket:invalid-handler', { event }));
+    const onObject = (event, handler) => onObjectEvent(socket, event, handler, () => logEvent('socket:invalid-handler'));
     if (identitySamples < 5) {
       const identity = clientIdentity(socket, { trustProxy: config.trustProxy });
       if (identity.source !== 'socket') {
@@ -473,39 +437,44 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       onObject(event, async (payload = {}, ack) => {
         const reply = typeof ack === 'function' ? ack : () => {};
         const participant = getParticipant(socket);
-        if (!participant || !requestLimiter.allow(socket.id)) return reply({ ok: false, error: 'Reconnect or wait before trying again.' });
+        // A host can always withdraw their account, even after spending the
+        // request budget. Only this local, authenticated clear skips the limit.
+        const clear = event === 'room:tip-bind' && participant?.role === 'host' && payload.token === '' && Object.keys(payload).length === 1;
+        if (!participant || (!clear && !requestLimiter.allow(socket.id))) return reply({ ok: false, error: 'Reconnect or wait before trying again.' });
+        const { room, roomId } = participant;
+        const { joinRevision } = socket.data;
+        const stillMember = () => socket.connected && socket.data.joinRevision === joinRevision && getParticipant(socket)?.room === room;
         try {
           if (event === 'room:tip-bind') {
-            if (participant.role !== 'host') throw new Error('Only the room host can set the receiving account.');
-            const revision = (participant.room.tipBindRevision ?? 0) + 1;
-            participant.room.tipBindRevision = revision;
-            delete participant.room.tipHost;
-            if (payload.token === '') {
-              return reply({ ok: true });
-            }
-            await contributions.bind(
-              participant.room,
-              payload.token,
-              () => getParticipant(socket)?.room === participant.room && participant.room.hostId === socket.id && participant.room.tipBindRevision === revision
-            );
+            if (participant.role !== 'host') return reply({ ok: false, error: 'Only the room host can set the receiving account.' });
+            const revision = (room.tipBindRevision ?? 0) + 1;
+            room.tipBindRevision = revision;
+            delete room.tipHost;
+            if (payload.token === '') return reply({ ok: true });
+            await contributions.bind(room, payload.token, () => stillMember() && room.hostId === socket.id && room.tipBindRevision === revision);
           } else if (event === 'room:tip-quote') {
-            const result = await contributions.quote(participant.room, payload);
-            if (getParticipant(socket)?.room !== participant.room) throw new Error('The room changed.');
+            const result = await contributions.quote(room, payload, stillMember);
+            if (!stillMember()) return reply({ ok: false, error: 'The room changed.' });
             return reply(result);
           } else {
-            const message = await contributions.notification(participant.room, payload);
-            if (message && getParticipant(socket)?.room === participant.room) {
-              participant.room.chat.push(message);
-              if (participant.room.chat.length > config.chatHistoryLimit) participant.room.chat.shift();
-              io.to(participant.roomId).emit('room:chat', message);
-            }
+            await contributions.notification(room, payload, {
+              stillMember,
+              publish(message) {
+                io.to(roomId).emit('room:chat', message);
+                room.chat.push(message);
+                if (room.chat.length > config.chatHistoryLimit) room.chat.shift();
+              }
+            });
           }
           reply({ ok: true });
         } catch (error) {
+          if (event === 'room:tip-notify') return reply({ ok: false, error: 'The tip could not be shared in this room.' });
+          if (event === 'room:tip-quote') return reply({ ok: false, error: quoteFailureMessage(error) });
+          if (!(error instanceof HostTipError)) return reply({ ok: false, error: 'Account verification is temporarily unavailable. Try again shortly.' });
           reply({
             ok: false,
-            error: error.message || 'Room contributions are unavailable.',
-            ...(event === 'room:tip-bind' && error.code === 'SESSION_INVALID' ? { code: 'SESSION_INVALID' } : {})
+            error: error.message,
+            ...(error.code === 'SESSION_INVALID' ? { code: 'SESSION_INVALID' } : {})
           });
         }
       });
@@ -616,7 +585,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     onObject('room:create', (payload = {}, reply) => {
       // Check limits before leaving: a refused creation keeps any current room.
       if (!roomCreateLimiter.allow(clientKey(socket, { trustProxy: config.trustProxy }))) {
-        logEvent('room:create-throttled', { socketId: socket.id });
+        logEvent('room:create-throttled');
         reply?.({ ok: false, code: 'RATE_LIMITED', error: 'Too many rooms were opened from this network. Wait a minute, then try again.' });
         return;
       }
@@ -656,12 +625,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       socket.data.role = 'host';
       socket.join(roomId);
 
-      logEvent('room:created', {
-        roomId,
-        hostName: room.hostName,
-        track: room.track?.title ?? null,
-        transport: socket.conn.transport.name
-      });
+      logEvent('room:created', { transport: socket.conn.transport.name });
       reply?.({
         ok: true,
         roomId,
@@ -669,7 +633,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         hostResumeToken: resumeCredential.token,
         expiresAt: room.createdAt + config.roomTtlMs
       });
-      recoverRoomContributionTrack(roomId, room);
     });
 
     onObject('room:resume', (payload = {}, reply) => {
@@ -689,19 +652,19 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         return;
       }
 
+      // Room authority alone cannot renew discovery. Reconcile the old lease
+      // before any roster update or host activity could expose or extend it.
+      const requested = exactKeys(payload, ['roomId', 'hostResumeToken', 'resumeDiscovery']) ? payload.resumeDiscovery : undefined;
+      const resumedDiscovery = nearby.resumeLease(roomId, requested);
       if (socket.data.role !== 'host' || socket.data.roomId !== roomId) leaveRoom(socket);
       room.hostId = socket.id;
+      room.lastHostSeenAt = Date.now();
       socket.data.roomId = roomId;
       socket.data.role = 'host';
       socket.join(roomId);
-      touchHost(room);
+      if (resumedDiscovery) nearby.changed(roomId);
 
-      logEvent('room:resumed', {
-        roomId,
-        hostName: room.hostName,
-        listenerCount: room.listeners.size,
-        transport: socket.conn.transport.name
-      });
+      logEvent('room:resumed', { listenerCount: room.listeners.size, transport: socket.conn.transport.name });
       reply?.({
         ok: true,
         roomId,
@@ -711,9 +674,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
         chatHistory: room.chat,
         ...life.snapshot(room),
         lineup: room.lineup,
+        ...(resumedDiscovery ? { resumedDiscovery } : {}),
         expiresAt: room.createdAt + config.roomTtlMs
       });
-      nearby.resumed(roomId);
       io.to(roomId).emit('room:host-connection', { status: 'online' });
       emitRoomArtist(roomId, room);
       for (const listener of room.listeners.values()) {
@@ -723,7 +686,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
           listenerCount: room.listeners.size
         });
       }
-      recoverRoomContributionTrack(roomId, room);
     });
 
     onObject('room:join', async (payload = {}, reply) => {
@@ -803,7 +765,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const listenerResumeToken = life.joined(roomId, socket, listener.displayName, artist, resumed ? payload.listenerResumeToken : undefined);
 
       const listenerCount = room.listeners.size;
-      logEvent('room:joined', { roomId, listenerId: socket.id, listenerCount });
+      logEvent('room:joined', { listenerCount });
       reply?.({
         ok: true,
         roomId,
@@ -830,7 +792,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       });
       io.to(roomId).emit('room:listener-count', { listenerCount });
       emitListenerRoster(roomId, room);
-      recoverRoomContributionTrack(roomId, room);
     });
 
     socket.on('room:track', track => {
@@ -840,7 +801,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       touchHost(room);
       const nextTrack = sanitizeTrack(track);
       const previousTrack = room.lastAnnouncedTrack ?? room.track;
-      // Canonical attribution may fill in an omitted runtime between captures.
+      // The host may supply an omitted runtime between captures.
       // A source recovery or a temporary null track is not a new selection.
       if (nextTrack && !sameRoomTrack(previousTrack, nextTrack)) {
         life.activity(socket.data.roomId, 'track', `Now playing: ${nextTrack.title} · ${nextTrack.artist}`);
@@ -855,7 +816,6 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       nearby.changed(socket.data.roomId);
       socket.to(socket.data.roomId).emit('room:track', room.track);
       emitRoomArtist(socket.data.roomId, room);
-      recoverRoomContributionTrack(socket.data.roomId, room, nextTrack);
     });
 
     socket.on('room:lineup', (payload = []) => {
@@ -895,7 +855,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const playbackMode = payload.playbackMode === 'preview' ? 'preview' : 'full';
       if (room.playbackMode !== playbackMode) {
         room.playbackMode = playbackMode;
-        logEvent('room:playback-mode', { roomId: socket.data.roomId, playbackMode });
+        logEvent('room:playback-mode', { playbackMode });
       }
       socket.to(socket.data.roomId).emit('room:playback-mode', { playbackMode });
     });
@@ -1155,39 +1115,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       const participant = getParticipant(socket);
       if (!participant || !socket.rooms.has(participant.roomId)) return;
 
-      const states = new Set([
-        'new',
-        'connecting',
-        'connected',
-        'disconnected',
-        'failed',
-        'closed',
-        'checking',
-        'completed',
-        'gathering',
-        'stable',
-        'have-local-offer',
-        'have-remote-offer'
-      ]);
-      const safeState = value => (states.has(value) ? value : null);
-      const errorCode = ['number', 'string'].includes(typeof payload.errorCode) ? Number(payload.errorCode) : NaN;
-      logEvent('webrtc:diagnostic', {
-        roomId: participant.roomId,
-        sourceId: socket.id,
-        sourceRole: participant.role,
-        phase: sanitizeText(payload.phase, 'unknown', 80),
-        errorName: sanitizeText(payload.errorName, '', 80),
-        message: sanitizeText(payload.message, '', 240),
-        errorCode: Number.isSafeInteger(errorCode) ? errorCode : null,
-        peerConnectionAvailable: payload.peerConnectionAvailable === true,
-        turnRelayAvailable: payload.turnRelayAvailable === true,
-        protocol: sanitizeText(payload.protocol, '', 20),
-        embedded: payload.embedded === true,
-        connectionState: safeState(payload.connectionState),
-        iceConnectionState: safeState(payload.iceConnectionState),
-        iceGatheringState: safeState(payload.iceGatheringState),
-        signalingState: safeState(payload.signalingState)
-      });
+      logEvent('webrtc:diagnostic', { sourceRole: participant.role, diagnostic: payload });
     });
 
     socket.on('listener:ready', () => {
@@ -1196,12 +1124,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       if (socket.data.role !== 'listener' || !room?.hostId || !room.listeners.has(socket.id) || !readinessLimiter.allow(socket.id)) return;
 
       const listener = room.listeners.get(socket.id);
-      logEvent('listener:ready', {
-        roomId,
-        listenerId: socket.id,
-        hostId: room.hostId,
-        listenerCount: room.listeners.size
-      });
+      logEvent('listener:ready', { listenerCount: room.listeners.size });
       io.to(room.hostId).emit('listener:ready', {
         listenerId: socket.id,
         displayName: listener ? listenerName(listener) : 'Listener',
@@ -1242,16 +1165,9 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
 
   function routePeerMessage(sourceSocket, targetId, eventName, message, expectedSourceRole, expectedTargetRole) {
     const logPeerEvent = eventName !== 'webrtc:ice-candidate';
-    const logPeerDrop = reason => {
+    const logPeerDrop = (reason, sourceRole) => {
       if (!logPeerEvent) return;
-      logEvent('peer:route-dropped', {
-        event: eventName,
-        reason,
-        sourceId: sourceSocket.id,
-        sourceRole: sourceSocket.data.role ?? null,
-        roomId: sourceSocket.data.roomId ?? null,
-        targetId: typeof targetId === 'string' ? targetId.slice(0, 128) : null
-      });
+      logEvent('peer:route-dropped', { peerEvent: eventName, reason, sourceRole });
     };
 
     if (typeof targetId !== 'string' || !targetId || targetId.length > 128) {
@@ -1265,38 +1181,29 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       return;
     }
     if (expectedSourceRole && source.role !== expectedSourceRole) {
-      logPeerDrop('unexpected-source-role');
+      logPeerDrop('unexpected-source-role', source.role);
       return;
     }
 
     const targetSocket = io.sockets.sockets.get(targetId);
     if (!targetSocket || !targetSocket.rooms.has(source.roomId)) {
-      logPeerDrop('target-not-in-room');
+      logPeerDrop('target-not-in-room', source.role);
       return;
     }
 
     const target = getParticipant(targetSocket);
     if (!target || target.roomId !== source.roomId || target.role === source.role) {
-      logPeerDrop('invalid-target');
+      logPeerDrop('invalid-target', source.role);
       return;
     }
     if (expectedTargetRole && target.role !== expectedTargetRole) {
-      logPeerDrop('unexpected-target-role');
+      logPeerDrop('unexpected-target-role', source.role);
       return;
     }
 
     const limiter = eventName === 'webrtc:ice-candidate' ? candidateLimiter : eventName === 'peer:connected' ? peerNoticeLimiter : descriptionLimiter;
     if (!limiter.allow(sourceSocket.id)) return;
-    if (logPeerEvent) {
-      logEvent('peer:route', {
-        event: eventName,
-        roomId: source.roomId,
-        sourceId: sourceSocket.id,
-        sourceRole: source.role,
-        targetId,
-        targetRole: target.role
-      });
-    }
+    if (logPeerEvent) logEvent('peer:route', { peerEvent: eventName, sourceRole: source.role });
     targetSocket.emit(eventName, message);
   }
 
@@ -1351,7 +1258,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     if (role === 'listener') {
       room.listeners.delete(socket.id);
       const listenerCount = room.listeners.size;
-      logEvent('room:left', { roomId, listenerId: socket.id, listenerCount });
+      logEvent('room:left', { listenerCount });
       if (room.hostId) io.to(room.hostId).emit('listener:left', { listenerId: socket.id, listenerCount });
       io.to(roomId).emit('room:listener-count', { listenerCount });
       emitListenerRoster(roomId, room);
@@ -1387,13 +1294,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
       removeRealtimeMember(socket, room);
       touchHost(room);
       clearSocketRoom(socket);
-      logEvent('room:host-disconnected', {
-        roomId,
-        listenerCount: room.listeners.size,
-        reason,
-        transport: socket.conn.transport.name,
-        resumeWindowMs: config.hostHeartbeatTimeoutMs
-      });
+      logEvent('room:host-disconnected', { listenerCount: room.listeners.size, reason, transport: socket.conn.transport.name });
       io.to(roomId).emit('room:host-connection', {
         status: 'reconnecting',
         resumeUntil: room.lastHostSeenAt + config.hostHeartbeatTimeoutMs
@@ -1426,12 +1327,7 @@ export function startSignalingServer(overrides = {}, dependencies = {}) {
     listen() {
       return new Promise(resolve => {
         httpServer.listen(config.port, config.host, () => {
-          logEvent('server:listening', {
-            host: config.host,
-            port: httpServer.address().port,
-            origins: config.origins,
-            allowMissingOrigin: config.allowMissingOrigin
-          });
+          logEvent('server:listening', { allowMissingOrigin: config.allowMissingOrigin });
           resolve(httpServer.address().port);
         });
       });

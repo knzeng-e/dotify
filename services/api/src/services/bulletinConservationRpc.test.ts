@@ -4,7 +4,7 @@ import { CID } from 'multiformats/cid';
 import { create } from 'multiformats/hashes/digest';
 import { fixture, codecs, rpcFixture } from './bulletinTransport.fixture.js';
 import { bulletinHex } from './bulletinReceipt.js';
-import { checkBulletinRenewal, readArtistGrant, readBulletinConservation } from './bulletinConservationRpc.js';
+import { checkBulletinRenewal, readArtistGrant, readBulletinConservation, readTimedConservation, readTimedRenewal } from './bulletinConservationRpc.js';
 import { assessBulletinConservation, type ConservationPlan } from './bulletinConservation.js';
 import type { BulletinRpc } from './bulletinTransport.js';
 
@@ -35,6 +35,28 @@ test('captured runtime reads one finalized head, with no signing, nonce, payload
       assert.ok(['Metadata_metadata_at_version', 'BulletinTransactionStorageApi_account_authorization'].includes(String(c.params[0])));
   }
 });
+test('health samples the clock at the same finalized hash without adding clock reads to the one-shot check', async () => {
+  const f = rpcFixture();
+  const clock = codecs.builder.buildStorage('Timestamp', 'Now');
+  const blockTime = 1_800_000_000_000;
+  const encoded = bulletinHex(clock.value.enc(BigInt(blockTime)));
+  const heads: unknown[] = [];
+  let timestamp: string | null = encoded;
+  const request: BulletinRpc = async (method, params, owner) => {
+    if (method !== 'state_getStorage' || params[0] !== clock.keys.enc()) return f.request(method, params, owner);
+    heads.push(params[1]);
+    return timestamp;
+  };
+  const observed = await readTimedConservation(plan(), request, signal());
+  assert.equal(observed.blockTime, blockTime);
+  assert.deepEqual(heads, [observed.snapshot.blockHash]);
+  assert.equal(f.calls.filter(c => c.method === 'chain_getFinalizedHead').length, 1);
+  assert.deepEqual(observed.snapshot, await readBulletinConservation(plan(), request, signal()));
+  assert.equal(heads.length, 1);
+  for (timestamp of [null, encoded.slice(0, -2), encoded + '00', '0x0000000000000000', '0xffffffffffffffff'])
+    await assert.rejects(readTimedConservation(plan(), request, signal()));
+});
+
 // Exercise a sponsor distinct from the original account with captured SCALE
 // codecs. The only network operation a rehearsal can model is a read.
 function rehearsal() {
@@ -102,6 +124,30 @@ test('a first publication reads its own allowance and global limit without a gra
   assert.equal((await read()).authorization, null);
   await assert.rejects(readBulletinConservation({ ...f.input, sources: [] }, f.request, signal()));
 });
+test('the calendar estimate starts at the same finalized block as the grant, independent of scan time', async () => {
+  const f = rehearsal();
+  const clock = codecs.builder.buildStorage('Timestamp', 'Now');
+  const at = Date.UTC(2027, 0, 31, 23, 59, 59);
+  const bytes = bulletinHex(clock.value.enc(BigInt(at)));
+  let value: string | null = bytes;
+  const observed: unknown[] = [];
+  const request: BulletinRpc = async (method, params, owner) => {
+    if (method === 'state_getStorage' && params[0] === clock.keys.enc()) {
+      observed.push(params[1]);
+      return value;
+    }
+    return f.request(method, params, owner);
+  };
+  const sample = () => readTimedRenewal(f.input, f.payer, request, signal());
+  const { read, blockTime } = await sample();
+  assert.equal(blockTime, at);
+  assert.deepEqual(observed, [read.blockHash]);
+  assert.equal(f.calls.filter(c => c.method === 'chain_getFinalizedHead').length, 1);
+  assert.deepEqual(read, await checkBulletinRenewal(f.input, f.payer, request, signal()));
+  assert.equal(observed.length, 1);
+  for (value of [null, bytes.slice(0, -2), bytes + '00', '0x0000000000000000', '0xffffffffffffffff']) await assert.rejects(sample());
+});
+
 test('renewal checks only the proposed payer, pins all reads and counts shared dependencies once', async () => {
   const f = rehearsal();
   f.input.sources.push({ ...f.input.sources[0], id: 'audio:shared' });
