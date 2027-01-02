@@ -146,9 +146,9 @@ original backup. A generated cover cannot replace a missing uploaded file.
 6. Reconcile from a trusted finalized archive. Match the exact transaction,
    successful dispatch, operation event and observed position. Retrieve
    every encrypted and public block independently before marking storage
-   covered. The review period starts at that check. Publishing terms on the
-   artist runtime, catalog inclusion, access checks and actual listening
-   still need their own evidence.
+   covered. The review period starts at that check. After the artist submits
+   the terms, [check the runtime and catalog](artist-recording-catalog.md).
+   Access checks and actual listening still need their own evidence.
 7. `portfolio` returns the complete private conservation plan, review dates,
    receipt fingerprints and coverage counts for enrolled recordings. Pass
    the plan to the [conservation check](bulletin-conservation.md). Keep

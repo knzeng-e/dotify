@@ -19,8 +19,16 @@ export function membership(state: State, draft: Prepared, choice: Choice, config
   assert.ok(!existing || existing.id === draft.id, 'A different edition of this track is enrolled');
   if (choice.kind === 'stop') assert.ok(existing, 'Track is not enrolled');
   else {
+    assert.ok(choice.kind === 'publish', 'Unknown recording action');
     assert.ok(choice.months === 6 || choice.months === 12);
     assert.ok(existing || state.tracks.length < config.cap.maxTracks, 'Artist track limit reached');
+  }
+  // A new reservation or a fresh signature spends the artist's allowance.
+  // Leave pending receipts, final readback and cancellation available to
+  // older drafts, even if they can no longer be published.
+  const job = state.open;
+  if (!retiring && choice.kind === 'publish' && (!job || (job.kind === 'publish' && !job.pending && job.cursor < job.program.length))) {
+    assert.ok(draft.canRegister, 'Check the recording registration terms before approving storage');
   }
   const others = state.tracks.filter(t => t.id !== draft.id).flatMap(t => t.sources);
   const shared = new Set(others.flatMap(o => o.blocks.map(b => b.cid)));
