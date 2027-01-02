@@ -1188,6 +1188,145 @@ test('a published track explains the whole recording, shared storage and a faile
 
 test('a published track explains why its generated cover needs no renewal', async ({ page }, info) => checkPublishedTrack(page, info, true));
 
+test('a published track explains a shared allowance in You and Studio through its review date at 320px in EN and FR', async ({ page }, info) => {
+  const api = process.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
+  test.skip(!api || process.env.VITE_DOTIFY_ARTIST_RENEWALS !== 'true', 'Opt-in artist storage');
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await createArtistProfile(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  // Give the same artist two different recordings with one shared cover.
+  for (const [file, title] of [
+    [audioFixture, 'Morning Light'],
+    [path.join(fixtureDir, 'continuity-tone.mp3'), 'Night Lines']
+  ]) {
+    await page.getByRole('tab', { name: 'Tracks', exact: true }).click();
+    await button('Publish a track').click();
+    await page.getByTestId('artist-audio-input').setInputFiles(file);
+    await expect(page.getByText('Audio selected', { exact: true })).toBeVisible();
+    await page.getByTestId('artist-cover-input').setInputFiles(coverFixture);
+    await expect(page.getByText('Cover selected', { exact: true })).toBeVisible();
+    await button('Continue').click();
+    await page.getByTestId('release-title-input').fill(title);
+    await page.getByTestId('release-description-input').fill('From the same session.');
+    await button('Continue').click();
+    await page.getByTestId('release-access-select').selectOption('free');
+    await button('Continue').click();
+    await page.getByTestId('publish-release-button').click();
+    await expect(page.getByRole('dialog')).toContainText('Track published');
+    await button('Close').click();
+  }
+  const published = (await readArtistPublishState(page))!;
+  expect(published.tracks).toHaveLength(2);
+  const first = published.tracks.find(track => track.title === 'Morning Light')!;
+  const runtime = E2E_ARTIST_RUNTIME;
+  const key = 'dotify:session:v2:' + encodeURIComponent(api!) + ':' + first.artistAddress!.toLowerCase() + ':420420417:eip191';
+  let observedAt = Date.UTC(2027, 0, 2, 12);
+  const day = 86400000;
+  const review = observedAt + 60 * day;
+  const last = review + 60 * day;
+  let ended = false;
+  let authRequests = 0;
+  await page.route('**/api/auth/**', async route => {
+    authRequests++;
+    await route.fulfill({ status: 401, json: {} });
+  });
+  await page.route('**/api/artist/availability**', async route => {
+    expect(route.request().method()).toBe('GET');
+    expect(route.request().headers().authorization).toBe('Bearer artist-fixture');
+    const part = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+    const coverage = {
+      head: 7400,
+      expires: 195300,
+      grantEnd: 3000000,
+      bytes: 10260000,
+      shared: 1,
+      all: { total: 3, retained: 3, scheduled: 3, prepaid: 3 },
+      files: { audio: part, cover: part, metadata: part },
+      budget: ended
+        ? null
+        : {
+            titles: 2,
+            distinct: 5,
+            until: last,
+            reviewGrant: true,
+            first: { operations: 0, bytes: 0 },
+            later: { operations: 36, bytes: 134000000 },
+            reserve: { operations: 5, bytes: 20200000 }
+          }
+    };
+    const tracks = published.tracks.map(({ hash }) => {
+      const until = hash === first.hash ? review : last;
+      const reached = ended && until === review;
+      return { runtime, hash, until, status: reached ? 'ended' : 'scheduled', reviewWindow: !reached && until - observedAt <= 7 * day ? 7 : null, coverage };
+    });
+    await route.fulfill({ json: { observedAt, tracks } });
+  });
+  const visit = async (fr: boolean) => {
+    await page.clock.setFixedTime(new Date(observedAt));
+    await page.evaluate(key => {
+      localStorage.setItem(key, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+    }, key);
+    await page.getByRole('link', { name: fr ? 'Écouter' : 'Listener app', exact: true }).click();
+    await button(fr ? 'Moi' : 'You').click();
+  };
+  const reminder = page.locator('.you-side .artist-storage-reminder');
+  const panel = page.locator('.track-conservation');
+  const inspect = async (fr: boolean) => {
+    await button(fr ? 'Ouvrir le studio de E2E Artist' : 'Open E2E Artist Studio').click();
+    await page.getByRole('tab', { name: fr ? 'Titres' : 'Tracks', exact: true }).click();
+    await page.getByRole('tab', { name: /Morning Light/ }).click();
+    await panel.getByRole('button', { name: fr ? 'Vérifier le suivi' : 'Check renewal' }).click();
+  };
+  const capture = async (name: string) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect(await reminder.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await reminder.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
+  };
+  await visit(false);
+  await expect(reminder).toHaveText('Check your allowance in Studio.');
+  await capture('allowance-en');
+  await button('Settings').click();
+  await page.getByRole('radio', { name: 'Français' }).check();
+  await page.keyboard.press('Escape');
+  await expect(reminder).toHaveText('Vérifie ton quota dans le Studio.');
+  await capture('allowance-fr');
+  await inspect(true);
+  await panel.locator('.recording-coverage > summary').press('Enter');
+  await expect(panel.getByText(/Pour 2 titres/)).toBeVisible();
+  await expect(panel.getByText('Ton quota risque de ne pas suffire pour toute la période. Fais le point avec Dotify.')).toBeVisible();
+
+  // Return signed in just before one title reaches its date. Its sibling has
+  // 60 days left, but the common estimate must retire on this first date.
+  observedAt = review - 60000;
+  await visit(true);
+  await expect(reminder).toHaveText('Vérifie ton quota dans le Studio. Conservation à vérifier avant le 3 mars 2027.');
+  await capture('allowance-and-date-fr');
+  ended = true;
+  await page.clock.setFixedTime(new Date(review));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(reminder).toHaveCount(0);
+  await button('Musique').click();
+  await button('Moi').click();
+  await expect(reminder).toHaveText('Échéance atteinte. Les renouvellements peuvent continuer.');
+  await button('Réglages').click();
+  await page.getByRole('radio', { name: 'English' }).check();
+  await page.keyboard.press('Escape');
+  await expect(reminder).toHaveText('Review date reached. Renewals may continue.');
+  await inspect(false);
+  await expect(panel.getByRole('status')).toHaveText('Review date reached. Renewals may continue. Check your account with Dotify.');
+  await expect(panel.locator('.coverage-estimate, .storage-choice')).toHaveCount(0);
+  await switchStudioToFrench(page);
+  await expect(panel.getByRole('status')).toHaveText('Échéance atteinte. Les renouvellements peuvent continuer. Fais le point avec Dotify sur ton quota.');
+  await expect(panel.getByRole('button')).toHaveCount(1);
+  await expect(panel.getByRole('button')).toHaveAccessibleName('Vérifier le suivi');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await panel.screenshot({ path: info.outputPath('review-reached-fr.png'), animations: 'disabled' });
+  expect(authRequests).toBe(0);
+  expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(2);
+});
+
 test('artist can create a runtime, publish a release, and see it in the listener catalog', async ({ page }, info) => {
   await createArtistProfile(page);
   await completeReleaseDraft(page);

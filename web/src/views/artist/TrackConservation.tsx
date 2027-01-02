@@ -257,7 +257,7 @@ function ReadingPanel({ runtime, hash, draftHash }: Target) {
           date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(reading.until!)
         });
       case 'ended':
-        return t('Review date reached. Check your account before extending or stopping renewal.');
+        return t('Review date reached. Renewals may continue. Check your account with Dotify.');
       case 'allowance':
         return t('No storage allowance found for your artist account.');
       case 'approval':

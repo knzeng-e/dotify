@@ -1,4 +1,4 @@
-import { draftReading, trackReading } from './trackReading';
+import { draftReading, trackReading, type Reading } from './trackReading';
 
 type Option = {
   reviewGrant?: boolean;
@@ -95,28 +95,37 @@ export function releaseDeadline(plan: StoragePlan, hash: string, months: 6 | 12)
   return held.holdUntil;
 }
 
-// Wallet reminders use only an existing session. No notification or signature
-// is requested from a visitor opening a Room or a public artist profile.
-export function storageReminders(data: unknown, now: number) {
+type Reminder = Pick<Reading, 'observedAt' | 'until' | 'reviewWindow'> & {
+  runtime: string;
+  status: Reading['status'] | 'grant';
+  expiresAt: number;
+};
+
+// The same budget is repeated on each active recording. Keep that warning
+// separate from title counts and expire it independently of track reminders.
+export function storageReminders(data: unknown, now: number): Reminder[] {
   const rows = (data as { tracks: { runtime: string; hash: string }[] })?.tracks;
   if (!Array.isArray(rows) || rows.length > 64) return [];
-  return rows
-    .flatMap(r => {
-      if (!/^0x[0-9a-f]{40}$/.test(r?.runtime) || !digest.test(r.hash)) return [];
-      const read = trackReading(data, r.runtime, r.hash, now);
-      if (
-        !read ||
-        (!read.reviewWindow &&
-          read.status !== 'ended' &&
-          read.status !== 'recover' &&
-          read.status !== 'approval' &&
-          read.status !== 'allowance' &&
-          read.status !== 'review')
-      )
-        return [];
-      return [{ ...read, hash: r.hash, runtime: r.runtime }];
-    })
-    .sort((a, b) => Number(b.status === 'recover') - Number(a.status === 'recover') || (a.until ?? 0) - (b.until ?? 0));
+  const reminders: Reminder[] = [];
+  const grants = new Set<string>();
+  for (const row of rows) {
+    if (typeof row?.runtime !== 'string' || !/^0x[0-9a-f]{40}$/.test(row.runtime) || typeof row.hash !== 'string' || !digest.test(row.hash)) continue;
+    const { runtime, hash } = row;
+    const read = trackReading(data, runtime, hash, now);
+    if (!read) continue;
+    const { status, observedAt, until, reviewWindow } = read;
+    if (status !== 'ended' && until && until > now && read.coverage?.budget?.reviewGrant && !grants.has(runtime)) {
+      grants.add(runtime);
+      const expiresAt = estimateDeadline(data, runtime, observedAt);
+      if (expiresAt > now) reminders.push({ runtime, observedAt, status: 'grant', until: null, expiresAt });
+    }
+    if (reviewWindow || status === 'ended' || status === 'recover' || status === 'approval' || status === 'allowance' || status === 'review') {
+      const expiresAt = Math.min(observedAt + 600000, until && until > now ? until : Infinity);
+      reminders.push({ runtime, observedAt, status, until, reviewWindow, expiresAt });
+    }
+  }
+  const priority = ({ status }: Reminder) => (status === 'recover' ? 0 : status === 'grant' ? 1 : 2);
+  return reminders.sort((a, b) => priority(a) - priority(b) || (a.until ?? 0) - (b.until ?? 0));
 }
 
 /** A single allowance covers the active titles of this artist. Even a

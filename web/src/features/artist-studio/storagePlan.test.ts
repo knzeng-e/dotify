@@ -88,6 +88,72 @@ it('surfaces urgent owner-only alerts, suppresses stale and duplicate evidence',
   expect(reminders([{ ...row, reviewWindow: null }])).toEqual([]);
 });
 
+const until = now + 60 * 86400000;
+const file = { total: 1, retained: 1, scheduled: 1, prepaid: 1 };
+const budget = {
+  titles: 2,
+  distinct: 5,
+  until,
+  first: { operations: 0, bytes: 0 },
+  later: { operations: 10, bytes: 100 },
+  reserve: { operations: 5, bytes: 50 },
+  reviewGrant: true
+};
+const coverage = {
+  head: 100,
+  grantEnd: 600000,
+  expires: 2000,
+  bytes: 30,
+  shared: 1,
+  files: { audio: file, cover: file, metadata: file },
+  all: { total: 3, retained: 3, scheduled: 3, prepaid: 3 },
+  budget
+};
+const scheduled = { runtime, hash, status: 'scheduled', until, reviewWindow: null, coverage };
+const sibling = { ...scheduled, hash: '0x' + '03'.repeat(32) };
+const remindersAt = (tracks: unknown[], at = now) => storageReminders({ tracks, observedAt: now }, at);
+
+it('warns once per artist about the common grant before any title enters its review window', () => {
+  const pair = [scheduled, sibling];
+  const warnings = remindersAt(pair);
+  expect(warnings).toHaveLength(1);
+  expect(warnings[0]).toMatchObject({ runtime, status: 'grant', expiresAt: now + 600000 });
+  const other = '0x' + 'ab'.repeat(20);
+  expect(remindersAt([...pair, ...pair.map(row => ({ ...row, runtime: other }))]).map(row => row.runtime)).toEqual([runtime, other]);
+  expect(remindersAt(pair, now + 600000)).toEqual([]);
+  expect(remindersAt(pair, now - 1)).toEqual([]);
+  expect(remindersAt([scheduled, scheduled])).toEqual([]);
+  for (const candidate of [
+    undefined,
+    { ...coverage, budget: null },
+    { ...coverage, budget: { ...budget, reviewGrant: false } },
+    { ...coverage, budget: { ...budget, reviewGrant: 'true' } },
+    { ...coverage, grantEnd: coverage.head }
+  ])
+    expect(remindersAt([{ ...scheduled, coverage: candidate }])).toEqual([]);
+  expect(remindersAt([{ ...scheduled, coverage: undefined, reviewGrant: true }])).toEqual([]);
+});
+
+it('keeps recovery first, then a single allowance warning, then genuine title dates', () => {
+  const recovery = { runtime, hash: '0x' + '04'.repeat(32), status: 'recover', until: null };
+  const dates = [scheduled, sibling].map((row, i) => ({ ...row, until: now + (i + 1) * 86400000, reviewWindow: 7 }));
+  expect(remindersAt([...dates, recovery]).map(row => row.status)).toEqual(['recover', 'grant', 'scheduled', 'scheduled']);
+  expect(remindersAt([scheduled, { ...sibling, until: 'invalid' }, recovery]).map(row => row.status)).toEqual(['recover']);
+});
+
+it('retires the account estimate at the first local title date while preserving other valid reminders', () => {
+  const review = { ...scheduled, reviewWindow: 30, until: now + 20 * 86400000 };
+  const soon = { ...sibling, reviewWindow: 7, until: now + 5000 };
+  const other = { ...sibling, runtime: '0x' + 'ab'.repeat(20), until: now + 1, coverage: undefined };
+  const rows = [other, review, soon];
+  expect(remindersAt(rows).map(row => [row.status, row.expiresAt])).toEqual([
+    ['grant', soon.until],
+    ['scheduled', soon.until],
+    ['scheduled', now + 600000]
+  ]);
+  expect(remindersAt(rows, soon.until).map(row => row.status)).toEqual(['scheduled']);
+});
+
 it('keeps only a coherent allowance review pair, with no assurance from legacy evidence', () => {
   const read = (list: unknown[]) => readStoragePlan({ ...result, choices: [{ ...choices, options: list }] }, runtime, hash, false, now);
   const pair = options.map(o => ({ ...o, reviewBlock: 4000000, reviewGrant: o.months === 12 }));

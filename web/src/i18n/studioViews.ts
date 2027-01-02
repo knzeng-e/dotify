@@ -70,8 +70,8 @@ export const useStudioCopy = createCopy({
     'Renouvellement actif. Fais le point avant le {date} et garde ton quota à jour.',
   'Renewal still needs your approval. Checking here never spends your allowance.':
     'Le renouvellement attend ton accord. Cette vérification ne consomme aucun quota.',
-  'Review date reached. Check your account before extending or stopping renewal.':
-    'Échéance atteinte. Vérifie ton compte avant de prolonger ou d’arrêter le renouvellement.',
+  'Review date reached. Renewals may continue. Check your account with Dotify.':
+    'Échéance atteinte. Les renouvellements peuvent continuer. Fais le point avec Dotify sur ton quota.',
   'We’re setting up renewal. Check back soon.': 'Renouvellement en préparation. Reviens dans un instant.',
   'Some files need restoring. Keep your original and contact Dotify.': 'Des fichiers sont à restaurer. Garde ton original et contacte Dotify.',
   'Renewal needs attention. Contact Dotify before uploading again.': 'Le renouvellement est à vérifier. Contacte Dotify avant de renvoyer le titre.',

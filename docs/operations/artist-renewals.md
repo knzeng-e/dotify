@@ -274,7 +274,21 @@ The monitor checks the registered artist’s native account even when the catalo
 
 Use separate ceilings for each artist. Existing terms take priority. Validate store bytes, renewal bytes, total transaction count and chain-wide renewal capacity. The [draft estimate](../../services/api/src/services/artistAllowance.ts) uses the base audio, cover and metadata ceilings. It assumes no reuse for the next track. Count stores, first registrations for the new graph, pending registrations for existing commitments and one full policy window. The displayed operation count covers that opening envelope. The renewal count estimates the entire term at six seconds per block. A fit applies to this estimate only. A larger prepared graph, simultaneous draft or expired grant requires a new check. The service writer’s admission is separate.
 
-The private monitor reports review dates within 30 days and then within seven days. The Studio displays reminders when the artist checks a track. A reminder follows the agreed UTC term. Track chain expiry and account expiry separately. External notification delivery is still pending. The private view omits sender addresses, inventory, grants and receipts. Check that the registered owner and the complete release set match the current catalog. A first publication can use a healthy empty catalog with a registered owner.
+The private monitor reports review dates within 30 days and then within seven days. A reminder follows the agreed UTC term. Track chain expiry and account expiry separately. External notification delivery is still pending.
+
+With a current artist session, **You** can show one allowance notice below
+the Studio link. Open **Studio → Tracks** to check the affected recordings.
+Recovery takes priority. A single approaching review date can appear
+alongside the allowance notice. Multiple tracks sharing that allowance
+do not increase the count of tracks to review. After the agreed date,
+renewals can continue. Check the registration with Dotify before assuming
+that charges have stopped.
+
+The reminder disappears when its reading expires or the artist session
+changes. Return to Studio for a fresh check. Silence does not establish
+coverage.
+
+The private view omits sender addresses, inventory, grants and receipts. Check that the registered owner and the complete release set match the current catalog. A first publication can use a healthy empty catalog with a registered owner.
 
 From `services/api` build with `npm run build`. Use a [complete private music plan](bulletin-conservation.md) and an explicitly approved RPC. The RPC can observe the payer, content hashes and request origin. Prefer a trusted node. Keep results private.
 
