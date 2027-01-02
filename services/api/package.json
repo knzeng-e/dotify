@@ -16,7 +16,7 @@
     "test:artist-recovery": "node --import tsx --test src/services/portability/handoff.test.ts",
     "bulletin:rehearse-backup": "node --import tsx scripts/rehearse-bulletin-restore.mjs",
     "bulletin:trial:audit": "node dist/scripts/auditArtistTrial.js",
-    "test:trial-receipts": "node --import tsx --test src/services/artistTrialAudit.test.ts",
+    "test:trial-receipts": "node --import tsx --test src/services/artistTrialAudit.test.ts scripts/research/studioInspection.test.mjs",
     "storage:rehearse": "node scripts/rehearse-nonroot-storage.mjs",
     "typecheck": "tsc --noEmit",
     "test:artist-preparation": "node --import tsx --test --test-concurrency=1 scripts/research/draftFiles.test.mjs scripts/research/draftPreparation.test.mjs scripts/research/draftHandoff.test.mjs",

@@ -6,6 +6,7 @@ import { connectProductHostIdentity, resolveProductHostConfig } from '../../prod
 import { hashBytes } from '../../../shared/utils/hash';
 import { expectedCall, network, number, product, requireTrial, trialGraph, digest, type Item } from './fixture';
 import { assertMetadata, binary, checkReceipt, sameBytes, signedOperation } from './verify';
+import { recoverReceipt } from './receipt';
 import { approvedStep, nextStep, type Entry, type Scope, type Snapshot, type TrialPort } from './session';
 
 function positive(v: unknown) {
@@ -103,6 +104,7 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
     // only this Host-routed chain, with live metadata pinned before every call.
     const api = raw.getUnsafeApi();
     const tip = async (owner: AbortSignal) => {
+      owner.throwIfAborted();
       const at = await raw.getFinalizedBlock();
       owner.throwIfAborted();
       requireTrial(digest(at.hash) && number(at.number));
@@ -113,6 +115,7 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
     };
     const graph = trialGraph(s.id);
     const readAt = async (owner: AbortSignal, tipInfo: Awaited<ReturnType<typeof tip>>): Promise<Snapshot> => {
+      owner.throwIfAborted();
       const at = tipInfo.hash,
         head = tipInfo.number,
         opts = { at, signal: owner };
@@ -141,8 +144,10 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
           ]);
           let rows: unknown, eligible: unknown;
           if (position !== undefined) {
+            owner.throwIfAborted();
             requireTrial(Array.isArray(position) && number(position[0]) && position[0] <= head);
             rows = await storage.Transactions.getValue(position[0], opts);
+            owner.throwIfAborted();
             if (record === undefined) eligible = await calls.can_renew(account, { type: 'ContentHash', value: item.digest }, opts);
           }
           inventory[item.digest] = lookupItem(item, head, position, rows, retention, record, account, eligible);
@@ -159,7 +164,49 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
         return read;
       },
       destroy: () => client.destroy(),
-      async send({ choice, book, read }, owner) {
+      async receipt(intent, submission, read, owner) {
+        await checkAccount();
+        const item = graph.find(candidate => candidate.digest === intent.hash);
+        requireTrial(item);
+        // PAPI releases an older block after its last read. A later body
+        // or metadata lookup would then require archive support. Keep the
+        // tip and at most seven other blocks only for this check.
+        const held = new Map<string, () => void>();
+        const hold = (hash: string) => {
+          owner.throwIfAborted();
+          if (!held.has(hash)) held.set(hash, raw.hodlBlock(hash));
+        };
+        let receipt;
+        try {
+          hold(read.at);
+          receipt = await recoverReceipt(
+            account,
+            item,
+            intent,
+            submission,
+            read,
+            {
+              blockAt: height => api.query.System.BlockHash.getValue(height, { at: read.at, signal: owner }),
+              nonceAt: at => {
+                hold(at);
+                return api.apis.AccountNonceApi.account_nonce(account, { at, signal: owner });
+              },
+              header: at => raw.getBlockHeader(at, owner),
+              metadata: at => raw.getMetadata(at, owner),
+              body: at => raw.getBlockBody(at, owner),
+              events: at => api.query.System.Events.getValue({ at, signal: owner })
+            },
+            owner
+          );
+        } finally {
+          for (const release of held.values()) release();
+        }
+        owner.throwIfAborted();
+        await checkAccount();
+        owner.throwIfAborted();
+        return receipt;
+      },
+      async send({ choice, book, read, onSubmitting }, owner) {
         let submitted = false;
         try {
           owner.throwIfAborted();
@@ -230,12 +277,18 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
             requireTrial(settled.number === fresh.head && settled.hash === fresh.at);
             authorize(fresh);
             owner.throwIfAborted();
+            const txHash = hashBytes(encoded);
+            onSubmitting({ tx: txHash, head: fresh.head, at: fresh.at });
+            authorize(fresh);
+            owner.throwIfAborted();
             submitted = true;
             const result = await raw.submit(encoded);
-            requireTrial(result.txHash === hashBytes(encoded));
+            owner.throwIfAborted();
+            requireTrial(result.txHash === txHash);
             const receipt = checkReceipt(intent, account, result);
             requireTrial(receipt.height > fresh.head);
             const body = await raw.getBlockBody(receipt.at, owner);
+            owner.throwIfAborted();
             requireTrial(sameBytes(body[receipt.index], encoded));
             return receipt;
           } finally {
