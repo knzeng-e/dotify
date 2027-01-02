@@ -31,7 +31,18 @@ export type Snapshot = {
   inventory: Record<Digest, Entry | null>;
 };
 export type Stage = 'one' | 'two' | 'second-only' | 'closing';
-export type Book = { version: 1; binding: Digest; stage: Stage; receipts: Receipt[]; pending: Intent | null; confirmed: Receipt | null };
+export type Submission = { tx: Digest; at: Digest; head: number };
+export const receiptWindow = 64;
+export type ReceiptChoice = { receipt: Digest };
+export type Book = {
+  version: 1;
+  binding: Digest;
+  stage: Stage;
+  receipts: Receipt[];
+  pending: Intent | null;
+  confirmed: Receipt | null;
+  submission?: Submission;
+};
 export type Action =
   | { kind: 'ask'; intent: Intent; item: Item }
   | { kind: 'advance'; to: Stage }
@@ -105,6 +116,9 @@ function validReceipt(r: Receipt, items: Item[]) {
 export function readTrial(s: Scope, storage: Storage): Book {
   const raw = storage.getItem(keyFor(s));
   if (raw === null) return { version: 1, binding: binding(s), stage: 'one', receipts: [], pending: null, confirmed: null };
+  return decodeTrial(s, raw);
+}
+function decodeTrial(s: Scope, raw: string): Book {
   requireTrial(raw.length <= 16384);
   const b: Book = JSON.parse(raw),
     items = trialGraph(s.id);
@@ -118,22 +132,42 @@ export function readTrial(s: Scope, storage: Storage): Book {
   let height = 0,
     nonce = -1;
   const history = new Set<string>();
+  const followsHistory = (intent: Intent) =>
+    intent.after >= height &&
+    intent.nonce > nonce &&
+    !history.has(intent.op + intent.hash) &&
+    (intent.op === 'store' || history.has((intent.op === 'enable' ? 'store' : 'enable') + intent.hash));
   for (const r of b.receipts) {
-    requireTrial(validReceipt(r, items) && !history.has(r.op + r.hash) && !history.has(r.tx) && r.after >= height && r.nonce > nonce);
-    if (r.op !== 'store') requireTrial(history.has((r.op === 'enable' ? 'store' : 'enable') + r.hash));
+    requireTrial(validReceipt(r, items) && followsHistory(r) && !history.has(r.tx));
     history.add(r.op + r.hash);
     history.add(r.tx);
     height = r.height;
     nonce = r.nonce;
   }
-  requireTrial(
-    b.pending === null || (validIntent(b.pending, items) && b.pending.after >= height && b.pending.nonce > nonce && !history.has(b.pending.op + b.pending.hash))
-  );
-  requireTrial(b.confirmed === null || (b.pending && validReceipt(b.confirmed, items) && matches(b.pending, b.confirmed)));
+  requireTrial(b.pending === null || (validIntent(b.pending, items) && followsHistory(b.pending)));
+  requireTrial(b.confirmed === null || (b.pending && validReceipt(b.confirmed, items) && !history.has(b.confirmed.tx) && matches(b.pending, b.confirmed)));
+  // Old pending journals have no transaction digest. Only their already
+  // confirmed receipts can be reconciled, never an inferred store.
+  if (b.submission !== undefined) {
+    const m = b.submission;
+    requireTrial(
+      m &&
+        b.pending &&
+        !b.confirmed &&
+        digest(m.tx) &&
+        !history.has(m.tx) &&
+        digest(m.at) &&
+        number(m.head) &&
+        m.head >= b.pending.after &&
+        m.head - b.pending.after <= 10
+    );
+  }
   return b;
 }
 export function saveTrial(s: Scope, book: Book, storage: Storage) {
   const data = JSON.stringify(book);
+  // Validate the replacement before giving up the only pending checkpoint.
+  decodeTrial(s, data);
   storage.setItem(keyFor(s), data);
   requireTrial(JSON.stringify(readTrial(s, storage)) === data);
 }
@@ -237,9 +271,10 @@ export function nextStep(s: Scope, b: Book, read: Snapshot, now: number): Action
 type Approval = { intent: Intent; at: Digest; expires: number; retention: number };
 // Keep the journal as it was before recording the pending operation. The
 // pending entry intentionally blocks *new* approvals, including on restart.
-type Review = { choice: Approval; book: Book; read: Snapshot };
+type Review = { choice: Approval; book: Book; read: Snapshot; onSubmitting: (submission: Submission) => void };
 export type TrialPort = {
   inspect: (signal: AbortSignal) => Promise<Snapshot>;
+  receipt: (intent: Intent, submission: Submission, read: Snapshot, signal: AbortSignal) => Promise<Receipt>;
   send: (review: Review, signal: AbortSignal) => Promise<Receipt | 'declined' | 'not-sent'>;
   destroy: () => void;
 };
@@ -262,16 +297,64 @@ export function approvedStep(choice: Approval, action: Action, read: Snapshot, n
   );
   return action;
 }
-export async function runTrial(s: Scope, port: TrialPort, storage: Storage, choice: Approval | Stage | 'read', signal: AbortSignal, clock = Date.now) {
+function confirm(book: Book, receipt: Receipt, s: Scope): Book {
+  const { pending, submission } = book;
+  requireTrial(pending && submission && validReceipt(receipt, trialGraph(s.id)) && matches(pending, receipt));
+  requireTrial(submission.tx === receipt.tx && receipt.height > submission.head);
+  const confirmed = { ...book, confirmed: receipt };
+  delete confirmed.submission;
+  return confirmed;
+}
+
+// Keep a receipt button bound to the exact local visit displayed. An older
+// tab must never end up inspecting or overwriting another pending operation.
+export function receiptChoice(book: Book): ReceiptChoice | null {
+  return book.submission ? { receipt: hashBytes(new TextEncoder().encode(JSON.stringify(book))) } : null;
+}
+
+export async function runTrial(
+  s: Scope,
+  port: TrialPort,
+  storage: Storage,
+  choice: Approval | Stage | 'read' | ReceiptChoice,
+  signal: AbortSignal,
+  clock = Date.now
+) {
   const fresh = async () => {
+    signal.throwIfAborted();
     const r = await port.inspect(signal);
     signal.throwIfAborted();
     return r;
   };
   const before = readTrial(s, storage);
+  let expected = JSON.stringify(before);
+  const persist = (next: Book) => {
+    requireTrial(JSON.stringify(readTrial(s, storage)) === expected);
+    saveTrial(s, next, storage);
+    expected = JSON.stringify(next);
+  };
+  if (typeof choice === 'object' && 'receipt' in choice) {
+    // One explicit read on the original device. There is deliberately no
+    // path from this branch to the wallet or a new approval.
+    const { pending, submission } = before;
+    requireTrial(pending && submission && !before.confirmed && receiptChoice(before)?.receipt === choice.receipt);
+    const point = await fresh();
+    validSnapshot(s, before, point, clock());
+    const receipt = await port.receipt(pending, submission, point, signal);
+    signal.throwIfAborted();
+    const confirmed = confirm(before, receipt, s);
+    const read = await fresh();
+    requireTrial(receipt.height <= point.head && read.head - submission.head <= receiptWindow);
+    requireTrial(read.head >= point.head && (read.head !== point.head || read.at === point.at) && read.nonce === point.nonce);
+    const book = reconcile(s, confirmed, read, clock());
+    const action = nextStep(s, book, read, clock());
+    requireTrial(action.kind !== 'review');
+    persist(book);
+    return { action, book, read, approval: null };
+  }
   let read = await fresh(),
     book = reconcile(s, before, read, clock());
-  if (before !== book) saveTrial(s, book, storage);
+  if (before !== book) persist(book);
   let action = nextStep(s, book, read, clock());
   if (choice !== 'read') {
     // A previous interrupt may only be reconciled by a read. Never queue another signature with it.
@@ -279,26 +362,32 @@ export async function runTrial(s: Scope, port: TrialPort, storage: Storage, choi
     if (typeof choice === 'string') {
       requireTrial((action.kind === 'advance' && action.to === choice) || choice === 'closing');
       book = { ...book, stage: choice };
-      saveTrial(s, book, storage);
+      persist(book);
     } else {
       const { intent } = approvedStep(choice, action, read, clock());
       book = { ...book, pending: intent };
-      saveTrial(s, book, storage);
+      persist(book);
       signal.throwIfAborted();
-      const result = await port.send({ choice, book: before, read }, signal);
+      const onSubmitting = (submission: Submission) => {
+        signal.throwIfAborted();
+        requireTrial(!book.submission);
+        book = { ...book, submission };
+        persist(book);
+      };
+      const result = await port.send({ choice, book: before, read, onSubmitting }, signal);
       if (result === 'declined' || result === 'not-sent') {
         book = { ...book, pending: null };
-        saveTrial(s, book, storage);
+        delete book.submission;
+        persist(book);
         // The account could have changed during the prompt. Return only a
         // neutral status until an explicit inspection binds a fresh account.
         return { action: { kind: result }, book: null, read: null, approval: null };
       }
-      requireTrial(validReceipt(result, trialGraph(s.id)) && matches(intent, result));
-      book = { ...book, confirmed: result };
-      saveTrial(s, book, storage);
+      book = confirm(book, result, s);
+      persist(book);
       read = await fresh();
       book = reconcile(s, book, read, clock());
-      saveTrial(s, book, storage);
+      persist(book);
     }
     action = nextStep(s, book, read, clock());
   }
