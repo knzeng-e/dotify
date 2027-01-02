@@ -10,10 +10,10 @@ import type { TransactionFeedback } from '../shared/types';
 import { useCatalog, type UseCatalogDeps } from './useCatalog';
 
 const ports = vi.hoisted(() => ({
-  chain: vi.fn(),
   canAccess: vi.fn(),
   hasPaid: vi.fn(),
   readTrack: vi.fn(),
+  chain: vi.fn(),
   requestKey: vi.fn(),
   requestFreeKey: vi.fn(),
   preparedKey: vi.fn(),
@@ -122,12 +122,12 @@ beforeEach(() => {
   vi.stubGlobal('window', Object.assign(new EventTarget(), { document: ownerDocument, HTMLIFrameElement: class {}, location: { search: '' }, setTimeout }));
   const container = Object.assign(new EventTarget(), { nodeType: 1, tagName: 'DIV', ownerDocument });
   root = createRoot(container as unknown as HTMLElement);
-  ports.chain.mockResolvedValue({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } });
   ports.cache.mockReturnValue({ items: [release] });
   ports.canAccess.mockResolvedValue(true);
   ports.readTrack.mockResolvedValue({ artist, active: true, requiredPersonhood: 0, accessMode: 1, pricePlanck: BigInt(release.priceWei) });
   ports.requestKey.mockResolvedValue({ access: 'allowed', contentKey: '07'.repeat(32) });
   ports.requestFreeKey.mockResolvedValue({ access: 'allowed', contentKey: '08'.repeat(32) });
+  ports.chain.mockResolvedValue({ id: 420420417, nativeCurrency: { symbol: 'PAS', decimals: 18 } });
   ports.preparedKey.mockReturnValue(null);
   ports.createSource.mockResolvedValue({ url: 'blob:test', progressive: false, gainDb: 0 });
   return installAudioStartupTelemetry();
