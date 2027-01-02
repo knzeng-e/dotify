@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET, createNativeRuntimeAccessPaymentIntent } from '../payments/paymentModel';
+import { RuntimeTransactionReverted } from './runtimePorts';
 import { createViemRuntimeReader, createViemRuntimeWriter } from './viemRuntimeAdapter';
 import type { OnchainTrackRecord } from '../../shared/types';
 
@@ -447,7 +448,7 @@ describe('createViemRuntimeWriter', () => {
     const writeContract = vi.fn(async ({ functionName }: { functionName: string }) => {
       return `${txHash}:${functionName}` as `0x${string}`;
     });
-    const waitForTransactionReceipt = vi.fn(async () => ({ status: 'success' }));
+    const waitForTransactionReceipt = vi.fn(async () => ({ status: 'success', transactionHash: txHash, blockNumber: 1n, blockHash: hash }));
     const estimateContractGas = vi.fn(async () => 80_000n);
     const getChainId = vi.fn(async () => 420420417);
     const getGasPrice = vi.fn(async () => 1_000n);
@@ -470,7 +471,10 @@ describe('createViemRuntimeWriter', () => {
       )
     ).resolves.toBe(`${txHash}:musicRoyPayAccess`);
     await expect(writer.claimRoyalty(runtime, artist)).resolves.toBe(`${txHash}:musicRoyClaim`);
-    await expect(writer.registerTrack(runtime, runtimeRegistration())).resolves.toBe(`${txHash}:musicRegRegister`);
+    const submitting = vi.fn();
+    await expect(writer.registerTrack(runtime, runtimeRegistration(), submitting)).resolves.toBe(`${txHash}:musicRegRegister`);
+    expect(submitting).toHaveBeenCalledOnce();
+    expect(submitting.mock.invocationCallOrder[0]).toBeLessThan(writeContract.mock.invocationCallOrder[writeContract.mock.invocationCallOrder.length - 1]);
     await expect(
       writer.setAccessMode(runtime, {
         contentHash: hash,
@@ -520,7 +524,9 @@ describe('createViemRuntimeWriter', () => {
       publicClient: { readContract: vi.fn(async () => 18), getChainId: vi.fn(async () => 420420417), estimateContractGas } as never
     });
 
-    await expect(writer.registerTrack(runtime, runtimeRegistration())).rejects.toThrow(/Wallet is connected to chain 1/);
+    const submitting = vi.fn();
+    await expect(writer.registerTrack(runtime, runtimeRegistration(), submitting)).rejects.toThrow(/Wallet is connected to chain 1/);
+    expect(submitting).not.toHaveBeenCalled();
     expect(estimateContractGas).not.toHaveBeenCalled();
     expect(writeContract).not.toHaveBeenCalled();
   });
@@ -567,7 +573,7 @@ describe('createViemRuntimeWriter', () => {
     const waitForTransactionReceipt = vi.fn(async () => {
       throw new Error(`Timed out while waiting for transaction with hash "${txHash}" to be confirmed. Version: viem@2.55.19`);
     });
-    const getTransactionReceipt = vi.fn(async () => ({ status: 'success' }));
+    const getTransactionReceipt = vi.fn(async () => ({ status: 'success', transactionHash: txHash, blockNumber: 1n, blockHash: hash }));
     const writer = createViemRuntimeWriter({
       ethRpcUrl: 'http://localhost:8545',
       walletClient: { writeContract: vi.fn() } as never,
@@ -576,4 +582,74 @@ describe('createViemRuntimeWriter', () => {
 
     await expect(writer.waitForTransaction(txHash)).resolves.toBeUndefined();
   });
+});
+
+describe('receipt identity', () => {
+  const valid = { transactionHash: txHash, blockHash: hash, blockNumber: 1n, status: 'success' };
+  for (const path of ['wait', 'lookup']) {
+    it.each([
+      ['successful cancellation', { transactionHash: legacyTxHash }],
+      ['failed replacement', { transactionHash: legacyTxHash, status: 'reverted' }],
+      ['pending hash', { blockHash: null }],
+      ['missing block', { blockHash: `0x${'00'.repeat(32)}` }],
+      ['genesis', { blockNumber: 0n }],
+      ['unmined', { blockNumber: null }],
+      ['missing result', { status: undefined }],
+      ['missing hash', { transactionHash: undefined }]
+    ] as const)('leaves ' + path + ' with %s unconfirmed', async (_label, patch) => {
+      const bad = { ...valid, ...patch };
+      const writer = createViemRuntimeWriter({
+        ethRpcUrl: 'http://localhost:8545',
+        walletClient: {} as never,
+        publicClient: {
+          waitForTransactionReceipt: async () => {
+            if (path === 'lookup') throw new Error('RPC offline');
+            return bad;
+          },
+          getTransactionReceipt: async () => bad,
+          getTransaction: async () => null
+        } as never
+      });
+      const outcome = await writer.waitForTransaction(txHash, 'publication').catch(error => error);
+      expect(outcome).toBeInstanceOf(Error);
+      expect(outcome).not.toBeInstanceOf(RuntimeTransactionReverted);
+    });
+    it('recognizes an exact revert from ' + path, async () => {
+      const reverted = { ...valid, status: 'reverted' };
+      const writer = createViemRuntimeWriter({
+        ethRpcUrl: 'http://localhost:8545',
+        walletClient: {} as never,
+        publicClient: {
+          waitForTransactionReceipt: async () => {
+            if (path === 'lookup') throw new Error('RPC offline');
+            return reverted;
+          },
+          getTransactionReceipt: async () => reverted
+        } as never
+      });
+      await expect(writer.waitForTransaction(txHash, 'publication')).rejects.toBeInstanceOf(RuntimeTransactionReverted);
+    });
+  }
+});
+
+it('keeps publication lookups on the single configured RPC when nothing is known', async () => {
+  const fetch = vi.fn(async () => {
+    throw new Error('Unexpected public RPC');
+  });
+  vi.stubGlobal('fetch', fetch);
+  const missing = vi.fn(async () => {
+    throw new Error('timeout');
+  });
+  try {
+    const writer = createViemRuntimeWriter({
+      ethRpcUrl: 'https://artist-rpc.example/',
+      walletClient: {} as never,
+      publicClient: { waitForTransactionReceipt: missing, getTransactionReceipt: missing } as never
+    });
+    await expect(writer.waitForTransaction(txHash, 'publication')).rejects.toThrow('timeout');
+    expect(missing).toHaveBeenCalledTimes(2);
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

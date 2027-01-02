@@ -18,6 +18,9 @@
 :is(input, textarea, [contenteditable='true']) {
   scroll-margin-block: 1rem;
 }
+/* Keep the Studio controls under the pointer while focus moves off a field.
+   Native smooth scrolling can otherwise continue between press and release. */
+html:has(.release-wizard),
 html:has(.modal-backdrop:not([hidden])),
 html[data-keyboard-visible='true'] {
   scroll-behavior: auto;

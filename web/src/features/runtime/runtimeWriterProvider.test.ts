@@ -40,7 +40,8 @@ const productWriter = {
 };
 
 vi.mock('./viemRuntimeAdapter', () => ({
-  createViemRuntimeWriter: vi.fn(() => viemWriter)
+  createViemRuntimeWriter: vi.fn(() => viemWriter),
+  waitForViemPublication: vi.fn(async () => {})
 }));
 
 vi.mock('./productCdmRuntimeAdapter', () => ({
@@ -170,11 +171,15 @@ describe('createRuntimeWriter', () => {
     await expect(writer.payForAccess(intent)).resolves.toBe(txHash);
     await expect(writer.claimRoyalty(runtime, productH160Address)).resolves.toBe(txHash);
 
-    await expect(writer.waitForTransaction(txHash)).resolves.toBeUndefined();
+    await expect(writer.waitForTransaction(txHash, 'publication')).resolves.toBeUndefined();
 
-    const { createViemRuntimeWriter } = await import('./viemRuntimeAdapter');
-    expect(createViemRuntimeWriter).toHaveBeenCalledTimes(3);
+    const { createViemRuntimeWriter, waitForViemPublication } = await import('./viemRuntimeAdapter');
+    expect(waitForViemPublication).toHaveBeenCalledWith({ ethRpcUrl: 'https://rpc.example' }, txHash);
+    expect(createViemRuntimeWriter).toHaveBeenCalledTimes(2);
     expect(createViemRuntimeWriter).toHaveBeenCalledWith({ ethRpcUrl: 'https://rpc.example', walletClient });
+    expect(getViemWalletClient).toHaveBeenCalledTimes(2);
+    await expect(writer.waitForTransaction(txHash)).resolves.toBeUndefined();
+    expect(viemWriter.waitForTransaction).toHaveBeenCalledWith(txHash);
     expect(getViemWalletClient).toHaveBeenCalledTimes(3);
     expect(viemWriter.payForAccess).toHaveBeenCalledWith(intent);
     expect(viemWriter.claimRoyalty).toHaveBeenCalledWith(runtime, productH160Address);

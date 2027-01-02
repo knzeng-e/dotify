@@ -93,11 +93,59 @@ export function mountPreparationRetry() {
 }
 
 export function mountCatalogConfirmation() {
-  const published = { id: `${account}:${hash}`, hash, artistAddress: account, active: true, source: 'artist' } as CatalogTrack;
+  const runtime = '0x0000000000000000000000000000000000000003';
+  const secondRuntime = '0x0000000000000000000000000000000000000004';
+  const secondAccount = '0x0000000000000000000000000000000000000002';
+  const registration = {
+    contentHash: hash,
+    title: 'After the rain',
+    artistName: 'Maya',
+    description: 'A song for two',
+    imageRef: `dotify:cover:${hash}`,
+    audioRef: 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(44),
+    metadataRef: 'ipfs://bafymetadatafixtureonly/release.json',
+    artistContractRef: `dotify:self-certified:${hash}`,
+    accessMode: 2,
+    pricePlanck: 0n,
+    requiredPersonhood: 0
+  };
+  const published: CatalogTrack = {
+    id: `${runtime}:${hash}`,
+    hash,
+    artistAddress: account,
+    active: true,
+    source: 'artist',
+    title: registration.title,
+    artist: registration.artistName,
+    description: registration.description,
+    audioRef: registration.audioRef,
+    imageRef: registration.imageRef,
+    metadataRef: registration.metadataRef,
+    artistContractRef: registration.artistContractRef,
+    zone: 'Studio',
+    priceDot: '0',
+    pricePlanck: 0n,
+    bulletinRef: '',
+    durationLabel: '',
+    encrypted: true,
+    accessMode: 'free',
+    personhoodLevel: 'DIM1',
+    royaltyBps: 10000,
+    royaltySplits: [{ recipient: account, bps: 10000, label: 'Artist' }]
+  };
+  const second: CatalogTrack = {
+    ...published,
+    id: `${secondRuntime}:${hash}`,
+    artistAddress: secondAccount,
+    artist: 'Li',
+    audioRef: 'dotify:enc:v3:key-v2:ipfs://Qm' + 'b'.repeat(44),
+    metadataRef: 'ipfs://bafysecondfixtureonly/release.json',
+    royaltySplits: [{ recipient: secondAccount, bps: 10000, label: 'Artist' }]
+  };
   function Harness() {
     const { transactionFeedback, setTransactionFeedback } = useUiFeedback();
     const [scope, setScope] = useState('artist-A');
-    const owner = scope === 'artist-B' ? '0x0000000000000000000000000000000000000002' : account;
+    const owner = scope === 'artist-B' ? secondAccount : account;
     const credit = useArtistCredit(owner);
     const { rightsStatus: status, setRightsStatus: setStatus, isRegistering, begin } = usePublicationSession(scope);
     const resolveApproval = useRef<() => void>(() => {
@@ -115,9 +163,14 @@ export function mountCatalogConfirmation() {
     });
     const confirmation = usePublicationConfirmation({
       scope,
-      tracks,
       refresh: (preferred, options) => {
-        if (preferred || !options?.fresh) throw new Error('Expected a fresh background read without a playback selection');
+        if (
+          preferred ||
+          !options?.fresh ||
+          options.confirmPublication.account !== owner ||
+          options.confirmPublication.runtime !== (owner === account ? runtime : secondRuntime)
+        )
+          throw new Error('Expected a fresh background read without a playback selection');
         setReads(value => value + 1);
         if (!holdReads.current) return Promise.resolve([]);
         return new Promise<CatalogTrack[]>(resolve => {
@@ -146,8 +199,13 @@ export function mountCatalogConfirmation() {
         });
       setApprovals(value => value + 1);
       confirmation.confirm({
-        runtime: owner,
-        hash,
+        runtime: owner === account ? runtime : secondRuntime,
+        registration: {
+          ...registration,
+          ...(owner === secondAccount ? { artistName: second.artist, audioRef: second.audioRef, metadataRef: second.metadataRef } : {}),
+          royaltyRecipients: [owner],
+          royaltyShares: [10000]
+        },
         account: owner,
         feedback: {
           operationId: 'publication:review:' + scope,
@@ -192,6 +250,16 @@ export function mountCatalogConfirmation() {
           Use empty catalog responses
         </button>
         <button onClick={() => setTracks([published])}>Reveal shared catalog track</button>
+        <output data-testid='browsing-results'>{tracks.map(track => track.title).join(', ')}</output>
+        <button
+          onClick={() => {
+            holdReads.current = true;
+          }}
+        >
+          Hold the next catalog read
+        </button>
+        <button onClick={() => resolveRead.current([{ ...published, metadataRef: 'ipfs://other/release.json' }])}>Resolve different metadata</button>
+        <button onClick={() => resolveRead.current([published, { ...published, active: false }])}>Resolve ambiguous catalog read</button>
         <button onClick={() => setTransactionFeedback({ operationId: 'payment:preview', tone: 'pending', title: 'Another task', message: 'Checking' })}>
           Open separate payment
         </button>
@@ -199,6 +267,7 @@ export function mountCatalogConfirmation() {
         <button onClick={() => confirm('payment')}>Confirm behind payment</button>
         <button onClick={() => confirm('recovery')}>Confirm behind recovery</button>
         <button onClick={() => resolveRead.current([published])}>Resolve catalog read</button>
+        <button onClick={() => resolveRead.current([published, second])}>Resolve both artists</button>
         <output data-testid='fixture-confirmation'>
           {JSON.stringify({
             pending: confirmation.pending,

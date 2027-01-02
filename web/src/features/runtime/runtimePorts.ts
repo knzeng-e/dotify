@@ -78,6 +78,8 @@ export function assertBoundedCount(count: bigint, max: number, label: string): n
 }
 
 export class RuntimeTransactionReverted extends Error {}
+/** No signature left the original visit. A stale prompt cannot be reused. */
+export class RuntimeRegistrationStopped extends Error {}
 
 export interface RuntimeReadPort {
   getNativeTokenDecimals(runtimeAddress: Address): Promise<number>;
@@ -126,7 +128,8 @@ export interface RuntimeWritePort {
   readFinalizedContributionLogs?(hash: Hash, block: NativeContributionBlock): Promise<NativeContributionLog[]>;
   createRuntime(factoryAddress: Address): Promise<Hash>;
   installRuntimeStep(factoryAddress: Address): Promise<Hash>;
-  registerTrack(runtimeAddress: Address, registration: RuntimeTrackRegistration): Promise<Hash>;
+  /** Called after local preparation, just before a request can reach the signer. */
+  registerTrack(runtimeAddress: Address, registration: RuntimeTrackRegistration, onSubmitting?: () => void): Promise<Hash>;
   updateMetadata?(
     runtimeAddress: Address,
     contentHash: Hash,
@@ -142,5 +145,5 @@ export interface RuntimeWritePort {
   getRoyaltyReceiptWarning?(hash: Hash): RoyaltyReceiptWarning | undefined;
   setAccessMode(runtimeAddress: Address, update: RuntimeAccessPolicyUpdate): Promise<Hash>;
   setReleaseActive(runtimeAddress: Address, contentHash: Hash, active: boolean): Promise<Hash>;
-  waitForTransaction(txHash: Hash): Promise<void>;
+  waitForTransaction(txHash: Hash, purpose?: 'publication'): Promise<void>;
 }

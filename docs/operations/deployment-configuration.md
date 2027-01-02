@@ -970,6 +970,12 @@ installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
 
+Before rollout, [check an interrupted approval](publication-comparison.md#check-an-interrupted-approval)
+on Web and Product. Test two artists using the same recording with different
+terms. Interrupt the reply after sending and verify that checking again makes
+no second request to sign. Keep a second song playing while one catalog row is
+unavailable. The artist’s check must leave the player on that song.
+
 Use the [paired publication check](publication-comparison.md) to compare
 approved profiles on the same clean Web or Product build. The guest timing
 control is confined to the existing QA panel. Keep that panel off for normal
