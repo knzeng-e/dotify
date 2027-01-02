@@ -20,6 +20,7 @@ import {
   protectedAudioUploadToKeyVersion,
   protectedAudioUploadToRef,
   isBackendConfigured,
+  UploadUnconfirmed,
   uploadFileToPinata,
   uploadJsonToPinata,
   uploadProtectedAudio,
@@ -46,7 +47,7 @@ import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
 import { RuntimeTransactionReverted, type RuntimeTrackRegistration } from '../features/runtime/runtimePorts';
 import { readPublicationReceipt } from '../features/runtime/publicationReceipt';
-import { submissionUncertain, publicationReverted, type PublicationRecovery } from '../features/artist-studio/publicationRecovery';
+import { submissionUncertain, publicationDeclined, publicationReverted, type PublicationRecovery } from '../features/artist-studio/publicationRecovery';
 import { ArtistRuntimeStorageFundsError } from '../features/runtime/productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig } from '../features/runtime/runtimeAdapterConfig';
 import { ProductHostSigningAllowanceError, resolveProductHostConfig } from '../features/productHost/productHost';
@@ -1393,7 +1394,9 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
       requestedApproval = true;
       timing.mark('approval');
       const proofKind = runtimeWriter.contributionConfirmationMode === 'finalized-event' ? 'substrate-extrinsic' : 'evm-transaction';
+      let submissionObserved = false;
       const showSubmitted = (txHash?: `0x${string}`) => {
+        submissionObserved = true;
         timing.mark('submitted');
         if (!artistIdentity.isCurrent()) return;
         setRightsStatus('Waiting for confirmation');
@@ -1432,7 +1435,12 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           setPublicationFeedback({ tone: 'error', title: 'Publication needs attention', message: publicationReverted, proofKind, txHash: hash });
           return;
         }
-        if (!submissionUncertain(error, sending, Boolean(hash))) throw error;
+        if (!submissionUncertain(error, sending, submissionObserved || Boolean(hash))) {
+          if (!publicationDeclined(error)) throw error;
+          setRightsStatus('Publication declined');
+          setPublicationFeedback({ tone: 'error', title: 'Publication declined', message: 'Close to review your draft.' });
+          return;
+        }
         // Keep only a public read for this exact Web reference. A lost
         // Product reply has no Web receipt and can only check the catalog.
         observe(
@@ -1449,6 +1457,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     } catch (registrationError) {
       preparingAssets = false;
       if (!requestedApproval && (preflightSignal.aborted || !preparation.ready())) return;
+      if (!requestedApproval && registrationError instanceof UploadUnconfirmed) {
+        setRightsStatus('Upload unconfirmed');
+        setPublicationFeedback({
+          tone: 'error',
+          title: 'Upload unconfirmed',
+          message: registrationError.message,
+          recoveryAction: { label: 'Resume preparation', run: () => void latestRegisterRights.current() }
+        });
+        return;
+      }
       const message = registrationError instanceof Error ? registrationError.message : 'Registration failed';
       setRightsStatus(message);
       if (registrationError instanceof ProductHostSigningAllowanceError && !submittedRegistrationTxHash) {

@@ -154,7 +154,7 @@ export function TransactionModal({ inStudio = false }: { inStudio?: boolean }) {
           <p>
             {isPublication
               ? canCheckPreparation
-                ? t('Your draft is saved. Return to check preparation before approving publication.')
+                ? t('Keep Dotify open to return to this draft.')
                 : catalogPending
                   ? schedule && schedule.next === 'paused'
                     ? t('Choose Check visibility to resume automatic checks. Your approval stays valid.')

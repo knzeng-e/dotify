@@ -11,9 +11,10 @@ import { ProductHostSigningAllowanceError } from '../features/productHost/produc
 import { PublicationCapacityError } from '../features/uploads/publicationCapacity';
 import { AudioPreparationError, AudioPreparationPending } from '../features/uploads/streamingPreparation';
 import { createEmptyReleaseMetadata } from '../features/catalog/releaseMetadata';
+import { useStudioCopy } from '../i18n/studio';
 
 import type { CatalogTrack, TransactionFeedback } from '../shared/types';
-import type { BackendUploadIdentity, ProtectedAudioUpload } from '../services/pinata';
+import { UploadUnconfirmed, type BackendUploadIdentity, type ProtectedAudioUpload } from '../services/pinata';
 const receipt = vi.hoisted(() => vi.fn());
 vi.mock('../features/runtime/publicationReceipt', () => ({ readPublicationReceipt: receipt }));
 const runtime = vi.hoisted(() => ({
@@ -623,6 +624,45 @@ it('presents a copyable Bulletin refill and resumes the same release without upl
   expect(uploads.metadata).toHaveBeenCalledTimes(1);
 });
 
+it('waits for the artist to resume an unconfirmed upload and keeps the original recording', async () => {
+  let feedback: TransactionFeedback | null = null;
+  const latest = () => feedback!;
+  const deps = publicationDeps({
+    coverFile: null,
+    setTransactionFeedback: value => {
+      feedback = typeof value === 'function' ? value(feedback) : value;
+    }
+  });
+  uploads.audio.mockRejectedValueOnce(new UploadUnconfirmed()).mockRejectedValueOnce(new AudioPreparationPending());
+  await mountedStudio(async visit => {
+    const studio = await visit(deps);
+    await act(async () => studio.registerRights());
+    const interrupted = latest();
+    expect(interrupted).toMatchObject({
+      tone: 'error',
+      title: 'Upload unconfirmed',
+      message: 'Keep Dotify open. Resuming may send the file again.',
+      recoveryAction: { label: 'Resume preparation' }
+    });
+    expect(interrupted.steps).toBeUndefined();
+    expect(interrupted.recoveryAction?.checkPreparation).toBeUndefined();
+    const fr = useStudioCopy.forLanguage('fr');
+    expect(fr.known(interrupted.title)).toBe('Envoi à confirmer');
+    expect(fr.known(interrupted.message)).toBe('Garde Dotify ouvert. Le fichier pourra être envoyé à nouveau.');
+    expect(fr.known(interrupted.recoveryAction!.label)).toBe('Reprendre la préparation');
+    const next = await visit(deps);
+    expect(next.isRegistering).toBe(false);
+    expect(next.rightsStatus).toBe(interrupted.title);
+    expect(uploads.audio).toHaveBeenCalledOnce();
+    await act(async () => interrupted.recoveryAction!.run());
+    expect(uploads.audio).toHaveBeenCalledTimes(2);
+    expect(uploads.audio.mock.calls[1].slice(0, 2)).toEqual(uploads.audio.mock.calls[0].slice(0, 2));
+    expect(latest()).toMatchObject({ tone: 'pending', title: 'Preparation is saved', recoveryAction: { label: 'Check preparation', checkPreparation: true } });
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+  });
+});
+
 it('presents a saved background preparation as pending with an explicit same-draft check', async () => {
   const deps = publicationDeps();
   const captured: { current: ReturnType<typeof useArtistConsole> | null } = { current: null };
@@ -991,14 +1031,72 @@ it('keeps the original proof until a deliberate receipt check confirms a revert'
   });
 });
 
-it.each(['declined', 'preparation', 'dry run', 'reverted'] as const)('allows review after a definite %s result', async stage => {
+it.each(['direct', 'wrapped'])('ends approval after a %s wallet refusal without exposing wallet details or resubmitting', async kind => {
+  const { first, refresh, finished, feedback } = approvedDraft();
+  runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
+    submitting();
+    const refusal = Object.assign(new Error('private wallet details'), { code: 4001 });
+    throw kind === 'direct' ? refusal : new Error('private provider details', { cause: refusal });
+  });
+  await mountedStudio(async visit => {
+    const studio = await visit(first);
+    await act(async () => studio.registerRights());
+    const declined = feedback()!;
+    expect(declined).toMatchObject({ tone: 'error', title: 'Publication declined', message: 'Close to review your draft.' });
+    expect(declined.steps).toBeUndefined();
+    expect(declined.recoveryAction).toBeUndefined();
+    expect(JSON.stringify(declined)).not.toContain('private');
+    const fr = useStudioCopy.forLanguage('fr');
+    expect(fr.known(declined.title)).toBe('Publication refusée');
+    expect(fr.known(declined.message)).toBe('Ferme cette fenêtre pour revoir ton brouillon.');
+    const next = await visit(first);
+    expect(next.rightsStatus).toBe(declined.title);
+    expect(next.isRegistering).toBe(false);
+    expect(next.publicationVisibility).toBeNull();
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['reference', 'broadcast'])('keeps publication locked if a refusal follows an observed %s', async kind => {
+  const { first, feedback } = approvedDraft();
+  const refusal = Object.assign(new Error('private wallet details'), { code: 4001 });
+  if (kind === 'reference') {
+    runtime.registerTrack.mockResolvedValueOnce('0x' + '66'.repeat(32));
+    runtime.waitForTransaction.mockRejectedValueOnce(refusal);
+  } else {
+    runtime.contributionConfirmationMode = 'finalized-event';
+    runtime.registerTrack.mockImplementationOnce(async (_space, _registration, submitting, onBroadcast) => {
+      submitting();
+      onBroadcast();
+      throw refusal;
+    });
+  }
+  try {
+    await mountedStudio(async visit => {
+      const studio = await visit(first);
+      await act(async () => studio.registerRights());
+      expect(feedback()).toMatchObject({ tone: 'pending', publicationVisibility: 'unconfirmed', recoveryAction: { label: 'Check again' } });
+      expect(JSON.stringify(feedback())).not.toContain('private');
+      const waiting = await visit(first);
+      expect(waiting.isRegistering).toBe(true);
+      await act(async () => waiting.registerRights());
+      expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    });
+  } finally {
+    runtime.contributionConfirmationMode = undefined;
+  }
+});
+
+it.each(['preparation', 'dry run', 'reverted'] as const)('allows review after a definite %s result', async stage => {
   const { first, refresh, finished, feedback } = approvedDraft();
   runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
     if (stage === 'preparation') throw new Error('configuration error');
     submitting();
     if (stage === 'dry run') throw Object.assign(new Error('administrative refusal'), { name: 'ContractDryRunFailedError' });
-    if (stage === 'reverted') throw new RuntimeTransactionReverted('Track rejected');
-    throw Object.assign(new Error('Rejected by artist'), { code: 4001 });
+    throw new RuntimeTransactionReverted('Track rejected');
   });
   await mountedStudio(async visit => {
     const studio = await visit(first);

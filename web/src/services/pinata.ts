@@ -2,7 +2,6 @@ import { parsePreparedRelease, PreparedReleaseRecoveryError } from '../features/
 import { parsePublicationCapacity, PublicationCapacityError } from '../features/uploads/publicationCapacity';
 import { bulletinAssetUrl, fetchBulletinPublicAsset } from './bulletinPublicAssets';
 import {
-  AudioPreparationPending,
   readPreparationHandle,
   waitForAudioPreparation,
   type AudioPreparationPhase,
@@ -205,19 +204,25 @@ function assertUploadCurrent(identity: BackendUploadIdentity | undefined) {
   if (identity?.isCurrent && !identity.isCurrent()) throw new DOMException('Preparation paused. Review your draft before publishing.', 'AbortError');
 }
 
-/** A stalled upload must not leave the publication modal pending forever.
- * Expiry ends the local wait, not the owned durable job or its ciphertext. */
-async function fetchBackendUpload(identity: BackendUploadIdentity | undefined, url: string, init: RequestInit): Promise<Response> {
+// Until the acknowledgement arrives there may be no job to resume by ID.
+export class UploadUnconfirmed extends Error {
+  constructor() {
+    super('Keep Dotify open. Resuming may send the file again.');
+    this.name = 'UploadUnconfirmed';
+  }
+}
+
+async function fetchBackendUpload(identity: BackendUploadIdentity | undefined, url: string, init: RequestInit) {
   const signal = AbortSignal.timeout(5 * 60_000);
   try {
     // Last synchronous check before sending any bytes, including after a retry.
     assertUploadCurrent(identity);
-    return await fetch(url, { ...init, signal });
+    const response = await fetch(url, { ...init, signal });
+    // Headers alone do not give us a preparation handle or a file reference.
+    const data: unknown = response.ok ? await response.json() : undefined;
+    return { response, data };
   } catch (error) {
-    if (signal.aborted)
-      throw new AudioPreparationPending(
-        'The connection ended before storage confirmed this step. Your draft is safe. Check preparation to resume the same release.'
-      );
+    if (signal.aborted) throw new UploadUnconfirmed();
     throw error;
   }
 }
@@ -478,7 +483,7 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
 
   assertUploadCurrent(identity);
   identity?.onAudioTransfer?.('send');
-  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/audio`, {
+  const { response: res, data } = await fetchBackendUpload(identity, `${API_URL}/api/uploads/audio`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -488,10 +493,9 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
     throw await parseBackendError(res, `Audio upload failed (${res.status})`);
   }
 
-  const responseBody: unknown = await res.json();
   if (res.status !== 202) throw new Error('The backend returned an unsupported audio preparation response.');
   identity?.onAudioTransfer?.('accepted');
-  return complete(responseBody);
+  return complete(data);
 }
 
 /**
@@ -508,7 +512,7 @@ export async function uploadCoverToBackend(file: File, identity?: BackendUploadI
   form.append('cover', file, file.name);
   if (identity?.contentHash) form.append('contentHash', identity.contentHash);
 
-  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/cover`, {
+  const { response: res, data } = await fetchBackendUpload(identity, `${API_URL}/api/uploads/cover`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${authorization}` },
     body: form
@@ -518,9 +522,9 @@ export async function uploadCoverToBackend(file: File, identity?: BackendUploadI
     throw await parseBackendError(res, `Cover upload failed (${res.status})`);
   }
 
-  const data = (await res.json()) as { ref: string };
+  const { ref } = data as { ref: string };
   // Strip "ipfs://" prefix — callers add it themselves (matches uploadFileToPinata return format).
-  return data.ref.startsWith('ipfs://') ? data.ref.slice(7) : data.ref;
+  return ref.startsWith('ipfs://') ? ref.slice(7) : ref;
 }
 
 /**
@@ -533,7 +537,7 @@ export async function uploadMetadataToBackend(manifest: DotifyTrackManifest, ide
   const body = JSON.stringify(manifest);
   const authorization = await requestUploadAuthorization(identity, { purpose: 'metadata', bytes: new TextEncoder().encode(body).byteLength });
 
-  const res = await fetchBackendUpload(identity, `${API_URL}/api/uploads/metadata`, {
+  const { response: res, data } = await fetchBackendUpload(identity, `${API_URL}/api/uploads/metadata`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${authorization}`,
@@ -553,8 +557,8 @@ export async function uploadMetadataToBackend(manifest: DotifyTrackManifest, ide
     throw backendUploadError(body, `Metadata upload failed (${res.status})`);
   }
 
-  const data = (await res.json()) as { ref: string };
-  return data.ref.startsWith('ipfs://') ? data.ref.slice(7) : data.ref;
+  const { ref } = data as { ref: string };
+  return ref.startsWith('ipfs://') ? ref.slice(7) : ref;
 }
 
 // ---------------------------------------------------------------------------

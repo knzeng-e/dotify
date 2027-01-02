@@ -67,6 +67,26 @@ function button(name: string) {
   return elements().find(node => node.type === 'button' && (node.props.children === name || node.props['aria-label'] === name));
 }
 
+it('dismisses an unconfirmed upload without resending the file or minimizing an active job', () => {
+  const run = vi.fn();
+  const interrupted: TransactionFeedback = {
+    operationId: 'publication:test',
+    operationKind: 'publication',
+    tone: 'error',
+    title: 'Upload unconfirmed',
+    message: 'Keep Dotify open. Resuming may send the file again.',
+    recoveryAction: { label: 'Resume preparation', run }
+  };
+  show(interrupted);
+  show({ ...interrupted });
+  expect(button('Resume preparation')).toBeDefined();
+  expect(elements().some(node => node.props.className === 'spin')).toBe(false);
+  act(button('Close')!.props.onClick);
+  expect(state.transactionFeedback).toBeNull();
+  expect(state.dismissedPublications.size).toBe(0);
+  expect(run).not.toHaveBeenCalled();
+});
+
 it('explains what stays, focuses Keep files and consumes one explicit deletion even on a double click', () => {
   const remove = vi.fn();
   show(failure(remove));

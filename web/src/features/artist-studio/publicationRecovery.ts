@@ -12,20 +12,25 @@ export const publicationWaiting = 'You can check whether your track is visible w
 export const publicationInconclusive = 'We still can’t confirm publication. You can check again later without signing.';
 export const publicationReverted = 'The transaction failed. Review your draft before publishing again.';
 
-export function submissionUncertain(error: unknown, sent: boolean, hasReference: boolean) {
+export function submissionUncertain(error: unknown, sent: boolean, submissionObserved: boolean) {
   if (error instanceof RuntimeTransactionReverted) return false;
-  if (hasReference) return true;
+  // A Product broadcast can precede both finality and the first reference.
+  if (submissionObserved) return true;
   if (!sent || error instanceof RuntimeRegistrationStopped || error instanceof ProductHostSigningAllowanceError || productCdmPaymentWasNotSubmitted(error))
     return false;
+  return !publicationDeclined(error);
+}
+
+export function publicationDeclined(error: unknown) {
   // Only an explicit refusal can reopen Publish after a wallet request.
   // The SDK can report TxSigningRejectedError for a cancelled watcher
   // after broadcast. Never treat that name or a message as proof of refusal.
   for (let depth = 0; error && typeof error === 'object' && depth < 8; depth++) {
     const item = error as { name?: string; code?: number; cause?: unknown };
-    if (item.code === 4001 || item.name === 'UserRejectedRequestError') return false;
+    if (item.code === 4001 || item.name === 'UserRejectedRequestError') return true;
     error = item.cause;
   }
-  return true;
+  return false;
 }
 
 export function publicationRecoveryFeedback(base: TransactionFeedback, read: () => void, reading: boolean, attempted: boolean): TransactionFeedback {

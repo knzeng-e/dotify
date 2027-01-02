@@ -258,8 +258,7 @@ export const studioMessages = {
   'In progress': 'En cours',
   Confirmed: 'Confirmé',
   Attention: 'Attention',
-  'Your draft is saved. Return to check preparation before approving publication.':
-    'Ton brouillon est enregistré. Reviens vérifier la préparation avant d’approuver la publication.',
+  'Keep Dotify open to return to this draft.': 'Garde Dotify ouvert pour retrouver ce brouillon.',
   'Choose Check visibility to resume automatic checks. Your approval stays valid.':
     'Choisis « Vérifier la visibilité » pour relancer le suivi. Ton approbation reste valable.',
   'Keep browsing. Checks run automatically and no further approval is needed.':
@@ -589,6 +588,11 @@ export const studioMessages = {
   'Bulletin storage': 'Stockage Bulletin',
   'How to request authorization': 'Comment demander une autorisation',
   'Preparation is saved': 'Préparation enregistrée',
+  'Upload unconfirmed': 'Envoi à confirmer',
+  'Keep Dotify open. Resuming may send the file again.': 'Garde Dotify ouvert. Le fichier pourra être envoyé à nouveau.',
+  'Resume preparation': 'Reprendre la préparation',
+  'Publication declined': 'Publication refusée',
+  'Close to review your draft.': 'Ferme cette fenêtre pour revoir ton brouillon.',
   'Publication needs attention': 'Publication à vérifier',
   'Check preparation': 'Vérifier la préparation',
   'Review prepared track': 'Revoir le titre préparé',
