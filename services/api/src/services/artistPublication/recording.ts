@@ -84,6 +84,13 @@ function checkManifestFields(json: string, parsed: unknown) {
   assert.equal(members(json), members(JSON.stringify(parsed)), 'Duplicate recording manifest fields');
 }
 
+export function readRecordingManifest(bytes: Uint8Array) {
+  const json = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  const details = dotifyManifestSchema.parse(JSON.parse(json));
+  checkManifestFields(json, details);
+  return details;
+}
+
 function authenticateAudio(audio: PinataFile[], scope: StreamingScope, key: Buffer, signal: AbortSignal) {
   const manifest = validateBulletinMediaFiles(audio);
   const objects = new Map(audio.map(f => [f.path, f.bytes]));
@@ -142,10 +149,7 @@ async function prepare(
       : submitted;
   const release = await measurePublicAssetGraph(metadata, 'metadata', scope, signal);
   signal.throwIfAborted();
-  const json = new TextDecoder('utf-8', { fatal: true }).decode(metadata[0].bytes);
-  const detailsManifest = dotifyManifestSchema.parse(JSON.parse(json));
-  checkManifestFields(json, detailsManifest);
-  const { assets, track, evm } = detailsManifest;
+  const { assets, track, evm } = readRecordingManifest(metadata[0].bytes);
   // The earlier rehearsal saved full registration references with artwork.
   // A generated cover has no uploaded directory and is never a metadata CID.
   const legacy = typeof submitted !== 'function' && !compact && artwork !== null && assets.audioCID === audioRef && assets.coverCID === coverRef;

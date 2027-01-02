@@ -1,3 +1,4 @@
+import type { PublicationTurn } from './streamingPublicationStore.js';
 import { CID } from 'multiformats/cid';
 import { parseStreamingReference } from './streamingReference.js';
 import { withDeadline } from './deadline.js';
@@ -28,10 +29,20 @@ import { initializeStreamingNonceLedger, StreamingNonceLedger, STREAM_NONCE_SCHE
 import { encodeStreamingRelease } from './streamingEncoder.js';
 import type { EncodedStreamingAudio } from './streamingTranscoder.js';
 import { PinataError, type PinataFile } from './pinata.js';
-import { PublicationAdmissionError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
 const MAX_QUEUED = 4,
   MAX_SOURCE_BYTES = 200 * 1024 * 1024,
   RETENTION_MS = 7 * 24 * 60 * 60_000;
+const removalReviewSchema = z
+  .object({
+    removalReview: z.string().uuid(),
+    runtimeAddress: z.string().length(42).toLowerCase(),
+    contentHash: z.string().length(66).toLowerCase()
+  })
+  .strict();
+function eligibleForRemoval(job: StreamingJob, reason: StreamingJob['reason']) {
+  return job.attempts === MAX_ATTEMPTS && reason !== 'PUBLICATION_NOT_ADMITTED';
+}
 type StreamingFailure = {
   stage: 'authority' | 'key' | 'encoding' | 'encryption' | 'validation' | 'storage' | 'persistence';
   storageStatus?: number;
@@ -41,6 +52,7 @@ export type StreamingJobView = Pick<StreamingJob, 'id' | 'state' | 'attempts' | 
   progress?: BulletinPublicationProgress;
   failure?: StreamingFailure;
   retryableAdmission?: true;
+  removalReview?: string;
   result?: { ref: string; runtimeAddress: string; contentHash: string; keyVersion: string };
 };
 export class StreamingJobError extends Error {
@@ -89,6 +101,7 @@ export async function initializeStreamingJobs(directory: string) {
   await syncDir(path.dirname(directory));
 }
 export type StreamingJobDeps = {
+  publicationTurn?: () => Promise<PublicationTurn>;
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   directory: string;
@@ -100,7 +113,7 @@ export type StreamingJobDeps = {
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin: (files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void) => Promise<string>;
   /** Reject deletion while a storage transaction or retained ciphertext needs reconciliation. */
-  canDiscard?: (name: string) => Promise<boolean>;
+  canDiscard?: (name: string, queueState: 'failed' | 'ready') => Promise<boolean>;
   /** Allowlisted diagnostics only. Never pass raw errors, source data or keys. */
   onFailure?: (failure: { jobId: string } & StreamingFailure) => void;
   now?: () => number;
@@ -111,6 +124,9 @@ export class StreamingJobs {
   // so rollback never requires rewriting encrypted jobs or nonce reservations.
   private failures = new Map<string, StreamingFailure>();
   private progress = new Map<string, BulletinPublicationProgress>();
+  // An admitted ID can be reused after expiry. Each review belongs to one
+  // queue entry in this process and never replaces the live storage check.
+  private readonly removalReviews = new WeakMap<StreamingJob, string>();
   private serial: Promise<unknown> = Promise.resolve();
   private running: Promise<void> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -200,6 +216,7 @@ export class StreamingJobs {
     const retained = this.jobs.filter(job => job.state !== 'ready');
     if (retained.length > MAX_QUEUED || retained.reduce((sum, job) => sum + job.sourceBytes, 0) > MAX_SOURCE_BYTES)
       throw new Error('Recovered streaming custody exceeds admission budget');
+    for (const job of retained) if (job.state === 'failed') await this.prepareRemovalReview(job, job.reason);
     this.initialized = true;
     await this.save();
     if (background) {
@@ -211,7 +228,20 @@ export class StreamingJobs {
       this.timer.unref();
     }
   }
+  private async prepareRemovalReview(job: StreamingJob, reason: StreamingJob['reason']) {
+    if (!eligibleForRemoval(job, reason) || !this.deps.canDiscard) return;
+    try {
+      if ((await this.deps.canDiscard(`stream-${job.id}`, 'failed')) === true) this.removalReviews.set(job, randomUUID());
+    } catch {
+      // An unavailable inventory must not prevent saving or restoring the failure.
+    }
+  }
+  private currentRemovalReview(job: StreamingJob) {
+    if (this.abort.signal.aborted || job.state !== 'failed' || !eligibleForRemoval(job, job.reason)) return;
+    return this.removalReviews.get(job);
+  }
   private view(job: StreamingJob): StreamingJobView {
+    const removalReview = this.currentRemovalReview(job);
     return {
       id: job.id,
       state: job.state,
@@ -223,6 +253,7 @@ export class StreamingJobs {
         ? { retryableAdmission: true as const }
         : {}),
       ...(job.state === 'failed' && this.failures.has(job.id) ? { failure: this.failures.get(job.id) } : {}),
+      ...(removalReview ? { removalReview } : {}),
       ...(job.state === 'ready' && job.ref
         ? { result: { ref: job.ref, runtimeAddress: job.scope.runtimeAddress, contentHash: job.scope.contentHash, keyVersion: job.scope.keyVersion } }
         : {})
@@ -311,6 +342,9 @@ export class StreamingJobs {
     await this.checkAdmission(job.scope, `stream-${job.id}`, job.owner);
     if (job.attempts >= MAX_ATTEMPTS) throw new StreamingJobError('STREAMING_RETRY_LIMIT', 409);
     if (this.jobs.filter(j => !['ready', 'failed'].includes(j.state)).length >= MAX_QUEUED) throw new StreamingJobError('STREAMING_QUEUE_BUSY', 429);
+    // A retry is a new turn, even when a capacity refusal refunded the
+    // attempt. Keep the same job, prepared graph and reservation on disk.
+    this.jobs = [...this.jobs.filter(other => other !== job), job];
     job.state = 'queued';
     delete job.reason;
     this.failures.delete(job.id);
@@ -326,13 +360,25 @@ export class StreamingJobs {
       return job.state === 'failed' ? this.retryExisting(job) : this.view(job);
     });
   }
-  async discard(id: string, owner: string, chainId: number) {
+  private async recheckRemoval(job: StreamingJob, state: 'failed' | 'ready') {
+    this.removalReviews.delete(job);
+    return (await this.deps.canDiscard?.(`stream-${job.id}`, state)) === true;
+  }
+  async discard(id: string, owner: string, chainId: number, review: unknown) {
     await this.exclusive(async () => {
       this.available();
       const job = this.jobs.find(j => j.id === id && j.owner === owner.toLowerCase() && j.scope.chainId === chainId && j.state !== 'expired');
       if (!job) throw new StreamingJobError('STREAMING_JOB_NOT_FOUND', 404);
       if (job.state !== 'failed') throw new StreamingJobError('STREAMING_JOB_ACTIVE', 409);
-      if (this.deps.canDiscard && !(await this.deps.canDiscard(`stream-${job.id}`))) throw new StreamingJobError('STREAMING_RECOVERY_REQUIRED', 409);
+      const submitted = removalReviewSchema.safeParse(review);
+      if (
+        !submitted.success ||
+        submitted.data.removalReview !== this.currentRemovalReview(job) ||
+        submitted.data.runtimeAddress !== job.scope.runtimeAddress ||
+        submitted.data.contentHash !== job.scope.contentHash
+      )
+        throw new StreamingJobError('STREAMING_REVIEW_CHANGED', 409);
+      if (!(await this.recheckRemoval(job, job.state))) throw new StreamingJobError('STREAMING_RECOVERY_REQUIRED', 409);
       job.state = 'expired';
       this.failures.delete(job.id);
       await this.save();
@@ -345,9 +391,9 @@ export class StreamingJobs {
     const old: StreamingJob[] = [];
     for (const job of this.jobs) {
       if (
-        ['failed', 'ready'].includes(job.state) &&
+        (job.state === 'failed' || job.state === 'ready') &&
         job.updatedAt < this.now() - RETENTION_MS &&
-        (!this.deps.canDiscard || (await this.deps.canDiscard(`stream-${job.id}`)))
+        (!this.deps.canDiscard || (await this.recheckRemoval(job, job.state)))
       )
         old.push(job);
     }
@@ -384,7 +430,14 @@ export class StreamingJobs {
   private async execute() {
     const job = await this.exclusive(async () => {
       await this.prune();
-      const next = this.jobs.find(j => j.state === 'queued');
+      const waiting = this.jobs.filter(j => j.state === 'queued');
+      if (!waiting.length) return null;
+      const turn = this.deps.publicationTurn ? await this.deps.publicationTurn() : 'available';
+      if (turn === 'busy' || this.abort.signal.aborted) return null;
+      // A lost receipt leaves a durable writer barrier. Only its owner,
+      // explicitly queued again, can reconcile it. Never retry a failed job
+      // on its own or spend the next artist's attempts while blocked.
+      const next = turn === 'available' ? waiting[0] : waiting.find(j => `stream-${j.id}` === turn.reconcile);
       if (!next) return null;
       next.attempts++;
       next.state = 'encoding';
@@ -501,6 +554,18 @@ export class StreamingJobs {
       // Nonce reservations are never removed with job files.
       await rm(this.folder(job.id), { recursive: true, force: true }).catch(() => undefined);
     } catch (error) {
+      if (stage === 'storage' && error instanceof PublicationBlockedError) {
+        // Preserve the prepared output and queue position until the writer clears.
+        await this.exclusive(async () => {
+          job.attempts--;
+          job.state = 'queued';
+          delete job.reason;
+          this.failures.delete(job.id);
+          job.updatedAt = this.now();
+          await this.save();
+        });
+        return;
+      }
       const failure = { stage, ...(error instanceof PinataError && error.providerStatus ? { storageStatus: error.providerStatus } : {}) };
       if (!signal.aborted) this.deps.onFailure?.({ jobId: job.id, ...failure });
       await this.exclusive(async () => {
@@ -508,10 +573,14 @@ export class StreamingJobs {
         // Refill can take multiple checks. Storage still enforces the durable
         // nonce journal and its own cumulative submission limits on every retry.
         if (capacity) job.attempts--;
+        const reason =
+          error instanceof PublicationAdmissionError ? 'PUBLICATION_NOT_ADMITTED' : job.attempts >= MAX_ATTEMPTS ? 'RETRY_LIMIT' : 'PREPARATION_FAILED';
+        // Pollers stop on the first failure. Resolve the review before making
+        // that state visible, then recheck shutdown after the inventory read.
+        if (!signal.aborted) await this.prepareRemovalReview(job, reason);
         this.failures.set(job.id, capacity ? { ...failure, capacity } : failure);
         job.state = signal.aborted ? 'queued' : 'failed';
-        job.reason =
-          error instanceof PublicationAdmissionError ? 'PUBLICATION_NOT_ADMITTED' : job.attempts >= MAX_ATTEMPTS ? 'RETRY_LIMIT' : 'PREPARATION_FAILED';
+        job.reason = reason;
         job.updatedAt = this.now();
         await this.save();
       });

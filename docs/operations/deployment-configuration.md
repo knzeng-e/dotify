@@ -544,6 +544,12 @@ Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwo
 with its monitor and Studio reader. Older readers can reject a two-file
 report. Preserve the journal and receipts on rollback.
 
+Before rolling back a custody rehearsal that has archived a staged recording,
+stop the worker and keep the original private directory, key service, nonce
+ledger and [independent backup](bulletin-track-backup.md#retire-a-covered-preparation).
+Older workers lack the copy marker check and retirement safeguard. Resolve
+unfinished copies with the matching version first.
+
 ### Artist renewal worker
 
 For a shared database, provision the [private W36 catalog export](artist-renewals.md#export-the-committed-w36-catalog).
@@ -594,6 +600,13 @@ stop the new monitor first and rebuild a fresh compatible projection with
 the previous monitor. Never overwrite the terms or planning journals during
 rollback. No additional client flag is required.
 
+After updating the monitor, run a fresh observation before trusting
+`--health`. Older summaries do not count shortfalls across the full
+active term. Verify that the [operator check](artist-renewals.md#check-the-last-observation)
+returns exit 2 for a short grant even when every part is already scheduled.
+Keep the per-artist reason in private storage and route only the aggregate
+status. No new environment setting or journal migration is needed.
+
 Run the [shared capacity check](artist-renewals.md#size-the-rolling-budget)
 in each mode during qualification. A monitor without a planning directory
 must still report a shared reserve shortfall. No private planning offers
@@ -624,13 +637,41 @@ History support must be verified on each target Host.
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
-Upgrade the planning API and monitor together while requests are paused.
-Keep the original private journal. A version 1 journal without a projection
-digest needs one successful `--observe` pass from the updated monitor before
-reopening decisions. Verify an existing choice and a fresh estimate. After
-an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
-An older reader cannot validate the new digest. Keep planning offline during
-rollback and use the matching writer to continue observing existing terms.
+Pause planning requests and the monitor before upgrading the
+[live capacity check](artist-renewals.md#plan-a-track-in-studio). Preserve
+the terms and planning journals, including active holds and their recorded
+times. Upgrade every status reader first. An older strict reader rejects
+the entire private projection when the monitor adds `holdReleases` for a
+lapsed or expiring grant. Install the matching monitor and run
+`--observe` even if an earlier projection digest exists. If it fails, keep
+planning paused and follow the [recovery steps](artist-renewals.md#plan-a-track-in-studio).
+
+Update Web and Product together and reload open Studio tabs. The API alone
+returns the draft status `released`. Studio must send the displayed
+`holdUntil` on release only. Mixing old and new clients and servers can
+return HTTP 400. A changed hold returns 409. Never retry by silently using
+a new deadline. Verify an existing choice, a new estimate, and a release
+on a disposable draft with two distinct owners. Confirm that a request
+without the deadline leaves the hold intact and only a fresh check lets
+the artist act on its replacement.
+
+For rollback, keep decisions offline. Keep the matching monitor and readers
+for existing terms. Drain in-flight requests and let remaining holds expire
+before enabling a version that lacks the deadline check. Preserve both
+journals through rollback. An older reader cannot validate the new digest.
+
+The optional [period comparison](artist-renewals.md#compare-the-two-periods)
+adds private per-period flags to `availability.json`. Upgrade the planning
+API before enabling the updated monitor. Earlier strict readers reject
+the new projection. The owner response adds only an optional
+`reviewGrant` boolean to each available period. An older projection
+leaves the estimate unavailable. Verify both periods, including a change
+after a new observation, with two distinct owners. For rollback, pause
+requests, preserve both journals and complete a matching observation
+with the prior monitor before reopening the prior API. Budget one extra
+read per missing or expired block outside all active terms. Confirm an
+unavailable registration lookup withholds the estimate without hiding
+the file counts.
 
 Route `POST /api/artist/availability/plan` with the same bearer and cache rules. Disable body logging. Verify the 1 KiB request bound, grant freshness, owner isolation, retries and existing reservations before rollout. To disable new choices unset the API planning path. Continue monitoring saved plans and current network registrations. No hosted setting changes as part of this candidate.
 
@@ -676,6 +717,9 @@ Source availability is not a deployment or permission to apply an extension.
 The [offline track check](bulletin-track-backup.md) compares a separately
 reviewed plan with the private snapshots of the audio, metadata and any uploaded
 cover. Run it on the recovery machine. It requires no API endpoint, deployment setting, signer or grant.
+[Rebuilding the approved artist recording](bulletin-track-backup.md#rebuild-a-completed-artist-recording)
+is a separate offline custody step with an independently recovered release
+key and original enrollment. Keep those inputs outside the deployment.
 
 The [artist handoff rehearsal](artist-key-portability.md) runs only with
 isolated test inputs and disposable operator keys. There is no hosted route,
@@ -970,6 +1014,12 @@ installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
 
+Before rollout, [check an interrupted approval](publication-comparison.md#check-an-interrupted-approval)
+on Web and Product. Test two artists using the same recording with different
+terms. Interrupt the reply after sending and verify that checking again makes
+no second request to sign. Keep a second song playing while one catalog row is
+unavailable. The artist’s check must leave the player on that song.
+
 Use the [paired publication check](publication-comparison.md) to compare
 approved profiles on the same clean Web or Product build. The guest timing
 control is confined to the existing QA panel. Keep that panel off for normal
@@ -1025,7 +1075,31 @@ custody and verify that an expired or insufficient grant leaves the API
 available to report the refill and blocks signing until the finalized grant
 is sufficient. Validate the
 [ordinary artist flow and retry](bulletin-artist-publication.md#resume-after-a-capacity-stop)
-before recording hosted acceptance.
+before recording hosted acceptance. For the shared writer candidate, include
+a [mid-publication quota stop](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+and a restart with two consenting artists. Verify the second can finish once
+the cursor is settled, the first resumes the same draft, and their retained
+files fit the [private queue](streaming-publication.md#queue-retention).
+Preserve the existing volume and all unresolved records across the upgrade.
+
+For [reviewed preparation removal](streaming-publication.md#review-a-stopped-preparation),
+deploy custody before the matching Studio. Forward the authenticated JSON
+request body and the exact HTTP status. Disable body logging and caching
+on job routes. An older client cannot confirm removal with the new API.
+The new Studio hides removal against an older API. It reads legacy job IDs
+and adds a local revision to new handles. Drain outstanding browser work
+before reverting clients that only recognize bare IDs. Pause manual cleanup
+before rolling custody back because older workers lack the review check.
+Test a stale review, a provider veto and a confirmed removal on disposable
+drafts. Verify that a veto preserves the original and the prepared files.
+
+For the early capacity check, update custody and the public edge before the
+clients. The edge must forward cancellation after the authorization body
+arrives. Test a disconnect during the check and an immediate retry with one
+free upload slot. A token already issued can still use its ordinary quota
+window. Earlier clients omit the fingerprint and earlier servers can ignore
+it. Rolling the clients back disables the early check without changing saved
+jobs, admission records or writer credentials.
 
 ## Dedicated Product artist setup build
 

@@ -1,3 +1,5 @@
+import { trialApproval } from './approval';
+import { awaitSignature, declinedByArtist } from '../hostDecision';
 import { bytesToHex, hexToBytes } from 'viem';
 import { CID } from 'multiformats/cid';
 import { createProductSignerManager } from '../../runtime/productRuntimeSigner';
@@ -79,11 +81,10 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
   requireTrial(config.productId === product && /^0x[0-9a-f]{40}$/.test(s.owner));
   const expected = s.owner as `0x${string}`;
   await requireProductTransactionHost();
-  const [sdk, desc, address, txLib] = await Promise.all([
+  const [sdk, desc, address] = await Promise.all([
     import('@parity/product-sdk/chain'),
     import('@parity/product-sdk-descriptors/devnet-bulletin'),
-    import('@parity/product-sdk/address'),
-    import('@parity/product-sdk-tx')
+    import('@parity/product-sdk/address')
   ]);
   const publicKey = hexToBytes(s.publicKey);
   requireTrial(address.deriveH160(publicKey).toLowerCase() === s.owner);
@@ -242,11 +243,23 @@ export async function trialHost(s: Scope, signal: AbortSignal): Promise<TrialPor
             owner.throwIfAborted();
             let encoded: Uint8Array;
             try {
-              const signed = await tx.create(signer, { nonce: intent.nonce });
+              const signed = await awaitSignature(owner, choice.expires, stillOpen => {
+                const { scoped, options } = trialApproval(signer, {
+                  publicKey: s.publicKey,
+                  intent,
+                  item,
+                  before,
+                  check() {
+                    requireTrial(stillOpen() && !signal.aborted);
+                    authorize(read);
+                  }
+                });
+                return tx.create(scoped, options);
+              });
               requireTrial(signed instanceof Uint8Array && signed.length <= 4096);
               encoded = Uint8Array.from(signed);
             } catch (e) {
-              if (txLib.isSigningRejection(e)) {
+              if (declinedByArtist(e)) {
                 owner.throwIfAborted();
                 await checkAccount();
                 owner.throwIfAborted();

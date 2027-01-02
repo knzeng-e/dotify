@@ -62,7 +62,8 @@ it('offers a saved publication check but never a pending payment/registration re
   status.feedback = base;
   const html = renderToStaticMarkup(createElement(TransactionModal));
   expect(html).toContain('Check preparation</button>');
-  expect(html).toContain('Return to check preparation before approving publication.');
+  expect(html).toContain('Keep Dotify open to return to this draft.');
+  expect(html).not.toContain('Your draft is saved');
   expect(html).not.toContain('publication checks will continue');
   status.feedback = { ...base, recoveryAction: { label: 'Retry registration', run: vi.fn() } };
   expect(renderToStaticMarkup(createElement(TransactionModal))).not.toContain('Retry registration</button>');

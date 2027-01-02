@@ -1,6 +1,6 @@
 // Test-only, platform-free artifact contract. No production imports or keys.
 export type Store = 'standard' | 'compact' | 'capacity';
-export type Fault = 'none' | 'offline' | 'corrupt' | 'both' | 'expired' | 'recovered';
+export type Fault = 'none' | 'offline' | 'corrupt' | 'both' | 'expired' | 'recovered' | 'retained';
 export type BulletinCodecFixture = {
   schema: 'dotify.synthetic-bulletin-codec.v1';
   keyHex: string;

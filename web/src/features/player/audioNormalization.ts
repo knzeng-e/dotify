@@ -1,6 +1,7 @@
+import { createRoomCaptureDestination } from './roomCaptureDestination';
 import { registerHostAudioOutput, resumeHostAudioOutput } from './hostAudioOutput';
 const gains = new Map<string, number>();
-const captures = new WeakMap<HTMLMediaElement, { stream: MediaStream; sync: () => void; resume: () => Promise<void> }>();
+const captures = new WeakMap<HTMLMediaElement, { stream: MediaStream; channelCount: number; sync: () => void; resume: () => Promise<void> }>();
 export function registerAudioGain(url: string, gainDb: number) {
   if (!Number.isFinite(gainDb) || gainDb < -24 || gainDb > 12) throw new Error('Invalid authenticated audio gain');
   gains.set(url, gainDb);
@@ -21,7 +22,7 @@ export function attachAudioNormalization(audio: HTMLAudioElement) {
   const source = context.createMediaElementSource(audio);
   const gain = context.createGain(),
     monitor = context.createGain(),
-    destination = context.createMediaStreamDestination();
+    destination = createRoomCaptureDestination(context);
   source.connect(gain);
   gain.connect(destination);
   gain.connect(monitor).connect(context.destination);
@@ -33,7 +34,7 @@ export function attachAudioNormalization(audio: HTMLAudioElement) {
   const events = ['playing', 'play', 'pause', 'seeking', 'seeked', 'volumechange', 'ended', 'canplay'];
   for (const event of events) audio.addEventListener(event, sync);
   sync();
-  captures.set(audio, { stream: destination.stream, sync, resume: () => resumeHostAudioOutput(audio) });
+  captures.set(audio, { stream: destination.stream, channelCount: destination.channelCount, sync, resume: () => resumeHostAudioOutput(audio) });
   registerHostAudioOutput(audio, {
     context,
     sync,

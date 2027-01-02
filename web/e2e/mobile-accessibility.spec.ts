@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { mockPaseo } from './helpers/listeningRequests';
 import { renderedTextContrast } from './helpers/renderedContrast';
 import { auraFromHue } from '../src/shared/utils/aura';
 
@@ -28,6 +29,7 @@ for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 844 });
       await page.emulateMedia({ reducedMotion: 'reduce' });
       if (['Overview', 'Tracks', 'Earnings', 'Rights & support'].includes(surface)) {
+        await mockPaseo(page);
         await page.goto('/artists?e2eArtist=happy');
         await page.getByTestId('artist-name-input').fill('E2E Artist');
         await page.getByLabel(/I understand and consent/i).check();

@@ -1,3 +1,4 @@
+import { receiptOutcome } from './publicationReceipt';
 import { assertClassicPrice } from './nativePrice';
 import { createPublicClient, encodeFunctionData, http, parseAbiItem, zeroAddress, type Abi, type Address, type Hash } from 'viem';
 import { SupportNotSubmittedError } from '../payments/supportPayment';
@@ -460,6 +461,26 @@ export function createViemRuntimeReader(deps: ViemRuntimeReaderDeps): RuntimeRea
   };
 }
 
+// Studio must always bind its approval to the original hash. Keep the
+// unconfirmed reference on the artist's configured RPC, including on timeout.
+export async function waitForViemPublication(deps: ViemRuntimeReaderDeps, txHash: Hash) {
+  const client = resolvePublicClient(deps);
+  let result;
+  try {
+    const receipt = await client.waitForTransactionReceipt({
+      hash: txHash,
+      timeout: TRANSACTION_RECEIPT_TIMEOUT_MS,
+      pollingInterval: TRANSACTION_RECEIPT_POLLING_INTERVAL_MS
+    });
+    result = receiptOutcome(txHash, receipt);
+  } catch {
+    // The receipt may already be available when the subscription fails.
+    result = receiptOutcome(txHash, await client.getTransactionReceipt({ hash: txHash }));
+  }
+  if (result === 'reverted') throw new RuntimeTransactionReverted(receiptRevertedMessage(txHash));
+  if (result !== 'confirmed') throw new Error('The original transaction is still unconfirmed.');
+}
+
 export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWritePort {
   const client = () => resolvePublicClient(deps);
   const { walletClient } = deps;
@@ -522,11 +543,12 @@ export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWri
       });
     },
 
-    async registerTrack(runtimeAddress, registration) {
+    async registerTrack(runtimeAddress, registration, onSubmitting) {
       const decimals = Number(await client().readContract({ address: runtimeAddress, abi: musicRegistryAbi, functionName: 'musicRegNativeDecimals' }));
       assertClassicPrice(registration.accessMode, registration.pricePlanck, decimals);
       const args = registerTrackArgs(registration);
       const overrides = await prepareRegisterTrackOverrides(client(), walletClient, runtimeAddress, args);
+      onSubmitting?.();
       return walletClient.writeContract({
         address: runtimeAddress,
         abi: musicRegistryAbi,
@@ -598,7 +620,8 @@ export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWri
           });
     },
 
-    async waitForTransaction(txHash) {
+    async waitForTransaction(txHash, purpose) {
+      if (purpose === 'publication') return waitForViemPublication(deps, txHash);
       try {
         const receipt = await client().waitForTransactionReceipt({
           hash: txHash,

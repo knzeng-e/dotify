@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { before, test } from 'node:test';
 import { artistHost, cap, makeDraft, start } from './recordingFixture.mjs';
+import { archiveCompletedRecording } from '../../src/services/artistPublication/localBackup.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
 import { readDraft } from '../../src/services/artistPublication/draftFiles.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
@@ -432,6 +434,184 @@ test('choice: changing a saved file or discarding the draft after selection prev
   await noIntent(directory);
 });
 
+async function heldVisit(t) {
+  const { directory, nonceDirectory, key, open, input, port, state, writer, wire } = await setup(t);
+  const { ticket } = await open().stage(input);
+  const selection = await open().select(ticket, 6);
+  const reference = selection.reference();
+  await selection.decide('hold');
+  const { wallet: sign, ...connection } = port;
+  const launch = (adapter, protocol) => writer(adapter, protocol).reopenPreparation({ nonceDirectory, deriveKey: () => Buffer.from(key) });
+  return { directory, connection, launch, reference, state, sign, wire };
+}
+
+test('Host visit keeps the receiver of the wallet and the review factory', async t => {
+  const { connection, launch, reference } = await heldVisit(t);
+  const basic = {
+    ...connection,
+    async wallet() {
+      assert.ok(this === basic);
+      return 'declined';
+    }
+  };
+  assert.equal((await (await launch(basic)).next()).status, 'declined');
+  const reviewed = {
+    ...connection,
+    forReview() {
+      assert.ok(this === reviewed);
+      return async () => 'declined';
+    }
+  };
+  const offer = await (await launch(reviewed)).reviewNext(reference);
+  assert.equal((await offer.approve()).status, 'declined');
+  assert.throws(() => launch({ ...basic, forReview: reviewed.forReview }), /Choose one/);
+});
+
+test('Host visit stops at disconnect or expiry during request construction before asking the wallet', async t => {
+  const { connection, launch, reference, state, wire } = await heldVisit(t);
+  for (const reason of ['disconnect', 'expired']) {
+    const controller = new AbortController();
+    const wallet = t.mock.fn(async () => 'declined');
+    let edge;
+    const visit = await launch(
+      { ...connection, session: controller.signal, forReview: () => wallet },
+      {
+        ...wire,
+        request(...args) {
+          const built = wire.request(...args);
+          if (reason === 'disconnect') controller.abort();
+          else state.clock = edge;
+          return built;
+        }
+      }
+    );
+    const offer = await visit.reviewNext(reference);
+    edge = offer.expiresAt;
+    if (reason === 'disconnect') await assert.rejects(offer.approve(), /handoff unavailable/);
+    else assert.equal((await offer.approve()).status, 'review-expired');
+    assert.equal(wallet.mock.callCount(), 0);
+  }
+  assert.equal(state.actions.length, 0);
+});
+
+test('Host visit remembers the end of the held day when the last account read crosses it', async t => {
+  const { connection, launch, reference, state } = await heldVisit(t);
+  let confirming = false;
+  let checked = 0;
+  const wallet = t.mock.fn(async () => 'declined');
+  const visit = await launch({
+    ...connection,
+    forReview: () => wallet,
+    async finalizedHead(...args) {
+      const answer = await connection.finalizedHead(...args);
+      if (confirming && ++checked === 2) state.clock++;
+      return answer;
+    }
+  });
+  state.clock = visit.expires - 1;
+  const offer = await visit.reviewNext(reference);
+  assert.equal(offer.status, 'offered');
+  confirming = true;
+  assert.equal((await offer.approve()).status, 'review-expired');
+  assert.equal(state.clock, visit.expires);
+  state.clock--;
+  await assert.rejects(launch({ ...connection, forReview: () => wallet }), /handoff unavailable/);
+  assert.equal(wallet.mock.callCount(), 0);
+});
+
+async function asLockLeaves(t, directory, interrupt, read) {
+  const openFile = fsPromises.open;
+  const mock = t.mock.method(fsPromises, 'open', async (...args) => {
+    const handle = await openFile(...args);
+    if (args[0] === directory && !(await readdir(directory)).includes('publisher.lock')) interrupt();
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    return await read();
+  } finally {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  }
+}
+
+test('Host visit suppresses a review when the artist leaves during the last directory sync', async t => {
+  const { connection, launch, reference, directory } = await heldVisit(t);
+  const controller = new AbortController();
+  const visit = await launch({ ...connection, session: controller.signal, forReview: () => assert.fail() });
+  await assert.rejects(
+    asLockLeaves(
+      t,
+      directory,
+      () => controller.abort(),
+      () => visit.reviewNext(reference)
+    ),
+    /handoff unavailable/
+  );
+  assert.ok(controller.signal.aborted);
+});
+
+test('Host visit does not present an approval if the clock goes back during the last sync near the end of a hold', async t => {
+  const { connection, launch, reference, directory, state } = await heldVisit(t);
+  const visit = await launch({ ...connection, forReview: () => assert.fail() });
+  state.clock = visit.expires - 5;
+  const review = await asLockLeaves(
+    t,
+    directory,
+    () => {
+      state.clock = visit.expires - 6;
+    },
+    () => visit.reviewNext(reference)
+  );
+  assert.equal(state.clock, visit.expires - 6);
+  assert.equal(review.status, 'review-expired');
+});
+
+test('Host visit records the end of the hold even if first observed while releasing the lock', async t => {
+  const { connection, launch, reference, directory, state } = await heldVisit(t);
+  const adapter = { ...connection, forReview: () => assert.fail() };
+  const visit = await launch(adapter);
+  state.clock = visit.expires - 1;
+  const review = await asLockLeaves(
+    t,
+    directory,
+    () => {
+      state.clock = visit.expires;
+    },
+    () => visit.reviewNext(reference)
+  );
+  assert.equal(review.status, 'review-expired');
+  assert.equal(state.clock, visit.expires);
+  state.clock--;
+  await assert.rejects(launch(adapter), /handoff unavailable/);
+});
+
+test('Host visit counts all ten finalized blocks from the original decision including time in the wallet', async t => {
+  const { connection, launch, reference, state, sign } = await heldVisit(t);
+  let during = 1;
+  const visit = await launch({
+    ...connection,
+    forReview: () => async request => {
+      const signed = await sign(request);
+      state.head += during;
+      return signed;
+    }
+  });
+  const first = await visit.reviewNext(reference);
+  state.head += 9;
+  assert.equal((await first.approve()).status, 'review-changed');
+  during = 10;
+  const second = await visit.reviewNext(reference);
+  assert.equal((await second.approve()).status, 'review-changed');
+  assert.equal(state.signed, 2);
+  assert.equal(state.actions.length, 0);
+  assert.equal(visit.pending, false);
+  during = 9;
+  const fresh = await visit.reviewNext(reference);
+  assert.equal((await fresh.approve()).status, 'confirmed');
+  assert.equal(state.actions.length, 1);
+});
+
 async function heldDraft(t) {
   const { open, input, directory, reopen, state } = await setup(t);
   const { ticket } = await open().stage(input);
@@ -660,29 +840,58 @@ test('authority, limits and a fresh finalized reading remain mandatory after res
   assert.equal((await open().review(ticket)).head, state.head);
 });
 
-test('discard waits for a separate writer to finish and preserves the enrolled recording and receipts', async t => {
-  const { open, input, directory, port, key, writer, state } = await setup(t);
-  const { ticket } = await open().stage(input);
-  const { files } = await readDraft(directory, ticket, port.session);
-  const draft = await prepareRecording(input.scope, files, key, port.session);
-  const choice = { kind: 'publish', months: 6 };
-  const { consent, stores, prepayments } = await writer().review(draft, choice);
-  const publisher = writer();
-  assert.ok((await publisher.review(draft, choice, consent)).held);
-  await assert.rejects(open().discard(ticket), unavailable);
-  // Only the independent local Host fixture can sign these simulated calls.
-  for (let i = 0; i < stores + prepayments; i++) assert.equal((await publisher.next(draft)).status, 'confirmed');
-  const result = await publisher.next(draft);
-  assert.equal(result.status, 'covered');
-  const portfolio = await writer().portfolio();
-  assert.equal(portfolio.tracks[0].receipts, result.receipts);
-  assert.equal(portfolio.tracks[0].content, input.scope.contentHash);
-  await assert.rejects(open().review(ticket), unavailable);
-  await open().discard(ticket);
-  assert.equal(await open().pending(), null);
-  assert.deepEqual(await writer().portfolio(), portfolio);
-  assert.equal(state.signed, stores + prepayments);
-});
+for (const revised of [false, true])
+  test(`discard waits for a separate writer and protects the enrolled ${revised ? 'retitled' : 'original'} recording`, async t => {
+    const { open, input, directory, port, key, writer, state, root, who, transcode } = await setup(t);
+    const { ticket } = await open().stage(input);
+    const { files } = await readDraft(directory, ticket, port.session);
+    if (revised) {
+      const metadata = JSON.parse(files.metadata[0].bytes.toString());
+      metadata.track.title = 'New title for the same recording';
+      files.metadata = [{ ...files.metadata[0], bytes: Buffer.from(JSON.stringify(metadata)) }];
+    }
+    const draft = await prepareRecording(input.scope, files, key, port.session);
+    const choice = { kind: 'publish', months: 6 };
+    const { consent, stores, prepayments } = await writer().review(draft, choice);
+    const publisher = writer();
+    assert.ok((await publisher.review(draft, choice, consent)).held);
+    await assert.rejects(open().discard(ticket), unavailable);
+    // Only the independent local Host fixture can sign these simulated calls.
+    for (let i = 0; i < stores + prepayments; i++) assert.equal((await publisher.next(draft)).status, 'confirmed');
+    const result = await publisher.next(draft);
+    assert.equal(result.status, 'covered');
+    const portfolio = await writer().portfolio();
+    assert.equal(portfolio.tracks[0].receipts, result.receipts);
+    assert.equal(portfolio.tracks[0].content, input.scope.contentHash);
+    await assert.rejects(open().review(ticket), unavailable);
+    await assert.rejects(open().discard(ticket), unavailable);
+    await assert.rejects(open().discard(ticket, draft), unavailable);
+    assert.equal((await open().pending()).ticket, ticket);
+    assert.deepEqual(await writer().portfolio(), portfolio);
+    assert.equal(state.signed, stores + prepayments);
+
+    // An independent writer can change the release title without changing
+    // the master. Only the edition actually enrolled can authorize retirement.
+    const parent = await temporary();
+    t.after(() => rm(parent, { recursive: true, force: true }));
+    const destination = join(parent, 'verified');
+    const archived = await archiveCompletedRecording({ root, artist: who, bounds: cap, destination, draft, signal: port.session }, () => state.clock);
+    const copy = await recoverArchivedRecording({
+      descriptorFile: join(destination, 'recovery.json'),
+      descriptorSha256: archived.descriptorSha256,
+      artist: who,
+      bounds: cap,
+      approved: archived.approved,
+      keyVersion: archived.keyVersion,
+      releaseKey: key,
+      signal: port.session
+    });
+    await open().discard(ticket, copy);
+    assert.equal(await open().pending(), null);
+    assert.deepEqual(await writer().portfolio(), portfolio);
+    assert.equal(state.signed, stores + prepayments);
+    assert.equal(transcode.mock.callCount(), 1);
+  });
 
 test('a stale finalized head, malformed grant or conflicting payer cannot produce an estimate', async t => {
   const { open, state, port, input } = await setup(t);

@@ -1,3 +1,4 @@
+import type {} from '../src/features/rooms/roomQualityTelemetry';
 import type { RoomJoinE2eState } from '../src/e2e/roomJoinMock';
 import { installRoomCreditFixture } from './fixtures/roomCredits';
 import { writeFile } from 'node:fs/promises';
@@ -15,24 +16,6 @@ import { withLocalRelay } from './fixtures/isolatedRelay';
 //
 // Doctrine under test: only the host satisfies the track access policy; guests
 // join via a link with no wallet, no signature, and never receive a content key.
-
-type RoomQualitySnapshot = {
-  events: {
-    phase: string;
-    role: string;
-    elapsedMs?: number;
-    stats?: { relay?: boolean | null };
-  }[];
-  latestJoinToConnectedMs: number | null;
-  latestRemoteAudioMs: number | null;
-  relayConnectionCount: number;
-};
-
-declare global {
-  interface Window {
-    __DOTIFY_ROOM_QUALITY__?: { snapshot: () => RoomQualitySnapshot };
-  }
-}
 
 const PROTECTED_TITLE = 'E2E Protected Room Track';
 const PUBLIC_TITLE = 'E2E Public Room Track';
@@ -403,7 +386,14 @@ test('reconnect restores the captured song and consumed queue when the last host
         server.send(message);
       });
     });
-    const roomId = await openHostRoom(host, 'public', PUBLIC_TITLE, { captureMode: 'web-audio', catalogSequence: true, autoplay: true, sync: true });
+    // The final lineup entry is protected. Prove playback after the
+    // reconnect with an authorized host, beyond the title changing.
+    const roomId = await openHostRoom(host, 'protected-authorized', PUBLIC_TITLE, {
+      captureMode: 'web-audio',
+      catalogSequence: true,
+      autoplay: true,
+      sync: true
+    });
     await expect.poll(() => !!disconnect).toBe(true);
     await host.getByRole('button', { name: 'Queue', exact: true }).click();
     for (const title of ['Second room track', PROTECTED_TITLE]) {
@@ -428,6 +418,9 @@ test('reconnect restores the captured song and consumed queue when the last host
     for (const page of [host, guest]) await expect(page.locator('.host-lineup summary')).toContainText(PROTECTED_TITLE);
     await advance();
     await expect(guest.locator('.track-copy h2')).toHaveText(PROTECTED_TITLE, { timeout: 15_000 });
+    expect((await readRoomJoinState(host))?.keyRequests).toBeGreaterThan(0);
+    expect((await readRoomJoinState(guest))?.keyRequests ?? 0).toBe(0);
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
     await expect(guest.locator('.host-lineup summary')).toContainText('Nothing queued');
     await expect(guest.getByTestId('room-code')).toHaveText(roomId);
   } finally {
@@ -1047,6 +1040,36 @@ test('protected room with unauthorized host: no stream, no keys, host moves to a
   } finally {
     await hostContext.close();
     await listenerContext.close();
+  }
+});
+
+test('a denied change clears the old guest stream and the next allowed song reaches the same visit', async ({ browser }) => {
+  const hostContext = await browser.newContext();
+  const guestContext = await browser.newContext();
+  try {
+    const host = await hostContext.newPage();
+    const roomId = await openHostRoom(host, 'protected-unauthorized', PUBLIC_TITLE, { sync: true, autoplay: true });
+    const guest = await joinAsListener(guestContext, roomId, { storedDisplayName: 'Echo' });
+    const status = guest.getByTestId('room-listener-sync');
+    const title = guest.locator('.track-copy h2');
+    await expect(status).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
+    await host.getByRole('slider', { name: 'Seek', exact: true }).fill('0');
+    await host.getByRole('button', { name: 'Previous track' }).click();
+    await expect(host.getByTestId('access-warning')).toBeVisible();
+    await expect(status).toHaveText('Waiting for host');
+    await expect(title).toHaveText('Waiting for the host’s track');
+    await expect(guest.locator('audio.native-player-source').nth(1)).toHaveJSProperty('srcObject', null);
+    await host.keyboard.press('Escape');
+    await host.getByRole('button', { name: 'Next track' }).click();
+    await expect(title).toHaveText(PUBLIC_TITLE);
+    await expect(status).toHaveText('In sync', { timeout: 20_000 });
+    await expectRemoteAudioPlaying(guest, { requireOutput: true });
+    await expect(guest.getByTestId('room-code')).toHaveText(roomId);
+    for (const page of [host, guest]) expect((await readRoomJoinState(page))?.keyRequests ?? 0).toBe(0);
+  } finally {
+    await hostContext.close();
+    await guestContext.close();
   }
 });
 

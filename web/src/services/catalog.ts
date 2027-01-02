@@ -11,6 +11,8 @@ export type CatalogApiState = 'fresh' | 'stale-cache' | 'indexer-outage' | 'rpc-
 export type CatalogApiMetadata = {
   state: CatalogApiState;
   cacheAvailable: boolean;
+  excludedRuntimeCount?: number;
+  excludedReleaseCount?: number;
   indexedAt: string | null;
   lastIndexedBlock: number | null;
   chainHeadBlock: number | null;
@@ -68,9 +70,27 @@ export type CatalogApiResponse = {
   meta: CatalogApiMetadata;
 };
 
-export function isAuthoritativeCatalogResponse(response: CatalogApiResponse): boolean {
-  const completePage = response.pagination.nextCursor === null && response.items.length >= response.pagination.total;
-  return completePage && (response.meta.state === 'fresh' || response.meta.state === 'empty');
+// The index can be up to date while the indexer has left out a runtime
+// or a release. Its public counts do not identify the affected artist.
+function hasCompleteIndex(meta: CatalogApiMetadata) {
+  return (
+    meta.cacheAvailable === true &&
+    !meta.lastErrorCode &&
+    (meta.excludedRuntimeCount === undefined || meta.excludedRuntimeCount === 0) &&
+    (meta.excludedReleaseCount === undefined || meta.excludedReleaseCount === 0)
+  );
+}
+
+export function isAuthoritativeCatalogResponse({ meta, items, pagination }: CatalogApiResponse): boolean {
+  if (!hasCompleteIndex(meta) || pagination.nextCursor !== null || items.length !== pagination.total) return false;
+  if (meta.state === 'empty') return items.length === 0;
+  if (meta.state !== 'fresh') return false;
+  const rows = new Set<string>();
+  for (const item of items) {
+    if (typeof item?.id !== 'string' || !item.id.trim()) return false;
+    rows.add(item.id.toLowerCase());
+  }
+  return rows.size === items.length;
 }
 
 type CachedCatalog = {
@@ -139,11 +159,14 @@ export async function fetchCatalog(
 
   try {
     response = await fetch(`${apiUrl}/api/catalog?${query}`, { headers, signal: controller?.signal, ...(options.fresh ? { cache: 'no-store' as const } : {}) });
-    if (response.status === 304 && cached) {
+    if (response.status === 304 && cached && !options.fresh) {
       // The ETag covers the records, not the health of the indexer. A
       // matching revision can be served during an outage.
       const state = response.headers.get('x-catalog-state');
       const meta = { ...cached.response.meta, state: isCatalogState(state) ? state : ('stale-cache' as const) };
+      // Recovery need not change any records. Drop only the old fault.
+      // Exclusions belong to the unchanged content revision.
+      if (state === 'fresh' || state === 'empty') meta.lastErrorCode = null;
       return { ...cached.response, meta };
     }
 
@@ -165,7 +188,9 @@ export async function fetchCatalog(
         const next = await fetch(`${apiUrl}/api/catalog?${query}`, { signal: controller?.signal, cache: 'no-store' });
         const page = await parseResponseBody(next);
         if (!next.ok || !isCatalogResponse(page)) throw new CatalogApiError('Catalog changed while refreshing; check again', 'CATALOG_REQUEST_FAILED');
-        if (body.meta.state === 'fresh' && page.meta.state !== 'fresh') body.meta.state = 'stale-cache';
+        if (body.meta.state !== 'fresh' || page.meta.state !== 'fresh' || !hasCompleteIndex(page.meta) || page.pagination.total !== body.pagination.total) {
+          body.meta.state = 'stale-cache';
+        }
         body.items.push(...page.items);
         body.pagination = page.pagination;
         cursor = page.pagination.nextCursor;

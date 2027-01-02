@@ -8,6 +8,7 @@ import { ReleaseMetadataEditor } from './ReleaseMetadataEditor';
 vi.hoisted(() => vi.stubEnv('VITE_DOTIFY_API_URL', 'https://api.test'));
 afterAll(() => vi.unstubAllEnvs());
 
+const correction = 'ipfs://bafykbzacec2bpys6cfd23kbnvg4p7fidf6laimhd5afshs32sgilt74gkybhw/release.json';
 const artist = { evmAddress: fixture.owner, keyRequestSigner: { address: fixture.owner, signMessage: vi.fn() } };
 const track = {
   id: `${fixture.runtimeAddress}:${fixture.manifest.track.contentHash}`,
@@ -39,7 +40,7 @@ vi.mock('../shared/config/contracts', () => ({
     readContract: async ({ functionName }: { functionName: string }) =>
       functionName === 'facetAddress'
         ? fixture.runtimeAddress
-        : { ...track, artist: fixture.owner, metadataRef: updateMetadata.mock.calls.length ? 'ipfs://correction' : track.metadataRef }
+        : { ...track, artist: fixture.owner, metadataRef: updateMetadata.mock.calls.length ? correction : track.metadataRef }
   })
 }));
 vi.mock('../features/runtime/runtimeWriterProvider', () => ({
@@ -81,7 +82,7 @@ it.each(['account and back', 'room and back', 'unmount', 'after send', 'unchange
   const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
     const authorize = String(url).endsWith('/authorize');
     if (authorize !== (change === 'after send')) await held;
-    return Response.json(authorize ? { uploadAuthorization: 'grant' } : { ref: 'ipfs://correction' });
+    return Response.json(authorize ? { uploadAuthorization: 'grant' } : { ref: correction });
   });
   try {
     await render();
@@ -103,7 +104,7 @@ it.each(['account and back', 'room and back', 'unmount', 'after send', 'unchange
     await act(async () => release());
     if (change === 'unchanged') {
       expect(send.mock.calls[1]?.[0]).toBe('https://api.test/api/uploads/metadata');
-      expect(updateMetadata).toHaveBeenCalledWith(fixture.runtimeAddress, track.hash, track.title, track.description, 'ipfs://correction', track.metadataRef);
+      expect(updateMetadata).toHaveBeenCalledWith(fixture.runtimeAddress, track.hash, track.title, track.description, correction, track.metadataRef);
       expect(refreshCatalogFromRegistry).toHaveBeenCalledOnce();
       expect(close).toHaveBeenCalledOnce();
     } else {

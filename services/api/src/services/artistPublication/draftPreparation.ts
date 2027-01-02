@@ -14,6 +14,8 @@ import { authenticate, snapshot, type Custody, type DraftInput } from './draftEn
 import { discardDraft, hasDraft, locateDraft, saveDraft } from './draftFiles.js';
 import { configuration, exclusive, identity, type Identity, type Limits, type State } from './ledger.js';
 import { observeRecordingPlan, type Reader } from './observation.js';
+import type { Prepared } from './recording.js';
+import { confirmIndependentCopy } from './recordingArchive.js';
 import type { Port } from './writer.js';
 
 // Bound allocation even before the cross-process journal lock can be
@@ -42,7 +44,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
       await canonicalCheckpointDirectory(root);
       await canonicalCheckpointDirectory(directory);
       const result = await exclusive(config, clock, async (state, persist) => {
-        assert.ok(!state.open);
+        assert.ok(!state.open, 'A recording writer is still open');
         await registered();
         return operation(state, persist);
       });
@@ -170,7 +172,7 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
         let offer: Offer | undefined;
         if (months !== undefined) {
           const reviewed = quote(reading, config, scope, { kind: 'publish', months }, draft, state);
-          if (!reviewed.summary.reasons.length) offer = offerFor(state, months, review.expiresAt, reviewed);
+          if (!reviewed.summary.reasons.length) offer = offerFor(state, months, review.expiresAt, reviewed, draft.id);
         }
         await persist();
         const readyAt = await confirmedTime(state, persist, review.expiresAt);
@@ -243,19 +245,30 @@ export function artistPreparation(root: string, artist: Identity, bounds: Limits
       if (months !== 6 && months !== 12) throw unavailable();
       const { offer, ...details } = await compare(ticket, months);
       if (!offer) return { status: 'blocked', months, ...details } as const;
-      return { status: 'offered', months, ...details, deadline: offer.deadline, decide: decision(offer) } as const;
+      return { status: 'offered', months, ...details, deadline: offer.deadline, reference: () => offer.reference, decide: decision(offer) } as const;
     },
-    discard: (ticket: string) =>
+    discard: (ticket: string, recovered?: Prepared) =>
       locked(async (state, persist) => {
-        await resume(state, ticket);
+        const { draft } = await resume(state, ticket);
+        // A separate writer can enroll the same master under revised
+        // details. Match membership by content, then require restoration
+        // of the exact edition that was actually enrolled.
+        const enrolled = state.tracks.find(track => track.content === draft.scope.contentHash);
         await tick(state, persist);
-        // An unsubmitted local draft never serves as a durable backup.
-        // Publication capacity is not needed to retire it. An open writer
-        // still blocks all changes, including deletion.
-        await discardDraft(directory, ticket, session, async () => {
+        // A completed title may have this one remaining copy, even while
+        // listed. A never-published or withdrawn draft still belongs to
+        // the artist and can be dropped without creating a backup.
+        assert.ok(enrolled || recovered === undefined, 'No matching recording for this recovery');
+        const confirm = async () => {
           await tick(state, persist);
           await registered();
-        });
+        };
+        await discardDraft(
+          directory,
+          ticket,
+          session,
+          enrolled ? () => confirmIndependentCopy(config, enrolled, recovered, deps.nonceDirectory, session, confirm) : confirm
+        );
         delete state.preparation;
         await persist();
       })

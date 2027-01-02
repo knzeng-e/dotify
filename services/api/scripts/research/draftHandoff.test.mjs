@@ -3,12 +3,15 @@
 // disposable artistHost fixture. Only the encoder runs outside the process.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { artistHost, cap, grantLimit, makeDraft, recordingInput } from './recordingFixture.mjs';
 import { artistPreparation } from '../../src/services/artistPublication/draftPreparation.ts';
+import { archiveStagedRecording } from '../../src/services/artistPublication/localBackup.ts';
+import { recoverArchivedRecording } from '../../src/services/artistPublication/recordingArchive.ts';
+import { checkpointHash } from '../../src/services/bulletinCheckpointFiles.ts';
 import { configuration } from '../../src/services/artistPublication/ledger.ts';
 import { readPublicAsset } from '../../src/services/bulletinPublicAssets.ts';
 import { readBulletinMediaPath } from '../../src/services/bulletinGraph.ts';
@@ -52,10 +55,10 @@ async function space(t, root, id, { generated = false } = {}) {
   }
   const draft = await prepare().stage(input);
   const journal = () => readFile(join(configuration(root, who, cap).directory, 'recordings.json'), 'utf8');
-  return { ...host, input, key, draft, prepare, reopen, transcode, journal };
+  return { ...host, root, custody, input, key, draft, prepare, reopen, transcode, journal };
 }
 
-async function complete(artist, months, selected) {
+async function complete(artist, months, selected, other) {
   // The protected headroom is a grant requirement, never a set of
   // extra wallet prompts or debits against this recording.
   const total = selected.stores + selected.prepayments;
@@ -79,10 +82,109 @@ async function complete(artist, months, selected) {
   assert.equal(new Set(artist.state.actions.map(a => a.op + a.cid)).size, total);
   assert.equal(artist.state.signed, total);
   assert.equal(artist.transcode.mock.callCount(), 1);
-  // Retire only the working copy. Verify a fresh read of a real AAC
-  // segment from the simulated archive, independent of the draft files.
-  await artist.prepare().discard(artist.draft.ticket);
+  // A coverage receipt or a key from the original working files alone
+  // cannot retire the artist's only copy. A different artist's recovery
+  // cannot release this one either.
+  const ticket = artist.draft.ticket;
+  const retire = proof => artist.prepare().discard(ticket, proof);
+  const intact = async () => {
+    assert.equal((await artist.prepare().pending()).ticket, ticket);
+    assert.deepEqual(await artist.writer().portfolio(), stats);
+    assert.equal(artist.state.signed, total);
+    assert.equal(artist.transcode.mock.callCount(), 1);
+  };
+  await assert.rejects(retire(), /preparation unavailable/);
+  if (other) await assert.rejects(retire(other), /preparation unavailable/);
+  await intact();
+  const destination = artist.destination;
+  const recorded = await archiveStagedRecording(
+    {
+      root: artist.root,
+      artist: artist.who,
+      bounds: cap,
+      ticket,
+      destination,
+      port: artist.port,
+      custody: artist.custody
+    },
+    () => artist.state.clock
+  );
+  await assert.rejects(retire(recorded), /preparation unavailable/);
+  const descriptorFile = join(destination, 'recovery.json');
+  const restore = (releaseKey, path = descriptorFile, descriptorSha256 = recorded.descriptorSha256) =>
+    recoverArchivedRecording({
+      descriptorFile: path,
+      descriptorSha256,
+      artist: artist.who,
+      bounds: cap,
+      approved: structuredClone(recorded.approved),
+      keyVersion: recorded.keyVersion,
+      releaseKey,
+      signal: artist.port.session
+    });
+  const working = join(configuration(artist.root, artist.who, cap).directory, 'recording-draft');
+  const hidden = working + '.offline';
+  const independentKey = Buffer.from(artist.key);
+  let rebuilt;
+  await rename(working, hidden);
+  try {
+    await assert.rejects(restore(Buffer.alloc(32)), /Could not verify/);
+    rebuilt = await restore(independentKey);
+  } finally {
+    independentKey.fill(0);
+    await rename(hidden, working);
+  }
+  assert.equal(rebuilt.id, recorded.approved.id);
+  assert.deepEqual(rebuilt.sources(), stats.plan.sources);
+  await assert.rejects(retire({ ...rebuilt }), /preparation unavailable/);
+  if (!other) {
+    // All these copies can rebuild the right song. None qualifies for
+    // disposal while uncommitted or dependent on working storage.
+    const pending = join(destination, 'recovery.pending');
+    const alternate = pending + '.bak';
+    await rename(descriptorFile, pending);
+    try {
+      await copyFile(pending, alternate);
+      const abandoned = await restore(artist.key, alternate);
+      await assert.rejects(retire(abandoned), /preparation unavailable/);
+      await intact();
+    } finally {
+      await rename(pending, descriptorFile);
+      await rm(alternate, { force: true });
+    }
+    const onNonceDisk = join(artist.custody.nonceDirectory, 'backup.json');
+    for (const path of [pending, onNonceDisk]) {
+      await copyFile(descriptorFile, path);
+      try {
+        if (path === pending) await assert.rejects(retire(rebuilt), /preparation unavailable/);
+        const transient = await restore(artist.key, path);
+        await assert.rejects(retire(transient), /preparation unavailable/);
+      } finally {
+        await rm(path);
+      }
+    }
+    const change = JSON.parse(await readFile(descriptorFile, 'utf8'));
+    const provisionalPlan = join(artist.root, 'working-plan.json');
+    await copyFile(change.planFile, provisionalPlan);
+    const misleading = join(destination, 'moved-copy.json');
+    await writeFile(misleading, JSON.stringify({ ...change, planFile: provisionalPlan }), { flag: 'wx', mode: 0o600 });
+    const relocated = await restore(artist.key, misleading, checkpointHash(await readFile(misleading)));
+    await assert.rejects(retire(relocated), /preparation unavailable/);
+    await intact();
+  }
+  const audio = join(destination, 'audio', 'objects');
+  await rename(audio, audio + '.missing');
+  try {
+    await assert.rejects(retire(rebuilt), /preparation unavailable/);
+    await intact();
+  } finally {
+    await rename(audio + '.missing', audio);
+  }
+  await retire(rebuilt);
   assert.equal(await artist.prepare().pending(), null);
+  assert.equal(artist.transcode.mock.callCount(), 1);
+  assert.equal(artist.state.signed, total);
+  // Read a fresh AAC segment from the simulated gateway after retirement.
   const { root } = stats.plan.sources.find(source => source.kind === 'audio');
   const uploaded = artist.input.cover.length > 0;
   assert.deepEqual(
@@ -109,6 +211,7 @@ async function complete(artist, months, selected) {
     bytes.fill(0);
   }
   assert.deepEqual(await artist.writer().portfolio(), stats);
+  return rebuilt;
 }
 
 test('two returning artists, different terms, a lost reply and cold playback from the approved working copies', async t => {
@@ -117,6 +220,10 @@ test('two returning artists, different terms, a lost reply and cold playback fro
   t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected network request'));
   const a = await space(t, root, '11', { generated: true });
   const b = await space(t, root, '22');
+  const separate = await realpath(await mkdtemp(join(tmpdir(), 'dotify-independent-backup-')));
+  t.after(() => rm(separate, { force: true, recursive: true }));
+  a.destination = join(separate, 'first');
+  b.destination = join(separate, 'second');
   const grant = a.state.grant;
   a.state.grant = null;
   const [short, ready] = await Promise.all([a.prepare().select(a.draft.ticket, 6), b.prepare().select(b.draft.ticket, 12)]);
@@ -124,7 +231,7 @@ test('two returning artists, different terms, a lost reply and cold playback fro
   assert.ok(short.review.six.shortfall.operations > 0);
   await ready.decide('hold');
   assert.equal(b.state.signed, 0);
-  await complete(b, 12, ready.review.year);
+  const recoveredB = await complete(b, 12, ready.review.year);
   assert.equal(a.state.signed, 0);
   assert.equal(a.state.actions.length, 0);
   a.state.grant = grant;
@@ -193,7 +300,7 @@ test('two returning artists, different terms, a lost reply and cold playback fro
   const update = await recovery.resume();
   assert.deepEqual(update.reasons, []);
   await recovery.resume(update.consent);
-  await complete(a, 6, selected.review.six);
+  await complete(a, 6, selected.review.six, recoveredB);
 });
 
 test('withdrawal keeps confirmed storage, waits for prepayment, and cancels just the approved registration', async t => {
@@ -371,4 +478,96 @@ test('disconnect releases a stalled review and a new session can reopen the same
   assert.ok((await fresh.resume()).consent);
   assert.equal(state.signed, 0);
   await fresh.release();
+});
+
+test('a Host review adapter cannot reserve a direct draft outside preparation', async t => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Unexpected transport'));
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-direct-choice-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const host = artistHost(root);
+  await host.init();
+  const { draft, key } = await makeDraft(root, host.who);
+  t.after(() => key.fill(0));
+  const choice = { kind: 'publish', months: 12 };
+  const proposal = await host.writer().review(draft, choice);
+  assert.deepEqual(proposal.reasons, []);
+  const { wallet, ...connection } = host.port;
+  const adapter = { ...connection, forReview: () => assert.fail() };
+  assert.throws(() => host.writer({ ...adapter, wallet }), /Choose one artist wallet/);
+  await assert.rejects(host.writer(adapter).review(draft, choice, proposal.consent), /held preparation/);
+  assert.equal((await host.writer().review(draft, choice, proposal.consent)).held, true);
+  assert.equal(host.state.signed, 0);
+});
+
+test('one Host review belongs to the exact held choice and one affordable attempt', async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'dotify-held-choice-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const artist = await space(t, root, '68');
+  const { state, draft, reopen, port } = artist;
+  const { wallet: _device, ...connections } = port;
+  const forReview = t.mock.fn(() => async () => 'declined');
+  const returning = () => reopen({ ...connections, forReview });
+  const hold = async months => {
+    const offer = await artist.prepare().select(draft.ticket, months);
+    assert.equal(offer.status, 'offered');
+    const reference = offer.reference();
+    assert.match(reference, /^[a-f0-9]{64}$/);
+    assert.ok(!JSON.stringify(offer).includes(reference));
+    await offer.decide('hold');
+    return reference;
+  };
+  const old = await hold(6);
+  const former = await returning();
+  const prior = await former.reviewNext(old);
+  await (await returning()).release();
+  const other = await hold(12);
+  await assert.rejects(prior.approve(), /Resume the exact held recording/);
+  const revised = await returning();
+  assert.equal(revised.months, 12);
+  await assert.rejects(revised.reviewNext(old), /handoff unavailable/);
+  const change = await revised.reviewNext(other);
+  assert.equal(change.months, 12);
+  await revised.release();
+  const pinned = await hold(6);
+  const current = await returning();
+  await assert.rejects(current.reviewNext(old), /handoff unavailable/);
+  await assert.rejects(current.reviewNext(other), /handoff unavailable/);
+  const next = () => current.reviewNext(pinned);
+  const before = await artist.journal();
+  const one = await next(),
+    two = await next();
+  assert.ok(Object.isFrozen(one));
+  assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(one))).sort(), ['asset', 'bytes', 'completed', 'expiresAt', 'months', 'op', 'status', 'total']);
+  assert.ok(!before.includes(pinned));
+  assert.equal(await artist.journal(), before);
+  await assert.rejects(one.approve(), /handoff unavailable/);
+  // Even an obsolete answer consumes the outstanding invitation.
+  await assert.rejects(two.approve(), /handoff unavailable/);
+  const late = await next();
+  state.clock = late.expiresAt;
+  assert.equal((await late.approve()).status, 'review-expired');
+  const moved = await next();
+  state.head += 10;
+  await assert.rejects(moved.approve(), /handoff unavailable/);
+  const short = await next();
+  state.head++;
+  const grant = state.grant;
+  state.grant = null;
+  assert.equal((await short.approve()).status, 'blocked');
+  assert.equal((await next()).status, 'blocked');
+  state.head++;
+  state.grant = grant;
+  await assert.rejects(short.approve(), /handoff unavailable/);
+  assert.equal(forReview.mock.callCount(), 0);
+  assert.equal((await current.next()).status, 'review-required');
+  const fresh = await next();
+  const [left, right] = await Promise.allSettled([fresh.approve(), fresh.approve()]);
+  assert.equal(left.status, 'fulfilled');
+  assert.equal(left.value.status, 'declined');
+  assert.equal(right.status, 'rejected');
+  assert.equal(forReview.mock.callCount(), 1);
+  assert.equal(state.signed, 0);
+  assert.equal(state.actions.length, 0);
+  assert.equal(artist.transcode.mock.callCount(), 1);
+  assert.equal(current.completed, 0);
 });

@@ -5,24 +5,24 @@ import { readStreamingManifest, decryptStreamingMedia } from '../../src/features
 import { compatibilityMp4 } from '../../src/features/catalog/compatibilityMp4';
 import { configureStreamingAudioElement } from '../../src/features/catalog/streamingMediaSource';
 import { registerAudioGain, forgetAudioGain, attachAudioNormalization, normalizedAudioCapture } from '../../src/features/player/audioNormalization';
-import { pauseHostAudio, resumeHostAudioOutput, releaseHostAudioOutput } from '../../src/features/player/hostAudioOutput';
+import { pauseHostAudio, resumeHostAudioOutput, retireHostAudio } from '../../src/features/player/hostAudioOutput';
 import { audioOutputObservations } from '../../src/features/player/audioOutputLifecycle';
 import type { StreamingScope } from '../../src/features/catalog/streamingFormat';
-import { syntheticTone } from './synthetic-audio-signal';
+import { GuestToneMeter, syntheticTone } from './synthetic-audio-signal';
 
 type Layout = 'standard' | 'compact';
 type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlayback>[0]['onMetric']>>[0];
 type Fixture = {
   mode: 'web' | 'host';
   storageComparison?: boolean;
-  keyHex: string;
+  keyHex?: string;
   scope: StreamingScope;
   blocks: Record<string, string>; // Playback-reachable ciphertext only, no archive.
   graphs: Record<Layout, { root: string; ref: string }>;
 };
 const fixture: Fixture = Reflect.get(window, '__codecFixture');
 const decode = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
-const audio = document.querySelector('audio')!;
+let audio = document.querySelector('audio')!;
 const nativeCalls: string[] = [];
 const metrics: ReaderMetric[] = [];
 const errors: string[] = [];
@@ -53,45 +53,57 @@ const peers: RTCPeerConnection[] = [];
 let guestContext: AudioContext | undefined;
 let guestAnalyser: AnalyserNode | undefined;
 let guestAudio: HTMLAudioElement | undefined;
+let guestMeter = new GuestToneMeter();
 
 // Observe the actual normalized leg in this synthetic page only. A healthy
 // source is useful for diagnosing silence, but cannot satisfy the output gate.
-function attachMeasuredOutput() {
+function attachMeasuredOutput(element: HTMLAudioElement) {
   const connect = AudioNode.prototype.connect;
   const observe = (node: GainNode) => {
     sourceGain = node;
     sourceMeter = node.context.createAnalyser();
+    // Give the diagnostic branch a rendering path without a second audible
+    // output. The normalization context owns and closes these nodes.
+    const silent = node.context.createGain();
+    silent.gain.value = 0;
     Reflect.apply(connect, node, [sourceMeter]);
+    sourceMeter.connect(silent).connect(node.context.destination);
   };
   AudioNode.prototype.connect = function (this: AudioNode, ...args: [AudioNode | AudioParam, ...number[]]) {
     if (this instanceof GainNode && args[0] instanceof MediaStreamAudioDestinationNode) observe(this);
     return Reflect.apply(connect, this, args);
   } as AudioNode['connect'];
   try {
-    attachAudioNormalization(audio);
+    attachAudioNormalization(element);
   } finally {
     AudioNode.prototype.connect = connect;
   }
 }
 
-async function releaseMeasuredOutput() {
+async function releaseMeasuredOutput(element: HTMLAudioElement) {
   const context = sourceGain?.context as AudioContext | undefined;
-  const tracks = normalizedAudioCapture(audio)?.stream.getAudioTracks() ?? [];
+  const tracks = normalizedAudioCapture(element)?.stream.getAudioTracks();
   sourceMeter = undefined;
   sourceGain = undefined;
-  if (!context) return releaseHostAudioOutput(audio);
-  // Production retires a graph synchronously. A cold restart must also wait
-  // for the browser to relinquish that context before leaving the document.
+  if (!context) {
+    retireHostAudio(element);
+    if (tracks) throw new Error('Missing context for the previous capture');
+    return;
+  }
+  // Production retires a graph synchronously. Wait for the browser to
+  // relinquish its context before measuring the next selection.
   const close = context.close;
   let closed: Promise<void> | undefined;
   context.close = () => (closed = close.call(context));
   try {
-    releaseHostAudioOutput(audio);
+    retireHostAudio(element);
   } finally {
     Reflect.deleteProperty(context, 'close');
   }
   await closed;
-  if (!closed || context.state !== 'closed' || tracks.some(track => track.readyState !== 'ended')) throw new Error('Previous audio graph is still active');
+  if (!closed || context.state !== 'closed') throw new Error('Previous normalization context did not close');
+  if (tracks?.length !== 1 || tracks[0].readyState !== 'ended' || normalizedAudioCapture(element))
+    throw new Error('Expected the previous capture to be removed and its single track to end');
 }
 
 function sourceEvidence() {
@@ -110,13 +122,12 @@ function sourceEvidence() {
 }
 
 async function stop() {
-  owner?.abort();
-  audio.pause();
-  audio.removeAttribute('src');
-  audio.load();
+  if (!owner || owner.signal.aborted) return;
+  owner.abort();
+  const released = releaseMeasuredOutput(audio);
   probeSource?.disconnect();
   probeSource = undefined;
-  await probe?.close();
+  const probeClosed = probe?.close();
   probe = undefined;
   analyser = undefined;
   samples = undefined;
@@ -125,15 +136,51 @@ async function stop() {
     URL.revokeObjectURL(url);
   }
   url = undefined;
+  await Promise.all([released, probeClosed]);
 }
+function decodeTestKey(hex: string) {
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw Error('Invalid synthetic key');
+  return Uint8Array.from(hex.match(/../g)!, value => parseInt(value, 16));
+}
+
+async function anonymousKey(layout: Layout) {
+  const { runtimeAddress, contentHash, keyVersion } = fixture.scope;
+  const { RELEASE_BOUND_CONTENT_KEY_VERSION, requestFreeContentKey } = await import('../../src/services/keyService');
+  if (layout !== 'standard' || keyVersion !== RELEASE_BOUND_CONTENT_KEY_VERSION || Object.keys(fixture.blocks).length) {
+    throw Error('Expected a cold standard recording');
+  }
+  const result = await requestFreeContentKey(contentHash as `0x${string}`, {
+    releaseId: runtimeAddress + ':' + contentHash,
+    runtimeAddress: runtimeAddress as `0x${string}`,
+    artistAddress: `0x${'34'.repeat(20)}`,
+    audioRef: fixture.graphs.standard.ref,
+    keyVersion
+  });
+  if (result.access !== 'allowed' || result.playbackMode !== 'full' || result.runtime !== runtimeAddress || !result.contentKey.startsWith('0x')) {
+    throw Error('No matching Free key');
+  }
+  return decodeTestKey(result.contentKey.slice(2));
+}
+
 async function start(layout: Layout, compatibility = false, ahead = 4) {
-  await stop();
+  // Keep the untouched page element on first load. PersistentAudio mounts
+  // a fresh element for each subsequent resolved source.
+  if (owner) {
+    await stop();
+    const next = new Audio();
+    next.id = audio.id;
+    audio.replaceWith(next);
+    audio = next;
+  }
+  const element = audio;
+  const selection = new AbortController();
+  owner = selection;
   metrics.length = 0;
   errors.length = 0;
   firstSignalMs = null;
+  firstPlay = { frames: 0 };
   lastSignal = syntheticTone(new Float32Array(), 48_000);
   startedAt = performance.now();
-  owner = new AbortController();
   const graph = fixture.graphs[layout];
   if (compatibility) {
     Object.defineProperty(window, 'MediaSource', { configurable: true, value: undefined });
@@ -143,28 +190,32 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
     cid: graph.root,
     audioRef: graph.ref,
     scope: fixture.scope,
-    key: Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16)),
-    signal: owner.signal,
-    audio: () => audio,
+    key: fixture.keyHex === undefined ? await anonymousKey(layout) : decodeTestKey(fixture.keyHex),
+    signal: selection.signal,
+    audio: () => element,
     forRoomCapture: compatibility,
     bufferAheadSeconds: () => ahead,
     onError: error => errors.push(String(error)),
     onMetric: metric => metrics.push(metric)
     // No custom fetchObject: exercise ordinary Web/native dispatch.
   });
+  if (selection.signal.aborted) {
+    URL.revokeObjectURL(prepared.url);
+    selection.signal.throwIfAborted();
+  }
   url = prepared.url;
   progressive = prepared.progressive;
   // Match PersistentAudio's cold (non-adopted) element lifecycle.
-  audio.crossOrigin = 'anonymous';
-  audio.preload = 'auto';
-  audio.setAttribute('playsinline', '');
-  configureStreamingAudioElement(audio, url);
+  element.crossOrigin = 'anonymous';
+  element.preload = 'auto';
+  element.setAttribute('playsinline', '');
+  configureStreamingAudioElement(element, url);
   registerAudioGain(url, prepared.gainDb);
-  audio.src = url;
-  attachMeasuredOutput();
-  audio.load();
+  element.src = url;
+  attachMeasuredOutput(element);
+  element.load();
   if (!probe) {
-    const capture = normalizedAudioCapture(audio);
+    const capture = normalizedAudioCapture(element);
     if (!capture) throw new Error('Real normalized capture unavailable');
     probe = new AudioContext();
     analyser = probe.createAnalyser();
@@ -176,18 +227,36 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
   }
   return { progressive };
 }
-function power(meter = analyser) {
-  if (!meter || !samples) return 0;
-  meter.getFloatTimeDomainData(samples);
-  return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-}
 function signalEvidence() {
   if (analyser && samples && probe) {
     analyser.getFloatTimeDomainData(samples);
     lastSignal = syntheticTone(samples, probe.sampleRate);
-    if (lastSignal.detected && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
+    if (probe.state === 'running' && lastSignal.detected && firstSignalMs === null) firstSignalMs = performance.now() - startedAt;
   } else lastSignal = syntheticTone(new Float32Array(), 48_000);
   return lastSignal;
+}
+function sampleCapture() {
+  return {
+    output: signalEvidence(),
+    source: sourceEvidence(),
+    mediaSeconds: audio.currentTime,
+    probeState: probe?.state,
+    probeSeconds: probe?.currentTime
+  };
+}
+
+type Capture = ReturnType<typeof sampleCapture>;
+type FirstPlay = { frames: number; first?: Capture; sourceTone?: Capture; last?: Capture };
+let firstPlay: FirstPlay = { frames: 0 };
+// Sample both sides in the same animation frame. Keep bounded evidence
+// even if the source ends or the probe is suspended before the timeout.
+function pollFirstTone() {
+  const frame = sampleCapture();
+  firstPlay.frames++;
+  firstPlay.first ??= frame;
+  if (frame.source?.tone.detected) firstPlay.sourceTone ??= frame;
+  firstPlay.last = frame;
+  return frame.probeState === 'running' && frame.output.detected;
 }
 async function connectGuest(iceServers: RTCIceServer[]) {
   const capture = normalizedAudioCapture(audio);
@@ -195,7 +264,10 @@ async function connectGuest(iceServers: RTCIceServer[]) {
   const sender = new RTCPeerConnection({ iceServers });
   const receiver = new RTCPeerConnection({ iceServers });
   peers.push(sender, receiver);
-  guestContext = new AudioContext();
+  // Fix the receiver analysis rate for the storage comparison across
+  // runners. The production sender and its default output are unchanged.
+  guestContext = new AudioContext(fixture.storageComparison ? { sampleRate: 48_000 } : undefined);
+  guestMeter = new GuestToneMeter();
   guestAnalyser = guestContext.createAnalyser();
   const silent = guestContext.createGain();
   silent.gain.value = 0;
@@ -227,7 +299,8 @@ async function connectGuest(iceServers: RTCIceServer[]) {
 async function decodeQualities() {
   const graph = fixture.graphs.compact;
   const signal = new AbortController().signal;
-  const key = Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16));
+  if (!fixture.keyHex) throw Error('Missing fixture key');
+  const key = decodeTestKey(fixture.keyHex);
   const transport: StreamingTransportOptions = { layout: 'rendition-pack-v1' };
   const read = (name: string, max: number) => fetchStreamingObject(graph.root, name, max, signal, undefined, true, transport);
   const manifest = await read('manifest.json', 256 * 1024);
@@ -274,13 +347,30 @@ export const harness = {
     ),
   signalEvidence,
   sourceEvidence,
+  sampleCapture,
+  pollFirstTone,
+  firstPlayEvidence: () => firstPlay,
   enableProbeInput: (enabled: boolean) => {
     const track = probeSource?.mediaStream.getAudioTracks()[0];
     if (!track) throw new Error('Missing capture track');
     track.enabled = enabled;
   },
   pause: () => pauseHostAudio(audio),
-  guestPower: () => power(guestAnalyser),
+  guestSignal: () => {
+    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return null;
+    const frame = new Float32Array(guestAnalyser.fftSize);
+    guestAnalyser.getFloatTimeDomainData(frame);
+    // The strongest FFT bin helps diagnose resampling. Only the time
+    // domain measurement at the expected frequency decides the result.
+    const bins = new Float32Array(guestAnalyser.frequencyBinCount);
+    guestAnalyser.getFloatFrequencyData(bins);
+    const peak = bins.indexOf(Math.max(...bins));
+    const rate = guestAnalyser.context.sampleRate;
+    const peakHz = Number.isFinite(bins[peak]) ? (peak * rate) / guestAnalyser.fftSize : null;
+    const qualified = guestMeter.check(frame, rate, peakHz);
+    return { ...guestMeter.summary().last, qualified, captureChannels: normalizedAudioCapture(audio)?.channelCount };
+  },
+  guestEvidence: () => guestMeter.summary(),
   seek: (seconds: number) => {
     audio.currentTime = seconds;
   },
@@ -313,7 +403,6 @@ export const harness = {
   }),
   dispose: async () => {
     await stop();
-    await releaseMeasuredOutput();
     peers.forEach(peer => peer.close());
     guestAudio?.remove();
     await guestContext?.close();

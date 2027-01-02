@@ -54,7 +54,7 @@ test('system controls are idempotent, follow the selected track and clear after 
   await action('play');
   await expect(source(page)).toHaveJSProperty('paused', false);
   await action('seekto', { seekTime: 17 });
-  await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeGreaterThanOrEqual(17);
+  await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThanOrEqual(17);
   await action('nexttrack');
   await expect.poll(() => page.evaluate(() => navigator.mediaSession.metadata?.title)).toBe('Second room track');
   await page.locator('.topbar').getByRole('button', { name: 'Music', exact: true }).click();
@@ -85,7 +85,7 @@ for (const width of [320, 1440])
       expect(Number(await source(page).getAttribute('data-first-playing'))).toBeLessThan(5);
     };
     await play(page);
-    await source(page).evaluate(audio => {
+    await source(page).evaluate((audio: HTMLAudioElement) => {
       audio.currentTime = 17;
       audio.dispatchEvent(new Event('timeupdate'));
       Reflect.set(window, '__activeListeningAudio', audio);
@@ -100,8 +100,8 @@ for (const width of [320, 1440])
     await page.screenshot({ path: testInfo.outputPath(`paused-cover-${width}.png`) });
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
     await expect(source(page)).toHaveJSProperty('paused', false);
-    expect(await source(page).evaluate(audio => audio === Reflect.get(window, '__activeListeningAudio'))).toBe(true);
-    expect(await source(page).evaluate(audio => audio.currentTime)).toBeGreaterThanOrEqual(17);
+    expect(await source(page).evaluate((audio: HTMLAudioElement) => audio === Reflect.get(window, '__activeListeningAudio'))).toBe(true);
+    expect(await source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThanOrEqual(17);
     await browseMusic(page, width);
     await expect(progress).toHaveCount(0);
     await page.getByRole('button', { name: 'Close mini-player', exact: true }).click();
@@ -109,7 +109,7 @@ for (const width of [320, 1440])
     await expect(progress).toHaveCount(0);
     await page.getByRole('button', { name: /^Play E2E Public Room Track by/ }).click();
     await expect(source(page)).toHaveJSProperty('paused', false);
-    expect(await source(page).evaluate(audio => audio === Reflect.get(window, '__activeListeningAudio'))).toBe(false);
+    expect(await source(page).evaluate((audio: HTMLAudioElement) => audio === Reflect.get(window, '__activeListeningAudio'))).toBe(false);
     await checkFreshStart();
     await page.evaluate(() => {
       localStorage.setItem('dotify:listening-checkpoint:v1', JSON.stringify({ version: 1, trackId: 'e2e-room-public', position: 17 }));
@@ -139,7 +139,7 @@ test('a system Pause during source preparation prevents deferred autoplay', asyn
   await expect.poll(() => page.evaluate(() => typeof (Reflect.get(window, '__systemHandlers') as Map<string, unknown>).get('pause') === 'function')).toBe(true);
   await page.evaluate(() => (Reflect.get(window, '__systemHandlers') as Map<string, MediaSessionActionHandler>).get('pause')!({ action: 'pause' }));
   release();
-  await expect.poll(() => source(page).evaluate(audio => audio.readyState)).toBeGreaterThanOrEqual(3);
+  await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.readyState)).toBeGreaterThanOrEqual(3);
   await expect(source(page)).toHaveJSProperty('paused', true);
   await page.locator('.transport-play').click();
   await expect(source(page)).toHaveJSProperty('paused', false);
@@ -237,7 +237,7 @@ test.describe('track gestures', () => {
     await dragTrack(cover, -98);
     await expect(heading).toHaveText('Second room track');
     await expect(source(page)).toHaveJSProperty('paused', false);
-    await source(page).evaluate(audio => {
+    await source(page).evaluate((audio: HTMLAudioElement) => {
       audio.currentTime = 17;
     });
     await dragTrack(cover, 100);
@@ -274,7 +274,7 @@ test.describe('track gestures', () => {
     });
     await page.touchscreen.tap(target.x + 13, target.y + target.height / 2);
     expect(await page.evaluate(() => Reflect.get(window, '__dockHeldAtTap'))).toBe(true);
-    await hold.evaluate(element => element.remove());
+    await hold.evaluate((element: HTMLStyleElement) => element.remove());
     await expect(heading).toHaveText('Second room track');
 
     // A normal touch with a generated click must open just once. A cancelled
@@ -294,11 +294,23 @@ test.describe('track gestures', () => {
 
   test('repeated solo swipes change the song, artwork and audio even when capture ends early', async ({ page, browserName }) => {
     await page.setViewportSize({ width: 390, height: 740 });
-    const downloads = new Map<number, number>();
+    // WebKit can label fetch and native media requests alike. Count only
+    // explicit JS reads of the audio, independently of artwork and ranges.
+    await page.addInitScript(() => {
+      const load = window.fetch.bind(window);
+      Reflect.set(window, '__soloCaptureReads', 0);
+      window.fetch = (...args) => {
+        const input = args[0];
+        const path = new URL(input instanceof Request ? input.url : String(input), location.href).pathname;
+        if (/^\/__dotify_e2e__\/solo-\d+\.wav$/.test(path)) {
+          Reflect.set(window, '__soloCaptureReads', Reflect.get(window, '__soloCaptureReads') + 1);
+        }
+        return load(...args);
+      };
+    });
     await page.route('**/__dotify_e2e__/solo-*', route => {
       const url = route.request().url();
       const index = Number(url.match(/solo-(\d+)\./)![1]);
-      if (route.request().resourceType() === 'fetch') downloads.set(index, (downloads.get(index) ?? 0) + 1);
       if (url.endsWith('.wav')) return route.fulfill({ contentType: 'audio/wav', body: syntheticWav(20 + index, 440 + 20 * index) });
       return route.fulfill({
         contentType: 'image/svg+xml',
@@ -312,12 +324,12 @@ test.describe('track gestures', () => {
     const playing = async (index: number) => {
       await expect(heading).toHaveText('Session selection ' + index);
       await expect(cover.locator('img[data-current-cover]')).toHaveAttribute('src', '/__dotify_e2e__/solo-' + index + '.svg');
-      // The player creates a blob URL. Each fixture has a unique decoded duration.
-      await expect(source(page)).toHaveAttribute('src', /^blob:/);
+      // Keep the selected URL throughout playback. Each fixture has a unique decoded duration.
+      await expect(source(page)).toHaveAttribute('src', '/__dotify_e2e__/solo-' + index + '.wav');
       await expect(source(page)).toHaveJSProperty('duration', 20 + index);
       await expect(source(page)).toHaveJSProperty('paused', false);
-      await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeGreaterThan(0);
-      expect(downloads.get(index)).toBe(1);
+      await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
+      expect(await page.evaluate(() => Reflect.get(window, '__soloCaptureReads'))).toBe(0);
     };
     await playing(2);
     const swipe = (dx: number, dy: number) => (browserName === 'chromium' ? dragTrack(cover, dx, dy) : coverTouch(cover, 'release', dx, dy));
@@ -343,7 +355,7 @@ test.describe('track gestures', () => {
       if (browserName === 'chromium' && index === 3) await expect(cover).toHaveAttribute('data-lost-at', 'next');
       await playing(index);
     }
-    await source(page).evaluate(audio => {
+    await source(page).evaluate((audio: HTMLAudioElement) => {
       audio.currentTime = 14;
     });
     await swipe(148, -12);
@@ -368,7 +380,7 @@ test.describe('track gestures', () => {
     else await coverTouch(cover, 'release');
     await expect(page.locator('.player-track-heading h2')).toHaveText('Second room track');
     await expect(source(page)).toHaveJSProperty('paused', false);
-    await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeGreaterThan(0);
+    await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0);
   });
 
   test('only the final horizontal touch can commit a solo change', async ({ page }) => {
@@ -469,11 +481,11 @@ test.describe('track gestures', () => {
     await expect(cover.locator('img')).toHaveCount(1);
     await expect(source(page)).toHaveJSProperty('paused', true);
     // Previous after three seconds restarts the same track. Keep its cover.
-    await source(page).evaluate(audio => {
+    await source(page).evaluate((audio: HTMLAudioElement) => {
       audio.currentTime = 17;
     });
     await previous.click();
-    await expect.poll(() => source(page).evaluate(audio => audio.currentTime)).toBeLessThan(1);
+    await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeLessThan(1);
     await expect(heading).toHaveText('Second room track');
     await expect(cover.getByRole('status')).toHaveText('Back to the start');
     await expect(cover).not.toHaveAttribute('data-swipe-phase');
@@ -484,13 +496,19 @@ test.describe('track gestures', () => {
     await expect(cover.locator('img')).toHaveCount(1);
     await page.getByRole('button', { name: 'Play', exact: true }).click();
     await expect(source(page)).toHaveJSProperty('paused', false);
-    await source(page).evaluate(audio => {
+    await source(page).evaluate((audio: HTMLAudioElement) => {
       audio.currentTime = audio.duration - 0.4;
     });
     await expect(heading).toHaveText('Second room track');
     await expect.poll(turns).toEqual(['next', 'previous', 'next']);
     await expect(source(page)).toHaveJSProperty('paused', false);
     await expect(cover.locator('img')).toHaveCount(1);
+    // Playback has advanced naturally. Keep Previous inside its three-second
+    // window even while WebKit waits for the reduced-motion layout to settle.
+    await page.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(source(page)).toHaveJSProperty('paused', true);
+    await page.getByRole('slider', { name: 'Seek' }).press('Home');
+    await expect.poll(() => source(page).evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeLessThan(1);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await previous.click();
     await expect(heading).toHaveText('E2E Public Room Track');

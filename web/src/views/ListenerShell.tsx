@@ -6,6 +6,7 @@ import { pilotEnabled } from '../features/artist-month/pilot';
 import { TrackOptionsDialog } from '../components/TrackOptionsDialog';
 import { DiscoverySearch, useDiscoverySearch } from '../components/DiscoverySearch';
 import { roomPreparationFailureCopy } from '../features/player/roomPreparationFailure';
+import { isLocalCatalogTrack } from '../features/catalog/trackModel';
 import { isManagedAudioUrl } from '../features/catalog/streamingMediaSource';
 import { lagonEnabled } from '../app/lagon';
 import { liveRoomSummaries } from '../features/rooms/roomDiscoveryPresentation';
@@ -258,20 +259,21 @@ export function ListenerShell() {
           }
         : undefined;
     const trackInfo = catalogTrackToTrackInfo(track);
-    const isCurrentReadyTrack =
-      !pilotEnabled && track.id === catalog.selectedTrackId && Boolean(catalog.audioSource) && !isManagedAudioUrl(catalog.audioSource);
-    if (isCurrentReadyTrack) {
+    const source = catalog.currentRoomSource(track);
+    // Only an unprotected local source can go straight to capture. A solo
+    // grant never authorizes sharing, even for an already-playing Blob.
+    if (!pilotEnabled && source && !track.encrypted && isLocalCatalogTrack(track) && !isManagedAudioUrl(source)) {
       prepareLocalStream();
-      session.createSession(trackInfo, 'full', undefined, { audioSourceHint: catalog.audioSource, onCreated, creationSignal, profile, displayName });
+      session.createSession(trackInfo, 'full', undefined, { audioSourceHint: source, onCreated, creationSignal, profile, displayName });
       return;
     }
 
     // Sharing the current track changes its audience, not its playback intent.
     // Only choosing a different/unloaded track starts a new listening action.
     // A Pause before or during preparation must survive the Room handoff.
-    if (track.id !== catalog.selectedTrackId || !catalog.audioSource) playback.requestAutoplay();
+    if (!source && (track.id !== catalog.selectedTrackId || !catalog.audioSource)) playback.requestAutoplay();
     let mediaDeadlineMs: number | undefined;
-    if (track.id === catalog.selectedTrackId && isManagedAudioUrl(catalog.audioSource)) {
+    if (isManagedAudioUrl(source)) {
       try {
         mediaDeadlineMs = await catalog.prepareCurrentTrackForRoom(track, creationSignal);
       } catch (error) {
@@ -289,7 +291,8 @@ export function ListenerShell() {
     const selection = await catalog
       .openTrack(track, undefined, undefined, undefined, true, {
         forRoomCapture: true,
-        preserveCurrentPosition: track.id === catalog.selectedTrackId,
+        preserveCurrentPosition: Boolean(source),
+        currentAudience: () => !creationSignal.aborted,
         mediaDeadlineMs
       })
       .catch(() => null);

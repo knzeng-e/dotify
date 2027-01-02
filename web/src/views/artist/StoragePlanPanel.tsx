@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useStudioCopy } from '../../i18n/studioViews';
 import type { StoragePlan } from '../../features/artist-studio/storagePlan';
 
@@ -14,6 +14,7 @@ export function StoragePlanPanel({
   save: (action: 'reserve' | 'extend' | 'release', months: 6 | 12) => void;
 }) {
   const t = useStudioCopy();
+  const reviewId = useId();
   const [duration, setDuration] = useState<6 | 12>(6);
   const date = (n: number) => new Intl.DateTimeFormat(t.locale, { dateStyle: 'long', timeZone: 'UTC' }).format(n);
   const { held, previousUntil } = plan;
@@ -21,18 +22,27 @@ export function StoragePlanPanel({
     if (held.hash !== hash) return <p>{t('Another draft is on hold for up to 24 hours. Return to it or wait for the hold to expire.')}</p>;
     return (
       <div className='storage-choice'>
-        <p>{t('Planned through {date}.', { date: date(held.until) })}</p>
         {held.accepted ? (
-          <p>{t('Check back after the next update.')}</p>
+          <>
+            <p>{t('New review date · {date}', { date: date(held.until) })}</p>
+            <p>{t('Check back after the next update.')}</p>
+          </>
         ) : (
           <>
-            <p>
-              {t('Reserved until {date}. The music service still handles this upload.', {
+            <p id={reviewId}>
+              {t('Draft reserved until {date} (local time). Dotify handles the upload.', {
                 date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(held.holdUntil!)
-              })}
+              })}{' '}
+              {t('Releasing this hold won’t affect renewals for other tracks.')}
             </p>
-            <button type='button' className='secondary-action compact-action' disabled={busy} onClick={() => save('release', held.months)}>
-              {t('Release hold')}
+            <button
+              type='button'
+              aria-describedby={reviewId}
+              className='secondary-action compact-action'
+              disabled={busy}
+              onClick={() => save('release', held.months)}
+            >
+              {t('Release draft hold')}
             </button>
           </>
         )}
@@ -41,7 +51,6 @@ export function StoragePlanPanel({
   }
   const option = plan.options.find(o => o.months === duration);
   if (!option) return null;
-  const grantDays = Math.floor(((option.reviewBlock - option.observedBlock) * 6) / 86400);
   return (
     <div className='storage-choice'>
       <div role='group' aria-label={t('Storage period')}>
@@ -67,14 +76,26 @@ export function StoragePlanPanel({
           })}
         </p>
       )}
-      <p>{t('Check your allowance again in about {days} days.', { days: Math.max(1, grantDays - 1) })}</p>
       <p>
         {previousUntil
-          ? t('The extra time starts on your review date. Renewal still depends on your allowance.')
-          : t('We’ll hold this budget for 24 hours. Dotify still handles the upload. Your wallet approves renewal separately.')}
+          ? t('The extra time starts on your review date. Your allowance stays the same.')
+          : t('Dotify handles the upload and holds the starting budget. Approve renewals separately in your wallet.')}
       </p>
-      <button type='button' className='secondary-action compact-action' disabled={busy} onClick={() => save(previousUntil ? 'extend' : 'reserve', duration)}>
-        {previousUntil ? t('Extend my plan') : t('Reserve this budget')}
+      <p id={reviewId} aria-live='polite' aria-atomic='true' data-review={option.reviewGrant}>
+        {option.reviewGrant === undefined
+          ? t('We can’t confirm your allowance for {months} months yet. Check again after the next update.', { months: duration })
+          : option.reviewGrant
+            ? t('Your allowance may not cover {months} months. Review it with Dotify.', { months: duration })
+            : t('Your current allowance looks sufficient for {months} months.', { months: duration })}
+      </p>
+      <button
+        type='button'
+        aria-describedby={reviewId}
+        className='secondary-action compact-action'
+        disabled={busy}
+        onClick={() => save(previousUntil ? 'extend' : 'reserve', duration)}
+      >
+        {previousUntil ? t('Extend my plan') : t('Reserve for 24 hours')}
       </button>
     </div>
   );

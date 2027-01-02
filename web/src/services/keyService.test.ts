@@ -1076,6 +1076,73 @@ describe('keyService sessions', () => {
     expect(signMessage).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['audio', 'cover', 'refresh'] as const)('ends an upload sign-in with its originating Studio visit during the %s challenge', async kind => {
+    const refresh = kind === 'refresh';
+    const scopeKey = `dotify:session:v2:${encodeURIComponent('https://api.test')}:${ADDRESS}:420420417:product-sr25519-v1:${PRODUCT_PUBLIC_KEY}`;
+    installLocalStorage(refresh ? [[scopeKey, JSON.stringify({ token: 'revoked', expiresAt: new Date(Date.now() + 3_600_000).toISOString() })]] : []);
+    let current = true;
+    const controller = new AbortController();
+    const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);
+    const signer = productSigner(signMessage);
+    const authorizations: string[] = [];
+    let challenges = 0;
+    let exchanges = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+        if (url.endsWith('/nonce')) {
+          // A 401 can trigger another sign-in after the initial visit was checked.
+          challenges++;
+          if (kind === 'cover') controller.abort();
+          else current = false;
+          return jsonResponse({ nonce: 'e'.repeat(48), expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        }
+        if (url.endsWith('/session')) {
+          exchanges++;
+          return jsonResponse({ sessionToken: 'expired', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        }
+        if (url.endsWith('/authorize')) {
+          authorizations.push(url);
+          return jsonResponse({ code: 'SESSION_REVOKED' }, 401);
+        }
+        throw new Error('Unexpected upload');
+      })
+    );
+    await loadKeyService();
+    const { uploadAudioToBackend, uploadCoverToBackend } = await import('./pinata');
+    const file = new File(['sample'], 'recording');
+    const visit = { chainId: 420420417, isCurrent: () => current, preflightSignal: controller.signal };
+    const uploading =
+      kind === 'cover'
+        ? uploadCoverToBackend(file, { ...visit, walletClient: walletClient(signMessage) })
+        : uploadAudioToBackend(file, CONTENT_HASH, { ...visit, signer });
+    await expect(uploading).rejects.toThrow();
+    expect(challenges).toBe(1);
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(exchanges).toBe(0);
+    expect(authorizations).toHaveLength(refresh ? 1 : 0);
+  });
+
+  it('abandons an explicit Studio sign-in if the original visit ends during the challenge', async () => {
+    installLocalStorage();
+    let current = true;
+    const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/session') && init?.method === 'GET') return jsonResponse({ available: true });
+      if (url.endsWith('/nonce')) {
+        current = false;
+        return jsonResponse({ nonce: 'e'.repeat(48), expiresAt: new Date(Date.now() + 60_000).toISOString() });
+      }
+      throw new Error('Unexpected session exchange');
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { ensureDotifySessionForSigner } = await loadKeyService();
+    await expect(ensureDotifySessionForSigner(productSigner(signMessage), 420420417, () => current)).rejects.toThrow();
+    expect(signMessage).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('coalesces simultaneous session requests for parallel asset uploads', async () => {
     installLocalStorage();
     const signMessage = vi.fn(async () => PRODUCT_SIGNATURE);

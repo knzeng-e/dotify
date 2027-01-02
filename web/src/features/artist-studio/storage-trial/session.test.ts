@@ -1,4 +1,5 @@
 import { it, expect, vi } from 'vitest';
+import { draftReading } from '../trackReading';
 import { decode } from '@ipld/dag-pb';
 import { expectedCall, network, trialGraph, type Item, type Digest } from './fixture';
 import { approval, keyFor, nextStep, readTrial, runTrial, scopeForTrial, type Entry, type Receipt, type Scope, type Snapshot, type TrialPort } from './session';
@@ -97,6 +98,30 @@ it('validates a fresh operator projection, artist binding and separate per-accou
   expect(scopeForTrial(data, scope.owner, scope.owner, scope.publicKey, now)).toBeNull();
   expect(keyFor(scope)).not.toContain(scope.publicKey);
   expect(keyFor(scope)).not.toBe(keyFor({ ...scope, publicKey: hex(10) }));
+});
+it('keeps the existing trial accessible for retirement after an artist releases a hold', async () => {
+  const { approve, port, storage, abort, send, read } = setup();
+  for (let i = 0; i < 6; i++) await approve();
+  const projection = {
+    observedAt: now,
+    drafts: [{ runtime: scope.runtime, status: 'released', operations: 8, bytes: 1024, months: 6, renewals: 12 }],
+    trials: { [scope.runtime]: { ...scope, available: false } }
+  };
+  expect(draftReading(projection, scope.runtime, now)?.status).toBe('released');
+  const current = scopeForTrial(projection, scope.runtime, scope.owner, scope.publicKey, now)!;
+  expect(current.available).toBe(false);
+  const run = (choice: Parameters<typeof runTrial>[3] = 'read') => runTrial(current, port, storage, choice, abort.signal, () => now);
+  expect((await run()).action).toEqual({ kind: 'advance', to: 'closing' });
+  expect((await run('closing')).action).toEqual({ kind: 'prepaid' });
+  expect(send).toHaveBeenCalledTimes(6);
+  for (const item of Object.values(read.inventory))
+    if (item) {
+      item.registration = 'ongoing';
+      item.expires += 10000;
+    }
+  for (let i = 0; i < 3; i++) await run((await run()).approval!);
+  expect((await run()).action).toEqual({ kind: 'closed' });
+  expect(send.mock.calls.slice(6).map(([row]) => row.choice.intent.op)).toEqual(['disable', 'disable', 'disable']);
 });
 it('charges a shared cover only once and keeps it until the last release ends', async () => {
   const { run, approve, send, read } = setup();

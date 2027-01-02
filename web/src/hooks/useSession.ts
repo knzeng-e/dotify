@@ -1,5 +1,6 @@
 import { currentLanguage } from '../i18n/language';
 import { guestPermissionMessage, hostPermissionMessage, usePlayerCopy } from '../i18n/player';
+import { createRoomCaptureDestination } from '../features/player/roomCaptureDestination';
 import { normalizedAudioCapture } from '../features/player/audioNormalization';
 import { directRoomIceServers } from '../features/rooms/roomIce';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -318,7 +319,7 @@ export function useSession(deps: UseSessionDeps) {
   // Never reuse it for a new visit that happens to have the same room code.
   const hostVisitRef = useRef<HostVisit | null>(null);
   // The host can skip while the server is admitting this particular visit.
-  const openingCredits = useRef(new WeakMap<AbortSignal, TrackInfo>());
+  const openingCredits = useRef(new WeakMap<AbortSignal, TrackInfo | null>());
   const hostPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const pendingIceCandidatesRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const listenerConnectionTimerRef = useRef<number | null>(null);
@@ -586,12 +587,16 @@ export function useSession(deps: UseSessionDeps) {
     peer?.close();
   }
 
-  function closeHostPeers() {
+  function retireHostCapture(expected: symbol | undefined) {
+    if (!expected || playbackVisit() !== expected) return;
     const visit = hostVisitRef.current;
-    if (!visit || visit.id !== hostVisit) return;
     // Denial invalidates the source immediately, before React commits the
     // empty player. A transport interruption alone must keep the capture.
-    visit.credits = undefined;
+    if (visit) visit.credits = undefined;
+    else {
+      const opening = roomCreationRef.current.pendingSignal;
+      if (opening) openingCredits.current.set(opening, null);
+    }
     audioSourceRef.current = null;
     setLocalStreamReady(false);
     disconnectHostPeers();
@@ -865,7 +870,16 @@ export function useSession(deps: UseSessionDeps) {
       if (payload.listenerCount !== 1) guestObservation?.reset();
       setListenerCount(payload.listenerCount);
     });
-    socket.on('room:track', (track: TrackInfo | null) => setTrackInfo(track));
+    socket.on('room:track', (track: TrackInfo | null) => {
+      if (socketRef.current !== socket || modeRef.current !== 'listener' || !listenerVisitRef.current?.acceptingOffers) return;
+      if (track === null) {
+        // A host clearing a denied selection retires the old stream now.
+        // Keep this visit ready for the next authorized offer.
+        closeListenerPeer();
+        setSessionStatus('Waiting for host audio');
+      }
+      setTrackInfo(track);
+    });
     socket.on('room:lineup', (lineup: RoomLineupItem[]) => {
       if (!Array.isArray(lineup)) return;
       const visit = hostVisitRef.current;
@@ -880,7 +894,10 @@ export function useSession(deps: UseSessionDeps) {
       const playbackMode = payload?.playbackMode === 'preview' ? 'preview' : 'full';
       setRoomPlaybackMode(playbackMode);
       if (modeRef.current === 'listener') {
-        setSessionStatus(playbackMode === 'preview' ? 'Host preview mode' : 'Live');
+        // A playback-mode echo may follow an explicit track clear. It
+        // does not establish a new receiver.
+        if (playbackMode === 'preview') setSessionStatus('Host preview mode');
+        else if (remoteAudioRef.current?.srcObject) setSessionStatus('Live');
       }
     });
     socket.on('room:closed', (payload: { reason?: string }) => {
@@ -1128,7 +1145,7 @@ export function useSession(deps: UseSessionDeps) {
 
     const context = new contextCtor();
     const source = context.createMediaElementSource(audio);
-    const destination = context.createMediaStreamDestination();
+    const destination = createRoomCaptureDestination(context);
     const playbackGain = context.createGain();
     const monitorGain = context.createGain();
     playbackGain.gain.value = 0;
@@ -1213,7 +1230,7 @@ export function useSession(deps: UseSessionDeps) {
     const context = new contextCtor();
     const oscillator = context.createOscillator();
     const gain = context.createGain();
-    const destination = context.createMediaStreamDestination();
+    const destination = createRoomCaptureDestination(context);
     // Near-silent track: enough for WebRTC negotiation, inaudible while the
     // real media element capture finishes preparing.
     gain.gain.value = 0.0001;
@@ -1240,6 +1257,11 @@ export function useSession(deps: UseSessionDeps) {
       return source;
     }
 
+    // Solo playback shares host mode and media callbacks with a Room.
+    // Only a pending or admitted Room needs an HTTP source copied for
+    // capture. Even a cache hit would replace the playing solo element.
+    if (!owner || owner.aborted) return null;
+
     // loadedmetadata, play and playing can all arrive before the first
     // download finishes. Only the first call may replace this element.
     // A replay of the same URL on a new element owns a separate attempt.
@@ -1265,23 +1287,58 @@ export function useSession(deps: UseSessionDeps) {
     }
   }
 
-  const socketEmit: RoomTrackEmitter = (event, ...args) => {
-    const visit = hostVisitRef.current;
-    if (!visit || visit.id !== hostVisit) return;
-    const host = currentHost();
-    // A catalogue selection alone does not establish a playable capture.
-    // An explicit clear, however, supersedes any pending credits.
-    if (event === 'room:track') {
-      const track = args[0];
-      if (track === null) {
-        closeHostPeers();
-        visit.credits = null;
-        host?.socket.emit('room:track', null);
-      } else if ('title' in track) host?.socket.emit('room:track', roomCredits(track));
-      return;
+  // A skip or an unlock may finish on the other side of the creation ACK.
+  // Resume requests reuse hostRequestRef, but they do not start a new visit.
+  function dispatchedOpening() {
+    return roomCreationRef.current.pendingSignal ? (hostRequestRef.current ?? undefined) : undefined;
+  }
+
+  function playbackVisit() {
+    return hostVisitRef.current?.id ?? dispatchedOpening();
+  }
+
+  function beginPlaybackSelection() {
+    // A media key can arrive after the ACK but before the matching layout
+    // commit. Only that narrow window may borrow this not-yet-rendered visit.
+    const admitting = hostVisitRef.current;
+    const opening = admitting?.onAdmissionCommit ? admitting.id : dispatchedOpening();
+    const expected = hostVisit ?? (!roomId ? opening : undefined);
+    // Permission and connection can both be pending before dispatch. A solo
+    // skip then supersedes the opening, so that source can never go live.
+    if (!expected && !roomId && !roomIdRef.current && modeRef.current === 'host' && roomCreationRef.current.pendingSignal) {
+      cancelRoomCreation();
     }
-    if (host) host.socket.emit(event, ...args);
-  };
+    const current = () => modeRef.current === 'host' && (expected ? playbackVisit() === expected : !roomId && !roomIdRef.current && !captureOwner());
+    return {
+      forRoomCapture: Boolean(expected),
+      current,
+      socketEmit: trackEmitter(expected),
+      closeHostPeers: () => retireHostCapture(expected)
+    };
+  }
+
+  const trackEmitter =
+    (expected: symbol | undefined): RoomTrackEmitter =>
+    (event, ...args) => {
+      const visit = hostVisitRef.current;
+      if (!visit || visit.id !== expected) return;
+      const host = currentHost();
+      // A catalogue selection alone does not establish a playable capture.
+      // An explicit clear, however, supersedes any pending credits.
+      if (event === 'room:track') {
+        const track = args[0];
+        if (track === null) {
+          retireHostCapture(expected);
+          visit.credits = null;
+          host?.socket.emit('room:track', null);
+        } else if ('title' in track) host?.socket.emit('room:track', roomCredits(track));
+        return;
+      }
+      if (host) host.socket.emit(event, ...args);
+    };
+
+  const socketEmit: RoomTrackEmitter = (event, ...args) => trackEmitter(hostVisit)(event, ...args);
+  const closeHostPeers = () => retireHostCapture(hostVisit);
 
   function prepareLocalStream(source: string | null, info: TrackInfo | null) {
     if (hostVisitRef.current?.id !== hostVisit) return Promise.resolve();
@@ -1974,8 +2031,9 @@ export function useSession(deps: UseSessionDeps) {
         hostRoomRef.current = new HostRoomSession(socket, response.roomId, response.hostResumeToken);
         hostConnectionRef.current = { socket, socketId, roomId: response.roomId, listeners: new Map() };
         const selected = options.audioSourceHint;
-        const retainedCaptureReady = hasReusableLocalCapture();
-        const credits = retainedCaptureReady ? openingCredits.current.get(creationSignal) : undefined;
+        const opening = openingCredits.current.get(creationSignal);
+        const retainedCaptureReady = opening !== null && hasReusableLocalCapture();
+        const credits = retainedCaptureReady || opening === null ? opening : undefined;
         openingCredits.current.delete(creationSignal);
         hostVisitRef.current = {
           id: request,
@@ -1983,7 +2041,7 @@ export function useSession(deps: UseSessionDeps) {
           credits,
           onAdmissionCommit() {
             const source = audioSourceRef.current;
-            if (!selected || !source || (localAudioRef.current?.readyState ?? 0) < 1 || hasReusableLocalCapture()) return;
+            if (credits === null || !selected || !source || (localAudioRef.current?.readyState ?? 0) < 1 || hasReusableLocalCapture()) return;
             if (source !== selected && source !== resolvedAudioSourcesRef.current?.get(selected)) return;
             void prepareCurrentStream(source, currentTrackInfo);
           }
@@ -1994,7 +2052,7 @@ export function useSession(deps: UseSessionDeps) {
           listenerCount: 0
         });
         setRoomId(response.roomId);
-        if (credits) socket.emit('room:track', credits);
+        if (credits !== undefined) socket.emit('room:track', credits);
         options.onCreated?.(response.roomId);
         emitPlayerState(true);
         setHostName(response.hostName);
@@ -2575,6 +2633,7 @@ export function useSession(deps: UseSessionDeps) {
     getSocket,
     requestOpenRooms,
     beginRoomCreation,
+    beginPlaybackSelection,
     cancelRoomCreation,
     createSession,
     joinRoom,

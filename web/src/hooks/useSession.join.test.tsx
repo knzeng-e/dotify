@@ -606,6 +606,34 @@ it('drops an old capability after reconnect and accepts offers once the new conn
   expect(port.emit).toHaveBeenCalledWith('webrtc:answer', expect.objectContaining({ targetId: admitted.hostId }));
 });
 
+it('retires guest audio immediately on an explicit track clear, then accepts the next offer', async () => {
+  await act(async () => session.joinRoom('NEW234'));
+  act(() => port.request.mock.calls[0][3](null, admitted));
+  const remote = { srcObject: null as MediaStream | null, pause: vi.fn() };
+  session.remoteAudioRef.current = remote as unknown as HTMLAudioElement;
+  const connect = async () => {
+    await act(async () => session.acceptOffer(admitted.hostId, offer));
+    const peer = session.listenerPeerRef.current!;
+    const stream = {} as MediaStream;
+    Object.assign(peer, { connectionState: 'connected' });
+    act(() => peer.ontrack?.call(peer, { streams: [stream] } as unknown as RTCTrackEvent));
+    expect(session.remoteReady).toBe(true);
+    expect(remote.srcObject).toBe(stream);
+    return peer;
+  };
+  const old = await connect();
+  receive('room:track', null);
+  receive('room:playback-mode', { playbackMode: 'full' });
+  expect(session).toMatchObject({ remoteReady: false, roomId: 'NEW234', sessionStatus: 'Waiting for host audio' });
+  expect(remote.srcObject).toBeNull();
+  expect(old.close).toHaveBeenCalledOnce();
+  act(() => old.ontrack?.call(old, { streams: [{}] } as unknown as RTCTrackEvent));
+  expect(remote.srcObject).toBeNull();
+  receive('room:track', nextTrack);
+  expect(await connect()).not.toBe(old);
+  session.remoteAudioRef.current = null;
+});
+
 it('allows a new offer in the same visit and discards late descriptions, errors and ICE from the replaced peer', async () => {
   await act(async () => session.joinRoom('NEW234'));
   act(() => port.request.mock.calls[0][3](null, admitted));
@@ -734,6 +762,28 @@ it.each([false, true])('observes only the current connected guest while the QA p
 
 const delayedSource = '/__dotify_e2e__/room-sequence.wav';
 
+it.each([false, true])('leaves a solo URL playing until this visit opens a Room (cached %s)', async cached => {
+  const fetchAudio = vi.fn(async () => new Response('test audio'));
+  vi.stubGlobal('fetch', fetchAudio);
+  const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:prepared');
+  if (cached) deps.resolvedAudioSourcesRef.current.set(delayedSource, 'blob:previous');
+  await selectHostTrack(delayedSource);
+  // Solo metadata, play and playing all use the same local player.
+  for (let i = 0; i < 3; i++) await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  expect(fetchAudio).not.toHaveBeenCalled();
+  expect(objectUrl).not.toHaveBeenCalled();
+  expect(deps.setAudioSource).not.toHaveBeenCalled();
+  expect(session.localStreamReady).toBe(false);
+
+  act(() => {
+    session.beginRoomCreation();
+  });
+  await act(async () => session.prepareLocalStream(delayedSource, nextTrack));
+  expect(fetchAudio).toHaveBeenCalledTimes(cached ? 0 : 1);
+  expect(objectUrl).toHaveBeenCalledTimes(cached ? 0 : 1);
+  expect(deps.setAudioSource).toHaveBeenCalledExactlyOnceWith(cached ? 'blob:previous' : 'blob:prepared');
+});
+
 async function openWithPendingSource() {
   const response = deferred<Response>();
   const fetchAudio = vi.fn(() => response.promise);
@@ -844,6 +894,110 @@ it('a later visit can read the same URL while a cancelled response is still in f
   expect(opening.fetchAudio).toHaveBeenCalledTimes(2);
   expect(opening.objectUrl).toHaveBeenCalledOnce();
   expect(deps.setAudioSource).toHaveBeenCalledExactlyOnceWith('blob:prepared');
+});
+
+it('supersedes a not-yet-dispatched opening before selecting a solo source', async () => {
+  const grant = deferred<{ ok: true }>();
+  permission.mockReturnValueOnce(grant.promise);
+  await act(async () => session.createSession(nextTrack, 'full'));
+  const signal = permission.mock.calls[0][2]?.signal;
+  expect(port.request).not.toHaveBeenCalled();
+  let selected!: ReturnType<typeof session.beginPlaybackSelection>;
+  act(() => {
+    selected = session.beginPlaybackSelection();
+  });
+  expect(selected.forRoomCapture).toBe(false);
+  expect(selected.current()).toBe(true);
+  expect(signal?.aborted).toBe(true);
+  await act(async () => grant.resolve({ ok: true }));
+  expect(port.request).not.toHaveBeenCalled();
+  expect(session.sessionAction).toBe('idle');
+  await hostRoom();
+  expect(selected.current()).toBe(false);
+});
+
+it.each(['before', 'after'])('retires the first capture on denial %s admission and keeps guests waiting', async timing => {
+  await selectHostTrack('blob:host');
+  await act(async () => session.createSession(nextTrack, 'full', undefined, { audioSourceHint: 'blob:host' }));
+  const accept = port.request.mock.lastCall![3];
+  await act(async () => session.prepareLocalStream('blob:host', nextTrack));
+  const audience = session.beginPlaybackSelection();
+  expect(audience.forRoomCapture).toBe(true);
+  expect(audience.current()).toBe(true);
+  if (timing === 'after') act(() => accept(null, hosted));
+  const peer = timing === 'after' ? await pair() : undefined;
+  port.emit.mockClear();
+  createOffer.mockClear();
+  act(() => {
+    audience.closeHostPeers();
+    audience.socketEmit('room:track', null);
+  });
+  if (timing === 'before') {
+    expect(port.emit).not.toHaveBeenCalled();
+    act(() => accept(null, hosted));
+  } else expect(peer?.close).toHaveBeenCalledOnce();
+  expect(audience.current()).toBe(true);
+  expect(session.localStreamReady).toBe(false);
+  expect(port.emit.mock.calls.filter(([name]) => name === 'room:track')).toEqual([['room:track', null]]);
+  await pair('listener:ready');
+  expect(createOffer).not.toHaveBeenCalled();
+  await selectHostTrack('blob:next');
+  await act(async () => session.prepareLocalStream('blob:next', nextTrack));
+  expect(createOffer).toHaveBeenCalledOnce();
+});
+
+it('binds a system skip during the acknowledgement to this opening, before React commits it', async () => {
+  await act(async () => session.createSession(null, 'full'));
+  const begin = session.beginPlaybackSelection;
+  let during!: ReturnType<typeof begin>;
+  act(() => {
+    port.request.mock.lastCall![3](null, hosted);
+    during = begin();
+  });
+  expect(during.forRoomCapture).toBe(true);
+  expect(during.current()).toBe(true);
+  act(() => session.leaveSession());
+  await hostRoom();
+  expect(during.current()).toBe(false);
+  expect(begin().current()).toBe(false);
+});
+
+it('limits a pending choice to the dispatched visit across resume and reuse of the room code', async () => {
+  await act(async () => session.createSession(null, 'full'));
+  const pending = session.beginPlaybackSelection();
+  act(() => port.request.mock.lastCall![3](null, hosted));
+  const admitted = session.beginPlaybackSelection();
+  const resume = reconnectHost();
+  const offline = session.beginPlaybackSelection();
+  expect(offline.current()).toBe(true);
+  pending.socketEmit('room:track', nextTrack);
+  expect(port.emit).not.toHaveBeenCalled();
+  act(() => resume(null, resumed));
+  for (const audience of [pending, admitted, offline]) expect(audience.current()).toBe(true);
+  act(() => session.leaveSession());
+  await hostRoom();
+  const otherPeer = await pair();
+  port.emit.mockClear();
+  for (const audience of [pending, admitted, offline]) {
+    expect(audience.current()).toBe(false);
+    audience.closeHostPeers();
+    audience.socketEmit('room:track', nextTrack);
+  }
+  expect(otherPeer.close).not.toHaveBeenCalled();
+  expect(port.emit).not.toHaveBeenCalled();
+});
+
+it.each(['cancelled', 'refused'])('retires a pending choice when creation is %s', async reason => {
+  await act(async () => session.createSession(null, 'full'));
+  const pending = session.beginPlaybackSelection();
+  const respond = port.request.mock.lastCall![3];
+  if (reason === 'cancelled') act(() => session.cancelRoomCreation());
+  else act(() => respond(null, { ok: false, error: 'Unavailable' }));
+  expect(pending.current()).toBe(false);
+  await hostRoom();
+  if (reason === 'cancelled') act(() => respond(null, hosted));
+  expect(pending.current()).toBe(false);
+  expect(session.beginPlaybackSelection().current()).toBe(true);
 });
 
 it('publishes the new credits before playback when the selection finishes before admission', async () => {

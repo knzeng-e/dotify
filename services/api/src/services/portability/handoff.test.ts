@@ -1,3 +1,4 @@
+import './isolated.fixture.js';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
@@ -15,7 +16,7 @@ import { operatorId } from './envelope.js';
 
 test('after source loss an independent process authenticates both versions and decodes permitted requests only', { timeout: 120_000 }, async t => {
   const child = fork(new URL('./recovery.fixture.ts', import.meta.url), [], {
-    execArgv: ['--import', 'tsx'],
+    execArgv: ['--import', import.meta.resolve('tsx')],
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     env: { NODE_ENV: 'test', PATH: process.env.PATH, DOTIFY_TEST_FFMPEG: process.env.DOTIFY_TEST_FFMPEG },
     timeout: 100_000

@@ -264,6 +264,9 @@ jobs:
         timeout-minutes: 5
         run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
+      - name: Back up one completed recording without a network or key
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:local-recording-backup
+
       - name: Verify artist-funded recordings with two isolated wallets
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recordings
 
@@ -273,11 +276,40 @@ jobs:
       - name: Streaming codec and nonce round-trip
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:streaming
 
+      - name: Recover an approved recording after its working files are gone
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-archive
+
       - name: Rehearse artist recovery on an independent reader
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 
       - name: Match each completed recording against the registry and catalog
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-catalog
+
+  # An independent producer lets the browser tests start during the API tests.
+  browser-fixture:
+    name: Generate the synthetic browser audio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: services/api/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Ensure FFmpeg for real AAC fixtures
+        timeout-minutes: 5
+        run: bash ../../scripts/ci/ensure-ffmpeg.sh
 
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
@@ -286,6 +318,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: synthetic-streaming-fixture
+          if-no-files-found: error
           path: |
             web/.data/streaming-fixture.json
             web/.data/compact-streaming-fixture.json
@@ -444,11 +477,22 @@ jobs:
             exit 1
           fi
 
-  playwright:
-    name: W01 / Playwright core flows
-    # Match the stable codec runner for browser system dependency installation.
+  playwright-suites:
+    name: W01 / Browser tests (${{ matrix.suite }})
     runs-on: ubuntu-24.04
-    needs: api
+    needs: browser-fixture
+    strategy:
+      # Each runner owns its local servers. Keep each file's ordering and
+      # continue the other suites if one fails so reviews see all failures.
+      fail-fast: false
+      matrix:
+        include:
+          - { suite: core-1, shard: '1/4' }
+          - { suite: core-2, shard: '2/4' }
+          - { suite: core-3, shard: '3/4' }
+          - { suite: core-4, shard: '4/4' }
+          - { suite: studio }
+          - { suite: listening }
     defaults:
       run:
         working-directory: web
@@ -474,12 +518,12 @@ jobs:
       - name: Install Ubuntu dependencies for browsers and audio
         timeout-minutes: 30
         run: |
-          ./node_modules/.bin/playwright install-deps chromium webkit firefox
+          ./node_modules/.bin/playwright install-deps chromium ${{ matrix.suite == 'listening' && 'webkit' || '' }}
           sudo apt-get install --no-install-recommends -y pulseaudio
 
-      - name: Install three browser engines
+      - name: Install browser engines for this suite
         timeout-minutes: 7
-        run: ./node_modules/.bin/playwright install chromium webkit firefox
+        run: ./node_modules/.bin/playwright install chromium ${{ matrix.suite == 'listening' && 'webkit' || '' }}
 
       # Nearby verifies decoded WebRTC energy through a real AudioContext, just
       # like the three-engine streaming gate. Give both jobs an audio clock.
@@ -492,52 +536,73 @@ jobs:
           pactl info
 
       - name: Fetch synthetic codec fixture from this commit
+        if: matrix.suite == 'studio'
         uses: actions/download-artifact@v4
         with:
           name: synthetic-streaming-fixture
           path: web/.data
 
       - name: Run deterministic core flows
-        run: npm run test:e2e
+        if: matrix.shard != ''
+        run: npm run test:e2e -- --shard=${{ matrix.shard }}
 
       - name: Check hosted Studio cover replacement and prepared drafts
+        if: matrix.suite == 'studio'
         env:
           VITE_DOTIFY_API_URL: http://127.0.0.1:5329
-        run: npx playwright test e2e/artist-publish.spec.ts e2e/prepared-release.spec.ts --grep 'hosted Studio replaces|prepared release recovery requires' --workers=1 --retries=0
+        run: npx playwright test e2e/artist-publish.spec.ts e2e/prepared-release.spec.ts --grep 'hosted Studio replaces|hosted Studio checks space|hosted Studio reviews preparation|prepared release recovery requires' --workers=1 --retries=0
 
       - name: Check the isolated artist and listener rehearsal
+        if: matrix.suite == 'studio'
         run: npx playwright test --config playwright.artist-month.config.ts --workers=1
 
       - name: Check the term estimate with uploaded and generated covers in Studio
+        if: matrix.suite == 'studio'
         env:
           VITE_DOTIFY_API_URL: http://127.0.0.1:5329
           VITE_DOTIFY_ARTIST_RENEWALS: 'true'
         run: npx playwright test e2e/artist-publish.spec.ts --grep 'a published track explains' --workers=1 --retries=0
 
       - name: Verify storage choice and recovery in the local Studio
+        if: matrix.suite == 'studio'
         run: npm run test:studio-funding
 
+      - name: Check artist budget holds and recovery after a capacity change
+        if: matrix.suite == 'studio'
+        env:
+          VITE_DOTIFY_API_URL: http://127.0.0.1:5329
+          VITE_DOTIFY_ARTIST_RENEWALS: 'true'
+          VITE_DOTIFY_ARTIST_ALLOWANCE: 'true'
+        run: npx playwright test e2e/artist-publish.spec.ts --grep 'Studio checks a first|Studio holds an artist|Studio extends an artist' --workers=1 --retries=0
+
       - name: Verify default Web and Product Nearby discovery
+        if: matrix.suite == 'studio'
         run: npm run test:nearby
 
       - name: Verify Nearby operational rollback
+        if: matrix.suite == 'studio'
         run: npm run test:e2e -- --config playwright.nearby-off.config.ts
 
       - name: Verify encrypted audio continuity
-        run: npm run test:audio-continuity -- --project chromium
+        if: matrix.suite == 'studio'
+        run: npm run test:audio-continuity -- --project chromium --output=test-results
 
       - name: Verify WebKit listening controls and artwork
+        if: matrix.suite == 'listening'
         working-directory: web
         run: npx playwright test --config playwright.listening-webkit.config.ts
 
       - name: Verify Product host identity
+        if: matrix.suite == 'listening'
         working-directory: web
         run: npx playwright test --config playwright.product-identity.config.ts --project=chromium --workers=2
 
       - name: Verify read-only Host qualification
+        if: matrix.suite == 'listening'
         run: npx playwright test --config playwright.qualification.config.ts --workers=2
 
       - name: Verify incomplete sign-out recovery
+        if: matrix.suite == 'listening'
         working-directory: web
         run: npx playwright test --config playwright.session-logout.config.ts --project=chromium --workers=2
 
@@ -545,15 +610,32 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-failures-${{ github.run_attempt }}
+          name: playwright-failures-${{ matrix.suite }}-${{ github.run_attempt }}
           path: web/test-results/
           if-no-files-found: ignore
           retention-days: 7
 
+  # Keep the exact branch-protection name. Without always(), a failed
+  # prerequisite could skip the required job and leave a green check.
+  playwright:
+    name: W01 / Playwright core flows
+    runs-on: ubuntu-24.04
+    permissions: {}
+    needs: [browser-fixture, playwright-suites]
+    if: always()
+    steps:
+      - name: Require the fixture and every browser suite
+        env:
+          FIXTURE: ${{ needs.browser-fixture.result }}
+          SUITES: ${{ needs.playwright-suites.result }}
+        run: |
+          echo "Fixture $FIXTURE, browser suites $SUITES"
+          test "$FIXTURE" = success && test "$SUITES" = success
+
   streaming-browser:
     name: W35 / Adaptive streaming in three engines
     runs-on: ubuntu-24.04
-    needs: api
+    needs: browser-fixture
     defaults:
       run:
         working-directory: web
@@ -604,10 +686,22 @@ jobs:
         run: npx playwright test --config playwright.streaming.config.ts
 
       - name: Verify Room-to-solo output and fresh source reopening
-        run: npx playwright test --config playwright.mobile-host.config.ts --grep 'closing a room preserves|re-preparing a playing' --workers=2
+        # Run the two real audio engines in turn. Concurrent cold starts can
+        # consume the 30 s case budget before the second transport gesture.
+        run: npx playwright test --config playwright.mobile-host.config.ts --grep 'closing a room preserves|re-preparing a playing|from a paused solo URL|a delayed capture fetch' --workers=1
 
       - name: Install loopback media fixture dependencies
         run: npm ci --prefix ../services/api
+
+      - name: Check Product Host recording requests against the API offline
+        run: npm run test:recording-host --prefix ../services/api
+
+      - name: Ensure the same FFmpeg build for the Product recording rehearsal
+        timeout-minutes: 5
+        run: bash ../scripts/ci/ensure-ffmpeg.sh
+
+      - name: Reconcile a lost Product store response without a second signature
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-host-journal --prefix ../services/api
 
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api

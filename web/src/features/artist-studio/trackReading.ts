@@ -2,7 +2,7 @@ import { validCoverage, type TrackCoverage } from './coverage';
 
 const states = ['review', 'recover', 'setting-up', 'approval', 'allowance', 'scheduled', 'ended'] as const;
 export type Reading = { status: (typeof states)[number]; until: number | null; observedAt: number; reviewWindow?: 7 | 30 | null; coverage?: TrackCoverage };
-const draftStates = ['allowance', 'fits', 'shortfall', 'review'] as const;
+const draftStates = ['allowance', 'fits', 'released', 'shortfall', 'review'] as const;
 export type DraftReading = {
   status: (typeof draftStates)[number];
   observedAt: number;
