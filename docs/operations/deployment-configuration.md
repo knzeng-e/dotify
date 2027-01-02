@@ -552,6 +552,11 @@ height past the freshness limit and a lost track. Test rollback and loss
 of the reader's grant before enabling the service. Provisioning and
 invocation remain separate operator actions.
 
+The private [recording check](artist-recording-catalog.md#wire-a-private-reader)
+can reuse this observation through an adapter. Keep the same exporter grant
+and test the read-only Asset Hub client against canonical block hashes before
+using this check with an artist. No new environment variable is required.
+
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable
 state directory, publisher profile and read-only inventory, catalog export,
