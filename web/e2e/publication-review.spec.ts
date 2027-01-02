@@ -163,7 +163,11 @@ test('two artists can wait independently, with separate approvals and release cr
   await expect(state).toContainText('"pending":true');
   await expect(state).toContainText('"navigations":0');
   await expect(credit).toHaveValue('Li’s draft');
+  await page.getByRole('button', { name: 'Hold the next catalog read' }).click();
   await page.getByRole('button', { name: 'Use artist A' }).click();
+  await expect(state).toContainText('"checking":true');
+  await expect(credit).toHaveValue('Maya’s draft');
+  await page.getByRole('button', { name: 'Resolve catalog read' }).click();
   await expect(state).toContainText('"pending":false');
   await expect(state).toContainText('"navigations":1');
   await expect(credit).toHaveValue('');
@@ -174,6 +178,12 @@ test('two artists can wait independently, with separate approvals and release cr
   await expect(state).toContainText('"pending":true');
   await expect(state).toContainText('"approvals":2');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(state).toContainText('"checking":true');
+  await page.getByRole('button', { name: 'Resolve both artists' }).click();
+  await expect(state).toContainText('"pending":false');
+  await expect(state).toContainText('"finished":2');
+  await expect(state).toContainText('"approvals":2');
+  await expect(credit).toHaveValue('');
 });
 
 test('returning during the original read waits for it and starts exactly one fresh read', async ({ page }) => {
@@ -228,7 +238,7 @@ test('a minimized publication does not reopen over listening after a separate pa
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('visibility checks are single-flight and shared catalog updates finish a stopped observation', async ({ page }) => {
+test('visibility checks are single-flight and cached browsing rows cannot finish a stopped observation', async ({ page }) => {
   await page.clock.install();
   await mount(page, 'mountCatalogConfirmation');
   await page.getByRole('button', { name: 'Confirm fixture approval', exact: true }).click();
@@ -248,9 +258,39 @@ test('visibility checks are single-flight and shared catalog updates finish a st
   await page.clock.runFor(60_000);
   await expect(page.getByTestId('fixture-confirmation')).toContainText('"reads":28');
   await page.getByRole('button', { name: 'Reveal shared catalog track' }).evaluate(button => (button as HTMLButtonElement).click());
+  await expect(page.getByTestId('browsing-results')).toHaveText('After the rain');
+  await expect(page.getByTestId('fixture-confirmation')).toContainText('"pending":true');
+  await expect(page.getByTestId('fixture-confirmation')).toContainText('"reads":28');
+  await page.getByRole('button', { name: 'Hold the next catalog read' }).evaluate(button => (button as HTMLButtonElement).click());
+  await dialog.getByRole('button', { name: 'Check visibility', exact: true }).click();
+  await expect(page.getByTestId('fixture-confirmation')).toContainText('"reads":29');
+  await page.getByRole('button', { name: 'Resolve catalog read' }).evaluate(button => (button as HTMLButtonElement).click());
+  await expect(page.getByTestId('fixture-confirmation')).toContainText('"approvals":1');
   await expect(page.getByTestId('fixture-confirmation')).toContainText('"pending":false');
   await expect(page.getByTestId('fixture-confirmation')).toContainText('"navigations":1');
   await expect(page.getByRole('dialog')).toContainText('Track published');
+});
+
+test('an approved track waits for matching catalog details without another submission', async ({ page }) => {
+  await page.clock.install();
+  await mount(page, 'mountCatalogConfirmation');
+  const state = page.getByTestId('fixture-confirmation');
+  await page.getByRole('button', { name: 'Confirm fixture approval' }).click();
+  const dialog = page.getByRole('dialog');
+  for (const name of ['Resolve different metadata', 'Resolve ambiguous catalog read']) {
+    await expect(state).toContainText('"checking":true');
+    await page.getByRole('button', { name }).evaluate(button => (button as HTMLButtonElement).click());
+    await expect(state).toContainText('"pending":true');
+    await expect(state).toContainText('"finished":0');
+    await expect(dialog).not.toContainText('Track published');
+    await expect(dialog).not.toContainText('ipfs://other');
+    await dialog.getByRole('button', { name: 'Check visibility', exact: true }).click();
+  }
+  await expect(state).toContainText('"reads":3');
+  await page.getByRole('button', { name: 'Resolve catalog read' }).evaluate(button => (button as HTMLButtonElement).click());
+  await expect(state).toContainText('"approvals":1');
+  await expect(state).toContainText('"finished":1');
+  await expect(dialog).toContainText('Track published');
 });
 
 test('the next catalog read waits for a visible page and catches up once after a long absence', async ({ page }) => {

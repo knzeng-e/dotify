@@ -47,7 +47,9 @@ describe('exact Classic prices', () => {
       walletClient: { writeContract } as never,
       publicClient: { readContract: vi.fn(async () => 10) } as never
     });
-    await expect(writer.registerTrack(runtime, registration(100_000_001n))).rejects.toThrow(/cannot be paid exactly/);
+    const onSubmitting = vi.fn();
+    await expect(writer.registerTrack(runtime, registration(100_000_001n), onSubmitting)).rejects.toThrow(/cannot be paid exactly/);
+    expect(onSubmitting).not.toHaveBeenCalled();
     await expect(writer.setAccessMode(runtime, update(100_000_001n))).rejects.toThrow(/cannot be paid exactly/);
     await expect(
       writer.payForAccess(
@@ -77,12 +79,21 @@ describe('exact Classic prices', () => {
     await expect(writer.registerTrack(runtime, registration(100_000_001n))).rejects.toThrow(/cannot be paid exactly/);
     await expect(writer.setAccessMode(runtime, update(100_000_001n))).rejects.toThrow(/cannot be paid exactly/);
     decimals = 18;
-    await expect(writer.registerTrack(runtime, registration(100_000_000n))).rejects.toThrow(/do not match/);
+    const submitting = vi.fn();
+    await expect(writer.registerTrack(runtime, registration(100_000_000n), submitting)).rejects.toThrow(/do not match/);
+    expect(submitting).not.toHaveBeenCalled();
     decimals = undefined;
     await expect(writer.setAccessMode(runtime, update(100_000_000n))).rejects.toThrow(/do not match/);
     expect(tx).not.toHaveBeenCalled();
     decimals = 10;
-    await expect(writer.registerTrack(runtime, registration(100_000_000n))).resolves.toBe(hash);
+    await expect(
+      writer.registerTrack(runtime, registration(100_000_000n), () => {
+        throw new Error('Artist switched');
+      })
+    ).rejects.toThrow('Artist account changed');
+    expect(tx).not.toHaveBeenCalled();
+    await expect(writer.registerTrack(runtime, registration(100_000_000n), submitting)).resolves.toBe(hash);
+    expect(submitting).toHaveBeenCalledBefore(tx);
     expect(tx).toHaveBeenCalledTimes(1);
   });
 });

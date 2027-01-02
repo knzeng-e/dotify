@@ -12,10 +12,13 @@ export function watchFinalized(
   {
     timeoutMs = 120_000,
     signal,
+    onFinalizedHead,
     onMilestone
   }: {
     timeoutMs?: number;
     signal?: AbortSignal;
+    /** Advance the session floor synchronously before another admission can use an older grant. */
+    onFinalizedHead?: (height: number) => void;
     /** PAPI 3 lifecycle hints only; never substitute for finalized proof. */
     onMilestone?: (stage: 'created' | 'broadcasted' | 'inBestBlock') => void | Promise<void>;
   } = {}
@@ -57,8 +60,9 @@ export function watchFinalized(
           }
           if (event.type !== 'finalized') return;
           try {
-            assert.ok(event.ok === true, 'Finalized transaction dispatch did not succeed');
             assert.ok(Number.isSafeInteger(event.block?.number) && event.block.number >= 0, 'Missing finalized block');
+            onFinalizedHead?.(event.block.number);
+            assert.ok(event.ok === true, 'Finalized transaction dispatch did not succeed');
             // This is the storage pallet index, not the extrinsic's index in the block.
             const stored = event.events?.filter(e => e.type === 'TransactionStorage' && e.value?.type === 'Stored');
             assert.equal(stored?.length, 1, 'Expected exactly one direct storage receipt');

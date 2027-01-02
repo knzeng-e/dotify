@@ -7,6 +7,7 @@ import { currentLanguage, decimalLabel } from '../../i18n/language';
 import { studioLabel, studioText } from '../../i18n/studio';
 import type { AccessMode, PersonhoodLevel, ReleaseRoyaltySplitDraft, ReleaseStep, TransactionFeedback, TransactionFeedbackFact } from '../../shared/types';
 import { releaseDetailsPreflightError, type ReleaseDetails } from './releaseDetails';
+import { paymentRecipientError } from './paymentRecipient';
 import { MAX_REGISTRY_PRICE, parseExactEvmAmount } from '../runtime/nativePrice';
 import { shortenAddress } from '../../shared/utils/format';
 import { getBlockscoutAddressUrl } from '../../shared/utils/explorer';
@@ -101,11 +102,27 @@ export function royaltySplitRemaining(primaryBps: number, additionalSplits: Pick
 export function releaseRoyaltySplitPreflightError(
   _accessMode: AccessMode | null,
   primaryBps: number,
-  additionalSplits: Pick<ReleaseRoyaltySplitDraft, 'bps'>[]
+  additionalSplits: Pick<ReleaseRoyaltySplitDraft, 'bps' | 'recipient'>[],
+  runtime?: string | null,
+  artist?: string | null
 ): string | null {
   const totalBps = royaltySplitTotal(primaryBps, additionalSplits);
   if (totalBps <= 0) return 'Add at least 0.01% to the artist or another rights holder before publishing.';
   if (totalBps > ROYALTY_BPS_DENOMINATOR) return 'Reduce the payment split to 100% or less before publishing.';
+  if (!Number.isInteger(primaryBps) || primaryBps < 0) return 'Enter a positive share for each recipient or remove the row.';
+  if (primaryBps > 0 && artist) {
+    const issue = paymentRecipientError(artist, runtime);
+    if (issue) return issue;
+  }
+  let count = primaryBps > 0 ? 1 : 0;
+  for (const { recipient, bps } of additionalSplits) {
+    const address = recipient.trim();
+    const issue = paymentRecipientError(address, runtime);
+    if (issue) return issue;
+    if (!Number.isInteger(bps) || bps <= 0) return 'Enter a positive share for each recipient or remove the row.';
+    count++;
+  }
+  if (count > 16) return 'Payments for a track can be shared by up to 16 recipients, including the artist.';
   return null;
 }
 

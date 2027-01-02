@@ -1,7 +1,7 @@
 import { useStudioCopy } from '../i18n/studio';
 import { localizedPaymentFeedback } from '../i18n/transactions';
-import { CircleAlert, CircleCheckBig, Copy, Disc3, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { CircleAlert, CircleCheckBig, Clock3, Copy, Disc3, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Dialog } from './Dialog';
 import { TransactionFactValue } from './TransactionFactValue';
 import { getTransactionProofUrl } from '../shared/utils/explorer';
@@ -10,16 +10,18 @@ import { useUiFeedback } from '../app/providers/UiFeedbackProvider';
 import { PublicationClock } from '../features/artist-studio/PublicationClock';
 import type { TransactionFeedback } from '../shared/types';
 
-export function TransactionModal() {
+export function TransactionModal({ inStudio = false }: { inStudio?: boolean }) {
   const t = useStudioCopy();
   const { transactionFeedback: sourceFeedback, setTransactionFeedback, dismissedPublications, setPublicationDismissed } = useUiFeedback();
   const feedback = useMemo(() => sourceFeedback && localizedPaymentFeedback(sourceFeedback, t.language), [sourceFeedback, t.language]);
   // Reviewing a different payment must not reopen a background publication.
   const [dismissedTask, setDismissedTask] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<{ tone: 'success' | 'error'; message: string } | null>(null);
+  const [removalReview, setRemovalReview] = useState<TransactionFeedback | null>(null);
 
   useEffect(() => {
     setCopyStatus(null);
+    setRemovalReview(null);
   }, [feedback]);
 
   if (!feedback) return null;
@@ -47,9 +49,10 @@ export function TransactionModal() {
       setTransactionFeedback(null);
     }
   };
-  const catalogPending = feedback.operationKind === 'publication' && feedback.tone === 'pending' && Boolean(feedback.publicationVisibility);
+  const unconfirmed = feedback.operationKind === 'publication' && feedback.publicationVisibility === 'unconfirmed';
+  const catalogPending = !unconfirmed && feedback.operationKind === 'publication' && feedback.tone === 'pending' && Boolean(feedback.publicationVisibility);
   const schedule = catalogPending && feedback.publicationCheck;
-  const Icon = catalogPending || feedback.tone === 'success' ? CircleCheckBig : feedback.tone === 'pending' ? Disc3 : CircleAlert;
+  const Icon = unconfirmed ? Clock3 : catalogPending || feedback.tone === 'success' ? CircleCheckBig : feedback.tone === 'pending' ? Disc3 : CircleAlert;
 
   async function copyFactValue(label: string, value: string) {
     try {
@@ -61,7 +64,35 @@ export function TransactionModal() {
   }
 
   const isReleaseUpdate = feedback.operationKind === 'release-update';
-  const canCheckPreparation = isPublication && feedback.recoveryAction?.checkPreparation && !feedback.txHash;
+  const recovery = feedback.recoveryAction;
+  const canCheckPreparation = isPublication && recovery?.checkPreparation && !feedback.txHash;
+  const showRecovery = recovery?.confirmPreparationRemoval
+    ? inStudio &&
+      isPublication &&
+      feedback.tone === 'error' &&
+      !recovery.checkPreparation &&
+      !feedback.txHash &&
+      !stepsContainTxHash &&
+      !feedback.steps?.some(step => step.status === 'submitted') &&
+      !feedback.publicationVisibility &&
+      !feedback.publicationCheck
+    : feedback.tone !== 'pending' || canCheckPreparation || unconfirmed || catalogPending || (isReleaseUpdate && feedback.txHash);
+
+  // A new error can belong to the same operation. Only review the exact failure the artist opened.
+  if (recovery?.confirmPreparationRemoval && showRecovery && !recovery.disabled && removalReview === feedback) {
+    const finishReview = () => {
+      setRemovalReview(null);
+      if (minimized) setMinimized(false);
+      // The artist or draft may have changed. Retire a declined action without erasing a newer status.
+      setTransactionFeedback(current => (current === feedback ? null : current));
+    };
+    const confirm = () => {
+      recovery.run();
+      finishReview();
+    };
+    return <PreparationRemovalReview title={recovery.confirmPreparationRemoval.title} onCancel={finishReview} onConfirm={confirm} />;
+  }
+
   if (minimized && (!isPublication || feedback.tone !== 'error')) {
     return (
       <button
@@ -99,7 +130,7 @@ export function TransactionModal() {
     >
       <div className='modal-header'>
         <div className='modal-icon' data-tone={catalogPending ? 'success' : feedback.tone}>
-          <Icon size={20} className={feedback.tone === 'pending' && !catalogPending ? 'spin' : undefined} />
+          <Icon size={20} className={feedback.tone === 'pending' && !catalogPending && !unconfirmed ? 'spin' : undefined} />
         </div>
         {catalogPending && <p className='modal-eyebrow'>{t('Final step')}</p>}
         {dismissible && (
@@ -114,10 +145,12 @@ export function TransactionModal() {
         )}
         <h2 id='transaction-modal-title'>{t.known(feedback.title)}</h2>
         <p role={feedback.operationKind === 'payment' || ((isReleaseUpdate || isPublication) && feedback.tone === 'pending') ? 'status' : undefined}>
-          {t.known(feedback.message)}
+          {recovery?.confirmPreparationRemoval && !inStudio
+            ? t('Preparation stopped. Return to your draft in Studio to review it.')
+            : t.known(feedback.message)}
         </p>
         {schedule && <PublicationClock schedule={schedule} />}
-        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && (
+        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && !unconfirmed && !feedback.removingPreparation && (
           <p>
             {isPublication
               ? canCheckPreparation
@@ -194,7 +227,7 @@ export function TransactionModal() {
                     <span>{t('Copy')}</span>
                   </button>
                   <a className='modal-link' href={getTransactionProofUrl(proof.txHash, proofKind)} target='_blank' rel='noreferrer'>
-                    {proofKind === 'substrate-extrinsic' ? t('View extrinsic') : t('View proof')}
+                    {proofKind === 'substrate-extrinsic' ? t('View extrinsic') : unconfirmed ? t('View transaction') : t('View proof')}
                   </a>
                 </div>
               ))}
@@ -252,16 +285,16 @@ export function TransactionModal() {
         </div>
       )}
       {dismissible && (
-        <div className='modal-actions'>
-          {feedback.recoveryAction && (feedback.tone !== 'pending' || canCheckPreparation || catalogPending || (isReleaseUpdate && feedback.txHash)) && (
+        <div className={recovery?.confirmPreparationRemoval && showRecovery ? 'modal-actions preparation-removal-actions' : 'modal-actions'}>
+          {recovery && showRecovery && (
             <button
               className='modal-action'
               type='button'
-              onClick={feedback.recoveryAction.run}
-              disabled={feedback.recoveryAction.disabled}
+              onClick={recovery.confirmPreparationRemoval ? () => setRemovalReview(feedback) : recovery.run}
+              disabled={recovery.disabled}
               data-optional-check={schedule && schedule.next !== 'paused' ? true : undefined}
             >
-              {t.known(feedback.recoveryAction.label)}
+              {t.known(recovery.label)}
             </button>
           )}
           <button className='modal-action' type='button' onClick={onClose}>
@@ -269,6 +302,67 @@ export function TransactionModal() {
           </button>
         </div>
       )}
+    </Dialog>
+  );
+}
+
+function PreparationRemovalReview({ title, onCancel, onConfirm }: { title: string; onCancel: () => void; onConfirm: () => void }) {
+  const t = useStudioCopy();
+  const keepFiles = useRef<HTMLButtonElement>(null);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+
+  // Consume the decision before a second tap or a delayed event can reuse it.
+  function decide(action: () => void) {
+    if (!active.current) return;
+    active.current = false;
+    action();
+  }
+  const cancel = () => decide(onCancel);
+  return (
+    <Dialog
+      labelledBy='preparation-removal-title'
+      describedBy='preparation-removal-track preparation-removal-description'
+      historyDismiss
+      initialFocus={keepFiles}
+      className='payment-feedback'
+      tone='error'
+      onClose={cancel}
+    >
+      <div className='modal-header'>
+        <div className='modal-icon' data-tone='error'>
+          <CircleAlert size={20} />
+        </div>
+        <button className='modal-close' type='button' onClick={cancel} aria-label={t('Close transaction feedback')}>
+          <X size={16} />
+        </button>
+      </div>
+      <div className='modal-copy'>
+        <h2 id='preparation-removal-title'>{t('Delete this preparation?')}</h2>
+        <bdi id='preparation-removal-track'>{title}</bdi>
+        <p id='preparation-removal-description'>
+          {t('Dotify will remove this preparation’s files from the queue. Your Studio draft and the original on your device stay intact.')}
+        </p>
+      </div>
+      <div
+        className='modal-actions preparation-removal-actions'
+        onKeyDownCapture={event => {
+          // Holding Enter to open the review must leave the decision with the artist.
+          if (event.key === 'Enter' && event.repeat) event.preventDefault();
+        }}
+      >
+        <button className='modal-action' type='button' ref={keepFiles} onClick={cancel}>
+          {t('Keep files')}
+        </button>
+        <button className='modal-action preparation-removal-confirm' type='button' onClick={() => decide(onConfirm)}>
+          {t('Delete preparation')}
+        </button>
+      </div>
     </Dialog>
   );
 }
@@ -287,7 +381,7 @@ export function collectTechnicalProofs(feedback: TransactionFeedback): Array<{ l
   for (const step of feedback.steps ?? []) {
     if (!step.txHash || seen.has(step.txHash)) continue;
     seen.add(step.txHash);
-    proofs.push({ label: step.label, txHash: step.txHash });
+    proofs.push({ label: feedback.publicationVisibility === 'unconfirmed' ? 'Transaction reference' : step.label, txHash: step.txHash });
   }
 
   if (feedback.txHash && !seen.has(feedback.txHash)) {

@@ -954,6 +954,12 @@ installation or startup action. Ordinary media still refuses original archives.
 
 ## Artist upload and refill feedback
 
+Before rollout, [check an interrupted approval](publication-comparison.md#check-an-interrupted-approval)
+on Web and Product. Test two artists using the same recording with different
+terms. Interrupt the reply after sending and verify that checking again makes
+no second request to sign. Keep a second song playing while one catalog row is
+unavailable. The artist’s check must leave the player on that song.
+
 Use the [paired publication check](publication-comparison.md) to compare
 approved profiles on the same clean Web or Product build. The guest timing
 control is confined to the existing QA panel. Keep that panel off for normal
@@ -1009,7 +1015,31 @@ custody and verify that an expired or insufficient grant leaves the API
 available to report the refill and blocks signing until the finalized grant
 is sufficient. Validate the
 [ordinary artist flow and retry](bulletin-artist-publication.md#resume-after-a-capacity-stop)
-before recording hosted acceptance.
+before recording hosted acceptance. For the shared writer candidate, include
+a [mid-publication quota stop](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+and a restart with two consenting artists. Verify the second can finish once
+the cursor is settled, the first resumes the same draft, and their retained
+files fit the [private queue](streaming-publication.md#queue-retention).
+Preserve the existing volume and all unresolved records across the upgrade.
+
+For [reviewed preparation removal](streaming-publication.md#review-a-stopped-preparation),
+deploy custody before the matching Studio. Forward the authenticated JSON
+request body and the exact HTTP status. Disable body logging and caching
+on job routes. An older client cannot confirm removal with the new API.
+The new Studio hides removal against an older API. It reads legacy job IDs
+and adds a local revision to new handles. Drain outstanding browser work
+before reverting clients that only recognize bare IDs. Pause manual cleanup
+before rolling custody back because older workers lack the review check.
+Test a stale review, a provider veto and a confirmed removal on disposable
+drafts. Verify that a veto preserves the original and the prepared files.
+
+For the early capacity check, update custody and the public edge before the
+clients. The edge must forward cancellation after the authorization body
+arrives. Test a disconnect during the check and an immediate retry with one
+free upload slot. A token already issued can still use its ordinary quota
+window. Earlier clients omit the fingerprint and earlier servers can ignore
+it. Rolling the clients back disables the early check without changing saved
+jobs, admission records or writer credentials.
 
 ## Dedicated Product artist setup build
 

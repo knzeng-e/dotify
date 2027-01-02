@@ -63,15 +63,33 @@ archive outside the playback reader.
 | API memory                  | Activation plan **1024 MiB**, one CPU/writer | Existing relay/catalog/request buffers need headroom beyond encoding control     |
 | Encoder                     | Private one warm Machine, 512 MiB, one CPU   | No public HTTP/TCP service or volume; one encode at a time                       |
 
-Queue: four retained unfinished jobs (including failed), at most 200 MiB of
-original masters and 64 status records. Inputs remain limited to 50 MiB and
-15 minutes; output/objects/counts are bounded. Three attempts per job prevent
-unbounded automatic retries. A storage request is cancelled after five minutes;
-retry reuses its authenticated ciphertext. Retry failures from the studio, or explicitly
-**Discard failed preparation** to release their capacity. Active jobs cannot be
-discarded. Failed/ready status records expire after seven days; the background
-queue and admission paths prune them. Ready local files are removed after durable
-success. **Nonce reservations never expire with jobs.**
+### Queue retention
+
+The queue holds up to four unfinished jobs including failures, 200 MiB of
+original masters and 64 status records. Each input is limited to 50 MiB and
+15 minutes. A job allows three counted attempts. A confirmed quota stop
+preserves the remaining attempts. Retry uses the same encrypted files.
+
+Ready local files are removed after durable success. The background queue and
+admission paths normally prune failed and ready records after seven days.
+For earlier cleanup, use [the removal review](#review-a-stopped-preparation)
+on the matching Studio and API candidate. Active jobs cannot be discarded.
+Nonce reservations never expire with jobs.
+Cleanup waits for the Bulletin writer to finish updating the owner and
+recording files, even if a replacement happens during a cleanup pass.
+Missing or invalid files while the writer is idle still need operator review.
+
+In the shared Bulletin release candidate, an inventory or an enlarged
+audio reservation can bind the artist to the exact encrypted graph before
+the first signature. Even if Bulletin confirms every block, the queue can
+still fail to save the reference. Retry that same job to finish the check
+without another upload.
+
+Automatic pruning and manual discard both keep a bound failed preparation
+beyond seven days, including the encrypted source and output, on the same
+private volume. It still occupies a queue slot and counts toward the byte
+limit. Resume the original job after a refill or seek operator review. The [writer recovery procedure](bulletin-artist-publication.md#when-the-shared-writer-runs-out-mid-publication)
+covers unresolved submissions.
 
 Status polling is no-store, account/chain scoped, every 2.5 seconds with bounded
 transport retries and a 15-minute UI wait. Browser storage retains only an
@@ -169,6 +187,44 @@ that treats v3 as legacy ciphertext. Old internal releases are retired by the ow
 client has no old-directory playback rollback. Retain historical contracts/pins
 and custody safely; do not erase them as part of an application rollback.
 
+## Review a stopped preparation
+
+On the review candidate, a failed job with three counted attempts can offer
+**Review deletion** inside Studio. The confirmation names the recording and
+starts with **Keep files** focused. Back dismisses it where the host permits
+browser navigation. Returning to the listener app while preparation finishes
+keeps the name and removal controls in Studio. The artist can keep the files
+or explicitly choose **Delete preparation**. Keeping the files leaves normal
+retention in effect.
+Deletion removes the queue's source and generated files for this job only.
+The Studio draft, original on the device, nonce history and remote storage
+are outside this operation. Publication still needs a separate artist action.
+
+- At exhaustion or restart the queue asks the storage provider whether the
+  failed preparation can be removed. A missing decision, an unavailable or
+  busy provider, a refused admission or a bound graph leaves the action hidden.
+  An exhausted unbound resize with no inventory or enlarged reservation can
+  qualify. Normal polling never scans storage or grants a new review.
+- A positive decision adds an opaque `removalReview` to the owned job view.
+  The API keeps it in memory for that queue entry. Another entry with the
+  same ID or a restart requires fresh confirmation. Keep it out of logs and
+  browser storage.
+- The authenticated `POST /api/uploads/audio/jobs/:id/discard` body contains
+  `removalReview`, `runtimeAddress` and `contentHash` in JSON. Custody checks
+  the session owner and chain, failed state, current review and recording
+  under the queue lock. It then consumes that review and checks storage again.
+  A stale review returns `STREAMING_REVIEW_CHANGED`. A fresh storage veto
+  returns `STREAMING_RECOVERY_REQUIRED`. Neither authorizes deletion.
+- Only HTTP 204 confirms removal. On an uncertain response keep the local
+  handle and check this job again. The client also checks the local revision
+  of new handles so an old acknowledgement cannot clear a later upload with
+  the same ID. A confirmed missing job permits a fresh upload on the next
+  artist-initiated publish. A generic proxy error leaves it unresolved.
+
+If an exhausted job stays protected, investigate the writer before any
+restart. An inventory check that could not finish can run again at startup.
+Do not reset reservations to make the button appear.
+
 ## Diagnosing a failed preparation
 
 Cover and release-metadata uploads can fail independently of the audio job.
@@ -193,9 +249,8 @@ encoding, encryption and authority all passed, while Pinata refused the saved
 bundle. After owner cleanup, the same encrypted bundle was accepted. For
 future refusals, fix provider admission before an explicit studio retry; retry validates
 and reuses the prepared ciphertext. Do not clear nonce custody or discard the
-source merely to diagnose storage. Discard remains owner-only and failed-only;
-it is appropriate for deliberate cleanup or exhausted attempts, not an outage
-recovery timer.
+source merely to diagnose storage. Follow the
+[removal review](#review-a-stopped-preparation) for deliberate cleanup.
 
 The publication modal can be reduced while keeping the app open. Closing its
 window does not cancel the server job, approve a transaction, or persist the
