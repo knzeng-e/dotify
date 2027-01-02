@@ -6,10 +6,11 @@ export const useStudioCopy = createCopy({
   ...studioMessages,
   'Another draft is on hold for up to 24 hours. Return to it or wait for the hold to expire.':
     'Le budget est réservé pour un autre brouillon. Reprends-le ou attends la fin des 24 h.',
-  'Planned through {date}.': 'Conservation prévue jusqu’au {date}.',
+  'New review date · {date}': 'Nouvelle date de révision · {date}',
   'Check back after the next update.': 'Revérifie après la prochaine mise à jour.',
-  'Reserved until {date}. The music service still handles this upload.': 'Réservation jusqu’au {date}. Dotify se charge toujours de l’envoi.',
-  'Release hold': 'Libérer le budget',
+  'Draft reserved until {date} (local time). Dotify handles the upload.': 'Brouillon réservé jusqu’au {date} (heure locale). Dotify assure l’envoi.',
+  'Releasing this hold won’t affect renewals for other tracks.': 'L’annulation préserve les renouvellements des autres titres.',
+  'Release draft hold': 'Annuler la réservation',
   'Storage period': 'Durée de conservation',
   '{months} months': '{months} mois',
   'Through {date} · about {count} renewals': 'Jusqu’au {date} · environ {count} renouvellements',
@@ -25,8 +26,10 @@ export const useStudioCopy = createCopy({
   'Extend my plan': 'Prolonger la conservation',
   'Reserve for 24 hours': 'Réserver pour 24 h',
   'We couldn’t confirm the change. Check again before retrying.': 'Modification à confirmer. Relance la vérification avant de réessayer.',
-  'Hold released. Check again after the next update to reserve or extend.':
-    'Budget libéré. Après la prochaine mise à jour, relance la vérification pour réserver ou prolonger.',
+  'This draft’s hold was released. Check again after the next update to reserve or extend.':
+    'La réservation de ce brouillon est annulée. Après la prochaine mise à jour, vérifie le quota pour réserver ou prolonger.',
+  'A draft hold was released. Check again after the next update to reserve or extend.':
+    'Une réservation de brouillon a été annulée. Après la prochaine mise à jour, vérifie le quota pour réserver ou prolonger.',
   'Check your wallet…': 'Regarde ton portefeuille…',
   'The wallet confirmed a Product allocation. Check the artist account again after the next update.':
     'Le portefeuille a confirmé une allocation pour l’app. Revérifie le compte artiste après la prochaine mise à jour.',

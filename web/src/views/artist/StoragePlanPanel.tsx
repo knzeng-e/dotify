@@ -22,18 +22,27 @@ export function StoragePlanPanel({
     if (held.hash !== hash) return <p>{t('Another draft is on hold for up to 24 hours. Return to it or wait for the hold to expire.')}</p>;
     return (
       <div className='storage-choice'>
-        <p>{t('Planned through {date}.', { date: date(held.until) })}</p>
         {held.accepted ? (
-          <p>{t('Check back after the next update.')}</p>
+          <>
+            <p>{t('New review date · {date}', { date: date(held.until) })}</p>
+            <p>{t('Check back after the next update.')}</p>
+          </>
         ) : (
           <>
-            <p>
-              {t('Reserved until {date}. The music service still handles this upload.', {
+            <p id={reviewId}>
+              {t('Draft reserved until {date} (local time). Dotify handles the upload.', {
                 date: new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeStyle: 'short' }).format(held.holdUntil!)
-              })}
+              })}{' '}
+              {t('Releasing this hold won’t affect renewals for other tracks.')}
             </p>
-            <button type='button' className='secondary-action compact-action' disabled={busy} onClick={() => save('release', held.months)}>
-              {t('Release hold')}
+            <button
+              type='button'
+              aria-describedby={reviewId}
+              className='secondary-action compact-action'
+              disabled={busy}
+              onClick={() => save('release', held.months)}
+            >
+              {t('Release draft hold')}
             </button>
           </>
         )}
