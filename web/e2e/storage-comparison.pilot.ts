@@ -1,6 +1,6 @@
 // The only audio is the encoder's public test tone. A new page and cold API
 // caches per sample, no wallet, no external transports and no real provider.
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './fixtures/loopback-ice';
 import type { BulletinCodecFixture, Store, Fault } from '../../services/api/src/scripts/bulletinCodecTypes.test';
@@ -18,6 +18,25 @@ const trials: [Store, Fault][] = [
   ['capacity', 'expired'],
   ['capacity', 'both']
 ];
+
+// Failed comparisons never produce a storage-sample. Preserve only
+// synthetic meter readings and lifecycle events before retiring the graph.
+test.afterEach(async ({ page }, info) => {
+  if (page.isClosed()) return;
+  try {
+    if (info.status !== 'passed') {
+      const evidence = await page.evaluate(() => {
+        const reader = Reflect.get(window, '__compactAudio') as Harness | undefined;
+        if (!reader) return null;
+        const { sourceOutput, errors, mediaError, paused, ended } = reader.snapshot();
+        return { ...reader.firstPlayEvidence(), sourceOutput, errors: errors.length, mediaError: mediaError !== null, paused, ended };
+      });
+      if (evidence) writeFileSync(info.outputPath('storage-first-play.json'), JSON.stringify(evidence));
+    }
+  } finally {
+    await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness | undefined)?.dispose());
+  }
+});
 
 for (const [layout, fault] of trials) {
   test(layout + ' · ' + fault, async ({ page, request, browserName, iceServers }, info) => {
@@ -61,7 +80,7 @@ for (const [layout, fault] of trials) {
     } else {
       expect(ready).toEqual({ progressive: false });
       await page.getByRole('button', { name: 'Play synthetic audio' }).click();
-      await page.waitForFunction(() => (Reflect.get(window, '__compactAudio') as Harness).signalEvidence().detected, undefined, { timeout: 10_000 });
+      await page.waitForFunction(() => (Reflect.get(window, '__compactAudio') as Harness).pollFirstTone(), undefined, { timeout: 10_000 });
       await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).pause());
       await page.evaluate(servers => (Reflect.get(window, '__compactAudio') as Harness).connectGuest(servers), iceServers);
       await page.getByRole('button', { name: 'Play synthetic audio' }).click();
@@ -101,6 +120,5 @@ for (const [layout, fault] of trials) {
         ...comparison
       })
     });
-    await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).dispose());
   });
 }
