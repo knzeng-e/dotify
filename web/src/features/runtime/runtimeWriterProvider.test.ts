@@ -259,15 +259,18 @@ describe('createRuntimeWriter', () => {
     expect(productWriter.claimRoyalty).toHaveBeenCalledWith(runtime, productH160Address);
     const onFinalized = vi.fn();
     const onStatus = vi.fn();
-    productWriter.contributionCall.mockImplementationOnce(async (_runtime, _method, _args, _value, finalized, status) => {
+    const beforeSubmit = vi.fn(async () => {});
+    productWriter.contributionCall.mockImplementationOnce(async (_runtime, _method, _args, _value, finalized, status, guard) => {
+      await guard?.();
       status?.('broadcasting');
       expect(onStatus).toHaveBeenCalledWith('broadcasting');
       finalized?.({ number: 123 });
       return txHash;
     });
-    await expect(writer.contributionCall!(runtime, 'musicGiftContribute', [hash], 7n, onFinalized, onStatus)).resolves.toBe(txHash);
-    expect(productWriter.contributionCall).toHaveBeenCalledWith(runtime, 'musicGiftContribute', [hash], 7n, onFinalized, onStatus);
+    await expect(writer.contributionCall!(runtime, 'musicGiftContribute', [hash], 7n, onFinalized, onStatus, beforeSubmit)).resolves.toBe(txHash);
+    expect(productWriter.contributionCall).toHaveBeenCalledWith(runtime, 'musicGiftContribute', [hash], 7n, onFinalized, onStatus, beforeSubmit);
     expect(onFinalized).toHaveBeenCalledWith({ number: 123 });
+    expect(beforeSubmit).toHaveBeenCalledOnce();
     expect(writer.contributionConfirmationMode).toBe('finalized-event');
     expect(createViemRuntimeWriter).not.toHaveBeenCalled();
     expect(getViemWalletClient).not.toHaveBeenCalled();

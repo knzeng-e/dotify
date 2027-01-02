@@ -487,7 +487,7 @@ export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWri
 
   return {
     contributionConfirmationMode: 'evm-receipt',
-    async contributionCall(runtime, method, args, value = 0n) {
+    async contributionCall(runtime, method, args, value = 0n, _onFinalized, _onStatus, beforeSubmit) {
       let data: Hash;
       try {
         await assertWalletChainMatchesRpc(client(), walletClient);
@@ -496,6 +496,7 @@ export function createViemRuntimeWriter(deps: ViemRuntimeWriterDeps): RuntimeWri
       } catch (error) {
         throw new SupportNotSubmittedError(error);
       }
+      if (beforeSubmit) await beforeSubmit();
       return walletClient.sendTransaction({ to: runtime, data, value });
     },
     async inspectPayment(intent) {

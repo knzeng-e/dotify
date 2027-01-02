@@ -350,12 +350,13 @@ export function createProductCdmRuntimeWriter(deps: ProductCdmRuntimeWriterDeps)
   return {
     getRoyaltyReceiptWarning: hash => receiptWarnings.get(hash),
     contributionConfirmationMode: 'finalized-event',
-    contributionCall(runtime, method, args, value = 0n, onFinalized, onStatus) {
+    contributionCall(runtime, method, args, value = 0n, onFinalized, onStatus, beforeSubmit) {
       return txContract(
         deps.contracts.getRuntimeContract(runtime),
         method,
         [...args, { value: evmValueToNativeUnits(value, deps.nativeTokenDecimals), waitFor: 'finalized', ...(onStatus ? { onStatus } : {}) }],
-        onFinalized
+        onFinalized,
+        beforeSubmit
       );
     },
     async inspectPayment(intent) {
@@ -570,13 +571,15 @@ async function txContract(
   contract: ProductCdmContractHandle,
   methodName: string,
   args: unknown[] = [],
-  onFinalized?: (block: NativeContributionBlock) => void
+  onFinalized?: (block: NativeContributionBlock) => void,
+  beforeSubmit?: () => Promise<void>
 ): Promise<Hash> {
   const method = getMethod(contract, methodName);
   if (!method.tx) {
     throw new ProductCdmRuntimeError(`Product CDM contract method "${methodName}" does not support transactions.`);
   }
 
+  if (beforeSubmit) await beforeSubmit();
   const result = await method.tx(...args);
   if (!result.ok) {
     if ((methodName === 'createRuntime' || methodName === 'installRuntimeStep') && isStorageFundsDryRun(result.error, methodName)) {

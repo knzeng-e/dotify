@@ -16,7 +16,7 @@ import { TrackRestartCue } from './TrackRestartCue';
 import { AvatarStack } from './Presence';
 import { playbackStatusLabel } from '../features/player/playbackStatus';
 import { type PlaybackControls } from '../hooks/usePlayback';
-import { announcedOnTrack, listeningRelease, playbackTrack, roomPlaybackPresentation } from '../features/player/playbackPresentation';
+import { announcedOnTrack, listeningRelease, roomPlaybackPresentation } from '../features/player/playbackPresentation';
 import { roomHostDisplayName, roomPresenceCount, roomPresencePreview } from '../features/rooms/roomState';
 import type { CatalogTrack, ListenerRecord, Mode, RoomArtist, SocketStatus, TrackInfo } from '../shared/types';
 
@@ -69,8 +69,10 @@ export function PlayerDock({
 }: PlayerDockProps) {
   const t = usePlayerCopy();
   const [queue, setQueue] = useState(false);
-  const currentTrack = playbackTrack(mode, trackInfo, track);
-  const { favoriteTrack } = useMemo(() => listeningRelease(mode, roomId, trackInfo, track, catalogTracks), [mode, roomId, trackInfo, track, catalogTracks]);
+  const { currentTrack, favoriteTrack } = useMemo(
+    () => listeningRelease(mode, roomId, trackInfo, track, catalogTracks),
+    [mode, roomId, trackInfo, track, catalogTracks]
+  );
   const visit = roomId ? announcedOnTrack(currentTrack, roomArtist) : null;
   const title = visit?.title || currentTrack?.title || (roomId ? t('Waiting for the host’s track') : '');
   const credit = mode === 'listener' ? favoriteTrack : track;

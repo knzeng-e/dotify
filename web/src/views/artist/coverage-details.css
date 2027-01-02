@@ -5,10 +5,21 @@
   overflow-wrap: anywhere;
 }
 .recording-coverage summary {
-  padding: 0.8rem 0;
+  padding: 0.8rem 0.45rem;
   color: var(--action);
   cursor: pointer;
   font-weight: 650;
+}
+.recording-coverage summary:focus-visible {
+  outline-offset: -3px;
+  border-radius: 0.45rem;
+}
+.recording-coverage .coverage-review {
+  color: var(--warning);
+}
+.recording-coverage:not([open]) > summary > .coverage-review + span,
+.recording-coverage[open] > summary > .coverage-review {
+  display: none;
 }
 .recording-coverage table {
   width: 100%;
@@ -54,7 +65,7 @@
   text-align: start;
 }
 .recording-coverage caption {
-  padding-block-end: 0.35rem;
+  padding-block: 0.6rem 0.35rem;
 }
 .recording-coverage small {
   display: block;

@@ -121,7 +121,9 @@ export interface RuntimeWritePort {
     args: readonly unknown[],
     value?: bigint,
     onFinalized?: (block: NativeContributionBlock) => void,
-    onStatus?: PaymentObserver
+    onStatus?: PaymentObserver,
+    /** Recheck this visit and reserve the payment after setup, immediately before handing it to the wallet. */
+    beforeSubmit?: () => Promise<void>
   ): Promise<Hash>;
   readFinalizedContributionLogs?(hash: Hash, block: NativeContributionBlock): Promise<NativeContributionLog[]>;
   createRuntime(factoryAddress: Address): Promise<Hash>;

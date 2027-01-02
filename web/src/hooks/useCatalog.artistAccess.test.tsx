@@ -1,6 +1,8 @@
 import { act, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAudioStartupTelemetry, getAudioStartupTelemetrySnapshot, installAudioStartupTelemetry } from '../features/catalog/audioStartupTelemetry';
+import { StandbyAudio } from '../features/player/standbyAudio';
 import type { RuntimeReadPort } from '../features/runtime/runtimePorts';
 import { localizedPaymentFeedback } from '../i18n/transactions';
 import type { CatalogApiRelease } from '../services/catalog';
@@ -17,8 +19,11 @@ const ports = vi.hoisted(() => ({
   hasPaid: vi.fn(),
   readTrack: vi.fn(),
   requestKey: vi.fn(),
+  requestFreeKey: vi.fn(),
+  preparedKey: vi.fn(),
   createSource: vi.fn(),
   pay: vi.fn(),
+  prepareKeys: vi.fn(),
   cache: vi.fn()
 }));
 
@@ -45,8 +50,10 @@ vi.mock('../features/catalog/streamingPlayback', () => ({ createStreamingPlaybac
 vi.mock('../services/keyService', async importOriginal => ({
   ...(await importOriginal<typeof import('../services/keyService')>()),
   isKeyServiceConfigured: () => true,
+  prepareContentKeys: ports.prepareKeys,
   requestContentKey: ports.requestKey,
-  readPreparedContentKey: () => null
+  requestFreeContentKey: ports.requestFreeKey,
+  readPreparedContentKey: ports.preparedKey
 }));
 
 const artist = `0x${'ab'.repeat(20)}` as const;
@@ -139,7 +146,10 @@ beforeEach(() => {
   ports.canAccess.mockResolvedValue(true);
   ports.readTrack.mockResolvedValue({ artist, active: true, requiredPersonhood: 0, accessMode: 1, pricePlanck: BigInt(release.priceWei) });
   ports.requestKey.mockResolvedValue({ access: 'allowed', contentKey: '07'.repeat(32) });
+  ports.requestFreeKey.mockResolvedValue({ access: 'allowed', contentKey: '08'.repeat(32) });
+  ports.preparedKey.mockReturnValue(null);
   ports.createSource.mockResolvedValue({ url: 'blob:test', progressive: false, gainDb: 0 });
+  return installAudioStartupTelemetry();
 });
 
 afterEach(() => {
@@ -147,6 +157,8 @@ afterEach(() => {
     catalog?.clearObjectUrls();
     root.unmount();
   });
+  clearAudioStartupTelemetry();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -171,7 +183,7 @@ it.each([false, true])('keeps the API artist marker separate from authorization 
   expect(ports.canAccess).not.toHaveBeenCalled();
   expect(ports.requestKey).not.toHaveBeenCalled();
   await act(async () => {
-    await catalog.openTrack(track, undefined, undefined, undefined, forRoomCapture, { forRoomCapture });
+    await catalog.openTrack(track, forRoomCapture ? undefined : vi.fn(), undefined, undefined, forRoomCapture, { forRoomCapture });
   });
   expect(ports.canAccess).toHaveBeenCalledWith(runtime, hash, artist);
   expect(ports.requestKey).toHaveBeenCalledWith(
@@ -180,14 +192,91 @@ it.each([false, true])('keeps the API artist marker separate from authorization 
       contentHash: hash,
       purpose: forRoomCapture ? 'room_host' : 'individual',
       release: { releaseId: track.id, runtimeAddress: runtime, artistAddress: artist, audioRef: release.audioRef, keyVersion: 'dotify-content-key-v2' }
-    })
+    }),
+    null,
+    expect.any(Function)
   );
   expect(ports.createSource).toHaveBeenCalledWith(expect.objectContaining({ forRoomCapture }));
+  expect(getAudioStartupTelemetrySnapshot().host.find(metric => metric.phase === 'playback-intent')?.accessClass).toBe(
+    forRoomCapture ? undefined : 'protected'
+  );
   expect(catalog.audioSource).toBe('blob:test');
   await connect(null);
   expect(catalog.audioSource).toBeNull();
   expect(catalog.artistReleaseIds.size).toBe(0);
   expect(ports.requestKey).toHaveBeenCalledTimes(1);
+});
+
+it('marks encrypted Free playback as Free without a wallet, signed key or preliminary access read', async () => {
+  ports.cache.mockReturnValue({ items: [{ ...release, accessMode: 'free', priceWei: '0', priceDot: '0' }] });
+  await connect(null);
+  await act(async () => {
+    // PlaybackProvider always supplies the session emitter, including when there is no Room.
+    await catalog.openTrack(catalog.catalogTracks[0], vi.fn(), undefined, undefined, false, { forRoomCapture: false });
+  });
+  const { host, streaming } = getAudioStartupTelemetrySnapshot();
+  expect(host[0]).toMatchObject({ phase: 'playback-intent', accessClass: 'free' });
+  expect(streaming).toContainEqual(expect.objectContaining({ phase: 'key-authorized', attemptId: host[0].attemptId }));
+  expect(ports.requestFreeKey).toHaveBeenCalledTimes(1);
+  expect(ports.requestFreeKey.mock.calls[0][2]).toBe('individual');
+  expect(ports.requestKey).not.toHaveBeenCalled();
+  expect(ports.canAccess).not.toHaveBeenCalled();
+  expect(catalog.audioSource).toBe('blob:test');
+});
+
+it.each([false, true])('sends track information to signaling only while explicitly hosting, including after a denial (hosting %s)', async forRoomCapture => {
+  const emit = vi.fn();
+  const close = vi.fn();
+  await connect(null);
+  await act(async () => {
+    await catalog.selectTrack(catalog.catalogTracks[0], emit, vi.fn(), close, true, { forRoomCapture });
+  });
+  expect(ports.requestKey).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(forRoomCapture ? 1 : 0);
+  expect(emit.mock.calls.map(call => call[0])).toEqual(forRoomCapture ? ['room:track', 'room:playback-mode'] : []);
+});
+
+it('prepares the current audience even if the previous source keeps playing after a Room transition', async () => {
+  await connect(artist);
+  const track = catalog.catalogTracks[0];
+  const signal = new AbortController().signal;
+  await act(async () => {
+    await catalog.openTrack(track, vi.fn(), undefined, undefined, false, { forRoomCapture: true });
+  });
+  await catalog.prepareQueuedContentKeys([track], signal, 'individual');
+  expect(ports.prepareKeys).toHaveBeenLastCalledWith(expect.objectContaining({ purpose: 'individual' }));
+  await act(async () => {
+    await catalog.openTrack(track, undefined, undefined, undefined, false, { forRoomCapture: false });
+  });
+  await catalog.prepareQueuedContentKeys([track], signal, 'room_host');
+  expect(ports.prepareKeys).toHaveBeenLastCalledWith(expect.objectContaining({ purpose: 'room_host' }));
+});
+
+it('marks a prepared Classic playback as protected without another key or access request', async () => {
+  await connect(listener);
+  ports.preparedKey.mockReturnValue({ access: 'allowed', contentKey: '07'.repeat(32) });
+  vi.spyOn(StandbyAudio.prototype, 'take').mockReturnValueOnce('blob:prepared');
+  await act(async () => {
+    await catalog.openTrack(catalog.catalogTracks[0]);
+  });
+  const { host, streaming } = getAudioStartupTelemetrySnapshot();
+  expect(host[0]).toMatchObject({ phase: 'playback-intent', accessClass: 'protected' });
+  expect(streaming).toMatchObject([{ phase: 'prepared-source-adopted', attemptId: host[0].attemptId }]);
+  expect(ports.requestKey).not.toHaveBeenCalled();
+  expect(ports.canAccess).not.toHaveBeenCalled();
+  expect(catalog.audioSource).toBe('blob:prepared');
+});
+
+it.each(['classic', 'human-free', 'subscription'] as const)('classifies only a Classic denial for the protected pilot flow (%s)', async accessMode => {
+  await connect(listener);
+  ports.canAccess.mockResolvedValueOnce(false);
+  await act(async () => {
+    await catalog.selectTrack({ ...catalog.catalogTracks[0], accessMode });
+  });
+  const { host } = getAudioStartupTelemetrySnapshot();
+  expect(host[0].accessClass).toBe(accessMode === 'classic' ? 'protected' : undefined);
+  expect(host[1]).toMatchObject({ phase: 'error', attemptId: host[0].attemptId, terminalReason: 'access-denied' });
+  expect(ports.requestKey).not.toHaveBeenCalled();
 });
 
 it('sends the artist to a retry instead of opening a receipt when the host check fails', async () => {
@@ -683,6 +772,34 @@ describe('Classic listening receipts during protected playback', () => {
       expect(catalog.playbackFailure?.kind).toBe('audio-unavailable');
     }
     expect(ports.pay).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original proof when a verified read-only recovery loses its playback access check', async () => {
+    ports.canAccess.mockResolvedValueOnce(false);
+    ports.hasPaid.mockResolvedValueOnce(false);
+    ports.requestKey.mockRejectedValueOnce(new Error('User rejected the request'));
+    await act(async () => catalog.payForTrackAccess(catalog.catalogTracks[0]));
+    expect(ports.pay).toHaveBeenCalledOnce();
+    expect(receipt?.txHash).toBe(proof);
+    const first = receipt;
+    ports.requestKey.mockClear();
+    ports.canAccess.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('disconnected'));
+    await act(async () => catalog.payForTrackAccess(catalog.catalogTracks[0], undefined, undefined, undefined, true));
+
+    expect(receipt).not.toBe(first);
+    expect(receipt).toMatchObject({
+      tone: 'error',
+      title: 'Playback unavailable',
+      message: 'Payment confirmed. Playback couldn’t start. You won’t need to pay again.',
+      txHash: proof,
+      proofKind: 'substrate-extrinsic'
+    });
+    expect(ports.pay).toHaveBeenCalledOnce();
+    expect(ports.requestKey).not.toHaveBeenCalled();
+    expect(ports.createSource).not.toHaveBeenCalled();
+    expect(catalog.playbackFailure).toMatchObject({ kind: 'access-not-confirmed', trackId: release.id });
+    expect(catalog.audioSource).toBeNull();
+    expect(catalog.accessGate).toBeNull();
   });
 
   it('keeps the original proof and exposes retry when preparation throws', async () => {

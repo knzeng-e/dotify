@@ -91,6 +91,22 @@ test('only the verified runtime owner sees private aggregates, with public invit
   );
   // The artist can join this opted-in nearby invitation without a local scan.
   assert.equal((await ack(artist, 'room:join', { roomId: nearRoom.roomId, displayName: 'Artist' })).ok, true);
+
+  // The host withdrew while disconnected. Only private aggregate counts remain.
+  assert.equal((await ack(nearHost, 'nearby:hold', {})).ok, true);
+  const disconnected = new Promise(resolve => server.io.sockets.sockets.get(nearHost.id).once('disconnect', resolve));
+  nearHost.disconnect();
+  await disconnected;
+  const returning = await connect();
+  assert.equal((await ack(returning, 'room:resume', { roomId: nearRoom.roomId, hostResumeToken: nearRoom.hostResumeToken })).ok, true);
+  const after = await ack(await connect(), 'artist:rooms', { runtime, token: 'valid' });
+  assert.equal(after.roomCount, 3);
+  assert.equal(after.connectedCount, 5);
+  assert.deepEqual(
+    after.rooms.map(room => room.roomId),
+    [worldRoom.roomId]
+  );
+  assert.doesNotMatch(JSON.stringify(after), new RegExp(`${nearRoom.roomId}|Nearby host`));
 });
 
 test('snapshots reflect opt-out, track switches, disconnects and exact listener changes without leaking private ids', async () => {
@@ -238,10 +254,10 @@ test('artwork lookup coalesces reads and bounds concurrency during a cold catalo
       }
     }
   });
-  const burst = Array.from({ length: 8 }, (_, index) => bounded.publicTrack({ ...track, hash: `0x${String(index).repeat(64)}` }));
+  const burst = Array.from({ length: 8 }, (_, index) => bounded.publicTrack({ ...track, hash: `0x${String(index + 1).repeat(64)}` }));
   assert.equal(pending.length, 8);
   assert.equal(await bounded.publicTrack({ ...track, hash: `0x${'99'.repeat(32)}` }), null);
   pending.forEach(resolve => resolve());
   await Promise.all(burst);
-  assert.equal(await bounded.publicTrack({ ...track, hash: `0x${'00'.repeat(32)}` }), canonical);
+  assert.equal(await bounded.publicTrack({ ...track, hash: `0x${'11'.repeat(32)}` }), canonical);
 });

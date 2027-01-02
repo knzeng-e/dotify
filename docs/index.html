@@ -1707,7 +1707,8 @@
                   A separate <a href="operations/artist-renewals.md#verify-the-artist-signer-on-disposable-blocks">DevNet rehearsal</a>
                   lets an artist check who pays without uploading a song.
                   A <a href="operations/artist-funded-recordings.md">local test with two artists</a>
-                  checks the cost of keeping a song available beyond its first day.
+                  compares the storage each account would need over six months or a year, including its existing songs.
+                  A generated cover has no separate file to renew.
                   Artists can review a longer period without publishing the song again.
                   An interrupted draft waits for its receipt before asking for more storage.
                 </p>
@@ -1720,8 +1721,9 @@
                   <a href="backlog/implementation/listening-and-publication-readiness.md#storage-roles-and-verification">test plan</a> also covers independent artists,
                   storage renewal, payment receipts and recovery. A
                   <a href="operations/pilot-release-plan.md#gono-go-record">pilot review</a>
-                  checks these journeys before anyone is invited. A second review asks what up to 42 people
-                  actually heard and understood. Live CASH subscriptions remain unavailable.
+                  pairs the payment and Room checks on the same version of the app.
+                  One guest confirms what they heard. The next review asks what up to 42 people
+                  heard and understood across the pilot. Live CASH subscriptions remain unavailable.
                 </p>
               </li>
             </ol>
@@ -1758,7 +1760,9 @@
                 In an earlier rehearsal, the <code>[0, 1, 29]</code> Product CDM validation build was republished through the verified
                 <code>pad</code> 0.16.7 DotNS profile. Candidate-bound payment, full key release, a hosted room heard by a walletless guest, and one physical
                 iPhone listening check are recorded. The distinct default <code>viem</code> release is also published. Physical first-sound coverage,
-                forced-TURN behavior across independent networks and the consented pilot remain. A temporary rollback/restore preserved paid access and
+                forced-TURN behavior across independent networks and the consented pilot remain.
+                A <a href="explanation/listening-rooms.md#quality-telemetry">local listening check</a> now distinguishes a direct connection, a relay and an unknown route.
+                A temporary rollback/restore preserved paid access and
                 audible playback on one Product Desktop account; a lasting rollback still needs matching manifest metadata. DAV2 and responsive-cover
                 changes will follow measured failures rather than speculative rewrites.
               </p>
@@ -1870,9 +1874,13 @@
                 targets the next development-data reset. The app records recent plays and listeners can clear them. Release dates appear when known.
                 The Studio tabs are Overview, Tracks, Earnings and Rights &amp; support.
                 A gift supports an artist. A tip goes with a track. Neither buys access.
+                When two artists share a recording, the <a href="explanation/listening-rooms.md#whose-credits-are-these">Room credits update</a>
+                keeps the music playing and waits for the exact publication before offering a tip.
                 In French, find both under <span lang="fr">Dons et pourboires</span>.
                 The artist dashboard leads with the artist's received share, separates listening payments, gifts and tips, and shows real dated activity and
                 per-track value. Verified native support receipts are saved by the API for cross-device history; earlier unsynced native payments may be absent.
+                The <a href="design/native-contributions.md#reviewing-a-room-tip">Room tip review</a>
+                checks who will receive each share. The listener chooses whether the song gets a mention in chat.
                 A payment correction candidate adds native listening and claim receipts, explicit payout accounts and self-payment labels.
                 Its relative transfer budgets retain recipient isolation; matched delivery and artist-signed runtime upgrades require separate live acceptance before activation or CASH.
                 The next room-life increment adds live release-matched rooms to the artist Overview and lets artists choose an ordinary visit or an
@@ -1891,7 +1899,9 @@
                 it, while Previous follows what was actually heard. The lineup carries only public display metadata and every selection still passes through the
                 host's access policy without an automatic payment. Rooms now start as link/code-only invitations: opening a room does not advertise it to everyone.
                 Global room lists and Statement Store announcements are disconnected so they cannot bypass the host's choice. Socket.IO remains authoritative
-                for capacity, playback, and joining. W27 introduces a typed room transport
+                for capacity, playback, and joining. A proposed
+                <a href="reference/socket-events.md#bounded-room-diagnostics">privacy change</a> keeps invitation codes and
+                guest names out of the signaling service’s application logs. W27 introduces a typed room transport
                 boundary and opt-in Celerity presence and encrypted social-event observation, disabled by default. Celerity and Statement Store are the same protocol;
                 paired capture tooling records bounded delivery observations and clock uncertainty, but real Product measurements remain required before any event class moves away from Socket.IO. Anonymous room-link entry remains an invariant, private messages require application
                 encryption with membership-bound ephemeral keys, and WebRTC remains the audio path. Published discovery includes a room galaxy and accessible room list;
@@ -1903,6 +1913,7 @@
                 precise coordinates stay on the device, and sparse results offer explicit search widening. The published 0.1.55 release retains a slider from 5 to 42 km, in one-kilometre steps,
                 respecting both participants' areas. Hosts who choose Everyone are told that their name and track become visible to anyone on Dotify; those public invitations appear without requesting a listener's location, and can be hidden or reported. In the <a href="design/dotify-nearby-discovery-privacy.md#lagon-listener-search">Lagon candidate</a>, Music can show Worldwide invitations without a location prompt. Opening Rooms starts the Nearby permission flow. Nearby and worldwide invitations appear independently as they arrive, so a slow location fix never blocks inspection or joining. Nearby cards show approximate five-kilometre distance bands; worldwide rooms show their worldwide scope without inventing a distance. The galaxy is illustrative, not a map.
                 City exploration is removed. Product rechecks its Location permission gate before each foreground fix; denial stops automatic retries and physical Host prompt/revocation behavior still needs verification. Location work stops in the background, and host publication remains an explicit choice.
+                In the <a href="design/dotify-nearby-discovery-privacy.md#reconnecting-a-host">reconnection candidate</a>, a host who chooses Link only while offline can keep listening with invited guests. Dotify shows when removal from the radar still needs confirmation. Reconnecting alone cannot renew a public invitation.
                 The earlier radar showed circular covers with orbiting listener dots, connected-session counts and a marker for your own room. Room labels show the title and artist; hover or keyboard focus reveals the details, also available by touch. Product 0.1.54 introduced bounded cover growth and brighter halos as more sessions join, keeping smaller rooms visible. A host's visibility choice survives temporary interruptions. Published Product 0.1.55 pushes scoped room changes, keeps a connected background host visible at its last shared area, and briefly marks a lost connection before withdrawing it. Optional room names and invitations remain stable when tracks change. A visible verified seal identifies a room where the current artist has announced their presence; Hide is reversible. Installed Desktop/mobile background and audio behavior still require physical acceptance, as recorded in the rollout evidence.
                 A verified artist can see aggregate activity across rooms carrying their music and visit publicly discoverable rooms from anywhere. Private rooms contribute only to totals and expose no invitation, identity or location. These are current sessions, not historical or verified unique listeners.
                 W19 builds on W18's amended privacy contract, with room-link alternatives,

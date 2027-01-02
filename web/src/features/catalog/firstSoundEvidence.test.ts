@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AudioStartupTelemetrySnapshot } from './audioStartupTelemetry';
+import { serializeAudioDiagnostics, type AudioStartupTelemetrySnapshot } from './audioStartupTelemetry';
 import {
   FIRST_SOUND_EVIDENCE_STORAGE_KEY,
   beginFirstSoundAttempt,
   bindFirstSoundCandidate,
   bindFirstSoundTestProfile,
   buildFirstSoundEvidence,
+  cancelFirstSoundAttempt,
   currentFirstSoundAttempt,
   finishFirstSoundAttempt,
   percentile,
@@ -33,7 +34,7 @@ function bindProfile(surface: 'standalone-chrome' | 'standalone-safari' | 'ios-s
   });
 }
 
-function snapshot(startedAt: number): AudioStartupTelemetrySnapshot {
+function snapshot(startedAt: number, accessClass: 'free' | 'protected' = 'free'): AudioStartupTelemetrySnapshot {
   return {
     streaming: [
       {
@@ -62,7 +63,7 @@ function snapshot(startedAt: number): AudioStartupTelemetrySnapshot {
       }
     ],
     host: [
-      { phase: 'playback-intent', attemptId: 'attempt-a', source: 'private-track-id', elapsedMs: 0, timestamp: startedAt + 1 },
+      { phase: 'playback-intent', accessClass, attemptId: 'attempt-a', source: 'private-track-id', elapsedMs: 0, timestamp: startedAt + 1 },
       { phase: 'source-selected', attemptId: 'attempt-a', source: 'blob:private-source', elapsedMs: 0, timestamp: startedAt + 500 },
       { phase: 'media-playing', attemptId: 'attempt-a', source: 'blob:private-source', elapsedMs: 312.4, timestamp: startedAt + 813, durationSeconds: 120 }
     ],
@@ -119,7 +120,7 @@ describe('first-sound evidence capture', () => {
     bindCandidate('[0, 1, 25]', CID);
     bindProfile('product-desktop');
     beginFirstSoundAttempt('product-desktop', 'authorized-protected', 'warm', 'ordinary-playback', 1_000);
-    const draft = finishFirstSoundAttempt(snapshot(1_000), 1_813, true);
+    const draft = finishFirstSoundAttempt(snapshot(1_000, 'protected'), 1_813, true);
 
     expect(draft?.activeAttempt).toBeNull();
     expect(draft?.samples).toEqual([
@@ -163,6 +164,68 @@ describe('first-sound evidence capture', () => {
     });
   });
 
+  it.each([
+    ['authorized-protected', 'free'],
+    ['free', 'protected'],
+    ['authorized-protected', undefined],
+    ['free', undefined],
+    ['warm-next-track', undefined]
+  ] as const)('leaves %s unrecorded when the first intent is %s, even with a key and audible confirmation', (flow, accessClass) => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    const armed = beginFirstSoundAttempt('standalone-chrome', flow, 'warm', 'ordinary-playback', 1_000);
+    const events = snapshot(1_000);
+    events.host[0].accessClass = accessClass;
+    expect(finishFirstSoundAttempt(events, 1_813, true)).toBeNull();
+    expect(readFirstSoundEvidenceDraft()).toEqual(armed);
+    expect(buildFirstSoundEvidence(armed!)?.samples).toEqual([]);
+  });
+
+  it('rejects Room playback and never borrows a later selection to qualify a mismatched first intent', () => {
+    bindCandidate();
+    bindProfile('ios-safari');
+    beginFirstSoundAttempt('ios-safari', 'authorized-protected', 'cold', 'ordinary-playback', 1_000);
+    const events = snapshot(1_000, 'protected');
+    events.host[0].forRoomCapture = true;
+    expect(finishFirstSoundAttempt(events, 1_813, true)).toBeNull();
+    events.host.unshift({ ...events.host[0], forRoomCapture: false, accessClass: 'free', attemptId: 'older', timestamp: 1_000 });
+    events.host[1].forRoomCapture = false;
+    events.host.splice(1, 0, { ...events.host[0], phase: 'error', terminalReason: 'selection-interrupted' });
+    expect(finishFirstSoundAttempt(events, 1_900, true)).toBeNull();
+    expect(cancelFirstSoundAttempt()?.samples).toEqual([]);
+  });
+
+  it.each(['authorized-protected', 'warm-next-track'] as const)('accepts a prepared Classic source for %s without another key request', flow => {
+    bindCandidate();
+    bindProfile('ios-safari');
+    beginFirstSoundAttempt('ios-safari', flow, 'warm', 'ordinary-playback', 1_000);
+    const events = snapshot(1_000, 'protected');
+    events.streaming = [{ ...events.streaming[0], phase: 'prepared-source-adopted', attemptId: 'attempt-a' }];
+    const draft = finishFirstSoundAttempt(events, 1_813, true)!;
+    expect(draft.samples).toMatchObject([{ flow, outcome: 'first-audio', streaming: { keyAuthorizationMs: null } }]);
+    for (const json of [JSON.stringify(draft), serializeFirstSoundEvidence(buildFirstSoundEvidence(draft)!), serializeAudioDiagnostics(events)]) {
+      expect(json).not.toMatch(/accessClass|private-track-id|private-source|private-cid/);
+    }
+  });
+
+  it('binds a controlled denial to the protected selection even when no key or media was delivered', () => {
+    bindCandidate();
+    bindProfile('standalone-chrome');
+    expect(beginFirstSoundAttempt('standalone-chrome', 'free', 'cold', 'denied-protected', 1_000)).toBeNull();
+    beginFirstSoundAttempt('standalone-chrome', 'authorized-protected', 'cold', 'denied-protected', 1_000);
+    const events = snapshot(1_000);
+    events.streaming = [];
+    events.host = [events.host[0], { ...events.host[1], phase: 'error', terminalReason: 'access-denied' }];
+    expect(finishFirstSoundAttempt(events, 1_510)).toBeNull();
+    cancelFirstSoundAttempt();
+    beginFirstSoundAttempt('standalone-chrome', 'authorized-protected', 'cold', 'denied-protected', 2_000);
+    const retry = snapshot(2_000, 'protected');
+    retry.streaming = [];
+    retry.host = [retry.host[0], { ...retry.host[1], phase: 'error', terminalReason: 'access-denied' }];
+    const done = finishFirstSoundAttempt(retry, 2_510);
+    expect(done?.samples).toMatchObject([{ scenario: 'denied-protected', outcome: 'error', hostTerminalReason: 'access-denied' }]);
+  });
+
   it('does not capture before playback intent and a terminal audio event are both observed', () => {
     bindCandidate();
     bindProfile('ios-safari');
@@ -179,7 +242,7 @@ describe('first-sound evidence capture', () => {
 
     const draft = finishFirstSoundAttempt(
       {
-        host: [{ phase: 'playback-intent', attemptId: 'attempt-a', source: 'private-track-id', elapsedMs: 0, timestamp: 1_100 }],
+        host: [{ phase: 'playback-intent', accessClass: 'protected', attemptId: 'attempt-a', source: 'private-track-id', elapsedMs: 0, timestamp: 1_100 }],
         streaming: [
           {
             phase: 'error',
@@ -209,7 +272,7 @@ describe('first-sound evidence capture', () => {
       {
         streaming: [],
         host: [
-          { phase: 'playback-intent', attemptId: 'attempt-a', source: 'track-id', elapsedMs: 0, timestamp: 1_100 },
+          { phase: 'playback-intent', accessClass: 'free', attemptId: 'attempt-a', source: 'track-id', elapsedMs: 0, timestamp: 1_100 },
           { phase: 'metadata-ready', attemptId: 'attempt-a', source: 'blob:first', elapsedMs: 50, timestamp: 1_150 },
           { phase: 'error', attemptId: 'attempt-a', source: 'blob:first', elapsedMs: 100, timestamp: 1_200 },
           { phase: 'playback-intent', attemptId: 'attempt-b', source: 'track-id', elapsedMs: 0, timestamp: 1_500 },
@@ -232,7 +295,7 @@ describe('first-sound evidence capture', () => {
       {
         streaming: [],
         host: [
-          { phase: 'playback-intent', attemptId: 'attempt-a', source: 'first-private-track-id', elapsedMs: 0, timestamp: 1_100 },
+          { phase: 'playback-intent', accessClass: 'free', attemptId: 'attempt-a', source: 'first-private-track-id', elapsedMs: 0, timestamp: 1_100 },
           {
             phase: 'error',
             attemptId: 'attempt-a',
@@ -274,7 +337,7 @@ describe('first-sound evidence capture', () => {
       {
         streaming: [],
         host: [
-          { phase: 'playback-intent', attemptId: 'new-selection', source: 'new-track', elapsedMs: 0, timestamp: 1_100 },
+          { phase: 'playback-intent', accessClass: 'free', attemptId: 'new-selection', source: 'new-track', elapsedMs: 0, timestamp: 1_100 },
           { phase: 'error', attemptId: 'outgoing-source', source: 'blob:old-track', elapsedMs: 20, timestamp: 1_120 },
           { phase: 'source-selected', attemptId: 'new-selection', source: 'blob:new-track', elapsedMs: 200, timestamp: 1_300 },
           { phase: 'media-playing', attemptId: 'new-selection', source: 'blob:new-track', elapsedMs: 300, timestamp: 1_400 }

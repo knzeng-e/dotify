@@ -49,7 +49,13 @@ import { createRuntimeReader } from '../features/runtime/runtimeReaderProvider';
 import { createRuntimeWriter } from '../features/runtime/runtimeWriterProvider';
 import type { RuntimeReadPort, RuntimeTrackSnapshot } from '../features/runtime/runtimePorts';
 import { resolveProductHostConfig } from '../features/productHost/productHost';
-import { publishProductCdmPaymentSmokeMetric, type ProductCdmPaymentSmokeMetric } from '../features/productHost/productCdmHostSmokeEvidence';
+import {
+  isCurrentProductCdmObservation,
+  publishProductCdmPaymentSmokeMetric,
+  recordPaymentRecovery,
+  startProductCdmObservation,
+  type ProductCdmPaymentSmokeMetric
+} from '../features/productHost/productCdmHostSmokeEvidence';
 import { captureProductAccessReadback } from '../features/productHost/productAccessReadback';
 import { publishHostAudioStartupMetric, type HostAudioTerminalReason } from '../features/catalog/audioStartupTelemetry';
 import {
@@ -113,6 +119,19 @@ export type TrackSelectionResult = {
   playbackMode: RoomPlaybackMode;
   audioSource: string | null;
   preparationFailed?: boolean;
+};
+
+type PlaybackOptions = {
+  onPreparationFailure?: () => void;
+  forRoomCapture?: boolean;
+  preserveCurrentPosition?: boolean;
+  mediaDeadlineMs?: number;
+  currentAudience?: () => boolean;
+};
+
+type SupportPlayback = {
+  forRoomCapture: boolean;
+  current: () => boolean;
 };
 
 type ActiveTrackSelection = {
@@ -228,6 +247,14 @@ function selectionAfterRefresh(tracks: CatalogTrack[], previous: string, preferr
   const preferredTrack = preferredHash && tracks.find(track => track.hash.toLowerCase() === preferredHash.toLowerCase());
   if (preferredTrack) return preferredTrack.id;
   return tracks.some(track => track.id === previous) ? previous : (tracks[0]?.id ?? '');
+}
+
+// A key can be granted for both Free and Classic. A prepared selection may
+// already have one, so classify the solo request independently of key events.
+function soloPlaybackAccessClass(track: CatalogTrack) {
+  if (track.accessMode === 'free') return 'free';
+  if (track.accessMode === 'classic' && track.encrypted && isPolicyManagedTrack(track)) return 'protected';
+  return undefined;
 }
 
 function createTrackInfoFromCatalog(track: CatalogTrack): TrackInfo {
@@ -460,12 +487,8 @@ export function useCatalog(deps: UseCatalogDeps) {
   const activeViewRef = useRef(activeView);
   const activeTrackSelectionRef = useRef<ActiveTrackSelection | null>(null);
   const nextTrackSelectionIdRef = useRef(0);
-  // 'room_host' when the selected track streams into a room; room listeners
-  // never request keys at all (they only receive the WebRTC stream).
-  const roomCaptureRef = useRef(false);
   const [roomAudioPreparation] = useState(() => new RoomAudioPreparation());
   const roomPreparationAttemptRef = useRef('');
-  const keyRequestPurposeRef = useRef<KeyRequestPurpose>('individual');
 
   useEffect(() => {
     selectedTrackIdRef.current = selectedTrackId;
@@ -825,8 +848,10 @@ export function useCatalog(deps: UseCatalogDeps) {
    */
   async function resolveServerContentKey(
     contentHash: `0x${string}`,
-    release?: ContentKeyReleaseIdentity,
-    purpose = keyRequestPurposeRef.current
+    release: ContentKeyReleaseIdentity | undefined,
+    purpose: KeyRequestPurpose,
+    observation: symbol | null,
+    isCurrent?: () => boolean
   ): Promise<Uint8Array | null> {
     if (isClassicUnlockE2e && contentHash.toLowerCase() === E2E_CLASSIC_HASH.toLowerCase()) {
       return requestClassicUnlockE2eKey(E2E_CLASSIC_TRACK.accessMode === 'free' || classicUnlockE2eHasAccess(listenerEvmAddress));
@@ -847,13 +872,14 @@ export function useCatalog(deps: UseCatalogDeps) {
 
     const walletClient = connectedWallet.keyRequestSigner ? null : await getActiveWalletClient();
     const chainId = walletClient?.chain?.id ?? PRODUCT_DEVNET_EVM_CHAIN_ID;
-    const response = await requestContentKey({
+    const request = {
       contentHash,
       purpose,
       ...(connectedWallet.keyRequestSigner ? { signer: connectedWallet.keyRequestSigner } : { walletClient: walletClient! }),
       chainId,
       release
-    });
+    };
+    const response = await requestContentKey(request, observation, isCurrent);
     if (response.access !== 'allowed') {
       throw new ProtectedPlaybackError('access-not-confirmed', response.message);
     }
@@ -869,7 +895,7 @@ export function useCatalog(deps: UseCatalogDeps) {
   async function resolveFreeContentKey(
     contentHash: `0x${string}`,
     release?: ContentKeyReleaseIdentity,
-    purpose = keyRequestPurposeRef.current
+    purpose: KeyRequestPurpose = 'individual'
   ): Promise<Uint8Array | null> {
     if (!isKeyServiceConfigured()) return null;
 
@@ -890,21 +916,21 @@ export function useCatalog(deps: UseCatalogDeps) {
     isCurrent: () => boolean = () => true,
     options?: { key: Uint8Array; audio: () => HTMLAudioElement; speculative: true },
     onAuthorized?: () => void,
-    evidence?: { attemptId: string; readAttempt: number; startedAt: number },
-    intent?: { forRoomCapture: boolean; purpose: KeyRequestPurpose }
+    evidence?: { attemptId: string; readAttempt: number; startedAt: number; observation: symbol | null },
+    playback: { purpose: KeyRequestPurpose; preparingRoomSource?: boolean } = { purpose: 'individual' }
   ): Promise<string> {
-    const forRoomCapture = intent?.forRoomCapture ?? roomCaptureRef.current;
-    const purpose = intent?.purpose ?? keyRequestPurposeRef.current;
+    const { purpose, preparingRoomSource } = playback;
+    const forRoomCapture = purpose === 'room_host';
     throwIfAborted(signal);
     if (isClassicUnlockE2e && contentHash.toLowerCase() === E2E_CLASSIC_HASH.toLowerCase()) {
-      const serverKey = await resolveServerContentKey(contentHash, release, purpose);
+      const serverKey = await resolveServerContentKey(contentHash, release, purpose, evidence?.observation ?? null);
       throwIfAborted(signal);
       if (!serverKey) throw new Error('E2E full key request denied before payment.');
       return E2E_CLASSIC_AUDIO_URL;
     }
 
     if (isRoomJoinE2eProtectedHash(contentHash)) {
-      const serverKey = await resolveServerContentKey(contentHash, release, purpose);
+      const serverKey = await resolveServerContentKey(contentHash, release, purpose, evidence?.observation ?? null);
       throwIfAborted(signal);
       if (!serverKey) throw new Error('E2E room host is not authorized for full playback.');
       return E2E_ROOM_PROTECTED_AUDIO_URL;
@@ -938,7 +964,9 @@ export function useCatalog(deps: UseCatalogDeps) {
       try {
         key =
           options?.key ??
-          (accessMode === 'free' ? await resolveFreeContentKey(contentHash, release, purpose) : await resolveServerContentKey(contentHash, release, purpose));
+          (accessMode === 'free'
+            ? await resolveFreeContentKey(contentHash, release, purpose)
+            : await resolveServerContentKey(contentHash, release, purpose, evidence?.observation ?? null, () => !controllerSignal.aborted && isCurrent()));
         controllerSignal.throwIfAborted();
         if (!key) throw new Error('The audio access check could not be completed.');
       } catch (error) {
@@ -978,7 +1006,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         },
         bufferAheadSeconds: options ? () => (options.audio().isConnected ? 30 : 4) : undefined,
         onError: () => {
-          if (!intent && (!options?.speculative || options.audio().isConnected) && isCurrent()) {
+          if (!preparingRoomSource && (!options?.speculative || options.audio().isConnected) && isCurrent()) {
             setAudioRecovery('failed');
             setAudioStartupStatus('Audio connection interrupted');
           }
@@ -1027,6 +1055,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     const startedAt = nowMs();
     let mediaDeadlineMs: number | undefined;
     const attemptId = `room-preparation:${++nextTrackSelectionIdRef.current}`;
+    const observation = startProductCdmObservation();
     roomPreparationAttemptRef.current = attemptId;
     setAudioStartupStatus('Preparing room audio');
     try {
@@ -1047,8 +1076,8 @@ export function useCatalog(deps: UseCatalogDeps) {
               mediaDeadlineMs ??= nowMs() + AUDIO_STARTUP_TIMEOUT_MS;
               authorized();
             },
-            { attemptId, readAttempt: 1, startedAt },
-            { forRoomCapture: true, purpose: 'room_host' }
+            { attemptId, readAttempt: 1, startedAt, observation },
+            { purpose: 'room_host', preparingRoomSource: true }
           )
       });
       return mediaDeadlineMs;
@@ -1067,15 +1096,21 @@ export function useCatalog(deps: UseCatalogDeps) {
     }
   }
 
-  async function selectTrack(
+  async function selectTrackWithObservation(
+    observation: symbol | null,
     track: CatalogTrack,
     socketEmit?: RoomTrackEmitter,
     setLocalStreamReady?: (ready: boolean) => void,
     closeHostPeers?: () => void,
     showAccessGateOnDenied = false,
-    playbackOptions: { forRoomCapture?: boolean; preserveCurrentPosition?: boolean; mediaDeadlineMs?: number; onPreparationFailure?: () => void } = {}
+    playbackOptions: PlaybackOptions = {}
   ): Promise<TrackSelectionResult> {
-    if (track.active === false || (isPolicyManagedTrack(track) && track.accessMode !== 'free' && preparationIdentityRef.current !== preparationIdentity)) {
+    const audienceMatches = () => playbackOptions.currentAudience?.() ?? true;
+    if (
+      !audienceMatches() ||
+      track.active === false ||
+      (isPolicyManagedTrack(track) && track.accessMode !== 'free' && preparationIdentityRef.current !== preparationIdentity)
+    ) {
       return { playbackMode: 'full', audioSource: null, preparationFailed: true };
     }
     const continuation =
@@ -1087,22 +1122,24 @@ export function useCatalog(deps: UseCatalogDeps) {
       isPolicyManagedTrack(track) && track.accessMode !== 'free',
       playbackOptions.mediaDeadlineMs
     );
+    const current = () => isTrackSelectionCurrent(selection) && audienceMatches();
     // Resolve the destination purpose before comparing a prepared identity.
     // A solo candidate cannot be adopted for a room-host request (or vice versa).
-    roomCaptureRef.current = playbackOptions.forRoomCapture === true;
-    keyRequestPurposeRef.current = playbackOptions.forRoomCapture || socketEmit ? 'room_host' : 'individual';
+    // The emitter is available in solo mode too. Only an explicit hosting
+    // request may use host grants or announce a selection to signaling.
+    const forRoomCapture = playbackOptions.forRoomCapture === true;
+    const purpose: KeyRequestPurpose = forRoomCapture ? 'room_host' : 'individual';
     // Transfer ownership before pausing the outgoing element triggers speculative
     // cancellation. A protected candidate still requires a live W34 grant.
     const canAdopt =
       !isPolicyManagedTrack(track) ||
-      (track.encrypted &&
-        (track.accessMode === 'free' ||
-          readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), keyRequestPurposeRef.current)?.access === 'allowed'));
-    const warmSource = canAdopt ? standbyAudio.take(standbyIdentity(track), selection.controller.signal) : null;
+      (track.encrypted && (track.accessMode === 'free' || readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), purpose)?.access === 'allowed'));
+    const warmSource = canAdopt ? standbyAudio.take(standbyIdentity(track, purpose), selection.controller.signal) : null;
     if (!canAdopt) standbyAudio.clear();
     publishHostAudioStartupMetric({
       phase: 'playback-intent',
-      forRoomCapture: roomCaptureRef.current,
+      accessClass: forRoomCapture ? undefined : soloPlaybackAccessClass(track),
+      forRoomCapture,
       attemptId: selection.attemptId,
       source: track.id,
       elapsedMs: 0,
@@ -1112,7 +1149,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       publishStreamingStartupMetric({
         phase: 'prepared-source-adopted',
         attemptId: selection.attemptId,
-        forRoomCapture: roomCaptureRef.current,
+        forRoomCapture,
         selectionElapsedMs: nowMs() - selection.startedAt,
         audioRef: track.audioRef,
         cid: encryptedRefToCID(track.audioRef),
@@ -1121,7 +1158,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       });
     let selectionFailureReported = false;
     const reportSelectionFailure = (terminalReason: HostAudioTerminalReason) => {
-      if (selectionFailureReported || !isTrackSelectionCurrent(selection)) return;
+      if (selectionFailureReported || !current()) return;
       selectionFailureReported = true;
       selection.terminalReported = true;
       publishHostAudioStartupMetric({
@@ -1167,12 +1204,12 @@ export function useCatalog(deps: UseCatalogDeps) {
         track.encrypted && track.accessMode === 'free' && isEncryptedAudioV3Ref(track.audioRef) && releaseIdentityFromTrack(track) && isKeyServiceConfigured()
       );
       if (freeKeyChecksAccess) setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: false }));
-      const preparedGrant = track.encrypted ? readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), keyRequestPurposeRef.current) : null;
+      const preparedGrant = track.encrypted ? readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), purpose) : null;
       // Readiness is not authorization. Non-encrypted policy-managed sources
       // have no key grant and must always take the ordinary runtime check.
       if (!freeKeyChecksAccess && isPolicyManagedTrack(track) && (!track.encrypted || (!preparedGrant && !warmSource))) {
         hasAccess = await checkTrackAccess(track, listenerEvmAddress);
-        if (!isTrackSelectionCurrent(selection)) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
+        if (!current()) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
         const smokeRuntime = runtimeAddressFromTrackId(track);
         if (
           runtimeAdapterConfig.kind === 'product-cdm' &&
@@ -1190,9 +1227,9 @@ export function useCatalog(deps: UseCatalogDeps) {
             runtimeAddress: smokeRuntime,
             contentHash: track.hash,
             listenerAddress: listenerEvmAddress,
-            isCurrent: () => isTrackSelectionCurrent(selection) && supportAccountRef.current === accountAtRead
+            isCurrent: () => current() && supportAccountRef.current === accountAtRead && isCurrentProductCdmObservation(observation)
           });
-          if (!isTrackSelectionCurrent(selection) || supportAccountRef.current !== accountAtRead)
+          if (!current() || supportAccountRef.current !== accountAtRead)
             return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
         }
         setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: hasAccess }));
@@ -1201,7 +1238,7 @@ export function useCatalog(deps: UseCatalogDeps) {
           // access explanation is the direct result of that explicit action.
           // Solo browsing stays calm until the listener presses the cover CTA.
           if (usesCatalogApi) void refreshReleasePolicy(track);
-          if (artistReleaseIds.has(track.id)) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
+          if (artistReleaseIds.has(track.id) || playbackOptions.onPreparationFailure) setPlaybackFailure({ trackId: track.id, kind: 'access-not-confirmed' });
           else if (showAccessGateOnDenied) setAccessGate(buildAccessGateInfo(track));
           setAudioStartupStatus(null);
         }
@@ -1227,33 +1264,34 @@ export function useCatalog(deps: UseCatalogDeps) {
                 track.accessMode,
                 releaseIdentityFromTrack(track),
                 selection.controller.signal,
-                () => isTrackSelectionCurrent(selection),
+                current,
                 undefined,
                 () => {
                   armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
-                  if (freeKeyChecksAccess && isTrackSelectionCurrent(selection)) {
+                  if (freeKeyChecksAccess && current()) {
                     freeKeyAccessConfirmed = true;
                     setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: true }));
                   }
                 },
-                { attemptId: selection.attemptId, readAttempt: attempt + 1, startedAt: selection.startedAt }
+                { attemptId: selection.attemptId, readAttempt: attempt + 1, startedAt: selection.startedAt, observation },
+                { purpose }
               );
               failureKind = null;
               break;
             } catch (error) {
-              if (isAbortError(error) || !isTrackSelectionCurrent(selection)) break;
+              if (isAbortError(error) || !current()) break;
               failureKind = classifyProtectedPlaybackFailure(error);
               const retryDelay = PROTECTED_PLAYBACK_RETRY_DELAYS_MS[attempt];
               if (retryDelay === undefined || !isTransientProtectedPlaybackFailure(failureKind)) break;
               setAudioStartupStatus('Still preparing');
               await new Promise(resolve => window.setTimeout(resolve, retryDelay));
-              if (!isTrackSelectionCurrent(selection)) break;
+              if (!current()) break;
             }
           }
         } else {
           audioUrl = track.localUrl ?? null;
         }
-        if (!isTrackSelectionCurrent(selection)) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
+        if (!current()) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
 
         if (freeKeyChecksAccess)
           setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: freeKeyAccessConfirmed && failureKind !== 'access-not-confirmed' }));
@@ -1270,7 +1308,7 @@ export function useCatalog(deps: UseCatalogDeps) {
         }
       }
 
-      if (!isTrackSelectionCurrent(selection)) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
+      if (!current()) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
       if (!audioUrl) reportSelectionFailure(hasAccess ? 'selection-failed' : 'access-denied');
       const sourceAlreadyReady = Boolean(
         audioUrl && audioSourceRef.current === audioUrl && localAudioRef.current && localAudioRef.current.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA
@@ -1283,12 +1321,12 @@ export function useCatalog(deps: UseCatalogDeps) {
       if (audioUrl) armAudioStartupDeadline(selection, playbackOptions.onPreparationFailure);
       if (!audioUrl) setAudioStartupStatus(null);
 
-      if (!audioUrl) {
+      if (forRoomCapture && !audioUrl) {
         if (setLocalStreamReady) setLocalStreamReady(false);
         if (closeHostPeers) closeHostPeers();
       }
 
-      if (socketEmit) {
+      if (forRoomCapture && socketEmit) {
         socketEmit('room:track', createTrackInfoFromCatalog(track));
         // Rooms always carry the full track: a host who cannot play a track
         // streams nothing (kept on the wire for protocol compatibility).
@@ -1297,11 +1335,12 @@ export function useCatalog(deps: UseCatalogDeps) {
       // A host may complete a listener purchase from a gated room. The
       // original artist has no purchase step, so stay on the retry instead.
       const preparationFailed = (hasAccess || artistReleaseIds.has(track.id)) && !audioUrl;
-      // Superseded selections also return preparationFailed, but only the
-      // current attempt can report a terminal failure to its receipt.
-      if (preparationFailed && isTrackSelectionCurrent(selection)) playbackOptions.onPreparationFailure?.();
+      // Payment verification and playback are separate reads. A refused
+      // second read must update this receipt without changing room gating.
+      if (!audioUrl && isTrackSelectionCurrent(selection)) playbackOptions.onPreparationFailure?.();
       return { playbackMode: 'full', audioSource: audioUrl, preparationFailed };
     } catch (error) {
+      if (!current()) return { playbackMode: 'full', audioSource: audioSourceRef.current, preparationFailed: true };
       reportSelectionFailure('selection-failed');
       if (playbackOptions.onPreparationFailure) {
         if (isTrackSelectionCurrent(selection)) {
@@ -1313,7 +1352,14 @@ export function useCatalog(deps: UseCatalogDeps) {
       }
       throw error;
     } finally {
-      if (isTrackSelectionCurrent(selection)) setAudioSourcePending(false);
+      if (isTrackSelectionCurrent(selection)) {
+        setAudioSourcePending(false);
+        if (!audienceMatches()) {
+          retireActiveTrackSelection(true);
+          setTrackSelectionPending(false);
+          setAudioStartupStatus(null);
+        }
+      }
       if (isTrackSelectionCurrent(selection) && !waitsForMediaReadiness) {
         clearTimeout(selection.startupDeadline);
         selection.pending = false;
@@ -1329,10 +1375,18 @@ export function useCatalog(deps: UseCatalogDeps) {
     setLocalStreamReady?: (ready: boolean) => void,
     closeHostPeers?: () => void,
     showAccessGateOnDenied = false,
-    playbackOptions: { forRoomCapture?: boolean; preserveCurrentPosition?: boolean; mediaDeadlineMs?: number } = {}
+    playbackOptions: PlaybackOptions = {}
   ) {
     navigateToView('player');
-    return selectTrack(track, socketEmit, setLocalStreamReady, closeHostPeers, showAccessGateOnDenied, playbackOptions);
+    return selectTrackWithObservation(
+      startProductCdmObservation(),
+      track,
+      socketEmit,
+      setLocalStreamReady,
+      closeHostPeers,
+      showAccessGateOnDenied,
+      playbackOptions
+    );
   }
 
   const prefetchTrackAudio = useCallback((track: CatalogTrack): void => {
@@ -1355,7 +1409,9 @@ export function useCatalog(deps: UseCatalogDeps) {
     socketEmit?: RoomTrackEmitter,
     setLocalStreamReady?: (ready: boolean) => void,
     closeHostPeers?: () => void,
-    readOnly = false
+    readOnly = false,
+    playback?: SupportPlayback,
+    selectedAtStart = activeTrackSelectionRef.current
   ) {
     if (pilotEnabled || track.accessMode !== 'classic' || track.active === false || supportBusyRef.current) return;
     // A stale receipt must never start a payment for the account that
@@ -1367,7 +1423,9 @@ export function useCatalog(deps: UseCatalogDeps) {
     }
     supportBusyRef.current = true;
     try {
-      await performTrackSupport(track, socketEmit, setLocalStreamReady, closeHostPeers, readOnly);
+      // A receipt still belongs to this account after navigation. A playback
+      // request belongs only to its original selection and listening session.
+      await performTrackSupport(track, socketEmit, setLocalStreamReady, closeHostPeers, readOnly, playback, selectedAtStart);
     } finally {
       supportBusyRef.current = false;
     }
@@ -1378,7 +1436,9 @@ export function useCatalog(deps: UseCatalogDeps) {
     socketEmit?: RoomTrackEmitter,
     setLocalStreamReady?: (ready: boolean) => void,
     closeHostPeers?: () => void,
-    readOnly = false
+    readOnly = false,
+    playback?: SupportPlayback,
+    selectedAtStart = activeTrackSelectionRef.current
   ) {
     const operationId = newOperationId();
     const showPaymentFeedback = (feedback: TransactionFeedback) => setTransactionFeedback({ ...feedback, operationId, operationKind: 'payment' });
@@ -1388,7 +1448,11 @@ export function useCatalog(deps: UseCatalogDeps) {
     const accountAtStart = supportAccountRef.current;
     const currentAccount = () => supportAccountRef.current === accountAtStart;
     const shouldRestoreUnlockedTrack = () =>
-      currentAccount() && selectedTrackIdRef.current === unlockStartedTrackId && activeViewRef.current === unlockStartedView;
+      currentAccount() &&
+      activeTrackSelectionRef.current === selectedAtStart &&
+      (playback?.current() ?? true) &&
+      selectedTrackIdRef.current === unlockStartedTrackId &&
+      activeViewRef.current === unlockStartedView;
 
     if (!connectedWallet) {
       // The access receipt is itself a modal. Dismiss it before handing off to
@@ -1423,6 +1487,7 @@ export function useCatalog(deps: UseCatalogDeps) {
 
     // Every subsequent state is rendered by TransactionModal. Clear the
     // receipt first, including when intent preparation fails synchronously.
+    const observation = startProductCdmObservation();
     setAccessGate(null);
     let paymentIntent;
     try {
@@ -1451,6 +1516,9 @@ export function useCatalog(deps: UseCatalogDeps) {
       isClassicUnlockE2e && track.id === E2E_CLASSIC_TRACK.id
         ? classicSupportE2ePorts(runtimeReader, runtimeWriter)
         : { reader: runtimeReader, writer: runtimeWriter };
+    // Only the invocation reserving a new payment reaches approval. A saved
+    // transaction may also return a verified readback and the original hash.
+    let requestedApproval = false;
     const result = await supportFlow.run({
       network: `${runtimeAdapterConfig.kind}:${ethRpcUrl}`,
       intent: paymentIntent,
@@ -1465,6 +1533,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       readOnly,
       onProgress(stage, txHash, accountState) {
         if (!currentAccount()) return;
+        if (stage === 'approval') requestedApproval = true;
         const titles = {
           checking: 'Checking your listening access',
           approval: connectedWallet.method === 'product-host' ? 'Confirm in Polkadot App' : 'Confirm in your wallet',
@@ -1500,7 +1569,33 @@ export function useCatalog(deps: UseCatalogDeps) {
       });
       return;
     }
-    if (result.verification && runtimeAdapterConfig.kind === 'product-cdm' && result.txHash) {
+    if (
+      readOnly &&
+      !requestedApproval &&
+      result.status === 'verified' &&
+      result.txHash &&
+      runtimeAdapterConfig.kind === 'product-cdm' &&
+      isCurrentProductCdmObservation(observation)
+    ) {
+      recordPaymentRecovery({
+        recoveredTxHash: result.txHash,
+        runtimeAddress: paymentIntent.runtimeAddress,
+        contentHash: paymentIntent.contentHash,
+        listenerAddress: listenerEvmAddress!,
+        chainId: PRODUCT_DEVNET_EVM_CHAIN_ID,
+        hasPaid: true,
+        canAccess: true,
+        timestamp: Date.now()
+      });
+    }
+    if (
+      !readOnly &&
+      requestedApproval &&
+      result.verification &&
+      runtimeAdapterConfig.kind === 'product-cdm' &&
+      result.txHash &&
+      isCurrentProductCdmObservation(observation)
+    ) {
       publishProductCdmPaymentSmokeMetric(
         buildProductCdmPaymentSmokeMetric({
           verification: result.verification,
@@ -1526,6 +1621,9 @@ export function useCatalog(deps: UseCatalogDeps) {
       setCatalogPaidAccessByTrackId(previous => ({ ...previous, [track.id]: true }));
     }
     if (result.status === 'verified' || result.status === 'existing-access') {
+      // Automatic playback continues the original operation, including when
+      // it began without a capture. A fresh selection uses the active capture.
+      const selectTrack = selectTrackWithObservation.bind(null, observation);
       setCatalogAccessByTrackId(previous => ({ ...previous, [track.id]: true }));
       showPaymentFeedback(
         result.status === 'verified'
@@ -1543,9 +1641,16 @@ export function useCatalog(deps: UseCatalogDeps) {
       if (shouldRestoreUnlockedTrack()) {
         navigateToView('player');
         await selectTrack(track, socketEmit, setLocalStreamReady, closeHostPeers, false, {
-          forRoomCapture: roomCaptureRef.current,
+          forRoomCapture: playback?.forRoomCapture,
+          currentAudience: playback?.current,
           onPreparationFailure() {
-            if (!currentAccount() || selectedTrackIdRef.current !== track.id || preparationIdentityRef.current !== preparationIdentity) return;
+            if (
+              (playback && !playback.current()) ||
+              !currentAccount() ||
+              selectedTrackIdRef.current !== track.id ||
+              preparationIdentityRef.current !== preparationIdentity
+            )
+              return;
             setTransactionFeedback(current =>
               current?.operationId === operationId && current.tone === 'success'
                 ? {
@@ -1604,7 +1709,7 @@ export function useCatalog(deps: UseCatalogDeps) {
                   });
                   return;
                 }
-                void payForTrackAccess(track, socketEmit, setLocalStreamReady, closeHostPeers, !retryApproval);
+                void payForTrackAccess(track, socketEmit, setLocalStreamReady, closeHostPeers, !retryApproval, playback, selectedAtStart);
               }
             }
           : undefined
@@ -1954,7 +2059,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preparationIdentity, standbyAudio, roomAudioPreparation]);
 
-  async function prepareQueuedContentKeys(tracks: CatalogTrack[], signal: AbortSignal) {
+  async function prepareQueuedContentKeys(tracks: CatalogTrack[], signal: AbortSignal, purpose: KeyRequestPurpose = 'individual') {
     if (
       !connectedWallet ||
       (!connectedWallet.keyRequestSigner && !connectedWallet.createEvmClient) ||
@@ -1976,17 +2081,16 @@ export function useCatalog(deps: UseCatalogDeps) {
     await prepareContentKeys({
       ...(connectedWallet.keyRequestSigner ? { signer: connectedWallet.keyRequestSigner } : { walletClient }),
       chainId: walletClient?.chain?.id ?? PRODUCT_DEVNET_EVM_CHAIN_ID,
-      purpose: keyRequestPurposeRef.current,
+      purpose,
       tracks: candidates,
       signal: AbortSignal.any([signal, lifetime.signal])
     });
   }
 
-  function standbyIdentity(track: CatalogTrack) {
+  function standbyIdentity(track: CatalogTrack, purpose: KeyRequestPurpose = 'individual') {
     return JSON.stringify([
       preparationIdentityRef.current,
-      keyRequestPurposeRef.current,
-      roomCaptureRef.current,
+      purpose,
       track.source,
       track.encrypted,
       track.id,
@@ -2015,7 +2119,7 @@ export function useCatalog(deps: UseCatalogDeps) {
       if (track.accessMode === 'free') key = await resolveFreeContentKey(track.hash, releaseIdentityFromTrack(track));
       else {
         await prepareQueuedContentKeys([track], signal);
-        const grant = readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), keyRequestPurposeRef.current);
+        const grant = readPreparedContentKey(track.hash, releaseIdentityFromTrack(track), 'individual');
         if (grant?.access === 'allowed') key = hexToBytes(grant.contentKey);
       }
       if (!key || !current()) return;
@@ -2103,7 +2207,7 @@ export function useCatalog(deps: UseCatalogDeps) {
     resolvedAudioSourcesRef,
     localAudioRef,
     // Functions
-    selectTrack,
+    selectTrack: (...args: Parameters<typeof openTrack>) => selectTrackWithObservation(startProductCdmObservation(), ...args),
     openTrack,
     prefetchTrackAudio,
     checkTrackAccess,

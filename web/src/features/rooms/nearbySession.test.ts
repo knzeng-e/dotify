@@ -752,6 +752,8 @@ it('does not send opt-out during a brief host reconnect before refreshing the ch
   f.session.connectionLost();
   f.port.connected = true;
   await f.session.resume();
+  expect(f.events.map(item => item.event)).toEqual(['nearby:publish']);
+  await f.session.hostResumed(f.session.resumeDiscovery(), 'nearby', performance.now());
   expect(f.events.map(item => item.event)).toEqual(['nearby:publish', 'nearby:publish']);
   expect(f.locate).toHaveBeenCalledTimes(2);
   expect(f.session.selection().radius).toBe(22);

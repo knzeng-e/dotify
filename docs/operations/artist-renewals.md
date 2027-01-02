@@ -14,7 +14,7 @@ Use six calendar months per accepted track as a **planning scenario**. A year is
 
 1. Before the first upload and every later track, identify the registered owner, validate the [publisher’s admission limits](bulletin-artist-publication.md) and size both storage and upkeep for this draft. The existing writer defaults to **one** release per artist when `maxReleasesPerArtist` is absent. Prepare a reviewed limit up front. Never edit a bound writer profile in place.
 2. Target flow for production. Reserve both capacities for the same draft, show an itemized confirmation, let the artist sign the upload and eligible recurring registrations, then verify every finalized receipt and subsequent read. Use one operation record per chain, artist, publication and content hash. After an interruption recheck outstanding work before retrying. Never publish twice or present an unconfirmed registration as covered. The local reservation below protects a draft within a monitor. Reserving capacity on the network and signing for the artist account remain separate qualification steps.
-3. The current monitor joins confirmed catalog entries to durable service-writer claims and finalized inventories for audio, cover and metadata. A browser CID, draft or orphan cannot start a term. An unplanned title starts at the first persisted inventory observation. A matching reservation keeps the date the artist reviewed. Clamp UTC dates to the last day of shorter months. Backfill needs a fresh review of remaining retention. For an album, admit each recording once and include the album manifest and any new artwork as additional dependencies when supported. A purchase, transfer or download extension creates no new storage grant.
+3. The current monitor joins confirmed catalog entries to durable service-writer claims and finalized inventories for audio, metadata and any uploaded artwork. A browser CID, draft or orphan cannot start a term. An unplanned title starts at the first persisted inventory observation. A matching reservation keeps the date the artist reviewed. Clamp UTC dates to the last day of shorter months. Backfill needs a fresh review of remaining retention. For an album, admit each recording once and include the album manifest and any new artwork as additional dependencies when supported. A purchase, transfer or download extension creates no new storage grant.
 4. Open **Review → Check allowance** before publishing, including for the first title. After publication use **Tracks → Check renewal**. A wallet signature can authenticate this private read. A confirmed missing grant can offer **Request app storage** on a qualifying Product account. The installed TrUAPI defines a Product storage slot and accepts no destination address. Verify the actual payer separately. The artist account and this slot may differ. The action requires a separate click. The panel waits for an observation newer than the response. Missing blocks require recovery. A scheduled track needs a recent matching observation, coverage of all dependencies and working headroom.
 5. The proposed six months describe a service period. They do not set a chain expiry, promise delivery after withdrawal or automatically stop recurring charges. Warn before both grant expiry and track review. Keep a shared block until the last dependent term ends. The artist must confirm any cancellation on an artist-funded registration. Preserve old terms and reconcile ownership changes before proceeding.
 
@@ -130,9 +130,18 @@ On the artist account path, open Studio → Tracks, choose a track and select
 left count in each fraction is the number of confirmed parts. The right
 count includes every required block, down to the last child of each directory.
 A storage position, a recurring registration and the first prepaid cycle are
-separate readings. An active schedule requires all three files. Retrieval and
-playback need their own checks. A retired track can still rely on a cover
-shared with an active one.
+separate readings. An active schedule requires every part of every file.
+Retrieval and playback need their own checks. A retired track can still
+rely on a cover shared with an active one.
+
+**Generated cover** means no artwork file needs renewal. Check for the
+[exact placeholder](bulletin-conservation.md#generated-artwork) and no
+artwork reservation or sealed job. Audio and metadata remain mandatory.
+For uploaded artwork, the service monitor expects the 640 px WebP and
+only guaranteed responsive variants from the same directory. A missing
+uploaded file remains visible as a gap. Conflicting metadata or impossible
+counts stop the report. The regular registered-artist service policy still
+excludes compact layout extensions.
 
 The budget spans all current terms on the same artist account. Every distinct
 block is counted once up to the latest dependent date. The monitor computes
@@ -150,8 +159,14 @@ three numbers.
   Keep that headroom available. It is separate from the forecast.
 
 The figures are for storage planning. They exclude upload costs and give no
-signing authority. When the allowance ends sooner than the estimate, review it
-with the artist. The review date does not cancel recurring registration.
+signing authority. Review the allowance with the artist if it expires at or
+before the last active term ends, or if the remaining operations or renewal
+bytes fall short of the three rows added together. An exact fit is enough
+for this estimate. Studio shows **Review allowance** on the closed **Track
+files** row. Open it to see the file size and the reason to review the budget.
+The private Studio response includes the warning and estimates. Account
+balances stay in the monitor. Chain-wide capacity is checked separately.
+The warning changes no registration, charge or review date.
 Expand **Check details** for exact block numbers. Missing positions,
 unrecognized payers or ambiguous coverage withhold estimates. On a changed
 catalog binding run the monitor again and reconcile any changed release
@@ -191,6 +206,12 @@ npm run --silent bulletin:conservation -- --artist-budget "$PAYER_SS58" "$PLAN" 
 
 This command reads finalized metadata and never signs. Exit codes are 0 healthy, 1 incomplete, 2 warning and 3 critical. Inspect registration ownership and coverage separately from eligibility for a new registration.
 
+For `--artist-budget`, `asOf` is the timestamp at the **same finalized block**
+as the inventory and grant. One `Timestamp.Now` read supplies the calendar date.
+A missing or invalid timestamp stops the estimate. The local time at the end of
+the scan can differ. Check the provider’s freshness independently. Plain
+`--renewal-account` reads do not request the clock.
+
 * Count each unique content block once in the catalog. For example, two songs using the same cover block require one registration through the later term. Count an artist's dependencies conservatively in that artist's forecast. A hash can have only one registered payer at a time. If another artist covers a shared block, flag a conflict. Resolve responsibility explicitly before offering independent coverage. Never charge the same registration to both. Never publish another artist's inventory. Different encodings of one digest require review.
 * For a fresh graph, divide the term by the observed retention period at the nominal six seconds per block, round up and subtract the initial store window. Count the prepaid renewal once. Add one contingency cycle. Multiply each count by the unique block count and byte sum. Compare artist and catalog totals separately. Recompute from actual expiry heights for existing titles. Include upload, restoration, cancellation operations, delays and any fees separately.
 * For activation, allow room for all eligible additions **plus** a full policy window on the registered payer. Check both account and chain renewal bytes. The worker also enforces a conservative transaction margin. Actual grant expiry is independent. Recheck and replenish before each grant expires, even if the long-term forecast is funded. The worker cannot issue grants.
@@ -199,6 +220,12 @@ This command reads finalized metadata and never signs. Exit codes are 0 healthy,
 ## Optional experiment with explicit sponsorship
 
 This path spends a dedicated service allowance. It cannot be used to charge an artist. Require separate written scope, signer, term and operator budget approval. A missing artist allowance never selects this path. Use separate journals and status directories for the two modes.
+
+Before upgrading an enabled sponsor, stop it and run `--check` with the
+new reader. A title with [generated artwork](bulletin-conservation.md#generated-artwork)
+can now qualify with its audio and metadata alone. Review the additional
+titles and proposed actions against the approved scope before resuming.
+An uploaded cover still requires its own inventory.
 
 Use one exclusive signer, journal and process per sponsor. No other user of its nonce. Use an owned private directory (0700), individual files (0600), absolute paths and durable local storage. Keep the signing seed outside both state and projection directories. The seed must be exactly 32 raw sr25519 seed bytes, never a phrase in JSON or an environment variable. The public prefix-42 account must match. Never use a Product deployment key, music writer, demo signer or artist wallet. The worker needs read-only access to the publisher profile and **data** inventories. Deny access to its signing key and content keys.
 

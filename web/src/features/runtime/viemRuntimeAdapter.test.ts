@@ -374,6 +374,30 @@ describe('createViemRuntimeReader', () => {
 });
 
 describe('createViemRuntimeWriter', () => {
+  it('validates the current Room after estimation and before starting the wallet', async () => {
+    let sameRoom = true;
+    const estimateGas = vi.fn(async () => {
+      await Promise.resolve();
+      sameRoom = false;
+      return 100n;
+    });
+    const sendTransaction = vi.fn(async () => txHash);
+    const writer = createViemRuntimeWriter({
+      ethRpcUrl: 'http://localhost:8545',
+      walletClient: { account: { address: artist }, sendTransaction, getChainId: async () => 1 } as never,
+      publicClient: { getChainId: async () => 1, estimateGas } as never
+    });
+    const beforeSubmit = vi.fn(async () => {
+      if (!sameRoom) throw new Error('Review this Room again.');
+    });
+    const context = { contentHash: hash, intentId: txHash, room: hash, host: listener, expiresAt: 200n };
+    await expect(writer.contributionCall!(runtime, 'musicGiftContribute', [context, hash, '0x'], 5n, undefined, undefined, beforeSubmit)).rejects.toThrow(
+      'Review this Room again.'
+    );
+    expect(estimateGas).toHaveBeenCalledOnce();
+    expect(beforeSubmit).toHaveBeenCalledOnce();
+    expect(sendTransaction).not.toHaveBeenCalled();
+  });
   it('estimates fees and reads the paying balance without submitting, while refusing CASH', async () => {
     const writeContract = vi.fn();
     const getBalance = vi.fn(async () => 100n);

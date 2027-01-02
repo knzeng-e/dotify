@@ -209,7 +209,8 @@ export function usePlayback(deps: UsePlaybackDeps) {
       const next = catalogTracks.find(track => track.id === neighbors.nextId);
       const previous = catalogTracks.find(track => track.id === neighbors.previousId);
       await deps.onPrepareKeys?.([...queuedTracks, ...(next ? [next] : []), ...(previous ? [previous] : [])].slice(0, 5), signal);
-    }
+    },
+    roomId
   );
 
   useNextTrackPreparation(
