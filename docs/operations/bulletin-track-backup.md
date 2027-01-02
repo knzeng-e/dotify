@@ -128,3 +128,6 @@ network or changes renewal settings.
 
 Run `npm run test:track-backup` on disposable fixtures to rehearse the offline
 checks. Store no real descriptor, key, catalog or archive in the repository.
+The [cold listening rehearsal](dev-quality-gates.md#hear-a-recovered-bulletin-recording)
+checks whether a listener and a guest can hear a synthetic recording after
+loss of the source store.
