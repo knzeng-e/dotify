@@ -43,6 +43,12 @@ before returning a signature to the Product SDK.
 
 | Studio shows | What to do |
 | --- | --- |
+| **Upload unconfirmed** | Dotify has no usable acknowledgement for a file or its details. Keep this tab open. **Resume preparation** (*Reprendre la préparation*) may send the file again. If the service already supplied a usable job ID, Studio checks that job first. |
+| **Recording received** | Keep the original draft and account open. **Check preparation** reads only the accepted recording. If this browser could not save the reference, closing the tab can lose that link. |
+| **Sign in and check** | The previous session has expired. Use this action to sign in and read the status. It cannot approve a publication. |
+| **Music ready** | Review the draft, then choose **Publish this track** when ready. Checking stops before the cover, track details and publication approval. |
+| **Couldn’t check preparation** | Check again in this tab. Starting another publication may send the file again. If Studio reports a specific storage limit instead, follow its instructions before retrying. |
+| **Publication declined** | The wallet reported a refusal before Dotify observed a submission. Close the message and review the draft. |
 | **Waiting for confirmation** with **Check again** | The request may have been sent. Use **Check again** (*Vérifier à nouveau*) to read the result without sending or signing. A Web transaction reference is available in technical details when the wallet returned one. |
 | **Publication approved** | Keep listening. Studio checks the catalog automatically while visible, up to 28 scheduled reads. **Check visibility** resumes a paused check. The timer indicates the next check. Indexing time can vary. |
 | **Track visible** | The listing matches, but the original approval could not be verified. Keep the observation separate from completed timing runs. |
@@ -54,6 +60,13 @@ finalized result. With no usable receipt the manual check can still verify
 visibility. A missing entry, a partial index or different terms do not prove
 a failed transaction. Keep the original account and check again. Avoid another
 publication while the first is unresolved.
+
+If a payment owns the dialog, finish or dismiss that task first. The publication
+status returns as a button. Open it to see the result or request a paused
+check. Opening the status neither signs nor submits anything. A completed
+result belongs to this account and network in the current tab. Closing that
+result or beginning another publication retires it. Changing the account or
+recording also ends any action tied to the previous upload.
 
 ## Capture each run
 

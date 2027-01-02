@@ -13,6 +13,25 @@ With uploaded artwork, compact storage reduced the initial operation count
 from 534 to 268 while saving 0.033% of stored bytes. Keep collecting actual
 publication and listening times separately.
 
+## Interrupted uploads and approvals
+
+[Studio recovery](../operations/publication-comparison.md#check-an-interrupted-approval)
+distinguishes an upload acknowledgement, a wallet response and a fresh catalog
+match. A missing or malformed upload acknowledgement cannot advance to
+registration. After a confirmed audio receipt, a manual check uses at most
+one status read with the existing artist session. An expired session requires
+a separate sign-in choice. Only an explicit publication can resume a writer
+attempt or move on to the cover and registration. See the [hosted Studio
+checks](../../web/e2e/artist-publish.spec.ts) for the interrupted connection
+and unavailable local storage cases.
+
+A reported broadcast still needs reconciliation even if the
+wallet then returns a refusal. A payment can temporarily hide the check or
+result. Restoring it must not repeat approval, completion or a timing sample.
+The [browser scenarios](../../web/e2e/publication-review.spec.ts) exercise
+account changes and overlapping tasks. Paired runs on physical devices remain
+part of acceptance.
+
 ## Active publication scope — 6 December 2026
 
 Adang Fobe was published and played solo and in Room on Product 0.1.94 according to the owner. The publication profile is still bounded. #521 adds stage feedback and an offline compact comparison. #522 prepares automatic admission of registered artists. Both PRs merged after the FFmpeg fixture correction. [Registered-artist admission was delivered on 8 December](../operations/studio-autonomous-delivery.md#registered-artist-admission-activated-on-8-december-2026).

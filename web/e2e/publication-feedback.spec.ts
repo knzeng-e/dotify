@@ -39,7 +39,7 @@ test('publication progress can close, reopen, and report failure after being red
     tone: 'error',
     title: 'Publication needs attention',
     message: 'Your prepared music is saved.'
-  });
+  } satisfies TransactionFeedback);
   await expect(page.getByRole('dialog', { name: 'Publication needs attention' })).toBeVisible();
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -1501,7 +1501,12 @@ test('approved publication hides its proof on disconnect and resumes for the ori
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Publication approved');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Disconnect wallet', exact: true }).click();
+  if (await page.evaluate(() => matchMedia('(max-width: 600px)').matches)) {
+    await page.getByRole('button', { name: 'Demo wallet', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Disconnect wallet', exact: true }).click();
+  }
   await page.clock.runFor(6000);
   await expect(page.getByRole('button', { name: /View publication status/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -1716,6 +1721,109 @@ for (const french of [true, false]) {
 
 // Intercept only the local Studio test service. Ordinary tests retain the in-memory artist fixture.
 if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
+  async function openHostedReview(page: Page, api: string, french: boolean) {
+    await createArtistProfile(page, 'storage-removal');
+    await completeReleaseDraft(page, { hosted: true });
+    await page.evaluate(
+      ({ api, french }) => {
+        const session = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+        localStorage.setItem(session, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+        if (french) {
+          localStorage.setItem('dotify.language', 'fr');
+          window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+        }
+      },
+      { api, french }
+    );
+    const modal = page.getByRole('dialog');
+    const action = (name: string) => modal.getByRole('button', { name, exact: true });
+    const tap = async (target: ReturnType<typeof action>) => {
+      if (test.info().project.use.hasTouch) await target.tap();
+      else await target.click();
+    };
+    const publish = page.getByTestId('publish-release-button');
+    return { modal, action, tap, publish };
+  }
+
+  for (const french of [true, false]) {
+    test('hosted Studio reviews preparation · manual check without storage · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+      test.setTimeout(60_000);
+      const api = 'http://127.0.0.1:5329';
+      const id = '11111111-1111-4111-8111-111111111111';
+      const status = 'GET /api/uploads/audio/jobs/' + id;
+      await page.setViewportSize(french ? { width: 320, height: 740 } : { width: 1280, height: 840 });
+      const requests: string[] = [];
+      let contentHash = '';
+      let release!: () => void;
+      const waitForRead = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      await page.route('**/api/uploads/**', async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        expect(url.origin).toBe(api);
+        const step = req.method() + ' ' + url.pathname;
+        requests.push(step);
+        if (step === 'POST /api/uploads/authorize') {
+          contentHash = req.postDataJSON().contentHash;
+          expect(contentHash).toMatch(/^0x[0-9a-f]{64}$/);
+          return route.fulfill({ json: { uploadAuthorization: 'upload-fixture' } });
+        }
+        if (step === 'POST /api/uploads/audio') return route.fulfill({ status: 202, json: { id, state: 'queued' } });
+        expect(step).toBe(status);
+        expect(req.headers().authorization).toBe('Bearer artist-fixture');
+        if (requests.length <= 5) return route.abort('failed');
+        await waitForRead;
+        return route.fulfill({
+          json: {
+            id,
+            state: 'ready',
+            result: {
+              contentHash,
+              runtimeAddress: E2E_ARTIST_RUNTIME,
+              ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+              keyVersion: 'dotify-content-key-v2'
+            }
+          }
+        });
+      });
+      const { action, tap, modal, publish } = await openHostedReview(page, api, french);
+      await page.evaluate(() => {
+        const save = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('dotify.audio-preparation.v1:')) throw new DOMException('Full', 'QuotaExceededError');
+          return save.call(this, key, value);
+        };
+      });
+      await tap(publish);
+      const check = action(french ? 'Vérifier la préparation' : 'Check preparation');
+      await expect(check).toBeVisible({ timeout: 25_000 });
+      await expect(modal).toContainText(french ? 'Enregistrement reçu' : 'Recording received');
+      const sent = ['POST /api/uploads/authorize', 'POST /api/uploads/audio', status, status, status];
+      expect(requests).toEqual(sent);
+      expect(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('dotify.audio-preparation.v1:')))).toBe(false);
+      try {
+        await tap(check);
+        await expect.poll(() => requests).toEqual([...sent, status]);
+        await expect(modal).toContainText(french ? 'Vérification en cours' : 'Checking preparation');
+        await expect(modal).not.toContainText(french ? 'vérifications continuent' : 'publication checks will continue');
+        await tap(action(french ? 'Fermer le suivi' : 'Close transaction feedback'));
+        await expect(publish).toBeDisabled();
+        await expect(publish).toHaveText(french ? 'Vérification en cours' : 'Checking preparation');
+      } finally {
+        release();
+      }
+      const ready = page.getByRole('button', { name: french ? 'Suivre la publication · Musique prête' : 'View publication status: Music ready', exact: true });
+      await tap(ready);
+      await expect(modal).toContainText(french ? 'Relis ton brouillon' : 'Review your draft');
+      await tap(action(french ? 'Fermer le suivi' : 'Close transaction feedback'));
+      await expect(publish).toBeEnabled();
+      expect(requests).toEqual([...sent, status]);
+      expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
+
   for (const outcome of ['retained', 'removed', 'veto', 'away'] as const) {
     for (const french of [true, false]) {
       test('hosted Studio reviews preparation · ' + outcome + ' · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
@@ -1755,26 +1863,7 @@ if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
           if (outcome === 'veto') return route.fulfill({ status: 409, json: { code: 'STREAMING_RECOVERY_REQUIRED' } });
           await route.fulfill({ status: 204 });
         });
-        await createArtistProfile(page, 'storage-removal');
-        await completeReleaseDraft(page, { hosted: true });
-        await page.evaluate(
-          ({ api, french }) => {
-            const session = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
-            localStorage.setItem(session, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
-            if (french) {
-              localStorage.setItem('dotify.language', 'fr');
-              window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
-            }
-          },
-          { api, french }
-        );
-        const modal = page.getByRole('dialog');
-        const action = (name: string) => modal.getByRole('button', { name, exact: true });
-        const tap = async (target: ReturnType<typeof action>) => {
-          if (test.info().project.use.hasTouch) await target.tap();
-          else await target.click();
-        };
-        const publish = page.getByTestId('publish-release-button');
+        const { modal, action, tap, publish } = await openHostedReview(page, api, french);
         await tap(publish);
         const review = action(french ? 'Vérifier avant de supprimer' : 'Review deletion');
         const remove = action(french ? 'Supprimer la préparation' : 'Delete preparation');
