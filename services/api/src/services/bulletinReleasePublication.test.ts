@@ -37,6 +37,7 @@ function queueFor(
     authority: async () => true,
     transcode,
     assertCanPrepare: store.assertCanPrepare,
+    publicationTurn: store.publicationTurn,
     admitPreparation: store.admitPreparation,
     retryPreparedAdmission: store.retryPreparedAdmission,
     pin: store.pin,
@@ -449,6 +450,179 @@ for (const multi of [true, 'registered'] as const) {
     }
   });
 }
+it('defers a worker poll across a cover write and still refuses an invalid idle snapshot', async t => {
+  const fs = (await import('node:fs/promises')).default;
+  const { syncBuiltinESMExports } = await import('node:module');
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const queue = queueFor(c, store);
+  const ownerFile = join(c.profile.directory, 'owner.json');
+  const master = Buffer.alloc(64, 63);
+  const scope = scopeFor(master, c);
+  const open = fs.open;
+  const linkCounts: number[] = [];
+  let replace: (() => Promise<unknown>) | undefined;
+  const opened = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
+    const handle = await open(...args);
+    if (replace && String(args[0]) === ownerFile) {
+      const write = replace;
+      replace = undefined;
+      try {
+        await write();
+        linkCounts.push((await handle.stat()).nlink);
+      } catch (error) {
+        await handle.close();
+        throw error;
+      }
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  try {
+    await queue.start(false);
+    const job = await queue.enqueue({ owner: c.owner.address, scope, master });
+    const read = () => queue.get(job.id, c.owner.address, scope.chainId);
+    replace = () => store.pinAsset!(c.cover.files, 'cover', { ...c.owner, contentHash: scope.contentHash, keyVersion: scope.keyVersion }, signal());
+    await queue.runNext();
+    assert.equal(replace, undefined);
+    assert.deepEqual(linkCounts, [0]);
+    assert.deepEqual(read(), job);
+    replace = async () => {
+      const copy = join(c.profile.directory, 'owner-replaced.json');
+      await fs.copyFile(ownerFile, copy);
+      await fs.rename(copy, ownerFile);
+    };
+    await assert.rejects(queue.runNext(), /Invalid Bulletin state file/);
+    assert.deepEqual(linkCounts, [0, 0]);
+    assert.deepEqual(read(), job);
+    await queue.runNext();
+    assert.equal(read()?.state, 'ready');
+  } finally {
+    opened.mock.restore();
+    syncBuiltinESMExports();
+    await queue.stop();
+    await store.close();
+  }
+});
+
+it('keeps audio queued when another artist loses a cover receipt during encoding', async t => {
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const master = Buffer.alloc(64, 64);
+  const owner = `0x${'44'.repeat(20)}`;
+  const scope = { ...scopeFor(master, c), runtimeAddress: `0x${'55'.repeat(20)}` };
+  const cover = { ...c.owner, contentHash: c.policy.scope.contentHash, keyVersion: c.policy.scope.keyVersion };
+  const pinCover = () => store.pinAsset!(c.cover.files, 'cover', cover, signal());
+  const graph = await measurePublicAssetGraph(c.cover.files, 'cover', c.policy.scope, signal());
+  const submit = c.transport.store;
+  let encodes = 0;
+  let coverWrites = 0;
+  const transcode = async () => {
+    encodes++;
+    c.transport.store = async (...args) => {
+      await submit(...args);
+      throw new Error('Synthetic lost cover response');
+    };
+    try {
+      await assert.rejects(pinCover(), /lost cover response/);
+      coverWrites = c.writes;
+    } finally {
+      c.transport.store = submit;
+    }
+    return encoded;
+  };
+  let queue = queueFor(c, store, transcode);
+  await queue.start(false);
+  try {
+    const job = await queue.enqueue({ owner, scope, master });
+    const read = () => queue.get(job.id, owner, scope.chainId);
+    await queue.runNext();
+    assert.ok(coverWrites > 0);
+    assert.deepEqual(await store.publicationTurn!(), { reconcile: releaseJob(c.policy.scope, 'cover', graph.root) });
+    assert.equal(c.writes, coverWrites);
+    const waiting = read()!;
+    assert.deepEqual([waiting.state, waiting.attempts, waiting.reason], ['queued', 0, undefined]);
+    await queue.stop();
+    queue = queueFor(c, store, transcode);
+    await queue.start(false);
+    await queue.runNext();
+    assert.deepEqual(read(), waiting);
+    assert.equal(c.writes, coverWrites);
+    assert.equal(await pinCover(), graph.root);
+    assert.equal(c.writes, graph.blocks.length);
+    await queue.runNext();
+    assert.equal(read()?.state, 'ready');
+    assert.equal(read()?.attempts, 1);
+    assert.equal(encodes, 1);
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
+});
+
+it('holds other artists without spending their attempts until the interrupted writer reconciles its own recording', async t => {
+  const c = await assetFixture(t, 'registered');
+  const first = Buffer.alloc(64, 61);
+  const second = Buffer.alloc(64, 62);
+  const nextOwner = `0x${'44'.repeat(20)}`;
+  const nextScope = { ...scopeFor(second, c), runtimeAddress: `0x${'55'.repeat(20)}` };
+  const chain = c.owner.chainId;
+  const submit = c.transport.store;
+  const submitted = new Set<string>();
+  let duplicate = false;
+  let lose = true;
+  c.transport.store = async (block, intent, signal) => {
+    if (submitted.has(block.cid)) duplicate = true;
+    submitted.add(block.cid);
+    const receipt = await submit(block, intent, signal);
+    if (lose) {
+      lose = false;
+      throw new Error('Synthetic loss of the first receipt');
+    }
+    return receipt;
+  };
+  let encodedCount = 0;
+  const transcode = async () => {
+    encodedCount++;
+    return encoded;
+  };
+  let store = await createStreamingPublicationStore(c.options, c.deps);
+  let queue = queueFor(c, store, transcode);
+  await queue.start(false);
+  try {
+    const a = await queue.enqueue({ owner: c.owner.address, scope: scopeFor(first, c), master: first });
+    const b = await queue.enqueue({ owner: nextOwner, scope: nextScope, master: second });
+    await queue.runNext();
+    assert.equal(queue.get(a.id, c.owner.address, chain)?.state, 'failed');
+    assert.equal(queue.get(a.id, c.owner.address, chain)?.attempts, 1);
+    const before = await readFile(join(c.profile.directory, 'owner.json'));
+    assert.equal(JSON.parse(before.toString()).activeJob, `stream-${a.id}`);
+    const waiting = queue.get(b.id, nextOwner, chain);
+    assert.equal(waiting?.attempts, 0);
+    await queue.runNext();
+    assert.deepEqual(queue.get(b.id, nextOwner, chain), waiting);
+    assert.equal(encodedCount, 1);
+    assert.deepEqual(await readFile(join(c.profile.directory, 'owner.json')), before);
+    await queue.retry(a.id, c.owner.address, chain);
+    await queue.stop();
+    await store.close();
+    store = await createStreamingPublicationStore(c.options, c.deps);
+    queue = queueFor(c, store, transcode);
+    await queue.start(false);
+    await queue.runNext();
+    assert.equal(queue.get(a.id, c.owner.address, chain)?.state, 'ready');
+    assert.deepEqual(queue.get(b.id, nextOwner, chain), waiting);
+    assert.equal(duplicate, false);
+    await queue.runNext();
+    assert.equal(queue.get(b.id, nextOwner, chain)?.state, 'ready');
+    assert.equal(encodedCount, 2);
+    assert.equal(duplicate, false);
+  } finally {
+    await queue.stop();
+    await store.close();
+  }
+});
+
 it('serves refill feedback before opening the signer when Bulletin authorization has expired at startup', async t => {
   const c = await assetFixture(t, true);
   const status = c.transport.status.bind(c.transport);
@@ -830,12 +1004,11 @@ it('recovers a legacy oversized registered draft using its unchanged prepared gr
   await queue.start(false);
   try {
     const first = await queue.enqueue({ owner: c.owner.address, scope: firstScope, master: firstMaster });
-    const other = await queue.enqueue({ owner: second.address, scope: secondScope, master: secondMaster });
     await queue.runNext();
     assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.reason, 'PUBLICATION_NOT_ADMITTED');
     assert.equal(c.writes, 0);
     assert.equal(encodedCount, 1);
-    const before = await readFile(ledgerFile, 'utf8');
+    const initialClaim = await readFile(ledgerFile, 'utf8');
     const manifestFile = join(c.queue, 'jobs', first.id, 'output', 'manifest.json');
     const prepared = await readFile(manifestFile);
     await queue.stop();
@@ -845,6 +1018,9 @@ it('recovers a legacy oversized registered draft using its unchanged prepared gr
     await queue.start(false);
     assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.retryableAdmission, true);
     await queue.retry(first.id, c.owner.address, firstScope.chainId);
+    assert.equal(await readFile(ledgerFile, 'utf8'), initialClaim, 'restarting and retrying must preserve the first claim');
+    const other = await queue.enqueue({ owner: second.address, scope: secondScope, master: secondMaster });
+    const before = await readFile(ledgerFile, 'utf8');
     await queue.runNext();
     const short = queue.get(first.id, c.owner.address, firstScope.chainId)!;
     assert.equal(short.state, 'failed');
@@ -854,12 +1030,14 @@ it('recovers a legacy oversized registered draft using its unchanged prepared gr
     assert.equal(c.writes, 0);
     assert.deepEqual(await readFile(manifestFile), prepared);
     assert.equal(encodedCount, 1);
-    // The other owner keeps its base reservation and can finish during the
-    // first owner's shortfall.
+    // A recheck before the worker's next tick must still let the waiting
+    // artist finish. The prepared recording keeps its claim and ciphertext.
+    await queue.retry(first.id, c.owner.address, firstScope.chainId);
     await queue.runNext();
     assert.equal(queue.get(other.id, second.address, secondScope.chainId)?.state, 'ready');
+    assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.state, 'queued');
+    assert.deepEqual(await readFile(manifestFile), prepared);
     c.transport.status = originalStatus;
-    await queue.retry(first.id, c.owner.address, firstScope.chainId);
     await queue.runNext();
     assert.equal(queue.get(first.id, c.owner.address, firstScope.chainId)?.state, 'ready');
     assert.equal(encodedCount, 2, 'the first prepared audio was reused, the second encoded once');
