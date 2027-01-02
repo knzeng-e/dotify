@@ -606,6 +606,12 @@ Vite restores the ordinary editor without changing any registration.
 
 On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STORAGE_TRIAL=true` additionally enables the [disposable storage test](artist-renewals.md#verify-the-artist-signer-on-disposable-blocks). It requires both client flags above, a signed-in Product owner on chain 420420417, an explicitly enrolled monitor policy and fresh owner-scoped status. Host network, metadata, signer and quota checks also apply. Leave the flag unset on shared builds. Never publish the private trial record in diagnostics. Preserve the account, policy and device until the operator verifies cancellation. Disabling the UI alone leaves recurring registrations active.
 
+During qualification verify [receipt recovery](artist-renewals.md#recover-a-missing-test-receipt)
+on the actual Host. Keep the matching client with any pending device record
+during rollback. It can contain the transaction digest and finalized head
+needed for a read-only check. No extra endpoint, permission or flag is needed.
+History support must be verified on each target Host.
+
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
 Upgrade the planning API and monitor together while requests are paused.
