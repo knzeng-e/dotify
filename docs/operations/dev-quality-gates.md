@@ -90,10 +90,19 @@ to download the pinned x64 Linux FFmpeg release and verify its SHA-256 digest
 before putting its binaries on the job's path.
 
 APT acquisition uses IPv4, two retries and 20-second HTTP/HTTPS timeouts.
-The browser installation and audio setup steps are each capped at seven
-minutes. FFmpeg download and extraction run in a separate five-minute
-prerequisite step. The codec, nonce and browser-fixture tests still run
-after setup succeeds.
+A continuous slow transfer can outlast the idle timeout. In both Dev Quality
+Gates browser jobs, allow up to 30 minutes for the signed Ubuntu packages.
+The locked [Playwright CLI](https://playwright.dev/docs/browsers#install-system-dependencies)
+refreshes APT and installs dependencies for all three engines. PulseAudio
+uses that same package index. The engine download and headless audio startup
+then have seven minutes each. The API job keeps a separate five-minute budget
+to download and extract FFmpeg.
+
+When setup fails, inspect the failed step before repeating the job. APT logs
+show the package sizes and progress. Engine downloads use Playwright's own
+distribution. Audio startup must report the virtual output. Each prerequisite
+must succeed before playback tests can run. A setup failure provides no
+evidence about the player.
 
 ## Compact AAC acceptance
 
