@@ -227,11 +227,6 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
   }
   return { progressive };
 }
-function power(meter = analyser) {
-  if (!meter || !samples) return 0;
-  meter.getFloatTimeDomainData(samples);
-  return Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
-}
 function signalEvidence() {
   if (analyser && samples && probe) {
     analyser.getFloatTimeDomainData(samples);
@@ -350,13 +345,6 @@ export const harness = {
           .map(row => ({ type: row.type, energy: row.totalAudioEnergy, level: row.audioLevel, sent: row.packetsSent, received: row.packetsReceived }))
       )
     ),
-  guestSignal: () => {
-    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return null;
-    const frame = new Float32Array(guestAnalyser.fftSize);
-    guestAnalyser.getFloatTimeDomainData(frame);
-    const signal = syntheticTone(frame, guestAnalyser.context.sampleRate);
-    return { ...signal, audible: signal.rms > 0.01, captureChannels: normalizedAudioCapture(audio)?.channelCount };
-  },
   signalEvidence,
   sourceEvidence,
   sampleCapture,
@@ -368,9 +356,8 @@ export const harness = {
     track.enabled = enabled;
   },
   pause: () => pauseHostAudio(audio),
-  guestPower: () => (guestAnalyser ? power(guestAnalyser) : 0),
-  guestTone: () => {
-    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return false;
+  guestSignal: () => {
+    if (!guestAnalyser || guestAnalyser.context.state !== 'running') return null;
     const frame = new Float32Array(guestAnalyser.fftSize);
     guestAnalyser.getFloatTimeDomainData(frame);
     // The strongest FFT bin helps diagnose resampling. Only the time
@@ -380,7 +367,8 @@ export const harness = {
     const peak = bins.indexOf(Math.max(...bins));
     const rate = guestAnalyser.context.sampleRate;
     const peakHz = Number.isFinite(bins[peak]) ? (peak * rate) / guestAnalyser.fftSize : null;
-    return guestMeter.check(frame, rate, peakHz);
+    const qualified = guestMeter.check(frame, rate, peakHz);
+    return { ...guestMeter.summary().last, qualified, captureChannels: normalizedAudioCapture(audio)?.channelCount };
   },
   guestEvidence: () => guestMeter.summary(),
   seek: (seconds: number) => {

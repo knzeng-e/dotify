@@ -111,14 +111,7 @@ for (const [layout, fault] of trials) {
       await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).pause());
       await page.evaluate(servers => (Reflect.get(window, '__compactAudio') as Harness).connectGuest(servers), iceServers);
       await page.getByRole('button', { name: 'Play synthetic audio' }).click();
-      await page.waitForFunction(
-        recovery => {
-          const reader = Reflect.get(window, '__compactAudio') as Harness;
-          return recovery ? reader.guestTone() : reader.guestPower() > 0.01;
-        },
-        readback || retained,
-        { timeout: 10_000 }
-      );
+      await page.waitForFunction(() => (Reflect.get(window, '__compactAudio') as Harness).guestSignal()?.qualified, undefined, { timeout: 10_000 });
       guestMs = performance.now() - started;
     }
     const state = await page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).snapshot());

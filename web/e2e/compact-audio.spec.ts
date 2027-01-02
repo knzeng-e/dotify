@@ -205,7 +205,7 @@ test('compact compatibility AAC reaches a WebRTC guest and plays to its authenti
   // guest frame, after the sender has paused and resumed.
   await expect
     .poll(() => page.evaluate(() => (Reflect.get(window, '__compactAudio') as Harness).guestSignal()))
-    .toMatchObject({ detected: true, audible: true, ...(process.platform === 'linux' && browserName === 'webkit' ? { captureChannels: 1 } : {}) });
+    .toMatchObject({ detected: true, qualified: true, ...(process.platform === 'linux' && browserName === 'webkit' ? { captureChannels: 1 } : {}) });
   await expect.poll(async () => (await snapshot(page)).ended, { timeout: 28_000 }).toBe(true);
   const state = await snapshot(page);
   expect(state.currentTime).toBeCloseTo(24.2, 0);
