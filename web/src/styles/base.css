@@ -569,6 +569,7 @@ select[aria-invalid='true']:focus {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .primary-action:hover:not(:disabled),
   .primary-action:active:not(:disabled),
   .secondary-action:active:not(:disabled),
   .icon-action:active:not(:disabled),

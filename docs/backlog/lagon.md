@@ -9,6 +9,21 @@ The source decision, deployment and device acceptance are separate. Keep #532
 open for physical Web and Product review with two listeners, including narrow
 screens, the keyboard and reconnects.
 
+## Creating an artist profile
+
+Keep consent and the account that will approve the profile above Create.
+Leave the existing-profile warning and any publication pause before the
+decision. A background lookup on the same network can end while the artist
+is pressing Create, Check or the collaborator control. Place the live status
+after these actions and anchor the form at the top so none move during the
+press.
+
+[Check the gesture](../../web/e2e/artist-onboarding.spec.ts) in French and
+English. On a small screen, press Create while the network is resolving.
+The entered name and consent should stay put. Release on the button for a
+single request or slide away to cancel. A different account or network
+still requires a fresh decision. Repeat on the phone with the keyboard open.
+
 ## Listening and Studio consistency
 
 The [cross-screen review](implementation/listening-coherence.md) covers the
