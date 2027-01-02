@@ -213,7 +213,10 @@ function ReleaseEditor({
     previousStep.current = releaseStep;
     // Continuing and publishing require separate gestures. A held Enter
     // must reach the review, never the action occupying the previous slot.
-    if (from === 'access' && releaseStep === 'review') review.current?.focus();
+    if (from === 'access' && releaseStep === 'review' && review.current) {
+      review.current.focus({ preventScroll: true });
+      review.current.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
   }, [releaseStep]);
   const correction = useRef<'details' | 'price' | 'split' | 'address' | null>(null);
   useLayoutEffect(() => {

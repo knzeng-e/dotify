@@ -1553,9 +1553,12 @@ test('Studio keeps Continue still while entering Review and waits for fresh appr
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 320, height: 740 });
   await createArtistProfile(page);
-  await completeReleaseDraft(page, { hosted: Boolean(process.env.VITE_DOTIFY_API_URL) });
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { hosted });
   for (const activation of ['pointer', 'keyboard'] as const) {
     await page.locator('.release-stepper button').nth(2).click();
+    const price = activation === 'pointer' ? '0.76' : '0.77';
+    await page.getByTestId('release-price-input').fill(price);
     await page.getByTestId('release-royalty-input').fill('72.5');
     const next = page.getByRole('button', { name: 'Continue', exact: true });
     await expect(next).toBeEnabled();
@@ -1583,12 +1586,21 @@ test('Studio keeps Continue still while entering Review and waits for fresh appr
       await page.keyboard.up('Enter');
     }
     await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
-    await expect(page.getByTestId('release-preflight-panel')).toContainText('0.75 PAS');
+    await expect(page.getByTestId('release-preflight-panel')).toContainText(`${price} PAS`);
+    const title = page.locator('.release-review-heading h3');
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await title.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0))).toBe(
+      true
+    );
     await expect(page.getByRole('group', { name: 'Final review', exact: true })).toBeFocused();
     await expect(page.getByTestId('publish-release-button')).not.toBeFocused();
     expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
-    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
   }
-  await page.getByTestId('publish-release-button').press('Enter');
+  const submit = page.getByTestId('publish-release-button');
+  for (let i = 0; i < 20 && !(await submit.evaluate(button => button === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await readArtistPublishState(page))?.tracks[0]?.priceDot).toBe('0.77');
   await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });

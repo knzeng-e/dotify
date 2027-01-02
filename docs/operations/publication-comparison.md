@@ -29,8 +29,9 @@ Before submitting, change the listening price or a recipient share. On a
 narrow screen, use **Continue** once while leaving the field. Check that the
 review opens with the intended price and credits. Repeat with the keyboard.
 Holding Enter on **Continue** should focus the review and leave the draft
-untouched. Confirm that no upload or transaction starts until the artist
-explicitly activates **Publish this track**.
+untouched. Confirm that no additional upload or transaction starts until the
+artist explicitly activates **Publish this track**. The local demo already
+prepares audio and artwork when the files are selected.
 
 Keep the same tab open. You can dismiss the progress window, listen and return
 to Studio. Pending checks stay in memory for the original account in this app
