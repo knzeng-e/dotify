@@ -557,7 +557,9 @@ for (const width of [320, 390, 1280, 1440]) {
       const fullPage = name !== 'fr-approved' && name !== 'fr-released';
       // Position the fixed header at the start of the document for full-page evidence.
       if (fullPage) await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-      await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled', fullPage });
+      // Compare CSS widths across screens. A 3x phone profile would otherwise
+      // encode a 3,840 px image for a 1,280 px layout at every step.
+      await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled', fullPage, scale: 'css' });
     };
     await expect(page.getByRole('heading', { name: 'Créer ton profil d’artiste' })).toBeVisible();
     // These strings also happen to be interface keys. User content stays verbatim.
@@ -1291,6 +1293,62 @@ test('a paid draft needs a positive price even when jumping straight to review',
   expect(state?.registerTrackTransactions).toBe(0);
 });
 
+test('Studio keeps Continue still while entering Review and waits for fresh approval', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await createArtistProfile(page);
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { hosted });
+  for (const activation of ['pointer', 'keyboard'] as const) {
+    await page.locator('.release-stepper button').nth(2).click();
+    const price = activation === 'pointer' ? '0.76' : '0.77';
+    await page.getByTestId('release-price-input').fill(price);
+    await page.getByTestId('release-royalty-input').fill('72.5');
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    if (activation === 'pointer') {
+      // Focusing an offscreen control must not leave the document gliding underneath it.
+      const target = await next.evaluate(button => {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        const before = button.getBoundingClientRect();
+        button.focus();
+        // WebKit can defer its own focus scroll. Ask for the same document
+        // scroll in both engines, inheriting the page's current behavior.
+        button.scrollIntoView({ block: 'center' });
+        const after = button.getBoundingClientRect();
+        const y = (after.top + after.bottom) / 2;
+        return { startedBelow: before.top > innerHeight, ready: document.elementFromPoint((after.left + after.right) / 2, y)?.closest('button') === button };
+      });
+      expect(target).toEqual({ startedBelow: true, ready: true });
+      if (test.info().project.use.hasTouch) await next.tap();
+      else await next.click();
+    } else {
+      await next.focus();
+      await page.keyboard.down('Enter');
+      await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    }
+    await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+    await expect(page.getByTestId('release-preflight-panel')).toContainText(`${price} PAS`);
+    const title = page.locator('.release-review-heading h3');
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await title.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0))).toBe(
+      true
+    );
+    await expect(page.getByRole('group', { name: 'Final review', exact: true })).toBeFocused();
+    await expect(page.getByTestId('publish-release-button')).not.toBeFocused();
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
+  }
+  const submit = page.getByTestId('publish-release-button');
+  for (let i = 0; i < 20 && !(await submit.evaluate(button => button === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await readArtistPublishState(page))?.tracks[0]?.priceDot).toBe('0.77');
+  await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+});
+
 test('artist publish blocks empty paid royalty splits before metadata and registry work', async ({ page }) => {
   await createArtistProfile(page);
   await completeReleaseDraft(page, { royaltySharePercent: '0' });
@@ -1608,60 +1666,4 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Demo wallet', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(track).toHaveAccessibleName(new RegExp(`4[.]21 ${E2E_NATIVE_PAYMENT_SYMBOL}`));
-});
-
-test('Studio keeps Continue still while entering Review and waits for fresh approval', async ({ page }) => {
-  test.setTimeout(60_000);
-  await page.setViewportSize({ width: 320, height: 740 });
-  await createArtistProfile(page);
-  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
-  await completeReleaseDraft(page, { hosted });
-  for (const activation of ['pointer', 'keyboard'] as const) {
-    await page.locator('.release-stepper button').nth(2).click();
-    const price = activation === 'pointer' ? '0.76' : '0.77';
-    await page.getByTestId('release-price-input').fill(price);
-    await page.getByTestId('release-royalty-input').fill('72.5');
-    const next = page.getByRole('button', { name: 'Continue', exact: true });
-    await expect(next).toBeEnabled();
-    if (activation === 'pointer') {
-      // Focusing an offscreen control must not leave the document gliding underneath it.
-      const target = await next.evaluate(button => {
-        window.scrollTo({ top: 0, behavior: 'instant' });
-        const before = button.getBoundingClientRect();
-        button.focus();
-        // WebKit can defer its own focus scroll. Ask for the same document
-        // scroll in both engines, inheriting the page's current behavior.
-        button.scrollIntoView({ block: 'center' });
-        const after = button.getBoundingClientRect();
-        const y = (after.top + after.bottom) / 2;
-        return { startedBelow: before.top > innerHeight, ready: document.elementFromPoint((after.left + after.right) / 2, y)?.closest('button') === button };
-      });
-      expect(target).toEqual({ startedBelow: true, ready: true });
-      if (test.info().project.use.hasTouch) await next.tap();
-      else await next.click();
-    } else {
-      await next.focus();
-      await page.keyboard.down('Enter');
-      await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
-      await page.keyboard.down('Enter');
-      await page.keyboard.up('Enter');
-    }
-    await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
-    await expect(page.getByTestId('release-preflight-panel')).toContainText(`${price} PAS`);
-    const title = page.locator('.release-review-heading h3');
-    await expect(title).toBeInViewport({ ratio: 1 });
-    expect(await title.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0))).toBe(
-      true
-    );
-    await expect(page.getByRole('group', { name: 'Final review', exact: true })).toBeFocused();
-    await expect(page.getByTestId('publish-release-button')).not.toBeFocused();
-    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
-    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
-  }
-  const submit = page.getByTestId('publish-release-button');
-  for (let i = 0; i < 20 && !(await submit.evaluate(button => button === document.activeElement)); i++) await page.keyboard.press('Tab');
-  await expect(submit).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect.poll(async () => (await readArtistPublishState(page))?.tracks[0]?.priceDot).toBe('0.77');
-  await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
