@@ -9,7 +9,7 @@ import { decryptStreamingObject, parseStreamingManifest, verifyStreamingManifest
 import { packStreamingBundle, unpackStreamingBundle } from './streamingBundle.js';
 import type { PublicationTurn } from './streamingPublicationStore.js';
 import { PinataError } from './pinata.js';
-import { PublicationAdmissionError, PublicationCapacityError } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError } from './publicationAdmission.js';
 import { createStreamingWorkerClient } from './streamingWorkerClient.js';
 const owner = `0x${'12'.repeat(20)}`,
   runtime = `0x${'34'.repeat(20)}`,
@@ -236,6 +236,41 @@ describe('durable streaming publications', () => {
         turn = 'available';
         await queue.runNext();
         assert.equal(queue.get(job.id, owner, scope.chainId)?.state, 'ready');
+      } finally {
+        await queue.stop();
+      }
+    }));
+
+  it('refunds only a blocked writer turn and keeps real storage failures with the same message', async () =>
+    fixture(async (_directory, deps) => {
+      const failures: unknown[] = [];
+      const blocked = new PublicationBlockedError();
+      let pins = 0;
+      const queue = new StreamingJobs({
+        ...deps,
+        onFailure: failure => failures.push(failure),
+        pin: async () => {
+          if (++pins === 1) throw new Error(blocked.message);
+          if (pins === 2) throw blocked;
+          return cid;
+        }
+      });
+      await queue.start(false);
+      try {
+        const job = await queue.enqueue(input);
+        const read = () => queue.get(job.id, owner, scope.chainId)!;
+        await queue.runNext();
+        await queue.runNext();
+        assert.equal(read().state, 'failed');
+        assert.equal(pins, 1);
+        await queue.retry(job.id, owner, scope.chainId);
+        await queue.runNext();
+        assert.equal(read().state, 'queued');
+        assert.equal(read().attempts, 1);
+        assert.deepEqual(failures, [{ jobId: job.id, stage: 'storage' }]);
+        await queue.runNext();
+        assert.equal(read().state, 'ready');
+        assert.equal(read().attempts, 2);
       } finally {
         await queue.stop();
       }

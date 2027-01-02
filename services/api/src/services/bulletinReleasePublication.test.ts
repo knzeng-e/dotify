@@ -460,6 +460,7 @@ it('defers a worker poll across a cover write and still refuses an invalid idle 
   const master = Buffer.alloc(64, 63);
   const scope = scopeFor(master, c);
   const open = fs.open;
+  const linkCounts: number[] = [];
   let replace: (() => Promise<unknown>) | undefined;
   const opened = t.mock.method(fs, 'open', async (...args: Parameters<typeof open>) => {
     const handle = await open(...args);
@@ -468,7 +469,7 @@ it('defers a worker poll across a cover write and still refuses an invalid idle 
       replace = undefined;
       try {
         await write();
-        assert.equal((await handle.stat()).nlink, 0);
+        linkCounts.push((await handle.stat()).nlink);
       } catch (error) {
         await handle.close();
         throw error;
@@ -484,6 +485,7 @@ it('defers a worker poll across a cover write and still refuses an invalid idle 
     replace = () => store.pinAsset!(c.cover.files, 'cover', { ...c.owner, contentHash: scope.contentHash, keyVersion: scope.keyVersion }, signal());
     await queue.runNext();
     assert.equal(replace, undefined);
+    assert.deepEqual(linkCounts, [0]);
     assert.deepEqual(read(), job);
     replace = async () => {
       const copy = join(c.profile.directory, 'owner-replaced.json');
@@ -491,12 +493,68 @@ it('defers a worker poll across a cover write and still refuses an invalid idle 
       await fs.rename(copy, ownerFile);
     };
     await assert.rejects(queue.runNext(), /Invalid Bulletin state file/);
+    assert.deepEqual(linkCounts, [0, 0]);
     assert.deepEqual(read(), job);
     await queue.runNext();
     assert.equal(read()?.state, 'ready');
   } finally {
     opened.mock.restore();
     syncBuiltinESMExports();
+    await queue.stop();
+    await store.close();
+  }
+});
+
+it('keeps audio queued when another artist loses a cover receipt during encoding', async t => {
+  const c = await assetFixture(t, 'registered');
+  const store = await createStreamingPublicationStore(c.options, c.deps);
+  const master = Buffer.alloc(64, 64);
+  const owner = `0x${'44'.repeat(20)}`;
+  const scope = { ...scopeFor(master, c), runtimeAddress: `0x${'55'.repeat(20)}` };
+  const cover = { ...c.owner, contentHash: c.policy.scope.contentHash, keyVersion: c.policy.scope.keyVersion };
+  const pinCover = () => store.pinAsset!(c.cover.files, 'cover', cover, signal());
+  const graph = await measurePublicAssetGraph(c.cover.files, 'cover', c.policy.scope, signal());
+  const submit = c.transport.store;
+  let encodes = 0;
+  let coverWrites = 0;
+  const transcode = async () => {
+    encodes++;
+    c.transport.store = async (...args) => {
+      await submit(...args);
+      throw new Error('Synthetic lost cover response');
+    };
+    try {
+      await assert.rejects(pinCover(), /lost cover response/);
+      coverWrites = c.writes;
+    } finally {
+      c.transport.store = submit;
+    }
+    return encoded;
+  };
+  let queue = queueFor(c, store, transcode);
+  await queue.start(false);
+  try {
+    const job = await queue.enqueue({ owner, scope, master });
+    const read = () => queue.get(job.id, owner, scope.chainId);
+    await queue.runNext();
+    assert.ok(coverWrites > 0);
+    assert.deepEqual(await store.publicationTurn!(), { reconcile: releaseJob(c.policy.scope, 'cover', graph.root) });
+    assert.equal(c.writes, coverWrites);
+    const waiting = read()!;
+    assert.deepEqual([waiting.state, waiting.attempts, waiting.reason], ['queued', 0, undefined]);
+    await queue.stop();
+    queue = queueFor(c, store, transcode);
+    await queue.start(false);
+    await queue.runNext();
+    assert.deepEqual(read(), waiting);
+    assert.equal(c.writes, coverWrites);
+    assert.equal(await pinCover(), graph.root);
+    assert.equal(c.writes, graph.blocks.length);
+    await queue.runNext();
+    assert.equal(read()?.state, 'ready');
+    assert.equal(read()?.attempts, 1);
+    assert.equal(encodes, 1);
+  } finally {
     await queue.stop();
     await store.close();
   }
@@ -536,6 +594,7 @@ it('holds other artists without spending their attempts until the interrupted wr
     const b = await queue.enqueue({ owner: nextOwner, scope: nextScope, master: second });
     await queue.runNext();
     assert.equal(queue.get(a.id, c.owner.address, chain)?.state, 'failed');
+    assert.equal(queue.get(a.id, c.owner.address, chain)?.attempts, 1);
     const before = await readFile(join(c.profile.directory, 'owner.json'));
     assert.equal(JSON.parse(before.toString()).activeJob, `stream-${a.id}`);
     const waiting = queue.get(b.id, nextOwner, chain);

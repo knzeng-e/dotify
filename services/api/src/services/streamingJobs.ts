@@ -29,7 +29,7 @@ import { initializeStreamingNonceLedger, StreamingNonceLedger, STREAM_NONCE_SCHE
 import { encodeStreamingRelease } from './streamingEncoder.js';
 import type { EncodedStreamingAudio } from './streamingTranscoder.js';
 import { PinataError, type PinataFile } from './pinata.js';
-import { PublicationAdmissionError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError, type PublicationCapacity } from './publicationAdmission.js';
 const MAX_QUEUED = 4,
   MAX_SOURCE_BYTES = 200 * 1024 * 1024,
   RETENTION_MS = 7 * 24 * 60 * 60_000;
@@ -513,6 +513,18 @@ export class StreamingJobs {
       // Nonce reservations are never removed with job files.
       await rm(this.folder(job.id), { recursive: true, force: true }).catch(() => undefined);
     } catch (error) {
+      if (stage === 'storage' && error instanceof PublicationBlockedError) {
+        // Preserve the prepared output and queue position until the writer clears.
+        await this.exclusive(async () => {
+          job.attempts--;
+          job.state = 'queued';
+          delete job.reason;
+          this.failures.delete(job.id);
+          job.updatedAt = this.now();
+          await this.save();
+        });
+        return;
+      }
       const failure = { stage, ...(error instanceof PinataError && error.providerStatus ? { storageStatus: error.providerStatus } : {}) };
       if (!signal.aborted) this.deps.onFailure?.({ jobId: job.id, ...failure });
       await this.exclusive(async () => {

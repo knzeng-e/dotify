@@ -28,7 +28,7 @@ import { assertPublicationBinding, readBulletinPublisherProfile, type BulletinPu
 import { pinFilesToPinata, type PinataFile } from './pinata.js';
 import { parseStreamingManifest } from './streamingFormat.js';
 import type { StreamingScope } from './streamingFormat.js';
-import { PublicationAdmissionError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
+import { PublicationAdmissionError, PublicationBlockedError, PublicationCapacityError, requireBulletinAuthorization } from './publicationAdmission.js';
 import { CoverReservationConflictError, releaseJob as releaseJobForReference, type ReleaseAdmissionLedger } from './bulletinReleaseAdmission.js';
 import { createReleasePublication, verifyReleaseDependencies } from './bulletinReleasePublication.js';
 import { releaseQuotaReserve, requireNewReleaseQuota, requirePreparedReleaseQuota } from './bulletinReleaseCapacity.js';
@@ -36,7 +36,6 @@ import { buildBulletinMediaGraph } from './bulletinGraph.js';
 import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
 type Reserve = { transactions: number; bytes: number; storageBytes?: number };
-export type PublicationTurn = 'available' | 'busy' | { reconcile: string };
 export type PublicationStore = {
   /** Advisory queue order only. Publication still checks the cursor under the writer lock. */
   publicationTurn?: () => Promise<PublicationTurn>;
@@ -51,6 +50,7 @@ export type PublicationStore = {
   canDiscard(name: string): Promise<boolean>;
   close(): Promise<void>;
 };
+export type PublicationTurn = 'available' | 'busy' | { reconcile: string };
 export type PublisherDependencies = {
   loadSigner(profile: BulletinPublisherProfile): Promise<BulletinSigner>;
   openSession(
@@ -275,8 +275,10 @@ export async function createStreamingPublicationStore(
       assertFreshContentKey(profile.freshContentKey, options.contentKeyVault);
       const { owner, jobs } = await inventories(profile);
       lastStableJobs = jobs;
+      // A cover or metadata submission can take the cursor while audio encodes.
+      // Check under the writer lock, before either audio path can make a write.
+      if (!asset && owner.activeJob && owner.activeJob !== name) throw new PublicationBlockedError();
       if (releases) {
-        assert.ok(!owner.activeJob || owner.activeJob === name || asset, 'Previous publication requires reconciliation');
         let graph: Awaited<ReturnType<typeof buildPublicAssetGraph>> | undefined;
         let dependencies: Awaited<ReturnType<typeof inventories>>['jobs'] = [];
         let budget = profile.budget;

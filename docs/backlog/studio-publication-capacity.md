@@ -58,9 +58,9 @@ separate local signatures from actual Host approval and renewal.
 
 ### When two drafts are waiting
 
-If a draft runs out of storage capacity, another artist already waiting can go first. An explicit retry joins the end of the queue, including when Studio sends the same draft again. The worker keeps the original job, its prepared audio and its reservation. The order survives a restart. Leaving the draft alone never requests a refill or starts a retry.
+When the writer is idle, an artist already waiting goes before a draft returning after a capacity shortfall. An explicit retry joins the end of the queue, including when Studio sends the same draft again. The worker keeps the original job, its prepared audio and its reservation. The order survives a restart. Leaving the draft alone never requests a refill or starts a retry.
 
-There is one exception for the shared writer. If a submission may have reached Bulletin and its receipt is missing, the writer's durable `activeJob` owns the next reconciliation. Other drafts stay queued without spending attempts until that job is resumed and its write is resolved. A cover or metadata write in flight also delays the next poll. The worker stops on an invalid idle owner record. See [the queue tests](../../services/api/src/services/streamingJobs.test.ts) and [the writer rehearsal](../../services/api/src/services/bulletinReleasePublication.test.ts) for the local restart and lost-reply cases.
+The shared writer records `activeJob` through final verification. This can happen when a reply is lost or a publication runs out of capacity partway through. That job takes priority until it finishes or an operator resolves the interruption. Other drafts wait without spending attempts. If a cover or metadata write takes the writer during audio preparation and leaves a different job active, the worker returns the prepared audio to the queue without charging the attempt. The worker stops on an invalid idle owner record. See [the queue tests](../../services/api/src/services/streamingJobs.test.ts) and [the writer rehearsal](../../services/api/src/services/bulletinReleasePublication.test.ts) for the local restart and lost-reply cases.
 
 ### Return after a capacity shortfall
 
