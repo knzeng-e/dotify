@@ -276,6 +276,9 @@ jobs:
       - name: Rehearse artist recovery on an independent reader
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 
+      - name: Match each completed recording against the registry and catalog
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-catalog
+
       - name: Generate synthetic encrypted browser fixture
         run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" node --import tsx src/scripts/streamingFixture.test.ts "${GITHUB_WORKSPACE}/web/.data/streaming-fixture.json" "${GITHUB_WORKSPACE}/web/.data/compact-streaming-fixture.json"
 
@@ -605,6 +608,16 @@ jobs:
 
       - name: Install loopback media fixture dependencies
         run: npm ci --prefix ../services/api
+
+      - name: Check Product Host recording requests against the API offline
+        run: npm run test:recording-host --prefix ../services/api
+
+      - name: Ensure the same FFmpeg build for the Product recording rehearsal
+        timeout-minutes: 5
+        run: bash ../scripts/ci/ensure-ffmpeg.sh
+
+      - name: Reconcile a lost Product store response without a second signature
+        run: DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:recording-host-journal --prefix ../services/api
 
       - name: Check offline storage model and provider integrity
         run: npm run test:storage-model --prefix ../services/api

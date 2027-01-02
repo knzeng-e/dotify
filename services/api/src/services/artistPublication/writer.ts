@@ -8,18 +8,19 @@ import { canonicalCheckpointDirectory } from '../bulletinCheckpointFiles.js';
 import { interruptible } from './interruptible.js';
 import { recordPoint, reserve, restoreDraft, signingWindow as day } from './draftHandoff.js';
 import type { Recovery } from './draftEncoding.js';
-import { heldRecording, mismatch, privateAction, reconcileFirst, unavailable } from './heldRecording.js';
+import { heldRecording, mismatch, privateAction, reconcileFirst, reviewBlockLimit, reviewLifetimeMs, unavailable } from './heldRecording.js';
 import { observeRecordingPlan } from './observation.js';
 import { integer, save } from '../bulletinMediaState.js';
 import type { ConservationPlan } from '../bulletinConservation.js';
 import { accepts, active, allowance, checkPositions, membership, parts, quote, unregistered, validateReading, type Choice } from './admission.js';
 import { configuration, exclusive, identity, inventory, type Identity, type Limits, type Outbox, type State } from './ledger.js';
-import { eraLength, type Inclusion, type Protocol, type WalletRequest } from './protocol.js';
+import { eraLength, type Inclusion, type Protocol, type Anchor } from './protocol.js';
+import { describeStep, type SigningPort, type Answer } from './stepReview.js';
 import { assertPrepared, fingerprint, type Prepared } from './recording.js';
 import type { Reading } from './read.js';
 import { fitsReview, projectTerm, reviewedBudget } from './termBudget.js';
 
-export type Port = {
+export type Port = SigningPort & {
   // Bound to this session. Abort on disconnect or an account change, even
   // when the user switches back before a pending archive read completes.
   readonly session: AbortSignal;
@@ -29,7 +30,6 @@ export type Port = {
   observe(plan: ConservationPlan, signal?: AbortSignal): Promise<Reading>;
   observeAt(plan: ConservationPlan, location: Pick<Inclusion, 'at' | 'height'>, signal: AbortSignal): Promise<Reading>;
   finalizedHead(signal: AbortSignal): Promise<string>;
-  wallet(request: WalletRequest): Promise<Uint8Array | 'declined' | 'unavailable'>;
   broadcast(signed: Uint8Array): Promise<void>;
   finalized(tx: string, after: number, signal: AbortSignal): Promise<Inclusion | null>;
   read(cid: string, signal: AbortSignal): Promise<Uint8Array>;
@@ -43,7 +43,11 @@ const sameDraft = (state: State, draft: Prepared) => {
 export function artistWriter(root: string, artist: Identity, bounds: Limits, wire: Protocol, port: Port, clock = Date.now) {
   const config = configuration(root, artist, bounds);
   const { who, directory } = config;
-  const { session } = port;
+  const { session, forReview, wallet: directWallet } = port;
+  assert.ok(
+    (typeof forReview === 'function' && directWallet === undefined) || (forReview === undefined && typeof directWallet === 'function'),
+    'Choose one artist wallet'
+  );
   async function current(signal: AbortSignal) {
     signal.throwIfAborted();
     const registered = await port.registered(signal);
@@ -83,14 +87,14 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
   // A re-opened preparation is a view of one exact journal step. Only
   // its own successful requests can advance the state shown in this view.
   const handles = new WeakMap<Prepared, ReturnType<typeof heldRecording>>();
-  type Recheck = (intent: string, eligible: boolean, view: Reading, consent?: string) => Promise<string | undefined>;
+  type Recheck = (intent: string, eligible: boolean, view: Anchor, consent?: string, validUntil?: number) => Promise<string | undefined>;
   function workOn<T>(draft: Prepared, run: (state: State, persist: () => Promise<void>, job: Outbox, verify: Recheck) => Promise<T>) {
     const handle = handles.get(draft);
     const step = handle?.begin();
     return exclusive(config, clock, async (state, persist) => {
       const job = sameDraft(state, draft);
       assert.ok(step ? step.matches(job) : !job.handoff, mismatch);
-      const verify: Recheck = async (intent, eligible, reading, consent) => {
+      const verify: Recheck = async (intent, eligible, reading, consent, validUntil) => {
         if (!step) {
           if (consent !== undefined) assert.ok(eligible && consent === intent, 'Reconcile or review the remaining plan');
           return intent;
@@ -98,7 +102,15 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         const tip = await settledHead();
         session.throwIfAborted();
         assert.equal(tip, reading.blockHash);
-        return step.check(intent, eligible, reading, state.lastSeen, clock(), consent);
+        const now = integer.min(state.lastSeen).parse(clock());
+        // A step must still be within its original day. Return through
+        // workOn so it records the expiry even if the last read took time.
+        // A separate budget review can deliberately extend an expired hold.
+        if (validUntil !== undefined && now >= validUntil) {
+          state.lastSeen = now;
+          return;
+        }
+        return step.check(intent, eligible, reading, state.lastSeen, now, consent);
       };
       const result = await run(state, persist, job, verify);
       if (step && state.open) {
@@ -123,6 +135,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
       const reviewed = quote(view, config, scope, selected, draft, state);
       const { summary } = reviewed;
       if (!consent || summary.alreadyEnrolled || summary.reasons.length) return { ...summary, held: false };
+      assert.ok(directWallet, 'Review a held preparation first');
       assert.equal(consent, summary.consent, 'Recording or required signatures changed');
       reserve(state, draft, selected, view, reviewed);
       await persist();
@@ -240,46 +253,140 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
     return view;
   }
 
-  async function next(draft: Prepared) {
-    return workOn(draft, async (state, persist, job) => {
-      await checkArtist();
-      const items = parts(draft);
-      const { shared, plan: all } = membership(state, draft, selection(job), config);
-      if (job.cursor === job.program.length) return finish(state, job, draft, persist);
-      const { op, index } = job.program[job.cursor];
-      const b = items[index];
-      assert.ok(b && !shared.has(b.cid) && (op === 'disable') === (job.kind !== 'publish'), 'Invalid action on a shared or unrelated block');
-      const block = draft.block(b.cid);
-      const step = { op, cid: b.cid };
-      const plan = inventory(config, [{ kind: 'diagnostic', id: 'current', blocks: [b], root: b.cid }]);
-      const inspectNext = async () => {
-        const remaining = job.program.slice(job.cursor);
-        const { point, view } = await inspect(state, job.kind === 'publish' ? all : plan);
-        if (job.kind !== 'publish') return { point, reasons: accepts(op, view.blocks[0], view, config) ? [] : ['position-changed'] };
-        if (job.retention !== view.retention) return { point, reasons: ['retention-changed'] };
-        const issue = checkPositions(view, config, items, remaining);
-        if (issue) return { point, reasons: [issue] };
-        const priceAt = (time: number) => projectTerm(view, state.tracks, items, job.months, time, remaining);
-        const fresh = priceAt(state.lastSeen);
-        if (!fitsReview(job.budget, fresh)) return { point, reasons: ['term-review-required'] };
-        return {
-          point,
-          reasons: allowance(view, config, items, remaining, fresh).reasons,
-          // A slow journal flush or head read can cross a calendar boundary
-          // even if the chain didn't advance. Never exceed this last quote.
-          stillPriced: (now: number) => fitsReview(fresh, priceAt(now))
-        };
+  function subject(state: State, draft: Prepared, job: Outbox) {
+    const items = parts(draft);
+    const { shared, plan: all } = membership(state, draft, selection(job), config);
+    const { op, index } = job.program[job.cursor];
+    const b = items[index];
+    assert.ok(b && !shared.has(b.cid) && (op === 'disable') === (job.kind !== 'publish'), 'Invalid action on a shared or unrelated block');
+    const step = { op, cid: b.cid };
+    const plan = inventory(config, [{ kind: 'diagnostic', id: 'current', blocks: [b], root: b.cid }]);
+    const inspectNext = async () => {
+      const remaining = job.program.slice(job.cursor);
+      const { point, view } = await inspect(state, job.kind === 'publish' ? all : plan);
+      if (job.kind !== 'publish') return { point, reasons: accepts(op, view.blocks[0], view, config) ? [] : ['position-changed'] };
+      if (job.retention !== view.retention) return { point, reasons: ['retention-changed'] };
+      const issue = checkPositions(view, config, items, remaining);
+      if (issue) return { point, reasons: [issue] };
+      const priceAt = (time: number) => projectTerm(view, state.tracks, items, job.months, time, remaining);
+      const fresh = priceAt(state.lastSeen);
+      if (!fitsReview(job.budget, fresh)) return { point, reasons: ['term-review-required'] };
+      return {
+        point,
+        reasons: allowance(view, config, items, remaining, fresh).reasons,
+        // A slow journal flush or head read can cross a calendar boundary
+        // even if the chain didn't advance. Never exceed this last quote.
+        stillPriced: (now: number) => fitsReview(fresh, priceAt(now))
       };
+    };
+    return { op, b, step, plan, inspectNext };
+  }
+
+  // A review can report a pending receipt but may never resolve it, ask a
+  // wallet, retire the job or advance the cursor. Confirmation reacquires
+  // the lock and consumes the one-use review on this session and revision.
+  async function reviewNext(draft: Prepared, reference: string) {
+    const original = handles.get(draft)?.visible;
+    assert.ok(original);
+    let observedAt = 0;
+    const result = await workOn(draft, async (state, _persist, job, verify) => {
+      assert.ok(forReview && job.handoff);
+      await checkArtist();
+      if (job.pending) return { status: 'reconcile' } as const;
+      if (job.cursor === job.program.length) return { status: 'complete' } as const;
+      if (clock() >= job.expires) return { status: 'review-expired' } as const;
+      const { step, b, inspectNext } = subject(state, draft, job);
+      const { details, intent } = describeStep(config.binding, draft, job, reference, step, b.bytes);
+      const { point, reasons } = await inspectNext();
+      if (reasons.length) return { status: 'blocked', reasons } as const;
+      observedAt = state.lastSeen;
+      const expiresAt = Math.min(job.expires, observedAt + reviewLifetimeMs);
+      const token = await verify(intent, true, point, undefined, expiresAt);
+      if (!token || clock() >= expiresAt) return { status: 'review-expired' } as const;
+      let used = false;
+      return Object.freeze({
+        status: 'offered',
+        ...details,
+        expiresAt,
+        approve: () =>
+          privateAction(() => {
+            if (used) throw unavailable();
+            used = true;
+            return advance(draft, { reference, token, reviewedHead: point.head, expiresAt });
+          })
+      } as const);
+    });
+    // The last directory sync can complete after the artist has left.
+    session.throwIfAborted();
+    if (result.status === 'offered') {
+      const now = integer.parse(clock());
+      if (now >= original.expires) {
+        // The hold may expire during the final directory sync. Record the
+        // time we saw, even if the clock rolls back as we retake the lock.
+        // Never modify an intervening replacement, receipt or extension.
+        await exclusive(config, clock, async (state, persist) => {
+          if (!state.open?.handoff || heldRecording(state.open).visible.revision !== original.revision) return;
+          state.lastSeen = Math.max(now, state.lastSeen);
+          await persist();
+        });
+        return { status: 'review-expired' } as const;
+      }
+      if (now >= result.expiresAt || now < observedAt) return { status: 'review-expired' } as const;
+    }
+    return result;
+  }
+
+  function next(draft: Prepared) {
+    return advance(draft);
+  }
+
+  async function advance(draft: Prepared, answer?: Answer) {
+    return workOn(draft, async (state, persist, job, verify) => {
+      await checkArtist();
+      if (answer) assert.ok(forReview && !job.pending && job.cursor < job.program.length);
+      if (job.cursor === job.program.length) return finish(state, job, draft, persist);
+      const { op, b, step, plan, inspectNext } = subject(state, draft, job);
+      const block = draft.block(b.cid);
       if (!job.pending) {
-        if (clock() >= job.expires) return { status: 'review-expired' } as const;
+        const deadline = answer?.expiresAt ?? job.expires;
+        if (clock() >= deadline) return { status: 'review-expired' } as const;
+        if (forReview && !answer) return { status: 'review-required' } as const;
         const before = await inspectNext();
         if (before.reasons.length) return { status: 'blocked', reasons: before.reasons } as const;
-        if (state.lastSeen >= job.expires) return { status: 'review-expired' } as const;
+        if (state.lastSeen >= deadline) return { status: 'review-expired' } as const;
         const point = before.point;
+        let wallet = directWallet?.bind(port);
+        if (forReview) {
+          assert.ok(answer && job.handoff);
+          const { intent } = describeStep(config.binding, draft, job, answer.reference, step, b.bytes);
+          assert.ok(deadline <= job.expires);
+          await verify(intent, true, point, answer.token, deadline);
+          const now = integer.min(state.lastSeen).parse(clock());
+          if (now >= deadline) return { status: 'review-expired' } as const;
+          if (before.stillPriced && !before.stillPriced(now)) return { status: 'review-changed' } as const;
+          wallet = forReview.call(
+            port,
+            Object.freeze({
+              account: who.account,
+              genesis: who.genesis,
+              ...point,
+              ...step,
+              bytes: b.bytes,
+              expiresAt: deadline
+            })
+          );
+        }
+        assert.ok(wallet);
+        session.throwIfAborted();
         const request = wire.request(who.account, point, step, block);
         // Keep a separate copy for envelope validation even if a Host mutates
         // the display request during approval. A declined prompt cannot send.
-        const result = await port.wallet(structuredClone(request));
+        const prompt = structuredClone(request);
+        session.throwIfAborted();
+        const sentAt = integer.min(state.lastSeen).parse(clock());
+        if (sentAt >= deadline) return { status: 'review-expired' } as const;
+        if (before.stillPriced && !before.stillPriced(sentAt)) return { status: 'review-changed' } as const;
+        const result = await wallet(prompt);
         if (result === 'declined' || result === 'unavailable') return { status: result } as const;
         const signed = Uint8Array.from(result);
         const tx = wire.checkSigned(request, signed);
@@ -287,10 +394,11 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
         if (again.reasons.length) return { status: 'blocked', reasons: again.reasons } as const;
         const head = again.point.head;
         if (
-          clock() >= job.expires ||
+          clock() >= deadline ||
           again.point.nonce !== point.nonce ||
           head < point.head ||
           head - point.head >= eraLength / 2 ||
+          (answer && head - answer.reviewedHead >= reviewBlockLimit) ||
           (head === point.head && again.point.blockHash !== point.blockHash)
         )
           return { status: 'review-changed' } as const;
@@ -304,7 +412,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
           const settled = await settledHead();
           session.throwIfAborted();
           const now = clock();
-          if (!Number.isSafeInteger(now) || now < state.lastSeen || now >= job.expires) refusal = 'review-expired';
+          if (!Number.isSafeInteger(now) || now < state.lastSeen || now >= deadline) refusal = 'review-expired';
           else if (settled !== again.point.blockHash || (again.stillPriced && !again.stillPriced(now))) refusal = 'review-changed';
         } catch (error) {
           job.pending = null;
@@ -534,6 +642,7 @@ export function artistWriter(root: string, artist: Identity, bounds: Limits, wir
           get expires() {
             return active.visible.expires;
           },
+          ...(forReview ? { reviewNext: (reference: string) => privateAction(() => reviewNext(draft, reference)) } : {}),
           next: () => privateAction(() => next(draft)),
           resume: (consent?: string) => privateAction(() => resume(draft, consent)),
           withdraw: (consent?: string) => privateAction(() => withdraw(draft, consent)),

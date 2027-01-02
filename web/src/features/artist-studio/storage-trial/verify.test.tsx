@@ -27,7 +27,10 @@ vi.mock('../../productHost/productHost', () => ({
 vi.mock('../../runtime/productRuntimeSigner', () => ({ createProductSignerManager: mock.signer }));
 vi.mock('@parity/product-sdk/chain', () => ({ createChainClient: mock.chain }));
 vi.mock('@parity/product-sdk-descriptors/devnet-bulletin', () => ({ devnet_bulletin: {} }));
-vi.mock('@parity/product-sdk-tx', () => ({ isSigningRejection: (err: unknown) => err === 'user-cancelled' }));
+
+function hostError(tag: string) {
+  return Object.assign(Error('createTransaction failed: ' + tag), { cause: { tag: 'Domain', value: { tag: 'V2', value: { tag } } } });
+}
 
 // Synthetic signed-format bytes. An empty signature cannot authorize an
 // operation. The chain checks signatures, this guard checks the wallet's intent.
@@ -111,7 +114,7 @@ async function openHost() {
     signal = new AbortController().signal;
   const final = hashBytes(item.data);
   const encoded = shape('store', item);
-  const create = vi.fn(async () => encoded);
+  const create = vi.fn<(sign: PreparedCall, opts: unknown) => Promise<Uint8Array>>(async () => encoded);
   const submit = vi.fn(async () => ({
     ok: true,
     txHash: hashBytes(encoded),
@@ -222,7 +225,7 @@ it('inspects via the Host without a signer, rechecks the account after approval 
   abort.abort();
   expect(await send(abort.signal)).toBe('not-sent');
   expect(mock.signer).not.toHaveBeenCalled();
-  create.mockRejectedValueOnce('user-cancelled');
+  create.mockRejectedValueOnce(hostError('Rejected'));
   expect(await send()).toBe('declined');
   create.mockImplementationOnce(async () => {
     mock.connect.mockResolvedValueOnce({ ...operator, productPublicKey: at });
@@ -242,15 +245,132 @@ it('inspects via the Host without a signer, rechecks the account after approval 
   expect(destroy).toHaveBeenCalledOnce();
 });
 
+it.each([hostError('PermissionDenied'), hostError('ChainUnavailable'), Error('rejected by gateway')])(
+  'treats a failed Host request as unsent, regardless of its wording (%s)',
+  async problem => {
+    const h = await openHost();
+    h.create.mockRejectedValueOnce(problem);
+    expect(await h.run(h.choice)).toEqual({ action: { kind: 'not-sent' }, book: null, read: null, approval: null });
+    expect(h.book().pending).toBeNull();
+    expect(h.submit).not.toHaveBeenCalled();
+    expect(h.close).toHaveBeenCalledOnce();
+    h.port.destroy();
+  }
+);
+
+type PreparedCall = (data: unknown, options: unknown, bindings: unknown, mock: boolean) => Promise<unknown>;
+function invoke(sign: PreparedCall, opts: unknown, change = '') {
+  const block = hashBytes(key);
+  return sign(
+    {
+      version: 1,
+      signer: null,
+      extensions: [],
+      txExtVersion: null,
+      callData: bytesToHex(expectedCall('store', graph[change === 'call' ? 1 : 0])),
+      context: {
+        metadata: change === 'metadata' ? '0x00' : bytesToHex(metadata),
+        genesisHash: change === 'genesis' ? block : network,
+        bestBlockHash: change === 'fork' ? network : block,
+        bestBlockHeight: change === 'out of range' ? 111 : 100,
+        token: null
+      }
+    },
+    opts,
+    {},
+    false
+  );
+}
+
+it.each(['call', 'metadata', 'genesis', 'fork', 'out of range'])('stops a re-encoded request before prompting for a different %s', async change => {
+  const h = await openHost();
+  const prompt = Object.assign(
+    vi.fn(async () => h.encoded),
+    { publicKey: key }
+  );
+  mock.signer.mockResolvedValueOnce({ getSigner: () => prompt, destroy: h.close });
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    await invoke(sign, opts, change);
+    return h.encoded;
+  });
+  expect(await h.send()).toBe('not-sent');
+  expect(h.close).toHaveBeenCalledOnce();
+  expect(prompt).not.toHaveBeenCalled();
+  expect(h.submit).not.toHaveBeenCalled();
+  h.port.destroy();
+});
+
+it('allows just one active request even if the creator retains the signer', async () => {
+  const h = await openHost();
+  const prompt = Object.assign(
+    vi.fn(async () => h.encoded),
+    { publicKey: key }
+  );
+  mock.signer.mockResolvedValueOnce({ getSigner: () => prompt, destroy: h.close });
+  let retained!: () => Promise<unknown>;
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    retained = () => invoke(sign, opts);
+    await retained();
+    await expect(Promise.resolve().then(() => retained())).rejects.toThrow();
+    return h.encoded;
+  });
+  expect(await h.send()).toMatchObject({ tx: hashBytes(h.encoded) });
+  await expect(Promise.resolve().then(() => retained())).rejects.toThrow();
+  expect(prompt).toHaveBeenCalledOnce();
+  expect(h.submit).toHaveBeenCalledOnce();
+  expect(h.close).toHaveBeenCalledOnce();
+  h.port.destroy();
+});
+it.each(['disconnect', 'expiry'])('retires the wait on %s and prevents a delayed creator from asking for a signature', async cause => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  const h = await openHost();
+  const owner = new AbortController();
+  let waiting!: (sign: () => Promise<unknown>) => void;
+  const started = new Promise<() => Promise<unknown>>(resolve => {
+    waiting = resolve;
+  });
+  const prompt = Object.assign(
+    vi.fn(async () => h.encoded),
+    { publicKey: key }
+  );
+  mock.signer.mockResolvedValueOnce({ getSigner: () => prompt, destroy: h.close });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  h.create.mockImplementationOnce(async (sign, opts) => {
+    waiting(() => invoke(sign, opts));
+    await held;
+    return h.encoded;
+  });
+  const response = h.run(h.choice, owner.signal);
+  const delayed = await started;
+  expect(h.book().pending).toEqual(h.choice.intent);
+  if (cause === 'expiry') await vi.advanceTimersByTimeAsync(h.choice.expires - Date.now());
+  else owner.abort();
+  try {
+    expect((await response).action.kind).toBe('not-sent');
+    expect(h.close).toHaveBeenCalledOnce();
+    expect(h.book().pending).toBeNull();
+    await expect(Promise.resolve().then(() => delayed())).rejects.toThrow();
+    expect(prompt).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+  await Promise.resolve();
+  expect(h.submit).not.toHaveBeenCalled();
+  h.port.destroy();
+});
+
 type Host = Awaited<ReturnType<typeof openHost>>;
 it('withholds the prior account and journal on a decline, including when a different account returns', async () => {
   const h = await openHost();
-  h.create.mockRejectedValueOnce('user-cancelled');
+  h.create.mockRejectedValueOnce(hostError('Rejected'));
   expect(await h.run(h.choice)).toEqual({ action: { kind: 'declined' }, book: null, read: null, approval: null });
   const { approval } = await h.run();
   h.create.mockImplementationOnce(async () => {
     mock.connect.mockResolvedValueOnce({ ...h.operator, productPublicKey: h.at });
-    return Promise.reject('user-cancelled');
+    return Promise.reject(hostError('Rejected'));
   });
   expect(await h.run(approval!)).toEqual({ action: { kind: 'not-sent' }, book: null, read: null, approval: null });
   expect(h.book().pending).toBeNull();

@@ -6,6 +6,8 @@ import type { Outbox } from './ledger.js';
 import type { Anchor } from './protocol.js';
 import { fingerprint } from './recording.js';
 
+export const reviewBlockLimit = 10;
+export const reviewLifetimeMs = 60_000;
 export const mismatch = 'Resume the exact held recording';
 export const reconcileFirst = 'Reconcile incomplete publication first';
 export const unavailable = () => new Error('Recording handoff unavailable');
@@ -16,7 +18,7 @@ type Preview = Anchor & { at: number; token: string; intent: string };
 // The pending transaction distinguishes a receipt lookup from a new call.
 function snapshot(job: Outbox) {
   assert.ok(job.handoff);
-  const revision = fingerprint([job.handoff.decision, job.handoff.ticket, job.kind, job.chain, job.cursor, job.pending?.tx, job.expires]);
+  const revision = fingerprint([job.handoff.decision, job.handoff.ticket, job.kind, job.months, job.chain, job.cursor, job.pending?.tx, job.expires]);
   return { revision, kind: job.kind, months: job.months, completed: job.cursor, total: job.program.length, pending: !!job.pending, expires: job.expires };
 }
 
@@ -51,8 +53,8 @@ export function heldRecording(job: Outbox) {
             return token;
           }
           assert.ok(eligible && previous && answer === previous.token && previous.intent === intent);
-          assert.ok(now >= previous.at && now - previous.at < 60_000);
-          assert.ok(head >= previous.head && head - previous.head < 10 && nonce === previous.nonce);
+          assert.ok(now >= previous.at && now - previous.at < reviewLifetimeMs);
+          assert.ok(head >= previous.head && head - previous.head < reviewBlockLimit && nonce === previous.nonce);
           if (head === previous.head) assert.equal(previous.blockHash, blockHash);
         }
       };

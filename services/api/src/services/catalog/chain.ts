@@ -78,6 +78,8 @@ const trackAccessModeChangedEvent = parseAbiItem(
   'event TrackAccessModeChanged(bytes32 indexed contentHash, address indexed artist, uint8 accessMode, uint128 pricePlanck, uint8 requiredPersonhood)'
 );
 
+type Position = { blockNumber?: bigint } | { blockHash: Hash; requireCanonical: true };
+
 type OnchainTrack = {
   artist: Address;
 
@@ -230,11 +232,23 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
     blockNumber?: number,
     signal?: AbortSignal
   ): Promise<CatalogRelease> {
+    const position = { blockNumber: blockNumber === undefined ? undefined : BigInt(blockNumber) };
+    return (await this.releaseAt(artistAddress, runtimeAddress, contentHash, position, signal)).release;
+  }
+
+  // Publication confirmation must compare all fields and each split at
+  // the same canonical hash. Keep the raw level as the browsing projection
+  // maps both None and Lite to the same display default.
+  async readCanonicalRelease(artist: Address, runtime: Address, content: Hash, blockHash: Hash, signal: AbortSignal) {
+    return this.releaseAt(artist, runtime, content, { blockHash, requireCanonical: true }, signal);
+  }
+
+  private async releaseAt(artistAddress: Address, runtimeAddress: Address, contentHash: Hash, position: Position, signal?: AbortSignal) {
     const [track, splitCount] = (await mapRuntimeReads<() => Promise<unknown>, unknown>(
       [
         () =>
           this.readRuntime(runtimeAddress, signal, {
-            blockNumber: blockNumber === undefined ? undefined : BigInt(blockNumber),
+            ...position,
             address: runtimeAddress,
             abi: musicRegistryAbi,
             functionName: 'musicRegGetTrack',
@@ -242,7 +256,7 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
           }),
         () =>
           this.readRuntime(runtimeAddress, signal, {
-            blockNumber: blockNumber === undefined ? undefined : BigInt(blockNumber),
+            ...position,
             address: runtimeAddress,
             abi: musicRoyaltiesAbi,
             functionName: 'musicRoySplitCount',
@@ -274,7 +288,7 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
       this.concurrency,
       async index => {
         const [recipient, bps] = (await this.readRuntime(runtimeAddress, signal, {
-          blockNumber: blockNumber === undefined ? undefined : BigInt(blockNumber),
+          ...position,
           address: runtimeAddress,
           abi: musicRoyaltiesAbi,
           functionName: 'musicRoySplitAt',
@@ -322,13 +336,13 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
       !catalogReleaseSchema.safeParse(release).success
     )
       throw new CatalogRuntimeReadError(runtimeAddress, 'invalid-output');
-    return release;
+    return { release, requiredPersonhood: track.requiredPersonhood, owner: track.artist };
   }
 
   private async readRuntime(
     runtime: `0x${string}`,
     owner: AbortSignal | undefined,
-    parameters: { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; blockNumber?: bigint }
+    parameters: { address: Address; abi: Abi; functionName: string; args?: readonly unknown[] } & Position
   ): Promise<unknown> {
     const signal = owner ?? new AbortController().signal;
     try {
@@ -346,7 +360,7 @@ export class ViemCatalogChainGateway implements CatalogChainGateway {
         const { data } = await client.call({
           to: runtime,
           data: encodeFunctionData(parameters),
-          blockNumber: parameters.blockNumber,
+          ...('blockHash' in parameters ? { blockHash: parameters.blockHash, requireCanonical: true as const } : { blockNumber: parameters.blockNumber }),
           gas: runtimeReadPolicy.gas
         });
         // Everything thrown by the decoder belongs to this returned ABI payload.
