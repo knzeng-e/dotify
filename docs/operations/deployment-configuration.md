@@ -590,20 +590,28 @@ On an isolated Product DevNet qualification build only, `VITE_DOTIFY_ARTIST_STOR
 
 For private planning, add an absolute `planningDirectory` to the artist monitor policy before the first `--init`. Mount only that separate directory read/write on one API and the monitor under the same UID. Set `ARTIST_PLANNING_DIRECTORY` on that API alongside the read-only status path. Both processes must see the same locks and atomic file renames. Never point replicas at independent journals. Preserve existing terms when adding the path to an initialized installation. Create only the new journal with the dedicated initialization command in the [runbook](artist-renewals.md#plan-a-track-in-studio).
 
-Upgrade the planning API and monitor together while requests are paused.
-Keep the original private journal. A version 1 journal without a projection
-digest needs one successful `--observe` pass from the updated monitor before
-reopening decisions. Verify an existing choice and a fresh estimate. After
-an interrupted write follow the [planning recovery steps](artist-renewals.md#plan-a-track-in-studio).
-An older reader cannot validate the new digest. Keep planning offline during
-rollback and use the matching writer to continue observing existing terms.
+Pause planning requests and the monitor before upgrading the
+[live capacity check](artist-renewals.md#plan-a-track-in-studio). Preserve
+the terms and planning journals, including active holds and their recorded
+times. Upgrade every status reader first. An older strict reader rejects
+the entire private projection when the monitor adds `holdReleases` for a
+lapsed or expiring grant. Install the matching monitor and run
+`--observe` even if an earlier projection digest exists. If it fails, keep
+planning paused and follow the [recovery steps](artist-renewals.md#plan-a-track-in-studio).
 
-Use the matching Studio and planning API for the [live capacity check](artist-renewals.md#plan-a-track-in-studio).
-Only the API response gains the draft status `released`. An earlier client
-may hide the trial controls until the next observation. An older API can
-still offer a cancelled plan after the artist leaves Review and returns.
-Verify this round trip and a second artist’s view before reopening choices.
-An expired hold or a failed change requires a new check in Studio.
+Update Web and Product together and reload open Studio tabs. The API alone
+returns the draft status `released`. Studio must send the displayed
+`holdUntil` on release only. Mixing old and new clients and servers can
+return HTTP 400. A changed hold returns 409. Never retry by silently using
+a new deadline. Verify an existing choice, a new estimate, and a release
+on a disposable draft with two distinct owners. Confirm that a request
+without the deadline leaves the hold intact and only a fresh check lets
+the artist act on its replacement.
+
+For rollback, keep decisions offline. Keep the matching monitor and readers
+for existing terms. Drain in-flight requests and let remaining holds expire
+before enabling a version that lacks the deadline check. Preserve both
+journals through rollback. An older reader cannot validate the new digest.
 
 The optional [period comparison](artist-renewals.md#compare-the-two-periods)
 adds private per-period flags to `availability.json`. Upgrade the planning

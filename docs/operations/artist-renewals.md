@@ -37,6 +37,17 @@ immediately. The artist who released it needs a later monitor observation
 before reserving or extending again. An existing trial remains accessible
 on its original device for cleanup.
 
+**Release hold** frees only the draft with the deadline shown in Studio.
+If the reservation expires and another tab books the same song again, check
+the new deadline before deciding. A delayed request cannot cancel it.
+
+A confirmed loss of the artist’s grant, or a grant with at most 20,000
+blocks left, can still leave a reservation. The owner can release it after
+a fresh check. This offers no new term, extension or trial. When the
+monitor cannot confirm the grant state, owner or catalog, wait for a new
+observation. The original 24-hour limit still applies. Releasing a draft
+does not cancel a registered track or stop an approved network renewal.
+
 If Studio cannot confirm a change, select **Check allowance** again before
 retrying. A previous hold may already have been saved. A new check reads
 the journal without submitting another request.
