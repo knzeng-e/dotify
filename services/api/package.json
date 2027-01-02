@@ -14,7 +14,7 @@
     "test:recording-catalog": "node --import tsx --test --test-concurrency=1 scripts/research/recordingCatalog.test.mjs",
     "test:artist-inventory": "node --import tsx --test scripts/research/artistInventoryJourney.test.mjs",
     "key-custody:rehearse": "tsx src/scripts/keyCustodyRecoveryRehearsal.ts",
-    "test:artist-recovery": "node --import tsx --test src/services/portability/handoff.test.ts",
+    "test:artist-recovery": "node scripts/research/rehearseArtistRecovery.mjs",
     "bulletin:rehearse-backup": "node --import tsx scripts/rehearse-bulletin-restore.mjs",
     "bulletin:trial:audit": "node dist/scripts/auditArtistTrial.js",
     "test:trial-receipts": "node --import tsx --test src/services/artistTrialAudit.test.ts",

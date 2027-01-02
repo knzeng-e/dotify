@@ -109,10 +109,36 @@ npm run build
 DOTIFY_TEST_FFMPEG="$(command -v ffmpeg)" npm run test:artist-recovery
 ```
 
-The test creates temporary operator keys, wallet identities, two synthetic
-recordings and separate archives. A second process receives the package
-after source files and retained fixture keys are discarded. It checks access
-and decodes the recovered stream locally. Catalog, session and contract
-dependencies are controlled fixtures. No live network, credentials or uploads
-are required. Never attach an export, wallet approval, archive, journal,
+The test launcher starts in a fresh temporary directory. It passes only the
+test environment, the executable search path and the FFmpeg path. The readers
+refuse a local `.env` file and treat an attempted fetch as a failed exercise.
+
+The first exercise uses two generated recordings and retained key versions.
+It checks both audio layouts, signed requests and refusal after a rights
+change.
+
+The [recording rehearsal](../../services/api/scripts/research/recordingOperatorRecovery.test.mjs)
+follows one paid test title from the artist's draft to a second reader.
+
+1. A disposable artist covers the audio, cover and metadata with a simulated
+   writer. The test reads the track reference from those published details,
+   clears the simulated gateway and backs up the completed working copy.
+2. The artist approves export and acceptance separately. The test removes
+   the working directory and clears the fixture's version key. It withholds
+   the metadata archive while leaving the encrypted audio intact. The reader
+   must stop before consuming the import approval.
+3. Restore that same archive. In a separate process, the reader checks the
+   pinned recording and imports the selection once. An entitled wallet's
+   signed request supplies the only release key used to reconstruct the
+   recording and decode the stream. Check for signal at both ends of a
+   nine-second rendition across several segments. A shortened copy
+   missing its last segment must fail the duration check. An unrelated
+   wallet, room guest or reused request cannot obtain a key. The reader also
+   refuses when finalized and current permission disagree.
+
+The processes use private temporary directories on one machine. Contract
+reads, historical registration and listening rights are controlled fixtures.
+This exercises a local handoff. Physical storage independence, production
+key custody, live payments and listening on a second device remain separate
+checks. Never attach an export, wallet approval, archive, journal,
 environment dump or recovery key to CI, logs or support reports.

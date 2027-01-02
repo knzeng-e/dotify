@@ -8,9 +8,11 @@ export const chainId = 420420417,
   runtimeAddress = '0x' + '92'.repeat(20);
 export const guarded = () => new AbortController().signal;
 export const other = '0x' + '23'.repeat(20);
+const defaults = { runtimeAddress, directoryAddress };
 // A stateful catalog/contract stand-in. The service under test still pins
 // finalized and current state and enforces its normal release/artist checks.
-export function authorities(p: Plan) {
+// Supply the two addresses from the independent synthetic enrollment.
+export function authorities(p: Plan, { runtimeAddress, directoryAddress } = defaults) {
   const state = {
     active: true,
     artist: p.artistAddress,
@@ -19,6 +21,7 @@ export function authorities(p: Plan) {
     stale: false,
     allowed: new Set<string>([p.artistAddress]),
     head: 200,
+    finalizedDenied: false,
     latestDenied: false,
     tipUnavailable: false
   };
@@ -63,7 +66,10 @@ export function authorities(p: Plan) {
       if (functionName === 'runtimeOf') return address === directoryAddress && args[0] === state.artist ? runtimeAddress : null;
       assert.equal(address, runtimeAddress);
       if (functionName === 'runtimeArtist') return state.artist;
-      if (functionName === 'musicAccCanAccess') return state.allowed.has(args[1].toLowerCase()) && !(state.latestDenied && blockHash === id(state.head + 1));
+      if (functionName === 'musicAccCanAccess') {
+        const denied = blockHash === id(state.head) ? state.finalizedDenied : state.latestDenied;
+        return state.allowed.has(args[1].toLowerCase()) && !denied;
+      }
       if (functionName === 'musicRegGetTrack') {
         const w = entries.find(x => x.hash === args[0]);
         assert.ok(w);

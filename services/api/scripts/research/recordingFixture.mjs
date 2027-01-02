@@ -150,9 +150,10 @@ function emit(op, cid, who) {
       : event('DataRenewal', op === 'enable' ? 'RenewalEnabled' : 'AutoRenewalDisabled', { who, content_hash, recurring: true });
   return codecs.builder.buildStorage('System', 'Events').value.enc([targeted, event('System', 'ExtrinsicSuccess', { dispatch_info: info })]);
 }
-export function artistHost(dir, runtime = '11') {
-  const secret = secretFromSeed(randomBytes(32)),
-    pub = getPublicKey(secret);
+// A rehearsal can use the same disposable Product identity for wallet
+// approvals before and after the writer session.
+export function artistHost(dir, runtime = '11', secret = secretFromSeed(randomBytes(32))) {
+  const pub = getPublicKey(secret);
   const signer = getTxCreator(pub, 'Sr25519', b => sign(secret, b));
   const owner = deriveProductAccountH160(pub);
   const account = AccountId(42).dec(pub);
