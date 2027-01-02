@@ -7,14 +7,18 @@ describe('release publication text', () => {
     expect(normalizeReleaseDetails({ ...valid, artistName: '  ' }).artistName).toBe('');
     expect(releaseDetailsPreflightError({ ...valid, artistName: '  ' })).toBe('Add your artist name before publishing.');
   });
+  it.each(['\0', '\ud800', '\udfed'])('refuses a character that cannot reach the catalog (%j)', control => {
+    expect(releaseDetailsPreflightError({ ...valid, description: 'A' + control + 'B' })).toBe('A character in the track note can’t be saved. Try retyping it.');
+    expect(releaseDetailsPreflightError({ ...valid, title: 'Şarkı 🎶 · 音楽', description: 'Music\non two lines' })).toBeNull();
+  });
   it.each([
-    ['title', 800],
-    ['artistName', 800],
-    ['description', 8000]
-  ] as const)('checks the %s contract limit in UTF-8 bytes', (field, bytes) => {
-    expect(releaseDetailsPreflightError({ ...valid, [field]: 'a'.repeat(bytes) })).toBeNull();
-    expect(releaseDetailsPreflightError({ ...valid, [field]: 'a'.repeat(bytes + 1) })).not.toBeNull();
-    expect(releaseDetailsPreflightError({ ...valid, [field]: '🎶'.repeat(bytes / 4) })).toBeNull();
-    expect(releaseDetailsPreflightError({ ...valid, [field]: '🎶'.repeat(bytes / 4) + 'é' })).not.toBeNull();
+    ['title', 200],
+    ['artistName', 200],
+    ['description', 2000]
+  ] as const)('keeps %s within the manifest and UTF-8 limits', (field, limit) => {
+    expect(releaseDetailsPreflightError({ ...valid, [field]: 'a'.repeat(limit) })).toBeNull();
+    expect(releaseDetailsPreflightError({ ...valid, [field]: 'a'.repeat(limit + 1) })).not.toBeNull();
+    expect(releaseDetailsPreflightError({ ...valid, [field]: '🎶'.repeat(limit / 2) })).toBeNull();
+    expect(releaseDetailsPreflightError({ ...valid, [field]: '🎶'.repeat(limit / 2) + 'é' })).not.toBeNull();
   });
 });

@@ -1,11 +1,16 @@
 import { streamingReference } from '../../shared/utils/protectedAudio';
 // A recovery offer is public draft data, never a storage authorization or a key.
-import { getAddress, isAddress } from 'viem';
+import { getAddress, isAddress, zeroAddress } from 'viem';
 import { bulletinAssetLocation } from '../../services/bulletinPublicAssets';
 import type { DotifyTrackManifest } from '../../services/pinata';
 import { isBulletinMediaRoot } from '../catalog/streamingTransport';
 import { parseReleaseEditorialMetadata } from '../catalog/releaseMetadata';
 import { manifestRequiredPersonhood } from '../runtime/accessEncoding';
+import { paymentRecipientError } from './paymentRecipient';
+import { deployments } from '../../shared/config/deployments';
+import { PRODUCT_DEVNET_EVM_CHAIN_ID } from '../runtime/runtimeAdapterConfig';
+import { assertClassicPrice, MAX_REGISTRY_PRICE } from '../runtime/nativePrice';
+import { releaseDetailsPreflightError } from './releaseDetails';
 import { dotToPlanck } from '../../shared/utils/format';
 import type { PersonhoodLevel, ReleaseRoyaltySplitDraft } from '../../shared/types';
 
@@ -56,6 +61,8 @@ export function parsePreparedRelease(value: unknown, requested: DotifyTrackManif
     if (
       !isAddress(candidate.owner) ||
       !isAddress(candidate.runtimeAddress) ||
+      candidate.runtimeAddress === zeroAddress ||
+      candidate.owner === zeroAddress ||
       candidate.owner.toLowerCase() !== owner.toLowerCase() ||
       candidate.chainId !== chainId
     )
@@ -77,26 +84,25 @@ export function parsePreparedRelease(value: unknown, requested: DotifyTrackManif
       return null;
     if (!/^dotify-content-key-v(?:[2-9]|[1-9][0-9]+)$/.test(m.assets.keyVersion ?? '')) return null;
     if (m.assets.coverCID !== '' && bulletinAssetLocation(m.assets.coverCID)?.path !== 'cover/640.webp') return null;
-    for (const [text, max] of [
-      [t.title, 200],
-      [t.artistName, 200],
-      [t.description, 2000]
-    ] as const) {
-      if (typeof text !== 'string' || !text.trim() || text !== text.trim() || text.length > max) return null;
-    }
+    if ([t.title, t.artistName, t.description].some(text => typeof text !== 'string' || text !== text.trim()) || releaseDetailsPreflightError(t)) return null;
     if (t.durationSeconds !== null && (!Number.isFinite(t.durationSeconds) || t.durationSeconds <= 0 || t.durationSeconds > 86400)) return null;
     if (!['free', 'classic', 'human-free'].includes(t.accessMode) || t.zone !== 'Studio') return null;
     const personhood = t.requiredPersonhood === 'DIM2' ? 'DIM2' : 'DIM1';
     if (t.requiredPersonhood !== manifestRequiredPersonhood(t.accessMode, personhood)) return null;
-    if (typeof t.priceDot !== 'string' || !/^\d+(?:\.\d{1,18})?$/.test(t.priceDot) || (t.accessMode !== 'classic' && t.priceDot !== '0')) return null;
-    if (m.settlement.target !== 'evm' || m.settlement.pricePlanck !== dotToPlanck(t.priceDot).toString()) return null;
+    if (typeof t.priceDot !== 'string' || (t.accessMode !== 'classic' && t.priceDot !== '0')) return null;
+    // Keep the approved decimal spelling. The live runtime still determines
+    // native precision before the artist can authorize the publication.
+    const amount = dotToPlanck(t.priceDot);
+    if (t.accessMode === 'classic' && (amount <= 0n || amount > MAX_REGISTRY_PRICE)) return null;
+    if (t.accessMode === 'classic' && chainId === PRODUCT_DEVNET_EVM_CHAIN_ID) assertClassicPrice(1, amount, deployments.nativeTokenDecimals);
+    if (m.settlement.target !== 'evm' || m.settlement.pricePlanck !== amount.toString()) return null;
     const editorial = parseReleaseEditorialMetadata(m.editorial);
     if (!editorial || !sameData(editorial, m.editorial)) return null;
     if (!Array.isArray(m.royalties) || !m.royalties.length || m.royalties.length > 16) return null;
     if (
       m.royalties.some(
         (r, index) =>
-          !isAddress(r.recipient) ||
+          paymentRecipientError(r.recipient, candidate.runtimeAddress) !== null ||
           !Number.isInteger(r.bps) ||
           r.bps <= 0 ||
           r.bps > 10000 ||

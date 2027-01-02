@@ -31,7 +31,7 @@ const productWriter = {
   contributionCall: vi.fn<NonNullable<RuntimeWritePort['contributionCall']>>(async () => txHash),
   createRuntime: vi.fn(async () => txHash),
   installRuntimeStep: vi.fn(async () => txHash),
-  registerTrack: vi.fn(async () => txHash),
+  registerTrack: vi.fn<RuntimeWritePort['registerTrack']>(async () => txHash),
   payForAccess: vi.fn(async () => txHash),
   claimRoyalty: vi.fn(async () => txHash),
   setAccessMode: vi.fn(async () => txHash),
@@ -40,7 +40,8 @@ const productWriter = {
 };
 
 vi.mock('./viemRuntimeAdapter', () => ({
-  createViemRuntimeWriter: vi.fn(() => viemWriter)
+  createViemRuntimeWriter: vi.fn(() => viemWriter),
+  waitForViemPublication: vi.fn(async () => {})
 }));
 
 vi.mock('./productCdmRuntimeAdapter', () => ({
@@ -103,6 +104,22 @@ function accessIntent(amountPlanck: bigint) {
     asset: DOTIFY_FALLBACK_NATIVE_RUNTIME_ASSET
   });
 }
+
+const registration = {
+  contentHash: hash,
+  title: 'Track',
+  artistName: 'Artist',
+  description: 'Note',
+  imageRef: 'cover',
+  audioRef: 'encrypted',
+  metadataRef: 'metadata',
+  artistContractRef: 'artist',
+  accessMode: 2,
+  pricePlanck: 0n,
+  requiredPersonhood: 0,
+  royaltyRecipients: [productH160Address],
+  royaltyShares: [10000]
+};
 
 describe('createRuntimeWriter', () => {
   it('refuses an incompatible Host before creating or connecting its transaction signer', async () => {
@@ -170,14 +187,21 @@ describe('createRuntimeWriter', () => {
     await expect(writer.payForAccess(intent)).resolves.toBe(txHash);
     await expect(writer.claimRoyalty(runtime, productH160Address)).resolves.toBe(txHash);
 
-    await expect(writer.waitForTransaction(txHash)).resolves.toBeUndefined();
+    await expect(writer.waitForTransaction(txHash, 'publication')).resolves.toBeUndefined();
 
-    const { createViemRuntimeWriter } = await import('./viemRuntimeAdapter');
-    expect(createViemRuntimeWriter).toHaveBeenCalledTimes(3);
+    const { createViemRuntimeWriter, waitForViemPublication } = await import('./viemRuntimeAdapter');
+    expect(waitForViemPublication).toHaveBeenCalledWith({ ethRpcUrl: 'https://rpc.example' }, txHash);
+    expect(createViemRuntimeWriter).toHaveBeenCalledTimes(2);
     expect(createViemRuntimeWriter).toHaveBeenCalledWith({ ethRpcUrl: 'https://rpc.example', walletClient });
+    expect(getViemWalletClient).toHaveBeenCalledTimes(2);
+    await expect(writer.waitForTransaction(txHash)).resolves.toBeUndefined();
+    expect(viemWriter.waitForTransaction).toHaveBeenCalledWith(txHash);
     expect(getViemWalletClient).toHaveBeenCalledTimes(3);
     expect(viemWriter.payForAccess).toHaveBeenCalledWith(intent);
     expect(viemWriter.claimRoyalty).toHaveBeenCalledWith(runtime, productH160Address);
+    const checkVisit = vi.fn();
+    await expect(writer.registerTrack(runtime, registration, checkVisit)).resolves.toBe(txHash);
+    expect(viemWriter.registerTrack).toHaveBeenCalledExactlyOnceWith(runtime, registration, checkVisit);
   });
 
   it('explains that Product writes are absent when the build did not opt in', async () => {
@@ -252,6 +276,17 @@ describe('createRuntimeWriter', () => {
     expect(productWriter.createRuntime).toHaveBeenCalledWith(factory);
     expect(productWriter.payForAccess).toHaveBeenCalledWith(intent);
     expect(productWriter.claimRoyalty).toHaveBeenCalledWith(runtime, productH160Address);
+    const checkVisit = vi.fn();
+    const onBroadcast = vi.fn();
+    productWriter.registerTrack.mockImplementationOnce(async (_runtime, _registration, check, broadcast) => {
+      check?.();
+      broadcast?.();
+      return txHash;
+    });
+    await expect(writer.registerTrack(runtime, registration, checkVisit, onBroadcast)).resolves.toBe(txHash);
+    expect(productWriter.registerTrack).toHaveBeenCalledExactlyOnceWith(runtime, registration, checkVisit, onBroadcast);
+    expect(checkVisit).toHaveBeenCalledBefore(onBroadcast);
+    expect(onBroadcast).toHaveBeenCalledExactlyOnceWith();
     const onFinalized = vi.fn();
     const onStatus = vi.fn();
     const beforeSubmit = vi.fn(async () => {});
