@@ -1,6 +1,6 @@
 import { useStudioCopy } from '../i18n/studio';
 import { localizedPaymentFeedback } from '../i18n/transactions';
-import { CircleAlert, CircleCheckBig, Copy, Disc3, X } from 'lucide-react';
+import { CircleAlert, CircleCheckBig, Clock3, Copy, Disc3, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Dialog } from './Dialog';
 import { TransactionFactValue } from './TransactionFactValue';
@@ -47,9 +47,10 @@ export function TransactionModal() {
       setTransactionFeedback(null);
     }
   };
-  const catalogPending = feedback.operationKind === 'publication' && feedback.tone === 'pending' && Boolean(feedback.publicationVisibility);
+  const unconfirmed = feedback.operationKind === 'publication' && feedback.publicationVisibility === 'unconfirmed';
+  const catalogPending = !unconfirmed && feedback.operationKind === 'publication' && feedback.tone === 'pending' && Boolean(feedback.publicationVisibility);
   const schedule = catalogPending && feedback.publicationCheck;
-  const Icon = catalogPending || feedback.tone === 'success' ? CircleCheckBig : feedback.tone === 'pending' ? Disc3 : CircleAlert;
+  const Icon = unconfirmed ? Clock3 : catalogPending || feedback.tone === 'success' ? CircleCheckBig : feedback.tone === 'pending' ? Disc3 : CircleAlert;
 
   async function copyFactValue(label: string, value: string) {
     try {
@@ -99,7 +100,7 @@ export function TransactionModal() {
     >
       <div className='modal-header'>
         <div className='modal-icon' data-tone={catalogPending ? 'success' : feedback.tone}>
-          <Icon size={20} className={feedback.tone === 'pending' && !catalogPending ? 'spin' : undefined} />
+          <Icon size={20} className={feedback.tone === 'pending' && !catalogPending && !unconfirmed ? 'spin' : undefined} />
         </div>
         {catalogPending && <p className='modal-eyebrow'>{t('Final step')}</p>}
         {dismissible && (
@@ -117,7 +118,7 @@ export function TransactionModal() {
           {t.known(feedback.message)}
         </p>
         {schedule && <PublicationClock schedule={schedule} />}
-        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && (
+        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && !unconfirmed && (
           <p>
             {isPublication
               ? canCheckPreparation
@@ -194,7 +195,7 @@ export function TransactionModal() {
                     <span>{t('Copy')}</span>
                   </button>
                   <a className='modal-link' href={getTransactionProofUrl(proof.txHash, proofKind)} target='_blank' rel='noreferrer'>
-                    {proofKind === 'substrate-extrinsic' ? t('View extrinsic') : t('View proof')}
+                    {proofKind === 'substrate-extrinsic' ? t('View extrinsic') : unconfirmed ? t('View transaction') : t('View proof')}
                   </a>
                 </div>
               ))}
@@ -253,17 +254,18 @@ export function TransactionModal() {
       )}
       {dismissible && (
         <div className='modal-actions'>
-          {feedback.recoveryAction && (feedback.tone !== 'pending' || canCheckPreparation || catalogPending || (isReleaseUpdate && feedback.txHash)) && (
-            <button
-              className='modal-action'
-              type='button'
-              onClick={feedback.recoveryAction.run}
-              disabled={feedback.recoveryAction.disabled}
-              data-optional-check={schedule && schedule.next !== 'paused' ? true : undefined}
-            >
-              {t.known(feedback.recoveryAction.label)}
-            </button>
-          )}
+          {feedback.recoveryAction &&
+            (feedback.tone !== 'pending' || canCheckPreparation || unconfirmed || catalogPending || (isReleaseUpdate && feedback.txHash)) && (
+              <button
+                className='modal-action'
+                type='button'
+                onClick={feedback.recoveryAction.run}
+                disabled={feedback.recoveryAction.disabled}
+                data-optional-check={schedule && schedule.next !== 'paused' ? true : undefined}
+              >
+                {t.known(feedback.recoveryAction.label)}
+              </button>
+            )}
           <button className='modal-action' type='button' onClick={onClose}>
             {t('Close')}
           </button>
@@ -287,7 +289,7 @@ export function collectTechnicalProofs(feedback: TransactionFeedback): Array<{ l
   for (const step of feedback.steps ?? []) {
     if (!step.txHash || seen.has(step.txHash)) continue;
     seen.add(step.txHash);
-    proofs.push({ label: step.label, txHash: step.txHash });
+    proofs.push({ label: feedback.publicationVisibility === 'unconfirmed' ? 'Transaction reference' : step.label, txHash: step.txHash });
   }
 
   if (feedback.txHash && !seen.has(feedback.txHash)) {

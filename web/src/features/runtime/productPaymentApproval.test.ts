@@ -2,15 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { submitAndWatch, TxTimeoutError } from '@parity/product-sdk-tx';
 import { createProductPaymentApproval, type ProductPaymentSigner } from './productPaymentApproval';
 import { createProductCdmRuntimeWriter } from './productCdmRuntimeAdapter';
+import { submissionUncertain } from '../artist-studio/publicationRecovery';
+import { RuntimeRegistrationStopped } from './runtimePorts';
+import type { ProductCdmContractMethod } from './productCdmRuntimeAdapter';
 import { createSupportPaymentFlow, SupportNotSubmittedError } from '../payments/supportPayment';
 import { DOTIFY_PRODUCT_DEVNET_NATIVE_RUNTIME_ASSET } from '../payments/paymentModel';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(r => {
-    resolve = r;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 function signerFor(promise: Promise<string>) {
   return Object.assign(
@@ -149,5 +154,188 @@ describe('Product payment approval lifetime', () => {
     expect(method.tx).toHaveBeenCalledTimes(1);
     expect(signer).toHaveBeenCalledTimes(1);
     expect(new SupportNotSubmittedError(new Error(), 'approval-expired').failureKind).toBe('approval-expired');
+  });
+});
+
+describe('the publishing artist owns the Product signing visit', () => {
+  const runtime = `0x${'11'.repeat(20)}` as const;
+  const hash = `0x${'aa'.repeat(32)}` as const;
+  const details = {
+    contentHash: hash,
+    title: 'Track',
+    artistName: 'Artist',
+    description: 'Note',
+    imageRef: 'cover',
+    audioRef: 'encrypted',
+    metadataRef: 'metadata',
+    artistContractRef: 'artist',
+    accessMode: 2,
+    pricePlanck: 0n,
+    requiredPersonhood: 0,
+    royaltyRecipients: [runtime],
+    royaltyShares: [10000]
+  };
+  type Options = { signer: ProductPaymentSigner; waitFor: 'finalized'; onStatus: NonNullable<import('@parity/product-sdk-tx').SubmitOptions['onStatus']> };
+  const writerFor = (signer: ProductPaymentSigner, tx: ProductCdmContractMethod['tx']) =>
+    createProductCdmRuntimeWriter({
+      nativeTokenDecimals: 10,
+      getPaymentSigner: () => signer,
+      contracts: {
+        getDirectoryContract: () => ({}),
+        getFactoryContract: () => ({}),
+        getRuntimeContract: () => ({
+          musicRegNativeDecimals: { query: async () => ({ success: true as const, value: 10 }) },
+          musicRegRegister: { tx }
+        })
+      }
+    });
+
+  it.each(['dry run', 'wallet prompt'])('stops a switched visit during the %s before it can broadcast', async phase => {
+    const processing = deferred<void>();
+    const gate = deferred<string>();
+    const signer = signerFor(gate.promise);
+    let active = true;
+    const broadcast = vi.fn();
+    const writer = writerFor(signer, async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      processing.resolve();
+      if (phase === 'dry run') await gate.promise;
+      await sign(options.signer);
+      broadcast();
+      return { ok: true, value: { ok: true, txHash: hash } };
+    });
+    const pending = writer.registerTrack(runtime, details, () => {
+      if (!active) throw new Error('left');
+    });
+    await processing.promise;
+    active = false;
+    gate.resolve('0xsigned');
+    await expect(pending).rejects.toBeInstanceOf(RuntimeRegistrationStopped);
+    expect(signer).toHaveBeenCalledTimes(phase === 'dry run' ? 0 : 1);
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each(['declined', 'timeout'])('releases the current draft only after an unsigned Host request is fenced (%s)', async state => {
+    vi.useFakeTimers();
+    const host = deferred<string>();
+    const broadcast = vi.fn();
+    const signer = signerFor(host.promise);
+    let late!: Promise<void>;
+    let unsignedError: unknown;
+    const writer = writerFor(signer, async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      const result = await submitAndWatch(
+        {
+          createSubmitAndWatch(scoped: ProductPaymentSigner) {
+            return {
+              subscribe(observer: { error: (e: unknown) => void }) {
+                late = sign(scoped).then(
+                  () => {
+                    broadcast();
+                  },
+                  error => {
+                    observer.error(error);
+                  }
+                );
+                if (state === 'declined') host.reject(new Error('User rejected the request'));
+                return { unsubscribe() {} };
+              }
+            };
+          }
+        } as never,
+        options.signer,
+        { waitFor: options.waitFor, onStatus: options.onStatus, timeoutMs: 100 }
+      );
+      if (!result.ok) unsignedError = result.error;
+      return result;
+    });
+    let sent = false;
+    const pending = writer
+      .registerTrack(runtime, details, () => {
+        sent = true;
+      })
+      .catch(e => e);
+    await vi.advanceTimersByTimeAsync(150);
+    const outcome = await pending;
+    expect(unsignedError).toMatchObject({ name: state === 'timeout' ? 'TxTimeoutError' : 'TxSigningRejectedError' });
+    expect(outcome).toBeInstanceOf(RuntimeRegistrationStopped);
+    expect(submissionUncertain(outcome, sent, false)).toBe(false);
+    host.resolve('0xlate');
+    await late;
+    expect(signer).toHaveBeenCalledOnce();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('can retry a failed preflight before the Host signer was called', async () => {
+    const signer = signerFor(Promise.resolve('0xsigned'));
+    let scoped!: ProductPaymentSigner;
+    let sent = false;
+    const tx = vi.fn(async (...args: unknown[]) => {
+      scoped = (args[3] as Options).signer;
+      throw new Error('RPC disconnected during dry run');
+    });
+    const writer = writerFor(signer, tx);
+    const outcome = await writer
+      .registerTrack(runtime, details, () => {
+        sent = true;
+      })
+      .catch(e => e);
+    expect(outcome).toBeInstanceOf(RuntimeRegistrationStopped);
+    expect(submissionUncertain(outcome, sent, false)).toBe(false);
+    await expect(sign(scoped)).rejects.toThrow('confirmation request has ended');
+    expect(tx).toHaveBeenCalledOnce();
+    expect(signer).not.toHaveBeenCalled();
+  });
+
+  it('retains a signed submission when the transport fails before a status arrives', async () => {
+    const signer = signerFor(Promise.resolve('0xsigned'));
+    let sent = false;
+    const writer = writerFor(signer, async (...args: unknown[]) => {
+      await sign((args[3] as Options).signer);
+      throw new Error('connection lost');
+    });
+    const outcome = await writer
+      .registerTrack(runtime, details, () => {
+        sent = true;
+      })
+      .catch(e => e);
+    expect(submissionUncertain(outcome, sent, false)).toBe(true);
+    expect(signer).toHaveBeenCalledOnce();
+  });
+
+  it('does not turn a cancelled SDK watcher into permission to sign again', async () => {
+    const signer = signerFor(Promise.resolve('0xsigned'));
+    let seen: unknown;
+    const writer = writerFor(signer, async (...args: unknown[]) => {
+      const options = args[3] as Options;
+      expect(options.waitFor).toBe('finalized');
+      const result = await submitAndWatch(
+        {
+          createSubmitAndWatch() {
+            return {
+              subscribe(observer: { next: (x: unknown) => void; error: (e: unknown) => void }) {
+                queueMicrotask(() => {
+                  observer.next({ type: 'broadcasted', txHash: hash });
+                  observer.error(new Error('Subscription cancelled'));
+                });
+                return { unsubscribe() {} };
+              }
+            };
+          }
+        } as never,
+        options.signer,
+        { waitFor: options.waitFor, onStatus: options.onStatus, timeoutMs: 1000 }
+      );
+      if (!result.ok) seen = result.error;
+      return result;
+    });
+    let sent = false;
+    const result = await writer
+      .registerTrack(runtime, details, () => {
+        sent = true;
+      })
+      .catch(e => e);
+    expect(seen).toMatchObject({ name: 'TxSigningRejectedError' });
+    expect(submissionUncertain(result, sent, false)).toBe(true);
   });
 });

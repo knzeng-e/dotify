@@ -23,6 +23,7 @@ import {
   royaltySplitRemaining,
   royaltySplitTotal
 } from '../../features/artist-studio/releaseForm';
+import { paymentRecipientError } from '../../features/artist-studio/paymentRecipient';
 import { releaseDetailsErrors, type ReleaseDetails } from '../../features/artist-studio/releaseDetails';
 import { PublicationClock } from '../../features/artist-studio/PublicationClock';
 import { RELEASE_CREDIT_ROLE_OPTIONS, RELEASE_KIND_OPTIONS, releaseKindLabel } from '../../features/catalog/releaseMetadata';
@@ -101,7 +102,7 @@ type NewReleaseTabProps = {
   additionalRoyaltySplits: ReleaseRoyaltySplitDraft[];
   rightsStatus: string;
   isRegistering: boolean;
-  publicationVisibility?: { checking: boolean; check: () => void; schedule: TransactionFeedback['publicationCheck'] | null } | null;
+  publicationVisibility?: { checking: boolean; unconfirmed?: boolean; check: () => void; schedule: TransactionFeedback['publicationCheck'] | null } | null;
   canReviewRelease: boolean;
   artistName: string;
   onUpdateArtistName: (name: string) => void;
@@ -201,7 +202,37 @@ function ReleaseEditor({
   // Keep the exact choices under review intact through approval and catalog
   // confirmation. Reading each step and checking visibility stay available.
   const draftLocked = artistStudioLocked || isRegistering || Boolean(publicationVisibility);
-  const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits);
+  const royaltySplitError = releaseRoyaltySplitPreflightError(accessMode, royaltyBps, additionalRoyaltySplits, artistRuntimeAddress, activeEvmAddress);
+  const addressErrors = additionalRoyaltySplits.map(row => paymentRecipientError(row.recipient.trim(), artistRuntimeAddress));
+  const invalidAddress = addressErrors.some(Boolean);
+  const wizard = useRef<HTMLDivElement>(null);
+  const review = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(releaseStep);
+  useLayoutEffect(() => {
+    const from = previousStep.current;
+    previousStep.current = releaseStep;
+    // Continuing and publishing require separate gestures. A held Enter
+    // must reach the review, never the action occupying the previous slot.
+    if (from === 'access' && releaseStep === 'review' && review.current) {
+      review.current.focus({ preventScroll: true });
+      review.current.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    }
+  }, [releaseStep]);
+  const correction = useRef<'details' | 'price' | 'split' | 'address' | null>(null);
+  useLayoutEffect(() => {
+    const target = correction.current;
+    correction.current = null;
+    if (!target) return;
+    const selectors = {
+      details: 'input[aria-invalid=true], textarea[aria-invalid=true]',
+      price: 'input[inputmode=decimal]',
+      address: '.royalty-split-row input[inputmode=text][aria-invalid=true]',
+      split: '.royalty-split-row input[type=number][aria-invalid=true]'
+    };
+    const input = wizard.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(selectors[target]);
+    const fallback = target === 'split' ? wizard.current?.querySelector<HTMLInputElement>('[data-payment-share]') : null;
+    (input ?? fallback)?.focus();
+  }, [releaseStep]);
   const detailsErrors = releaseDetailsErrors({ title, artistName, description });
   const creditCount = releaseMetadata.credits.filter(credit => credit.name.trim()).length;
   const hasDetailsErrors = Object.keys(detailsErrors).length > 0;
@@ -243,7 +274,7 @@ function ReleaseEditor({
 
   return (
     <section className='content-grid release-workbench-grid'>
-      <div className='doc-panel studio-panel release-wizard'>
+      <div className='doc-panel studio-panel release-wizard' ref={wizard}>
         <PanelTitle
           icon={FileAudio}
           title={t('Publish a track')}
@@ -609,6 +640,7 @@ function ReleaseEditor({
                   className='field'
                   type='number'
                   data-testid='release-royalty-input'
+                  data-payment-share=''
                   min={0}
                   max={100}
                   step={0.25}
@@ -639,53 +671,73 @@ function ReleaseEditor({
               </div>
               {additionalRoyaltySplits.length > 0 && (
                 <div className='royalty-split-list'>
-                  {additionalRoyaltySplits.map(split => (
-                    <div className='royalty-split-row' key={split.id}>
-                      <label>
-                        <span>{t('Label')}</span>
-                        <input
-                          className='field'
-                          value={split.label}
-                          onChange={event => onUpdateRoyaltySplit(split.id, { label: event.target.value })}
+                  {additionalRoyaltySplits.map((split, index) => {
+                    const issue = addressErrors[index];
+                    const labelId = 'release-recipient-label-' + index;
+                    const errorId = 'release-recipient-error-' + index;
+                    return (
+                      <div className='royalty-split-row' key={split.id}>
+                        <label>
+                          <span>{t('Label')}</span>
+                          <input
+                            className='field'
+                            value={split.label}
+                            onChange={event => onUpdateRoyaltySplit(split.id, { label: event.target.value })}
+                            disabled={draftLocked}
+                          />
+                        </label>
+                        <label>
+                          <span id={labelId}>{t('Payment address')}</span>
+                          <input
+                            className='field'
+                            inputMode='text'
+                            placeholder='0x…'
+                            value={split.recipient}
+                            aria-labelledby={labelId}
+                            aria-invalid={Boolean(issue)}
+                            aria-describedby={issue ? errorId : undefined}
+                            onChange={event => onUpdateRoyaltySplit(split.id, { recipient: event.target.value })}
+                            disabled={draftLocked}
+                          />
+                          {issue && (
+                            <small id={errorId} className='release-price-error'>
+                              {t.known(issue)}
+                            </small>
+                          )}
+                        </label>
+                        <label>
+                          <span>{t('Share (%)')}</span>
+                          <input
+                            className='field'
+                            type='number'
+                            min={0}
+                            max={100}
+                            step={0.25}
+                            aria-invalid={!issue && split.bps <= 0}
+                            aria-describedby={!issue && !invalidAddress && split.bps <= 0 ? 'release-split-issue' : undefined}
+                            value={royaltyBpsToPercent(split.bps)}
+                            onChange={event => onUpdateRoyaltySplit(split.id, { bps: royaltyPercentToBps(Number(event.target.value)) })}
+                            disabled={draftLocked}
+                          />
+                        </label>
+                        <button
+                          className='icon-action royalty-split-remove'
+                          type='button'
+                          aria-label={t('Remove {label}', { label: split.label || t('rights holder') })}
+                          onClick={() => onRemoveRoyaltySplit(split.id)}
                           disabled={draftLocked}
-                        />
-                      </label>
-                      <label>
-                        <span>{t('Payment address')}</span>
-                        <input
-                          className='field'
-                          inputMode='text'
-                          placeholder='0x…'
-                          value={split.recipient}
-                          onChange={event => onUpdateRoyaltySplit(split.id, { recipient: event.target.value })}
-                          disabled={draftLocked}
-                        />
-                      </label>
-                      <label>
-                        <span>{t('Share (%)')}</span>
-                        <input
-                          className='field'
-                          type='number'
-                          min={0}
-                          max={100}
-                          step={0.25}
-                          value={royaltyBpsToPercent(split.bps)}
-                          onChange={event => onUpdateRoyaltySplit(split.id, { bps: royaltyPercentToBps(Number(event.target.value)) })}
-                          disabled={draftLocked}
-                        />
-                      </label>
-                      <button
-                        className='icon-action royalty-split-remove'
-                        type='button'
-                        aria-label={t('Remove {label}', { label: split.label || t('rights holder') })}
-                        onClick={() => onRemoveRoyaltySplit(split.id)}
-                        disabled={draftLocked}
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
+              {royaltySplitError && !addressErrors.includes(royaltySplitError) && (
+                <p className='release-price-error' role='status' id='release-split-issue'>
+                  {t.known(royaltySplitError)}
+                </p>
               )}
               <div className='royalty-split-total' data-over-limit={remainingRoyaltyBps < 0}>
                 <span>{t('Revenue split')}</span>
@@ -694,10 +746,12 @@ function ReleaseEditor({
                     ? t('{total} · over 100%', { total: formatRoyaltyPercent(totalRoyaltyBps) })
                     : additionalRoyaltySplits.length === 0
                       ? t('You receive 100%')
-                      : t('{total} assigned · {remaining} returns to you', {
-                          total: formatRoyaltyPercent(totalRoyaltyBps),
-                          remaining: formatRoyaltyPercent(remainingRoyaltyBps)
-                        })}
+                      : remainingRoyaltyBps === 0
+                        ? t('100% assigned')
+                        : t('{total} assigned · {remaining} returns to you', {
+                            total: formatRoyaltyPercent(totalRoyaltyBps),
+                            remaining: formatRoyaltyPercent(remainingRoyaltyBps)
+                          })}
                 </strong>
               </div>
             </div>
@@ -716,7 +770,7 @@ function ReleaseEditor({
         )}
 
         {releaseStep === 'review' && (
-          <div className='wizard-panel release-review'>
+          <div ref={review} className='wizard-panel release-review' tabIndex={-1} role='group' aria-label={t('Final review')}>
             {(!fileHash || !audioSource) && <p className='error-box'>{t('Add an audio file before publishing.')}</p>}
             {hasDetailsErrors && (
               <div className='error-box' role='alert'>
@@ -727,6 +781,7 @@ function ReleaseEditor({
                   className='secondary-action compact-action'
                   type='button'
                   onClick={() => {
+                    correction.current = 'details';
                     setVisited({ title: true, artistName: true, description: true });
                     onSetReleaseStep('metadata');
                   }}
@@ -746,7 +801,14 @@ function ReleaseEditor({
             {priceError && (
               <div className='error-box' role='alert'>
                 <p>{t.known(priceError)}</p>
-                <button className='secondary-action compact-action' type='button' onClick={() => onSetReleaseStep('access')}>
+                <button
+                  className='secondary-action compact-action'
+                  type='button'
+                  onClick={() => {
+                    correction.current = 'price';
+                    onSetReleaseStep('access');
+                  }}
+                >
                   {t('Edit price')}
                 </button>
               </div>
@@ -817,7 +879,7 @@ function ReleaseEditor({
                 ))}
               </dl>
             </details>
-            {publicationVisibility?.schedule ? (
+            {publicationVisibility?.unconfirmed ? null : publicationVisibility?.schedule ? (
               <PublicationClock schedule={publicationVisibility.schedule} />
             ) : (
               <p id='artist-public-details' className='rights-status'>
@@ -826,7 +888,21 @@ function ReleaseEditor({
                   : t('Dotify makes the track details public before you approve the track.')}
               </p>
             )}
-            {royaltySplitError && <p className='error-box'>{t.known(royaltySplitError)}</p>}
+            {royaltySplitError && (
+              <div className='error-box' role='alert'>
+                <p>{t.known(royaltySplitError)}</p>
+                <button
+                  type='button'
+                  className='secondary-action compact-action'
+                  onClick={() => {
+                    correction.current = invalidAddress ? 'address' : 'split';
+                    onSetReleaseStep('access');
+                  }}
+                >
+                  {invalidAddress ? t('Edit payment address') : t('Edit payment split')}
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -847,6 +923,7 @@ function ReleaseEditor({
             <button
               className='primary-action compact-action'
               type='button'
+              key='publish'
               data-testid='publish-release-button'
               aria-describedby={publicationVisibility ? undefined : 'artist-public-details'}
               onClick={publicationVisibility ? publicationVisibility.check : onRegisterRights}
@@ -866,7 +943,9 @@ function ReleaseEditor({
               {publicationVisibility
                 ? publicationVisibility.checking
                   ? t('Checking visibility…')
-                  : t('Check visibility')
+                  : publicationVisibility.unconfirmed
+                    ? t('Check again')
+                    : t('Check visibility')
                 : isRegistering
                   ? t('Publishing…')
                   : publicationQuarantined
@@ -880,7 +959,7 @@ function ReleaseEditor({
               className='primary-action compact-action'
               type='button'
               onClick={onGoToNextStep}
-              disabled={releaseStep === 'access' && Boolean(priceError || offerIssue)}
+              disabled={releaseStep === 'access' && Boolean(priceError || offerIssue || royaltySplitError)}
             >
               {t('Continue')}
             </button>
