@@ -37,12 +37,12 @@ import type { BulletinSigner } from './bulletinPapiTransport.js';
 import { createPublicationTimings, type PublicationTimings, type PublicationTimingReport } from './bulletinTiming.js';
 type Reserve = { transactions: number; bytes: number; storageBytes?: number };
 export type PublicationStore = {
-  /** Advisory queue order only. Publication still checks the cursor under the writer lock. */
-  publicationTurn?: () => Promise<PublicationTurn>;
   /** Read-only preflight; the authoritative check still runs immediately before storage. */
   assertCanPrepare?: (scope: StreamingScope, name?: string, owner?: string) => Promise<void>;
   admitPreparation?: (scope: StreamingScope, owner: string) => Promise<string>;
   publicationTimeoutMs?: number;
+  /** Advisory queue order only. Publication still checks the cursor under the writer lock. */
+  publicationTurn?: () => Promise<PublicationTurn>;
   retryPreparedAdmission?: boolean;
   audioReference?: (scope: StreamingScope, root: string) => Promise<string>;
   pin(files: PinataFile[], name: string, signal: AbortSignal, onProgress?: (progress: BulletinPublicationProgress) => void): Promise<string>;
@@ -430,23 +430,6 @@ export async function createStreamingPublicationStore(
       });
   };
   return {
-    async publicationTurn() {
-      assert.ok(!closed, 'Publisher is closed');
-      // Don't spend a different artist's attempt while a publication is in
-      // flight. Only the small owner record is needed for an idle poll.
-      if (waiting) return 'busy';
-      // Each accepted write synchronously replaces the tail. Even a cover
-      // that finishes during our read can unlink the open owner file.
-      const observed = tail;
-      try {
-        const { activeJob } = await readPublicationOwner(profile);
-        if (tail !== observed) return 'busy';
-        return activeJob ? { reconcile: activeJob } : 'available';
-      } catch (error) {
-        if (tail !== observed) return 'busy';
-        throw error;
-      }
-    },
     async assertCanPrepare(scope, name, owner) {
       assert.ok(!closed, 'Publisher is closed');
       await assertPublicationBinding(options.queue, profile);
@@ -499,6 +482,23 @@ export async function createStreamingPublicationStore(
           }
         }
       : {}),
+    async publicationTurn() {
+      assert.ok(!closed, 'Publisher is closed');
+      // Don't spend a different artist's attempt while a publication is in
+      // flight. Only the small owner record is needed for an idle poll.
+      if (waiting) return 'busy';
+      // Each accepted write synchronously replaces the tail. Even a cover
+      // that finishes during our read can unlink the open owner file.
+      const observed = tail;
+      try {
+        const { activeJob } = await readPublicationOwner(profile);
+        if (tail !== observed) return 'busy';
+        return activeJob ? { reconcile: activeJob } : 'available';
+      } catch (error) {
+        if (tail !== observed) return 'busy';
+        throw error;
+      }
+    },
     pin: (files, name, signal, onProgress) => publish(files, name, signal, undefined, onProgress),
     ...(assetPolicy || releases
       ? {
