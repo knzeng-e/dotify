@@ -947,8 +947,8 @@ function ReleaseEditor({
                     ? t('Check again')
                     : t('Check visibility')
                 : isRegistering
-                  ? rightsStatus === 'Deleting preparation'
-                    ? t('Deleting preparation')
+                  ? rightsStatus === 'Deleting preparation' || rightsStatus === 'Checking preparation'
+                    ? t.known(rightsStatus)
                     : t('Publishing…')
                   : publicationQuarantined
                     ? t('Publishing paused')

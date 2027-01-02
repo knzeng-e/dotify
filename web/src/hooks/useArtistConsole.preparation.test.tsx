@@ -633,7 +633,7 @@ it('waits for the artist to resume an unconfirmed upload and keeps the original 
       feedback = typeof value === 'function' ? value(feedback) : value;
     }
   });
-  uploads.audio.mockRejectedValueOnce(new UploadUnconfirmed()).mockRejectedValueOnce(new AudioPreparationPending());
+  uploads.audio.mockRejectedValueOnce(new UploadUnconfirmed()).mockRejectedValueOnce(new AudioPreparationPending(undefined, vi.fn()));
   await mountedStudio(async visit => {
     const studio = await visit(deps);
     await act(async () => studio.registerRights());
@@ -647,17 +647,17 @@ it('waits for the artist to resume an unconfirmed upload and keeps the original 
     expect(interrupted.steps).toBeUndefined();
     expect(interrupted.recoveryAction?.checkPreparation).toBeUndefined();
     const fr = useStudioCopy.forLanguage('fr');
-    expect(fr.known(interrupted.title)).toBe('Envoi à confirmer');
-    expect(fr.known(interrupted.message)).toBe('Garde Dotify ouvert. Le fichier pourra être envoyé à nouveau.');
+    expect(fr.known(interrupted.title)).toBe('Envoi non confirmé');
+    expect(fr.known(interrupted.message)).toBe('Garde Dotify ouvert. Si tu reprends, Dotify pourra renvoyer le fichier.');
     expect(fr.known(interrupted.recoveryAction!.label)).toBe('Reprendre la préparation');
     const next = await visit(deps);
     expect(next.isRegistering).toBe(false);
-    expect(next.rightsStatus).toBe(interrupted.title);
+    expect(next.rightsStatus).toBe(interrupted.message);
     expect(uploads.audio).toHaveBeenCalledOnce();
     await act(async () => interrupted.recoveryAction!.run());
     expect(uploads.audio).toHaveBeenCalledTimes(2);
     expect(uploads.audio.mock.calls[1].slice(0, 2)).toEqual(uploads.audio.mock.calls[0].slice(0, 2));
-    expect(latest()).toMatchObject({ tone: 'pending', title: 'Preparation is saved', recoveryAction: { label: 'Check preparation', checkPreparation: true } });
+    expect(latest()).toMatchObject({ tone: 'pending', title: 'Recording received', recoveryAction: { label: 'Check preparation', checkPreparation: true } });
     expect(uploads.metadata).not.toHaveBeenCalled();
     expect(runtime.registerTrack).not.toHaveBeenCalled();
   });
@@ -671,13 +671,13 @@ it('presents a saved background preparation as pending with an explicit same-dra
     return null;
   }
   renderToStaticMarkup(<Harness />);
-  uploads.audio.mockRejectedValueOnce(new AudioPreparationPending());
+  uploads.audio.mockRejectedValueOnce(new AudioPreparationPending(undefined, vi.fn()));
   uploads.cover.mockResolvedValue('cover-cid');
   await captured.current!.registerRights();
   const calls = vi.mocked(deps.setTransactionFeedback).mock.calls;
   const setter = calls[calls.length - 1]?.[0];
   const feedback = (typeof setter === 'function' ? setter(null) : setter) as TransactionFeedback;
-  expect(feedback).toMatchObject({ tone: 'pending', title: 'Preparation is saved', recoveryAction: { label: 'Check preparation' } });
+  expect(feedback).toMatchObject({ tone: 'pending', title: 'Recording received', recoveryAction: { label: 'Check preparation' } });
   expect(feedback.message).toContain('still being prepared');
   expect(feedback.message).not.toContain('No track was published');
   expect(uploads.metadata).not.toHaveBeenCalled();
@@ -804,6 +804,229 @@ function approvedDraft(audioRef = 'dotify:enc:v3:key-v2:ipfs://Qm' + 'a'.repeat(
   vi.stubGlobal('document', new EventTarget());
   return { first, account, address, hash, exact, refresh, finished, audioRef, feedback: () => feedback } as const;
 }
+
+it.each(['ready', 'changed file', 'unknown', 'still pending'] as const)('checks only the submitted audio before a separate Publish (%s)', async outcome => {
+  const { first: source, feedback, audioRef, finished } = approvedDraft();
+  const first = hostedDraft(source.setTransactionFeedback);
+  first.onReleasePublished = finished;
+  uploads.backend.mockReturnValueOnce(true);
+  first.coverFile = new File(['cover'], 'cover.png', { type: 'image/png' });
+  let settle!: (audio: string) => void;
+  const check = vi.fn(
+    () =>
+      new Promise<string>(resolve => {
+        settle = resolve;
+      })
+  );
+  uploads.audio.mockRejectedValueOnce(new AudioPreparationPending(undefined, check));
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    await act(async () => studio.registerRights());
+    const pending = feedback()!;
+    const lookup = pending.recoveryAction!.run;
+    await visit({ ...first, transactionFeedback: pending });
+    if (outcome === 'unknown') check.mockRejectedValueOnce(new Error('private: the job is missing'));
+    if (outcome === 'still pending') check.mockRejectedValueOnce(new AudioPreparationPending(undefined, check));
+    await act(async () => {
+      lookup();
+      lookup();
+    });
+    expect(check).toHaveBeenCalledOnce();
+    if (outcome === 'ready' || outcome === 'changed file') {
+      expect(feedback()).toMatchObject({ tone: 'pending', title: 'Checking preparation' });
+      const draftAudio = outcome === 'ready' ? first.draftAudio : { ...first.draftAudio!, file: new File(['next'], 'next.mp3') };
+      await visit({ ...first, draftAudio, transactionFeedback: feedback() });
+      await act(async () => settle(audioRef));
+    }
+    await act(async () => lookup());
+    if (outcome === 'ready') {
+      expect(feedback()).toMatchObject({ tone: 'success', title: 'Music ready' });
+      await expect(first.audioUploadRef.current).resolves.toBe(audioRef);
+    } else {
+      expect(first.audioUploadRef.current).toBeNull();
+      if (outcome === 'changed file') expect(feedback()).toBeNull();
+      if (outcome === 'still pending') expect(feedback()).toMatchObject({ tone: 'pending', recoveryAction: { label: 'Check preparation' } });
+      if (outcome === 'unknown') {
+        expect(feedback()).toMatchObject({ tone: 'error', message: expect.stringContaining('send the file again') });
+        expect(JSON.stringify(feedback())).not.toContain('private');
+      }
+    }
+    expect(check).toHaveBeenCalledOnce();
+    expect(uploads.audio).toHaveBeenCalledOnce();
+    expect(uploads.cover).not.toHaveBeenCalled();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['capacity', 'operator review', 'sign in'] as const)('shows a confirmed preparation decision without a write (%s)', async outcome => {
+  const { first: source, feedback } = approvedDraft();
+  const first = hostedDraft(source.setTransactionFeedback);
+  uploads.backend.mockReturnValueOnce(true);
+  const review = 'Dotify is keeping these files for review. Contact the Dotify team before trying again.';
+  const check = vi
+    .fn()
+    .mockRejectedValueOnce(
+      outcome === 'capacity'
+        ? new PublicationCapacityError({ kind: 'release-slots', scope: 'artist' })
+        : outcome === 'operator review'
+          ? new AudioPreparationError(review, undefined, false)
+          : new AudioPreparationPending('Sign in to check this recording.', vi.fn(), true)
+    );
+  uploads.audio.mockRejectedValueOnce(new AudioPreparationPending(undefined, check));
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    await act(async () => studio.registerRights());
+    const pending = feedback()!;
+    await visit({ ...first, transactionFeedback: pending });
+    await act(async () => pending.recoveryAction!.run());
+    if (outcome === 'capacity') expect(feedback()).toMatchObject({ tone: 'error', title: 'Your artist account has reached its track limit' });
+    if (outcome === 'operator review') expect(feedback()).toMatchObject({ tone: 'error', message: review });
+    if (outcome === 'sign in') expect(feedback()).toMatchObject({ recoveryAction: { label: 'Sign in and check' } });
+    else expect(feedback()!.recoveryAction).toBeUndefined();
+    expect(check).toHaveBeenCalledOnce();
+    expect(uploads.audio).toHaveBeenCalledOnce();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['upload', 'refusal', 'revert'] as const)('leaves a separate payment in control then returns the %s result without retrying', async outcome => {
+  const { first, feedback, refresh, finished } = approvedDraft();
+  const payment: TransactionFeedback = { operationId: 'other', tone: 'pending', title: 'Review payment', message: '' };
+  if (outcome === 'upload') {
+    first.audioUploadRef.current = null;
+    uploads.audio.mockImplementationOnce(async () => {
+      first.setTransactionFeedback(payment);
+      throw new UploadUnconfirmed();
+    });
+  } else {
+    runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
+      submitting();
+      first.setTransactionFeedback(payment);
+      if (outcome === 'refusal') throw Object.assign(new Error('private rejection'), { code: 4001 });
+      throw new RuntimeTransactionReverted('Track rejected');
+    });
+  }
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    await act(async () => studio.registerRights());
+    expect(feedback()).toBe(payment);
+    const behind = await visit({ ...first, transactionFeedback: payment });
+    first.setTransactionFeedback(null);
+    await visit({ ...first, transactionFeedback: null });
+    expect(feedback()).toMatchObject({
+      resumeMinimized: true,
+      title: outcome === 'refusal' ? 'Publication declined' : outcome === 'revert' ? 'Publication needs attention' : 'Upload unconfirmed'
+    });
+    if (outcome === 'upload') {
+      expect(behind.rightsStatus).toContain('Resuming may send the file again');
+      expect(feedback()?.recoveryAction?.label).toBe('Resume preparation');
+      expect(uploads.audio).toHaveBeenCalledOnce();
+    }
+    expect(runtime.registerTrack).toHaveBeenCalledTimes(outcome === 'upload' ? 0 : 1);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+  });
+});
+
+it('retires the first result before a different title is declined in the same visit', async () => {
+  const { first, feedback, exact, refresh, finished } = approvedDraft();
+  refresh.mockResolvedValueOnce([exact]);
+  runtime.registerTrack.mockResolvedValueOnce('0x1234').mockImplementationOnce(async (_runtime, _registration, submitting) => {
+    submitting();
+    throw Object.assign(new Error('private refusal'), { code: 4001 });
+  });
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    await act(async () => studio.registerRights());
+    expect(feedback()?.title).toBe('Track published');
+    const changed = { ...first, title: 'Second title' };
+    const next = await visit({ ...changed, transactionFeedback: feedback() });
+    await act(async () => next.registerRights());
+    expect(feedback()?.title).toBe('Publication declined');
+    await visit({ ...changed, transactionFeedback: feedback() });
+    first.setTransactionFeedback(null);
+    await visit({ ...changed, transactionFeedback: null });
+    expect(feedback()).toBeNull();
+    expect(finished).toHaveBeenCalledOnce();
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+it('returns a reverted approval only to the artist who submitted it', async () => {
+  const { first, address, feedback, refresh, finished } = approvedDraft();
+  let revert!: () => void;
+  runtime.registerTrack.mockResolvedValueOnce('0x1234');
+  runtime.waitForTransaction.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        revert = () => reject(new RuntimeTransactionReverted('private provider text'));
+      })
+  );
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    let approval!: Promise<void>;
+    await act(async () => {
+      approval = studio.registerRights();
+    });
+    expect(feedback()?.txHash).toBe('0x1234');
+    const other = { ...first, activeEvmAddress: address, connectedWallet: { method: 'extension' as const, label: 'B', evmAddress: address } };
+    await visit({ ...other, transactionFeedback: feedback() });
+    expect(feedback()).toBeNull();
+    await act(async () => {
+      revert();
+      await approval;
+    });
+    await visit({ ...other, transactionFeedback: feedback() });
+    expect(feedback()).toBeNull();
+    await visit({ ...first, transactionFeedback: null });
+    expect(feedback()).toMatchObject({ title: 'Publication needs attention', txHash: '0x1234', resumeMinimized: true });
+    expect(feedback()?.recoveryAction).toBeUndefined();
+    expect(JSON.stringify(feedback())).not.toContain('private provider text');
+    expect(runtime.registerTrack).toHaveBeenCalledOnce();
+    expect(runtime.waitForTransaction).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(finished).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['return', 'replace file', 'sign-in refusal'] as const)('handles a displaced preparation on %s without sending again', async outcome => {
+  const { first, feedback } = approvedDraft();
+  const payment: TransactionFeedback = { operationId: 'other', tone: 'pending', title: 'Review payment', message: '' };
+  first.audioUploadRef.current = null;
+  uploads.audio.mockImplementationOnce(async () => {
+    first.setTransactionFeedback(payment);
+    if (outcome === 'sign-in refusal') throw Object.assign(new Error('private account details'), { code: 4001 });
+    throw new AudioPreparationPending(undefined, vi.fn());
+  });
+  await mountedStudio(async visit => {
+    const studio = await visit({ ...first, transactionFeedback: null });
+    await act(async () => studio.registerRights());
+    expect(feedback()).toBe(payment);
+    const behind = await visit({ ...first, transactionFeedback: payment });
+    if (outcome === 'sign-in refusal') expect(behind.rightsStatus).not.toContain('private');
+    const draftAudio = outcome === 'replace file' ? { ...first.draftAudio!, file: new File(['new'], 'new.mp3') } : first.draftAudio;
+    first.setTransactionFeedback(null);
+    await visit({ ...first, draftAudio, transactionFeedback: null });
+    if (outcome === 'replace file') expect(feedback()).toBeNull();
+    else if (outcome === 'sign-in refusal') {
+      expect(feedback()).toMatchObject({ title: 'Sign-in declined', tone: 'error', resumeMinimized: true });
+      expect(JSON.stringify(feedback())).not.toContain('private');
+    } else {
+      expect(feedback()).toMatchObject({
+        title: 'Recording received',
+        tone: 'pending',
+        resumeMinimized: true,
+        recoveryAction: { label: 'Check preparation' }
+      });
+    }
+    expect(uploads.audio).toHaveBeenCalledOnce();
+    expect(uploads.metadata).not.toHaveBeenCalled();
+    expect(runtime.registerTrack).not.toHaveBeenCalled();
+  });
+});
 
 it('confirms only the submitted recording after an account round trip, without another upload or signature', async () => {
   const { first, account, address, hash, exact, refresh, finished, audioRef, feedback } = approvedDraft();
@@ -1036,7 +1259,7 @@ it.each(['direct', 'wrapped'])('ends approval after a %s wallet refusal without 
   runtime.registerTrack.mockImplementationOnce(async (_runtime, _registration, submitting) => {
     submitting();
     const refusal = Object.assign(new Error('private wallet details'), { code: 4001 });
-    throw kind === 'direct' ? refusal : new Error('private provider details', { cause: refusal });
+    throw kind === 'direct' ? refusal : Object.assign(new Error('private provider details'), { cause: refusal });
   });
   await mountedStudio(async visit => {
     const studio = await visit(first);
@@ -1456,6 +1679,44 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
     });
   });
 
+  it('cannot restore a consumed deletion action after another payment', async () => {
+    let feedback: TransactionFeedback | null = null;
+    const first = hostedDraft(update => {
+      feedback = typeof update === 'function' ? update(feedback) : update;
+    });
+    let finish!: () => void;
+    const discard = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    uploads.backend.mockReturnValueOnce(true);
+    uploads.audio.mockRejectedValueOnce(new AudioPreparationError('Retry limit', discard, false));
+    await mountedStudio(async visit => {
+      const studio = await visit({ ...first, transactionFeedback: null });
+      await act(async () => studio.registerRights());
+      const accepted = feedback!.recoveryAction!;
+      expect(accepted.label).toBe('Review deletion');
+      await visit({ ...first, transactionFeedback: feedback });
+      act(() => accepted.run());
+      expect(discard).toHaveBeenCalledOnce();
+      expect(feedback).toMatchObject({ tone: 'pending', removingPreparation: true });
+      feedback = { tone: 'pending', operationId: 'other-payment', title: 'Payment', message: '' };
+      await visit({ ...first, transactionFeedback: feedback });
+      await act(async () => finish());
+      expect(feedback.title).toBe('Payment');
+      feedback = null;
+      await visit({ ...first, transactionFeedback: null });
+      expect(feedback).toMatchObject({ title: 'Ready to try again', tone: 'success', resumeMinimized: true });
+      expect(feedback!.recoveryAction).toBeUndefined();
+      act(() => accepted.run());
+      expect(discard).toHaveBeenCalledOnce();
+      expect(uploads.audio).toHaveBeenCalledOnce();
+      expect(runtime.registerTrack).not.toHaveBeenCalled();
+    });
+  });
+
   it.each(['accepted', 'rejected'] as const)('does not reopen a stale dialog when discard is %s after entering a Room and returning', async result => {
     let feedback: TransactionFeedback | null = null;
     const first = hostedDraft(update => {
@@ -1528,7 +1789,12 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
         return requested === purpose ? pendingAuthorization : Response.json({ uploadAuthorization: 'metadata-token' });
       }
       posts.push(path);
-      return Response.json({ ref: path === '/api/uploads/cover' ? 'ipfs://cover-cid' : 'ipfs://metadata-cid' });
+      return Response.json({
+        ref:
+          path === '/api/uploads/cover'
+            ? 'ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH/cover/640.webp'
+            : 'ipfs://bafykbzacec2bpys6cfd23kbnvg4p7fidf6laimhd5afshs32sgilt74gkybhw/release.json'
+      });
     });
 
     await mountedStudio(async visit => {
@@ -1560,7 +1826,7 @@ describe('backend uploads belong to the visit that reviewed the release', () => 
       });
       if (change === 'none') {
         expect(posts).toEqual(['/api/uploads/cover', '/api/uploads/metadata']);
-        expect(first.setCoverCID).toHaveBeenCalledWith('cover-cid');
+        expect(first.setCoverCID).toHaveBeenCalledWith('QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH/cover/640.webp');
         expect(runtime.registerTrack).toHaveBeenCalledOnce();
         expect(runtime.waitForTransaction).toHaveBeenCalledWith('0x1234', 'publication');
       } else {

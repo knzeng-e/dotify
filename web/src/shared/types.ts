@@ -300,8 +300,12 @@ export type TransactionFeedback = {
   publicationVisibility?: 'checking' | 'delayed' | 'unconfirmed';
   /** Local timing of a catalog read, never an estimate of publication. */
   publicationCheck?: { approvedAt: number; next: number | 'reading' | 'paused' };
+  /** Resume a displaced publication status as a button until the artist opens it. */
+  resumeMinimized?: true;
   /** A queue cleanup has its own status. It never submits the track. */
   removingPreparation?: true;
+  /** A single status read cannot advance a publication. */
+  checkingPreparation?: true;
   /** checkPreparation is limited to a saved publication before any submitted proof. */
   recoveryAction?: { label: string; run: () => void; confirmPreparationRemoval?: { title: string }; checkPreparation?: boolean; disabled?: boolean };
   tone: TransactionFeedbackTone;

@@ -28,7 +28,8 @@ export function TransactionModal({ inStudio = false }: { inStudio?: boolean }) {
 
   const isPublication = feedback.operationKind === 'publication';
   const operation = feedback.operationId;
-  const minimized = operation && (isPublication ? dismissedPublications.has(operation) : dismissedTask === operation);
+  const returned = isPublication && feedback.resumeMinimized;
+  const minimized = operation && (isPublication ? returned || dismissedPublications.has(operation) : dismissedTask === operation);
   const setMinimized = (value: boolean) => {
     if (!operation) return;
     if (isPublication) setPublicationDismissed(operation, value);
@@ -93,13 +94,16 @@ export function TransactionModal({ inStudio = false }: { inStudio?: boolean }) {
     return <PreparationRemovalReview title={recovery.confirmPreparationRemoval.title} onCancel={finishReview} onConfirm={confirm} />;
   }
 
-  if (minimized && (!isPublication || feedback.tone !== 'error')) {
+  if (minimized && (!isPublication || feedback.tone !== 'error' || returned)) {
     return (
       <button
         className='payment-status-resume'
         data-publication={isPublication || undefined}
         type='button'
-        onClick={() => setMinimized(false)}
+        onClick={() => {
+          if (returned) setTransactionFeedback(current => (current && current === sourceFeedback ? { ...current, resumeMinimized: undefined } : current));
+          setMinimized(false);
+        }}
         aria-label={schedule ? t('View publication status: {title}', { title: t.known(feedback.title) }) : undefined}
       >
         <Icon size={16} />
@@ -150,19 +154,24 @@ export function TransactionModal({ inStudio = false }: { inStudio?: boolean }) {
             : t.known(feedback.message)}
         </p>
         {schedule && <PublicationClock schedule={schedule} />}
-        {feedback.tone === 'pending' && feedback.operationId && !isReleaseUpdate && !unconfirmed && !feedback.removingPreparation && (
-          <p>
-            {isPublication
-              ? canCheckPreparation
-                ? t('Keep Dotify open to return to this draft.')
-                : catalogPending
-                  ? schedule && schedule.next === 'paused'
-                    ? t('Choose Check visibility to resume automatic checks. Your approval stays valid.')
-                    : t('Keep browsing. Checks run automatically and no further approval is needed.')
-                  : t('You can close this window and keep the app open. Preparation and publication checks will continue.')
-              : t('Closing this window does not cancel the payment. You can return to check access without paying again.')}
-          </p>
-        )}
+        {feedback.tone === 'pending' &&
+          feedback.operationId &&
+          !isReleaseUpdate &&
+          !unconfirmed &&
+          !feedback.removingPreparation &&
+          !feedback.checkingPreparation && (
+            <p>
+              {isPublication
+                ? canCheckPreparation
+                  ? t('Keep Dotify open to return to this draft.')
+                  : catalogPending
+                    ? schedule && schedule.next === 'paused'
+                      ? t('Choose Check visibility to resume automatic checks. Your approval stays valid.')
+                      : t('Keep browsing. Checks run automatically and no further approval is needed.')
+                    : t('You can close this window and keep the app open. Preparation and publication checks will continue.')
+                : t('Closing this window does not cancel the payment. You can return to check access without paying again.')}
+            </p>
+          )}
       </div>
       {feedback.facts && feedback.facts.length > 0 && (
         <dl className='transaction-facts' aria-label={t('Transaction facts')}>

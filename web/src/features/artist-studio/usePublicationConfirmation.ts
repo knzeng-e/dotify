@@ -4,6 +4,7 @@ import { isEncryptedAudioRef } from '../../shared/utils/protectedAudio';
 import { decodeAccessMode, decodePersonhood } from '../runtime/accessEncoding';
 import { parseExactEvmAmount } from '../runtime/nativePrice';
 import type { RuntimeTrackRegistration } from '../runtime/runtimePorts';
+import { usePublicationFeedback } from './usePublicationFeedback';
 import { buildReleasePublicationRoadmap } from './releaseForm';
 import type { PublicationTiming } from './publicationTiming';
 import { publicationWaiting, publicationInconclusive, publicationRecoveryFeedback, publicationReverted, type PublicationRecovery } from './publicationRecovery';
@@ -116,21 +117,15 @@ export function usePublicationConfirmation({
   const [attempts, setAttempts] = useState<ReadonlyMap<string, ObservedPublication>>(() => new Map());
   const pending = attempts.get(scope);
   const outstanding = useRef(new Set<string>());
+  const { present, clearFeedback } = usePublicationFeedback(scope, activeFeedback, setFeedback);
   const [clock, setClock] = useState<{ item: ObservedPublication; timing: Schedule } | null>(null);
   const schedule = clock && clock.item === pending ? clock.timing : null;
   const progressByItem = useRef(new WeakMap<ObservedPublication, Progress>());
-  const latest = useRef({ scope, refresh, setFeedback, setStatus, activeFeedback, onPublished });
+  const latest = useRef({ scope, refresh, setStatus, activeFeedback, onPublished });
   useLayoutEffect(() => {
     const changed = latest.current.scope !== scope;
-    // The first render back on A can still carry B's outgoing dialog.
-    // It must not veto A's completion.
     const visibleFeedback = changed && activeFeedback?.operationKind === 'publication' ? null : activeFeedback;
-    latest.current = { scope, refresh, setFeedback, setStatus, activeFeedback: visibleFeedback, onPublished };
-    if (changed) {
-      // Hide the outgoing account's proof and controls before paint. Leave
-      // any concurrently opened payment or other task alone.
-      setFeedback(previous => (previous?.operationKind === 'publication' ? null : previous));
-    }
+    latest.current = { scope, refresh, setStatus, activeFeedback: visibleFeedback, onPublished };
   });
   const requestRead = useRef<{ item: ObservedPublication; run: () => void } | null>(null);
   const completed = useRef(new WeakSet<ObservedPublication>());
@@ -151,20 +146,16 @@ export function usePublicationConfirmation({
       });
       if (reverted) {
         latest.current.setStatus(publicationReverted);
-        latest.current.setFeedback(previous =>
-          previous && previous.operationId !== item.feedback.operationId
-            ? previous
-            : {
-                ...item.feedback,
-                tone: 'error',
-                title: 'Publication needs attention',
-                message: publicationReverted,
-                steps: undefined,
-                recoveryAction: undefined,
-                publicationVisibility: undefined,
-                publicationCheck: undefined
-              }
-        );
+        present({
+          ...item.feedback,
+          tone: 'error',
+          title: 'Publication needs attention',
+          message: publicationReverted,
+          steps: undefined,
+          recoveryAction: undefined,
+          publicationVisibility: undefined,
+          publicationCheck: undefined
+        });
         return;
       }
       const timing = item.recovery ? null : item.timing?.visible();
@@ -174,28 +165,23 @@ export function usePublicationConfirmation({
       // attention. Only navigation and presentation depend on the dialog.
       const canNavigate = !latest.current.activeFeedback || latest.current.activeFeedback.operationId === item.feedback.operationId;
       latest.current.onPublished?.(item.account, item.registration.contentHash, canNavigate);
-      if (!canNavigate) return;
-      latest.current.setFeedback(previous =>
-        previous && previous.operationId !== item.feedback.operationId
-          ? previous
-          : {
-              ...item.feedback,
-              tone: 'success',
-              txHash: item.recovery ? undefined : item.feedback.txHash,
-              title,
-              message: 'Your track is now visible in Dotify.',
-              ...(timing && {
-                facts: [...(item.feedback.facts ?? []), timing.total],
-                technicalFacts: [...(item.feedback.technicalFacts ?? []), ...timing.details]
-              }),
-              publicationVisibility: undefined,
-              publicationCheck: undefined,
-              recoveryAction: undefined,
-              steps: item.recovery ? undefined : buildReleasePublicationRoadmap('complete', item.feedback.txHash)
-            }
-      );
+      present({
+        ...item.feedback,
+        tone: 'success',
+        txHash: item.recovery ? undefined : item.feedback.txHash,
+        title,
+        message: 'Your track is now visible in Dotify.',
+        ...(timing && {
+          facts: [...(item.feedback.facts ?? []), timing.total],
+          technicalFacts: [...(item.feedback.technicalFacts ?? []), ...timing.details]
+        }),
+        publicationVisibility: undefined,
+        publicationCheck: undefined,
+        recoveryAction: undefined,
+        steps: item.recovery ? undefined : buildReleasePublicationRoadmap('complete', item.feedback.txHash)
+      });
     },
-    [scope]
+    [scope, present]
   );
   useEffect(() => {
     if (!pending || completed.current.has(pending)) return;
@@ -209,12 +195,10 @@ export function usePublicationConfirmation({
       const timing = { approvedAt: item.startedAt, next };
       const delayed = progress.reads >= 12 || Date.now() - item.startedAt >= 60_000;
       setClock({ item, timing });
-      latest.current.setFeedback(previous =>
-        previous && previous.operationId !== item.feedback.operationId
-          ? previous
-          : item.recovery
-            ? publicationRecoveryFeedback(item.feedback, checkVisibility, next === 'reading', progress.reads > (progress.reading ? 1 : 0))
-            : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility, progress.mismatch)
+      present(
+        item.recovery
+          ? publicationRecoveryFeedback(item.feedback, checkVisibility, next === 'reading', progress.reads > (progress.reading ? 1 : 0))
+          : catalogVisibilityFeedback(item.feedback, delayed, timing, checkVisibility, progress.mismatch)
       );
     }
     async function check(manual = false) {
@@ -305,7 +289,7 @@ export function usePublicationConfirmation({
       document.removeEventListener('visibilitychange', resume);
       window.removeEventListener('online', resume);
     };
-  }, [pending, settle, checkVisibility, scope]);
+  }, [pending, settle, checkVisibility, scope, present]);
 
   return {
     pending: Boolean(pending),
@@ -314,8 +298,11 @@ export function usePublicationConfirmation({
     unconfirmed: Boolean(pending?.recovery),
     isOutstanding: () => outstanding.current.has(scope),
     checkVisibility,
+    clearFeedback,
+    present,
     confirm: (item: PendingPublication) => {
       if (outstanding.current.has(scope)) return;
+      clearFeedback();
       outstanding.current.add(scope);
       const approval: ObservedPublication = {
         ...item,

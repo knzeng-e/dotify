@@ -86,6 +86,7 @@ import type {
 import type { ConnectedWallet } from './useWallet';
 import { runSerializedRefresh, type RefreshGate } from './useVisibleRefresh';
 import { createReleaseUpdates, type RefreshRelease, type ReleaseUpdateState } from '../features/artist-studio/releaseUpdate';
+import { reviewPreparation } from '../features/artist-studio/reviewPreparation';
 import { usePublicationConfirmation } from '../features/artist-studio/usePublicationConfirmation';
 import { usePublicationSession } from '../features/artist-studio/usePublicationSession';
 import { startPublicationTiming } from '../features/artist-studio/publicationTiming';
@@ -970,6 +971,7 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
 
   async function registerRights() {
     if (!artistIdentity.isCurrent() || publication.isOutstanding() || !preparation.ready()) return;
+    publication.clearFeedback();
     const accessMode = checkedOffer(draftAccessMode);
     if (!accessMode) return;
     if (artistPublicationQuarantined) {
@@ -1048,11 +1050,16 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
           if (artistIdentity.isCurrent() && preparation.ready()) action.run();
         }
       };
+      const notice = { ...feedback, recoveryAction, operationId, operationKind: 'publication' as const };
+      if (feedback.tone !== 'pending' || recoveryAction || feedback.removingPreparation || feedback.checkingPreparation) {
+        publication.present(notice, preparation.ready);
+        return;
+      }
       setTransactionFeedback(previous => {
         // Reducing this modal lets the artist use other tasks. Background
         // progress must not replace another task's approval/status dialog.
         if (!start && previous && previous.operationId !== operationId) return previous;
-        return { ...feedback, recoveryAction, operationId, operationKind: 'publication' };
+        return notice;
       });
     };
     let publicationStage: ReleasePublicationStage = 'assets';
@@ -1432,13 +1439,31 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         const hash = submittedRegistrationTxHash;
         if (error instanceof RuntimeTransactionReverted) {
           setRightsStatus(publicationReverted);
-          setPublicationFeedback({ tone: 'error', title: 'Publication needs attention', message: publicationReverted, proofKind, txHash: hash });
+          // A receipt can arrive after an account switch. Keep only the
+          // submitted operation's result, without the previous draft's actions.
+          publication.present({
+            operationId,
+            operationKind: 'publication',
+            tone: 'error',
+            title: 'Publication needs attention',
+            message: publicationReverted,
+            proofKind,
+            txHash: hash,
+            ...(!artistIdentity.isCurrent() && { resumeMinimized: true as const })
+          });
           return;
         }
         if (!submissionUncertain(error, sending, submissionObserved || Boolean(hash))) {
           if (!publicationDeclined(error)) throw error;
           setRightsStatus('Publication declined');
-          setPublicationFeedback({ tone: 'error', title: 'Publication declined', message: 'Close to review your draft.' });
+          publication.present({
+            operationId,
+            operationKind: 'publication',
+            tone: 'error',
+            title: 'Publication declined',
+            message: 'Close to review your draft.',
+            ...(!artistIdentity.isCurrent() && { resumeMinimized: true as const })
+          });
           return;
         }
         // Keep only a public read for this exact Web reference. A lost
@@ -1457,8 +1482,13 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
     } catch (registrationError) {
       preparingAssets = false;
       if (!requestedApproval && (preflightSignal.aborted || !preparation.ready())) return;
+      if (!requestedApproval && publicationDeclined(registrationError)) {
+        setRightsStatus('Sign-in declined');
+        setPublicationFeedback({ tone: 'error', title: 'Sign-in declined', message: 'Close to review your draft.' });
+        return;
+      }
       if (!requestedApproval && registrationError instanceof UploadUnconfirmed) {
-        setRightsStatus('Upload unconfirmed');
+        setRightsStatus(registrationError.message);
         setPublicationFeedback({
           tone: 'error',
           title: 'Upload unconfirmed',
@@ -1505,91 +1535,105 @@ export function useArtistConsole(deps: UseArtistConsoleDeps) {
         });
         return;
       }
-      const pending = registrationError instanceof AudioPreparationPending && !submittedRegistrationTxHash;
+      if (registrationError instanceof AudioPreparationPending && !submittedRegistrationTxHash) {
+        reviewPreparation(registrationError, {
+          runtimeAddress: runtimeAddress ?? null,
+          contentHash: fileHash,
+          begin: () => {
+            const finish = beginPublication();
+            if (!finish) return null;
+            preparation.start(operationId);
+            return () => {
+              preparation.finish(operationId);
+              finish();
+            };
+          },
+          current: () => artistIdentity.isCurrent() && preparation.ready(),
+          onReady: audio => {
+            audioUploadRef.current = Promise.resolve(audio);
+          },
+          present: notice => {
+            setRightsStatus(notice.checkingPreparation || notice.tone === 'success' ? notice.title : notice.message);
+            setPublicationFeedback(notice);
+          }
+        });
+        return;
+      }
       // The upload is stopped before approval. Keep the decision visible on
       // small screens without suggesting a transaction is still in progress.
+      let deletionStarted = false;
       const preparationStopped = registrationError instanceof AudioPreparationError && !registrationError.canRetry && !submittedRegistrationTxHash;
       setPublicationFeedback({
-        tone: pending ? 'pending' : 'error',
-        title: pending ? 'Preparation is saved' : 'Publication needs attention',
-        ...(pending
-          ? {
-              recoveryAction: {
-                label: 'Check preparation',
-                checkPreparation: true,
-                run: () => {
-                  void latestRegisterRights.current();
+        tone: 'error',
+        title: 'Publication needs attention',
+        ...(registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
+          ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
+          : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
+            ? {
+                recoveryAction: {
+                  label: 'Retry preparation',
+                  run: () => {
+                    // The artist may have edited the draft or changed accounts
+                    // while preparation ran in the background. Revalidate the
+                    // current context rather than the failed attempt's closure.
+                    void latestRegisterRights.current();
+                  }
                 }
               }
-            }
-          : registrationError instanceof PreparedReleaseRecoveryError && !submittedRegistrationTxHash && deps.onReviewPreparedRelease
-            ? { recoveryAction: { label: 'Review prepared track', run: () => deps.onReviewPreparedRelease?.(registrationError.preparedRelease) } }
-            : registrationError instanceof AudioPreparationError && !submittedRegistrationTxHash && registrationError.canRetry
+            : registrationError instanceof AudioPreparationError && registrationError.discard && !submittedRegistrationTxHash
               ? {
                   recoveryAction: {
-                    label: 'Retry preparation',
+                    label: 'Review deletion',
+                    confirmPreparationRemoval: { title: details.title },
                     run: () => {
-                      // The artist may have edited the draft or changed accounts
-                      // while preparation ran in the background. Revalidate the
-                      // current context rather than the failed attempt's closure.
-                      void latestRegisterRights.current();
+                      if (deletionStarted) return;
+                      const finishDeletion = beginPublication();
+                      if (!finishDeletion) return;
+                      deletionStarted = true;
+                      preparation.start(operationId, 'remove');
+                      setRightsStatus('Deleting preparation');
+                      setPublicationFeedback({
+                        tone: 'pending',
+                        removingPreparation: true,
+                        title: 'Deleting preparation',
+                        message: 'Your track draft stays in Studio.'
+                      });
+                      void registrationError.discard!()
+                        .then(() => {
+                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                          audioUploadRef.current = null;
+                          setRightsStatus('Ready to prepare your music again');
+                          setPublicationFeedback({
+                            tone: 'success',
+                            title: 'Ready to try again',
+                            message: 'Your track draft is unchanged. Publish again to prepare your music.'
+                          });
+                        })
+                        .catch((error: unknown) => {
+                          if (!artistIdentity.isCurrent() || !preparation.ready()) return;
+                          const code = (error as { code?: string } | null)?.code;
+                          const saved = code === 'STREAMING_RECOVERY_REQUIRED';
+                          const message = saved
+                            ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
+                            : code === 'STREAMING_REVIEW_CHANGED'
+                              ? 'This preparation changed. Check it again before confirming removal.'
+                              : 'Dotify could not confirm the deletion. Check the preparation before trying again.';
+                          setRightsStatus(message);
+                          setPublicationFeedback({ tone: 'error', title: saved ? 'Preparation is still saved' : 'Check preparation', message });
+                        })
+                        .finally(() => {
+                          preparation.finish(operationId);
+                          finishDeletion();
+                        });
                     }
                   }
                 }
-              : registrationError instanceof AudioPreparationError && registrationError.discard && !submittedRegistrationTxHash
-                ? {
-                    recoveryAction: {
-                      label: 'Review deletion',
-                      confirmPreparationRemoval: { title: details.title },
-                      run: () => {
-                        const finishDeletion = beginPublication();
-                        if (!finishDeletion) return;
-                        preparation.start(operationId, 'remove');
-                        setRightsStatus('Deleting preparation');
-                        setPublicationFeedback({
-                          tone: 'pending',
-                          removingPreparation: true,
-                          title: 'Deleting preparation',
-                          message: 'Your track draft stays in Studio.'
-                        });
-                        void registrationError.discard!()
-                          .then(() => {
-                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
-                            audioUploadRef.current = null;
-                            setRightsStatus('Ready to prepare your music again');
-                            setPublicationFeedback({
-                              tone: 'success',
-                              title: 'Ready to try again',
-                              message: 'Your track draft is unchanged. Publish again to prepare your music.'
-                            });
-                          })
-                          .catch((error: unknown) => {
-                            if (!artistIdentity.isCurrent() || !preparation.ready()) return;
-                            const code = (error as { code?: string } | null)?.code;
-                            const saved = code === 'STREAMING_RECOVERY_REQUIRED';
-                            const message = saved
-                              ? 'Your prepared music is saved. A storage operation still needs checking. Please contact the Dotify operator to recover it.'
-                              : code === 'STREAMING_REVIEW_CHANGED'
-                                ? 'This preparation changed. Check it again before confirming removal.'
-                                : 'Dotify could not confirm the deletion. Check the preparation before trying again.';
-                            setRightsStatus(message);
-                            setPublicationFeedback({ tone: 'error', title: saved ? 'Preparation is still saved' : 'Check preparation', message });
-                          })
-                          .finally(() => {
-                            preparation.finish(operationId);
-                            finishDeletion();
-                          });
-                      }
-                    }
-                  }
-                : {}),
-        message: pending
-          ? message
-          : buildReleaseRegistrationFailureMessage({
-              error: message,
-              submittedTxHash: submittedRegistrationTxHash,
-              registrationConfirmed: registrationTransactionConfirmed
-            }),
+              : {}),
+        message: buildReleaseRegistrationFailureMessage({
+          error: message,
+          submittedTxHash: submittedRegistrationTxHash,
+          registrationConfirmed: registrationTransactionConfirmed
+        }),
         txHash: submittedRegistrationTxHash,
         technicalFacts: preparationStopped ? undefined : releasePublicationTechnicalFacts(runtimeAddress),
         steps: preparationStopped
