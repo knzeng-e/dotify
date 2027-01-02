@@ -56,12 +56,22 @@ export function readPreparationHandle(key: string): string | null {
     return null;
   }
 }
+function localRevision() {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    // Older browsers may only offer getRandomValues. Keep the 36-character
+    // local suffix distinct from the service's removal review.
+    return Array.from(crypto.getRandomValues(new Uint8Array(18)), byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+}
 export async function waitForAudioPreparation(input: {
   job: unknown;
   resumeId?: string;
   assertCurrent?: (id: string) => void;
   assertReady?: (result: NonNullable<Job['result']>) => void;
   storageKey: string;
+  onHandleSaved?: (handle: string) => void;
   request: (id: string, retry?: boolean) => Promise<unknown>;
   onProgress?: (phase: AudioPreparationPhase, progress?: AudioPreparationProgress) => void;
   sleep?: (ms: number) => Promise<void>;
@@ -74,6 +84,7 @@ export async function waitForAudioPreparation(input: {
   const sleep = input.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms)));
   let job = input.job as Job;
   let id = input.resumeId;
+  let hasHandle = Boolean(id);
   let previous: string | undefined;
   let lastChange = started;
   for (;;) {
@@ -84,16 +95,30 @@ export async function waitForAudioPreparation(input: {
     if (!id) {
       id = job.id;
       try {
-        if (!readPreparationHandle(input.storageKey)) localStorage.setItem(input.storageKey, `${id}:${crypto.randomUUID()}`);
+        if (!readPreparationHandle(input.storageKey)) {
+          const handle = `${id}:${localRevision()}`;
+          localStorage.setItem(input.storageKey, handle);
+          hasHandle = true;
+          input.onHandleSaved?.(handle);
+        }
       } catch {
         /* Server job remains durable when local storage is unavailable. */
       }
     }
     input.assertCurrent?.(id);
     const progress = job.progress;
+    // These fields belong to distinct queue states. A mixed reply cannot
+    // authorize cleanup, complete a release or trigger another attempt.
     if (
-      progress &&
-      (!Number.isSafeInteger(progress.storedBlocks) ||
+      (job.state !== 'publishing' && progress !== undefined) ||
+      (job.state !== 'ready' && job.result !== undefined) ||
+      (job.state !== 'failed' && job.removalReview !== undefined)
+    )
+      throw new AudioPreparationError('Invalid audio preparation response.', undefined, false);
+    if (
+      progress !== undefined &&
+      (!progress ||
+        !Number.isSafeInteger(progress.storedBlocks) ||
         !Number.isSafeInteger(progress.totalBlocks) ||
         progress.storedBlocks < 0 ||
         progress.totalBlocks < 1 ||
@@ -113,7 +138,7 @@ export async function waitForAudioPreparation(input: {
         throw new Error('The prepared audio reference is missing.');
       input.assertReady?.(job.result);
       try {
-        localStorage.removeItem(input.storageKey);
+        if (hasHandle) localStorage.removeItem(input.storageKey);
       } catch {
         /* No sensitive material is stored. */
       }

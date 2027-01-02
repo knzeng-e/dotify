@@ -133,6 +133,9 @@ it.each([
   { removalReview, attempts: 2 },
   { removalReview, attempts: 4 },
   { removalReview, attempts: '3' },
+  { removalReview, result: ready.result },
+  { removalReview, progress: { storedBlocks: 1, totalBlocks: 3 } },
+  { removalReview, progress: { storedBlocks: 3, totalBlocks: 3 } },
   { removalReview, failure: { capacity: {} } },
   { removalReview, reason: 'PUBLICATION_NOT_ADMITTED' },
   { removalReview, reason: 'OTHER' }
@@ -148,6 +151,22 @@ it.each([
       retryFailed: true
     })
   ).rejects.toMatchObject({ canRetry: false, discard: undefined });
+  expect(request).not.toHaveBeenCalled();
+  expect(discard).not.toHaveBeenCalled();
+});
+
+it('rejects a removal review attached to a publishing update before following it to ready', async () => {
+  const request = vi.fn().mockResolvedValue(ready);
+  const discard = vi.fn();
+  await expect(
+    waitForAudioPreparation({
+      job: { id, state: 'publishing', progress: { storedBlocks: 1, totalBlocks: 3 }, removalReview },
+      storageKey: 'mixed',
+      request,
+      sleep: async () => {},
+      discard
+    })
+  ).rejects.toThrow('Invalid audio preparation');
   expect(request).not.toHaveBeenCalled();
   expect(discard).not.toHaveBeenCalled();
 });

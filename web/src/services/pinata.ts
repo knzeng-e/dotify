@@ -349,11 +349,10 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
     identity?.preflightSignal?.throwIfAborted();
     assertUploadCurrent(identity);
     const handle = readPreparationHandle(storageKey);
-    // Once a handle exists, removal in another tab also ends this visit.
-    // A fresh job still works when the browser has no storage at all.
-    if ((handle && handle.slice(0, 36) !== id) || (held && handle !== held))
+    // A failed local write leaves this visit holding null. Never adopt a
+    // different tab's revision, even if it has the same server job ID.
+    if (handle !== held || (handle && handle.slice(0, 36) !== id))
       throw new DOMException('Preparation may continue in the background. Review your draft before publishing.', 'AbortError');
-    held = handle;
   };
   const requestJob = async (id: string, retry: boolean | { removalReview: string; runtimeAddress: string } = false): Promise<unknown> => {
     const removal = typeof retry === 'object' ? retry : null;
@@ -406,8 +405,10 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
   const discard =
     runtimeAddress && isAddress(runtimeAddress)
       ? async (id: string, removalReview: string) => {
+          const reviewedHandle = held;
           await requestJob(id, { removalReview, runtimeAddress });
           assertCurrent(id);
+          if (reviewedHandle === null) return;
           try {
             localStorage.removeItem(storageKey);
           } catch {
@@ -421,6 +422,9 @@ export async function uploadAudioToBackend(rawFile: File, contentHash: string, i
       resumeId,
       retryFailed: Boolean(resumeId),
       storageKey,
+      onHandleSaved: handle => {
+        held = handle;
+      },
       request: requestJob,
       assertCurrent,
       onProgress: identity?.onAudioPreparation,

@@ -719,6 +719,71 @@ describe('saved audio preparation and the Studio visit', () => {
     expect(v.data.get(key)).toBe(next);
   });
 
+  it.each(['before', 'during', 'unchanged'])('never clears a marker after a failed local write (second tab: %s)', async timing => {
+    const v = await visit();
+    v.data.delete(key);
+    const next = id + ':' + other;
+    vi.spyOn(localStorage, 'setItem').mockImplementationOnce(() => {
+      throw new DOMException('Storage temporarily full', 'QuotaExceededError');
+    });
+    const remove = vi.spyOn(localStorage, 'removeItem');
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+      .mockResolvedValueOnce(Response.json({ id, state: 'failed', attempts: 3, removalReview }, { status: 202 }))
+      .mockImplementationOnce(async () => {
+        if (timing === 'during') v.data.set(key, next);
+        return new Response(null, { status: 204 });
+      });
+    const failure = (await v.start().catch((e: unknown) => e)) as { discard: () => Promise<void> };
+    expect(v.data.has(key)).toBe(false);
+    if (timing === 'before') v.data.set(key, next);
+    if (timing === 'unchanged') await expect(failure.discard()).resolves.toBeUndefined();
+    else await expect(failure.discard()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.data.get(key)).toBe(timing === 'unchanged' ? undefined : next);
+    expect(remove).not.toHaveBeenCalled();
+    expect(v.fetch).toHaveBeenCalledTimes(timing === 'before' ? 2 : 3);
+    expect(v.session).toHaveBeenCalledTimes(timing === 'before' ? 1 : 2);
+  });
+
+  it.each(['missing', 'throws'])('resumes the same failed preparation with a local fallback revision (randomUUID: %s)', async mode => {
+    const v = await visit();
+    v.data.delete(key);
+    const getRandomValues = vi.fn((bytes: Uint8Array) => bytes.fill(42));
+    vi.stubGlobal('crypto', {
+      getRandomValues,
+      randomUUID:
+        mode === 'missing'
+          ? undefined
+          : () => {
+              throw new Error('randomUUID unavailable');
+            }
+    });
+    const exhausted = { id, state: 'failed', attempts: 3, reason: 'RETRY_LIMIT' };
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+      .mockResolvedValueOnce(Response.json(exhausted, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(exhausted));
+    await expect(v.start()).rejects.toMatchObject({ canRetry: false, discard: undefined });
+    const marker = v.data.get(key);
+    expect(marker).toMatch(new RegExp('^' + id + ':[a-f0-9-]{36}$'));
+    await expect(v.start()).rejects.toMatchObject({ canRetry: false, discard: undefined });
+    expect(getRandomValues).toHaveBeenCalledOnce();
+    expect(v.data.get(key)).toBe(marker);
+    expect(v.fetch.mock.calls.map(([u, o]) => [u, o?.method])).toEqual([
+      [url + '/api/uploads/authorize', 'POST'],
+      [url + '/api/uploads/audio', 'POST'],
+      [statusUrl, 'GET']
+    ]);
+  });
+
+  it('keeps the handle when a ready result also asks for removal', async () => {
+    const v = await visit();
+    v.fetch.mockResolvedValueOnce(Response.json({ ...ready, removalReview }));
+    await expect(v.start()).rejects.toThrow('Invalid audio preparation');
+    expect(v.data.get(key)).toBe(id);
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('does not ask for a new session to discard after the artist changes drafts', async () => {
     const v = await visit();
     v.fetch
