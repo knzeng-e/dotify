@@ -244,6 +244,71 @@ the scan can differ. Check the provider’s freshness independently. Plain
 * For activation, allow room for all eligible additions **plus** a full policy window on the registered payer. Check both account and chain renewal bytes. The worker also enforces a conservative transaction margin. Actual grant expiry is independent. Recheck and replenish before each grant expires, even if the long-term forecast is funded. The worker cannot issue grants.
 * [Bulletin renewal](https://developers.polkadot.com/reference/apps/infrastructure/bulletin-chain/renewal/) operates per content hash. The [runtime calls](https://github.com/paritytech/polkadot-bulletin-chain/blob/e0190de902b41b820844ec530ec21f5af04d1f11/pallets/data-renewal/src/lib.rs#L318-L384) prepay the first cycle. [Subsequent processing](https://github.com/paritytech/polkadot-bulletin-chain/blob/e0190de902b41b820844ec530ec21f5af04d1f11/pallets/data-renewal/src/lib.rs#L491-L558) can lose the registration on failure. A counter reservation alone confers no retention.
 
+### Size the recordings still on Bulletin
+
+Use the same `--artist-budget` command with the entire music inventory.
+Keep the account, its authority and the artist’s decision separate.
+A selected account can be tested for capacity even if no artist has
+agreed to use it. The report neither assigns a payer nor creates a hold.
+
+1. Read the top-level severity, grant and `minimumReserve` first. The
+   reserve covers the greater of the whole graph and the prior floor
+   for each counter, including obligations beyond this selection.
+2. Look up `retainedRecordings.included` and `excluded` in `releases`.
+   Every audio, artwork and metadata block must be retained for the
+   recording to count. Read `earliestExpiry` on this group separately
+   from the payer's grant expiry. Investigate excluded tracks even if
+   their other blocks are present.
+3. `perWindow` counts shared blocks once. `ownRecurring` and its
+   `prepaid` subset describe existing registrations, without charging
+   another setup cycle. Only `eligible` counts currently eligible new
+   registrations. Inspect `refused`, `conflicts` and `unknown` before
+   any action. Eligibility can still change before submission.
+4. `ifAllEligible.required` adds a first prepayment for each eligible
+   **and refused** unregistered block to the full reserve. This sizes
+   the case where every refusal has been resolved. It cannot predict
+   whether a refusal can be resolved with more allowance. The estimate
+   is withheld for an empty selection, an unknown renewal lookup or a
+   foreign or one-off registration in the selection. Without an active
+   grant both payer deficits are null. Chain capacity is checked separately.
+
+For example, two complete tracks of three blocks each share one cover.
+A third is missing its audio. If all five distinct retained blocks of
+the complete tracks are 10 bytes each and one already has an owned
+recurring registration, four need an initial prepayment. A floor of 10
+operations and 100 bytes gives a conditional total of 14 operations and
+140 bytes. Even with that much headroom the full report stays critical
+until the missing track is addressed. A shortfall against the conditional
+total also raises a critical alert. Never sum per-artist estimates to
+assign charges for a shared recording.
+
+Use the [Product check](bulletin-conservation.md#test-a-separate-renewal-account)
+separately. Keep any intervention subject to fresh reads, explicit
+approval, the existing journal and all other active commitments.
+
+#### Compare six months with a year for the retained group
+
+Use `retainedRecordings.ifAllEligible.terms` for two conditional periods
+starting at `asOf`. The separate `scenarios` fields estimate a **fresh** graph.
+Neither changes the review dates in the artist’s journal.
+
+- Inspect `throughBlock` at six seconds per block. Count only boundaries
+  strictly before the period ends. A new registration prepays one cycle
+  at setup. An owned recurring registration with `paid: true` has already
+  covered its next boundary. With `paid: false`, count a charge at its
+  next expiry. Count each shared block once at its own observed height.
+- `later` totals those subsequent operations and renewal bytes. The period’s
+  `required` includes the opening amount and this later work. Compare the
+  network’s simultaneous capacity with the opening amount only.
+- Read `payerShortfall` against the observed account counters and
+  `grantLastsThroughTerm` separately. An expiry at the projected end block
+  already needs review. Without an active grant both payer gaps are unknown.
+  Missing grant evidence also leaves its duration unknown.
+- The result covers the **included titles only** and keeps the full reserve.
+  Other active registrations can keep charging, even for an excluded title.
+  Check those separately before making a decision. A longer-term gap changes
+  neither the one-window alert nor permission to spend.
+
 ## Optional experiment with explicit sponsorship
 
 This path spends a dedicated service allowance. It cannot be used to charge an artist. Require separate written scope, signer, term and operator budget approval. A missing artist allowance never selects this path. Use separate journals and status directories for the two modes.

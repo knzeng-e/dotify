@@ -528,6 +528,11 @@ separate from custody and the artist monitor. Its exit status needs an
 independent consumer to notify an operator. No environment variable, hosted
 service, renewal or scheduler is added.
 
+For the [private recording estimate](artist-renewals.md#size-the-recordings-still-on-bulletin)
+keep the full plan. A conditional first prepayment that would eat into the
+protected reserve raises a critical alert even if the basic inventory fits.
+Reconcile the payer, registrations and excluded tracks before acting.
+
 The separate [artist-funded recording rehearsal](artist-funded-recordings.md)
 uses generated audio, isolated wallets and a private temporary directory.
 The [comparison of review periods](artist-funded-recordings.md#compare-terms-before-a-store)

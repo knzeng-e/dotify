@@ -9,7 +9,7 @@ import { deriveProductAccountH160 } from './productAccountAddress.js';
 import { assertRenewalAccount } from './bulletinConservationRpc.js';
 import { integer } from './bulletinMediaState.js';
 import { allowance, type Enrollment, type EnrollmentPolicy } from './artistRenewalPolicy.js';
-import { artistInventory, renewalCycles, type RenewalRead } from './artistConservation.js';
+import { artistInventory, recordingBlocks, renewalCycles, type RenewalRead } from './artistConservation.js';
 import { draftSchema, reviewWindow, trialPolicy } from './artistRenewalStatus.js';
 import type { BulletinPublisherProfile } from './bulletinPublisherProfile.js';
 import type { ConservationPlan } from './bulletinConservation.js';
@@ -39,7 +39,7 @@ export const monitorSchema = z
       try {
         assertRenewalAccount(item.account);
         const id = accounts.enc(item.account);
-        assert.ok(!id.subarray(20).every(n => n === 0xee) && id.some(n => n !== 0));
+        assert.ok(!id.subarray(20).every(n => n === 0xee) && id.some(n => n !== 0), 'Expected a native artist account');
         assert.notEqual(item.account, '5DDa6Wx3AV7UNCF7rf7dvHuU29Q6scojoQMohpMnCUiQN7BJ');
         assert.equal(deriveProductAccountH160(id), item.owner);
       } catch {
@@ -54,7 +54,7 @@ export const monitorSchema = z
 export type Monitor = z.infer<typeof monitorSchema>;
 export function artistScope(input: Monitor, runtime: string): EnrollmentPolicy {
   const a = input.artists.find(item => item.runtime === runtime);
-  assert.ok(a);
+  assert.ok(a, 'Artist missing from the monitored accounts');
   return {
     chainId: input.chainId,
     directoryAddress: input.directoryAddress,
@@ -74,7 +74,7 @@ export type Grant = Pick<RenewalRead, 'genesis' | 'renewalAccount' | 'head' | 'a
 type Funding = Pick<EnrollmentPolicy, 'genesis' | 'payer' | 'maxBlocks' | 'maxBytes'>;
 
 export function capacity(read: Grant, policy: Funding, additions: number[], stores: number[] = []) {
-  assert.ok(policy.genesis === read.genesis && policy.payer === read.renewalAccount);
+  assert.ok(policy.genesis === read.genesis && policy.payer === read.renewalAccount, 'Budget payer or chain mismatch');
   const total = (sizes: number[]) =>
     sizes.reduce((sum, n) => {
       assert.ok(Number.isSafeInteger(n) && n > 0 && n <= 1048576);
@@ -111,7 +111,7 @@ export function draftStorage(
   const [artist] = policy.artists;
   const publication = profile.releasePolicy;
   assert.ok(policy.artists.length === 1 && publication?.registeredArtists?.chainId === policy.chainId);
-  assert.ok(read.genesis === policy.genesis && read.renewalAccount === policy.payer);
+  assert.ok(read.genesis === policy.genesis && read.renewalAccount === policy.payer, 'Draft payer or chain mismatch');
   const parts = [profile.budget, publication.cover, publication.metadata];
   const bytes = parts.reduce((sum, p) => sum + p.maxBytes, 0);
   const blocks = parts.reduce((sum, p) => sum + p.maxTransactions, 0);
@@ -145,11 +145,9 @@ export function draftStorage(
 export function inspectArtist(policy: EnrollmentPolicy, terms: Enrollment, plan: ConservationPlan, read: RenewalRead) {
   const [a] = policy.artists;
   assert.ok(policy.artists.length === 1 && !terms.state.pending && !Object.keys(terms.state.managed).length);
-  assert.ok(read.inventoryAccount === plan.identity.account && plan.identity.account !== policy.payer);
+  assert.ok(plan.identity.account !== policy.payer, 'The monitor requires a distinct artist account');
   const tracks = artistInventory(plan);
-  const sizes = new Map(plan.sources.flatMap(s => s.blocks.map(b => [b.cid, b.bytes] as const)));
-  const blocks = new Map(read.blocks.map(b => [b.cid, b]));
-  assert.ok(blocks.size === read.blocks.length && sizes.size === blocks.size && [...sizes].every(([cid, n]) => blocks.get(cid)?.bytes === n));
+  const blocks = recordingBlocks(plan, read);
   const held = read.blocks.filter(b => terms.held.has(b.cid));
   const adding = held.filter(b => b.state === 'retained' && b.renewal === 'eligible' && !b.registration);
   const reserved = capacity(
