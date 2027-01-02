@@ -15,7 +15,7 @@ type ReaderMetric = Parameters<NonNullable<Parameters<typeof createStreamingPlay
 type Fixture = {
   mode: 'web' | 'host';
   storageComparison?: boolean;
-  keyHex: string;
+  keyHex?: string;
   scope: StreamingScope;
   blocks: Record<string, string>; // Playback-reachable ciphertext only, no archive.
   graphs: Record<Layout, { root: string; ref: string }>;
@@ -137,6 +137,30 @@ async function stop() {
   url = undefined;
   await Promise.all([released, probeClosed]);
 }
+function decodeTestKey(hex: string) {
+  if (!/^[a-f0-9]{64}$/.test(hex)) throw Error('Invalid synthetic key');
+  return Uint8Array.from(hex.match(/../g)!, value => parseInt(value, 16));
+}
+
+async function anonymousKey(layout: Layout) {
+  const { runtimeAddress, contentHash, keyVersion } = fixture.scope;
+  const { RELEASE_BOUND_CONTENT_KEY_VERSION, requestFreeContentKey } = await import('../../src/services/keyService');
+  if (layout !== 'standard' || keyVersion !== RELEASE_BOUND_CONTENT_KEY_VERSION || Object.keys(fixture.blocks).length) {
+    throw Error('Expected a cold standard recording');
+  }
+  const result = await requestFreeContentKey(contentHash as `0x${string}`, {
+    releaseId: runtimeAddress + ':' + contentHash,
+    runtimeAddress: runtimeAddress as `0x${string}`,
+    artistAddress: `0x${'34'.repeat(20)}`,
+    audioRef: fixture.graphs.standard.ref,
+    keyVersion
+  });
+  if (result.access !== 'allowed' || result.playbackMode !== 'full' || result.runtime !== runtimeAddress || !result.contentKey.startsWith('0x')) {
+    throw Error('No matching Free key');
+  }
+  return decodeTestKey(result.contentKey.slice(2));
+}
+
 async function start(layout: Layout, compatibility = false, ahead = 4) {
   // Keep the untouched page element on first load. PersistentAudio mounts
   // a fresh element for each subsequent resolved source.
@@ -165,7 +189,7 @@ async function start(layout: Layout, compatibility = false, ahead = 4) {
     cid: graph.root,
     audioRef: graph.ref,
     scope: fixture.scope,
-    key: Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16)),
+    key: fixture.keyHex === undefined ? await anonymousKey(layout) : decodeTestKey(fixture.keyHex),
     signal: selection.signal,
     audio: () => element,
     forRoomCapture: compatibility,
@@ -276,7 +300,8 @@ async function connectGuest(iceServers: RTCIceServer[]) {
 async function decodeQualities() {
   const graph = fixture.graphs.compact;
   const signal = new AbortController().signal;
-  const key = Uint8Array.from(fixture.keyHex.match(/../g)!, value => parseInt(value, 16));
+  if (!fixture.keyHex) throw Error('Missing fixture key');
+  const key = decodeTestKey(fixture.keyHex);
   const transport: StreamingTransportOptions = { layout: 'rendition-pack-v1' };
   const read = (name: string, max: number) => fetchStreamingObject(graph.root, name, max, signal, undefined, true, transport);
   const manifest = await read('manifest.json', 256 * 1024);

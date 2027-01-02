@@ -11,6 +11,7 @@ if (fixture.schema !== 'dotify.synthetic-bulletin-codec.v1' || fixture.keyHex !=
 const trials: [Store, Fault][] = [
   ['standard', 'none'],
   ['standard', 'recovered'],
+  ['standard', 'retained'],
   ['compact', 'none'],
   ['capacity', 'none'],
   ['capacity', 'offline'],
@@ -42,13 +43,25 @@ test.afterEach(async ({ page }, info) => {
 for (const [layout, fault] of trials) {
   test(layout + ' · ' + fault, async ({ page, request, browserName, iceServers }, info) => {
     const readback = layout === 'standard' && fault === 'recovered';
+    const retained = layout === 'standard' && fault === 'retained';
     const mode = info.project.metadata.mode;
     const source = layout === 'standard' ? 'standard' : 'compact';
     const reset = await request.post(api + '/reset', { data: { layout, fault } });
     expect(reset.ok()).toBe(true);
     const external: string[] = [];
-    await page.route('**/*', route => {
+    const accessRequests: string[] = [];
+    await page.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (retained && (url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/api/tracks/'))) {
+        const request = route.request();
+        const headers = await request.allHeaders();
+        const anonymous = headers.authorization === undefined && headers.cookie === undefined;
+        accessRequests.push(
+          request.method() === 'POST' && url.pathname === '/api/tracks/' + fixture.scope.contentHash + '/free-key' && anonymous
+            ? 'anonymous Free'
+            : 'unexpected'
+        );
+      }
       if (url.protocol === 'blob:' && url.origin === new URL(page.url()).origin) return route.continue();
       if (url.protocol === 'http:' && url.hostname === '127.0.0.1' && ['5293', '5294', '5295'].includes(url.port)) return route.continue();
       external.push(url.origin);
@@ -56,7 +69,7 @@ for (const [layout, fault] of trials) {
     });
     await page.addInitScript(input => Reflect.set(window, '__codecFixture', input), {
       mode,
-      keyHex: fixture.keyHex,
+      ...(retained ? {} : { keyHex: fixture.keyHex }),
       scope: fixture.scope,
       storageComparison: true,
       blocks: {},
@@ -91,7 +104,7 @@ for (const [layout, fault] of trials) {
           const reader = Reflect.get(window, '__compactAudio') as Harness;
           return recovery ? reader.guestTone() : reader.guestPower() > 0.01;
         },
-        readback,
+        readback || retained,
         { timeout: 10_000 }
       );
       guestMs = performance.now() - started;
@@ -116,9 +129,20 @@ for (const [layout, fault] of trials) {
       expect(comparison.counts.replicaReads > 0).toBe(fault === 'offline' || fault === 'corrupt');
       expect(comparison.counts.rejected > 0).toBe(fault === 'corrupt');
     }
-    if (readback) {
+    if (retained) {
+      expect(accessRequests).toEqual(['anonymous Free']);
+      expect(comparison.retained).toEqual({
+        writerBefore: 'allowed',
+        writerAfter: 'expired',
+        playbackBlocks: allowed.size,
+        retainedBlocks: allowed.size,
+        writes: 0,
+        freeKeyRequests: 1
+      });
+    }
+    if (readback || retained) {
+      if (readback) expect(comparison.archiveVerified).toBe(true);
       expect(comparison).toMatchObject({
-        archiveVerified: true,
         blocks: allowed.size + fixture.graphs.standard.archiveBlockCids.length,
         primaryNodeWrites: 0,
         counts: { failed: 0, rejected: 0, replicaReads: 0 }
@@ -132,7 +156,7 @@ for (const [layout, fault] of trials) {
       });
       expect(guestMs).toBeGreaterThan(0);
     }
-    await info.attach(readback ? 'bulletin-restored-listening' : 'storage-sample', {
+    await info.attach(readback ? 'bulletin-restored-listening' : retained ? 'bulletin-retained-free' : 'storage-sample', {
       contentType: 'application/json',
       body: JSON.stringify({
         browserName,

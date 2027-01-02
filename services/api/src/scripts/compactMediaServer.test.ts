@@ -4,12 +4,11 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { createMediaRoutes } from '../routes/media.js';
-import { createMediaDeliveryReader } from '../services/mediaDelivery.js';
 import { BULLETIN_MEDIA_GENESIS } from '../services/bulletinHttpReader.js';
 import type { CatalogSnapshot } from '../services/catalog/types.js';
 import type { BulletinCodecFixture, Store, Fault } from './bulletinCodecTypes.test.js';
 import { prepareStandardReadback } from './standardReadback.fixture.js';
+import { createMediaRoutes, createMediaDeliveryReader, retainedFree, retainedFreeRoutes } from './retainedFree.fixture.js';
 import { rehearse } from './storageComparison.fixture.js';
 
 const file = process.argv[2];
@@ -29,7 +28,7 @@ let reader: ReturnType<typeof createMediaDeliveryReader>;
 const calls: string[] = [];
 const objects: string[] = [];
 let blockBytes = 0;
-let candidate: ReturnType<typeof rehearse> | undefined;
+let candidate: ReturnType<typeof rehearse> | ReturnType<typeof retainedFree> | undefined;
 const read = (cid: string) => {
   // No fallback to the in-memory source during a provider comparison.
   if (comparison) {
@@ -88,6 +87,10 @@ app.addHook('onRequest', async request => {
 app.get('/health', async () => ({ fixture: fixture.schema }));
 app.get('/stats', async () => ({ calls, objects, blockBytes, comparison: candidate?.info }));
 if (comparison) {
+  await app.register(
+    retainedFreeRoutes(() => (candidate && 'checkPublicAccess' in candidate ? candidate : undefined)),
+    { prefix: '/api/tracks' }
+  );
   app.get<{ Params: { cid: string } }>('/test-host/:cid', async (request, reply) => {
     const { cid } = request.params;
     const source = candidate?.info.layout === 'standard' ? fixture.graphs.standard : fixture.graphs.compact;
@@ -109,7 +112,8 @@ app.post<{ Body: { layout: Store; fault: Fault } }>('/reset', async request => {
     if (layout === 'standard' && fault === 'recovered') {
       assert.ok(readback);
       candidate = readback();
-    } else candidate = rehearse(fixture, layout, fault);
+    } else if (layout === 'standard' && fault === 'retained') candidate = retainedFree(fixture);
+    else candidate = rehearse(fixture, layout, fault);
   }
   reader = makeReader();
   calls.length = 0;

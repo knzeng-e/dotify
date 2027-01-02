@@ -217,6 +217,22 @@ This rehearsal uses a public test key and a checksum made during capture.
 A real recovery also requires [independent archive and key checks](bulletin-track-backup.md),
 fresh chain observations and playback on separate devices.
 
+### Listen while the writer's allowance has expired
+
+Run the same storage comparison with `--grep 'standard · retained'`. The
+fixture advances a single synthetic account past its authorization deadline.
+An upload that was allowed now fails the quota check. Existing playback
+blocks remain available in this example. The local key route must still
+verify the complete release and the current Free policy. The browser has
+no preloaded content key. One anonymous request must unlock the test tone
+for the player and its loopback guest. Look for six `bulletin-retained-free`
+attachments across Web and simulated Host.
+
+The offline checks also reject a cookie, a bearer token, extra identity
+fields, a changed release and a withdrawn Free policy. No real account or
+recording is involved. A successful listen says nothing about the next
+renewal or the remaining lifetime of a live block.
+
 ## Operations
 
 Branch protection was enabled on 2026-09-20 after the backlog reconciliation PR
