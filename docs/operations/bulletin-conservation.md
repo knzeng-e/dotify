@@ -11,7 +11,8 @@ and renewal quota at one finalized block. A fresh app/root does not renew its
 children. The command has no signer, submission method, scheduler or automatic
 repair. It changes no custody profile, release, admission or account cursor.
 
-Use separate plans for the Product pool and the music writer. A green report means only that
+Use separate plans for the Product pool and the music writer. Check the
+[age of each report](#check-the-age-of-a-conservation-report) separately. A green report means only that
 the selected RPC reports retained metadata and enough quota for the declared
 scope. It does **not** prove retrievable bytes, complete inventory, recurring
 renewals, an independent backup, key recovery or an artist-facing availability
@@ -213,6 +214,67 @@ identity; inspect the schema in `bulletinConservation.ts`. They contain finalize
 head/hash, authorization counters and per-CID observations. An offline report is
 only as current and trustworthy as that supplied snapshot. It does not contact
 the network or refresh an old deadline.
+
+## Check the age of a conservation report
+
+An unchanged response can look healthy long after its provider stopped
+receiving blocks. Keep a separate local status for each reviewed inventory,
+including separate Product and music directories. The one-shot command and
+`--snapshot` never update this status.
+
+From `services/api` after the build, create an empty, owned directory on
+reliable local storage. Use canonical absolute paths without symlinks. The
+private plan file stays outside that directory. The following commands show
+one Product inventory. Run initialization only once for a new plan.
+
+```sh
+mkdir -m 700 /PRIVATE/product-health
+npm run --silent bulletin:conservation -- --init-health /PRIVATE/product.json /PRIVATE/product-health
+npm run --silent bulletin:conservation -- --observe /PRIVATE/product.json /PRIVATE/product-health wss://EXPLICIT_REVIEWED_RPC
+npm run --silent bulletin:conservation -- --health /PRIVATE/product.json /PRIVATE/product-health
+```
+
+- Initialization creates `health.json` with mode `0600`. Exit 0 here means
+  the directory is ready. Its first report is `unknown` until an observation
+  succeeds. A changed account, network, threshold, reserve or ordered
+  dependency list needs a separate reviewed state directory.
+- Only `--observe` in this sequence uses the network. The selected RPC sees
+  the account and storage lookups. A bounded session reads the declared
+  dependencies, grant and [block time](https://paritytech.github.io/polkadot-sdk/master/pallet_timestamp/pallet/type.Now.html)
+  at one finalized hash. The read has a 60-second limit and ten seconds per
+  request. No signer, storage transaction or subscription is involved.
+- `--health` reads local state. Neither it nor a new process refreshes a
+  previous pass. Check age, time since head progress and finalized block age
+  must each stay below 30 minutes. A block over one minute ahead of the
+  operator clock also fails. Check the clock before trusting these limits.
+
+For observations and health reads use the exit codes above. The summary
+identifies `dependencies`, `authorization` or renewal `reserve` concerns.
+Run the detailed one-shot check privately to identify the affected sources.
+Treat exit 1, missing output and any `unknown` result as an alert even when
+the prior timestamps are present.
+
+| Reason | Next check |
+| --- | --- |
+| `checking`, `check-failed`, `unobserved` | Check the observer, plan, endpoint and last exit before trying again. |
+| `check-stale`, `head-stalled`, `block-stale`, `clock-invalid` | Verify operator time, the last run and a recent finalized block with an independent provider. |
+| `head-regressed`, `head-conflict` | Investigate conflicting data. Repeating the old head cannot clear the alert. Verify a later finalized block. |
+
+A check marks its start before connecting. A failed read retires the pass.
+A successful atomic save commits the observation. Cancellation during final
+persistence can leave a completed save, so check both exit status and local
+health. A crash can leave `health.lock` or an unfinished temporary file.
+Confirm no process still owns the directory, retain the evidence and start
+a separate directory for the verified plan. Never automatically clear a lock
+or initialize on a read failure. Preserve the last trusted head for comparison.
+
+The local status contains digests, finalized head and timing data, and
+aggregate results. The checksum catches accidental damage. This model trusts
+the operator, clock, private storage and selected RPC. Restoring old state
+also restores its history. Neither the digest nor a green exit proves an
+independent backup, playback or actual renewal. No periodic process or external
+alert destination is installed. To stop using the status, stop invoking these
+modes. Ordinary read-only checks and previously stored recordings are unchanged.
 
 ## Test a separate renewal account
 

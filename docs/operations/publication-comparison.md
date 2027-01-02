@@ -35,3 +35,44 @@ The operator must own the file and only that user may access it (mode 0600, at m
 **Interpretation.** Timings start after local form validation when the artist submits. Initial checks include reading the file and resolving the upload identity. Transfer runs from the audio request to its accepted response. It is included in audio time. Audio and cover are both included in assets. Approval includes the person’s decision and transaction submission. Confirmation waits for the runtime writer. Catalog time starts after confirmation and includes polling intervals, any time away and manual checks. Counts include each observer-initiated read, including manual checks, without changing its retry budget. The announcement reports when the app observed the row. Background throttling or a suspended device can affect the clock.
 
 A prepared upload, a client retry, or an interrupted observation cannot serve as a fresh paired result. Reconcile the server's own job history because the browser cannot determine whether a new POST reused work on the server. Guest joining, media playback and audible confirmation share the same starting instant. Do not sum those values. A human response includes reaction time. Keep real release evidence private and publish aggregate observations only.
+
+## Count a complete recording offline
+
+Run this dry comparison on a workstation with the API dependencies and FFmpeg
+(including the MP3 and AAC encoders). It generates 283 seconds of pink noise
+and a synthetic image in a private temporary directory. It accepts no song,
+account or RPC as input.
+
+```sh
+cd services/api
+npm run test:storage-model
+node --import tsx scripts/compare-bulletin-publication.mjs
+```
+
+Read `recordings.scenarios` in pairs with the same artwork. The standard
+and compact layouts use the same encrypted master and renditions within
+one run. Each pair is repeated with the same uploaded artwork, then with
+a generated cover that needs no uploaded files. Each alternative rebuilds
+its own release metadata. The older `layouts` field counts audio alone.
+
+* **Storage.** Read `stores` and `storeBytes` for the whole title. Count a
+  repeated block once within that alternative. Start each alternative with
+  no receipts. The source breakdown shows both total and incremental cost.
+* **Ordering.** `waves` counts successive groups of writes after dependencies
+  are ready, in audio, cover and metadata order. The comparison assumes
+  equal durations and windows of four writes (1 MiB) or sixteen (4 MiB).
+  The registered artist route still excludes compact layout and the wider
+  window. Neither count measures elapsed time.
+* **Conservation.** In a separate model, the artist starts with an empty
+  inventory. Each distinct block needs a store and a prepaid registration.
+  `terms` applies the artist writer's forecast for six and twelve calendar
+  months to later renewals. `operationsIncludingSetup` already includes the
+  opening pair for each block. The nominal six-second block and compressed
+  1,024-block retention are fixture assumptions. This deliberately excludes
+  any existing obligations, quota reserve or usable grant. Never request
+  allowance or approve spending from these numbers.
+
+Repeat the comparison after a codec or graph change. Use the same FFmpeg
+build for a like-for-like comparison. Encryption uses fresh keys and a
+fresh ledger each run. Publish aggregate counts only. The paired device
+procedure above still needs separate, authorized fresh publications.
