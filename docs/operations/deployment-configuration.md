@@ -539,6 +539,12 @@ Roll out the [generated artwork marker](bulletin-conservation.md#generated-artwo
 with its monitor and Studio reader. Older readers can reject a two-file
 report. Preserve the journal and receipts on rollback.
 
+Before rolling back a custody rehearsal that has archived a staged recording,
+stop the worker and keep the original private directory, key service, nonce
+ledger and [independent backup](bulletin-track-backup.md#retire-a-covered-preparation).
+Older workers lack the copy marker check and retirement safeguard. Resolve
+unfinished copies with the matching version first.
+
 ### Artist renewal worker
 
 For a shared database, provision the [private W36 catalog export](artist-renewals.md#export-the-committed-w36-catalog).
@@ -551,6 +557,11 @@ missing checkpoint, conflicting content at the same block, a stalled
 height past the freshness limit and a lost track. Test rollback and loss
 of the reader's grant before enabling the service. Provisioning and
 invocation remain separate operator actions.
+
+The private [recording check](artist-recording-catalog.md#wire-a-private-reader)
+can reuse this observation through an adapter. Keep the same exporter grant
+and test the read-only Asset Hub client against canonical block hashes before
+using this check with an artist. No new environment variable is required.
 
 The [artist-funded rehearsal](artist-renewals.md) runs only on explicit
 invocation. Configure the private monitor policy, its lock and durable
@@ -660,6 +671,9 @@ Source availability is not a deployment or permission to apply an extension.
 The [offline track check](bulletin-track-backup.md) compares a separately
 reviewed plan with the private snapshots of the audio, metadata and any uploaded
 cover. Run it on the recovery machine. It requires no API endpoint, deployment setting, signer or grant.
+[Rebuilding the approved artist recording](bulletin-track-backup.md#rebuild-a-completed-artist-recording)
+is a separate offline custody step with an independently recovered release
+key and original enrollment. Keep those inputs outside the deployment.
 
 The [artist handoff rehearsal](artist-key-portability.md) runs only with
 isolated test inputs and disposable operator keys. There is no hosted route,
