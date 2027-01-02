@@ -11,7 +11,7 @@ import type { getWalletClient } from '../../shared/config/contracts';
 import { createProductCdmRuntimeWriter, productCdmPaymentWasNotSubmitted } from './productCdmRuntimeAdapter';
 import { resolveRuntimeAdapterConfig, type RuntimeAdapterConfig } from './runtimeAdapterConfig';
 import type { RuntimeAccessPolicyUpdate, RuntimeTrackRegistration, RuntimeWritePort } from './runtimePorts';
-import { createViemRuntimeWriter } from './viemRuntimeAdapter';
+import { createViemRuntimeWriter, waitForViemPublication } from './viemRuntimeAdapter';
 import { readNativeContributionReceiptApi } from './nativeContributionReceiptApi';
 import { createProductSignerManager, type ProductRuntimeSignerAccount } from './productRuntimeSigner';
 export { createProductSignerManager, type ProductRuntimeSignerAccount } from './productRuntimeSigner';
@@ -128,7 +128,12 @@ export function createRuntimeWriter(deps: RuntimeWriterDeps): RuntimeWritePort {
     },
     createRuntime: factoryAddress => portForWrite().then(port => port.createRuntime(factoryAddress)),
     installRuntimeStep: factoryAddress => portForWrite().then(port => port.installRuntimeStep(factoryAddress)),
-    registerTrack: (runtimeAddress, registration: RuntimeTrackRegistration) => portForWrite().then(port => port.registerTrack(runtimeAddress, registration)),
+    registerTrack: (runtimeAddress, registration: RuntimeTrackRegistration, onSubmitting, onBroadcast) =>
+      portForWrite().then(port =>
+        config.kind === 'product-cdm' && onBroadcast
+          ? port.registerTrack(runtimeAddress, registration, onSubmitting, onBroadcast)
+          : port.registerTrack(runtimeAddress, registration, onSubmitting)
+      ),
     updateMetadata: (runtimeAddress, contentHash, title, description, metadataRef, expectedMetadataRef) =>
       portForWrite().then(port => {
         if (!port.updateMetadata) throw new Error('This artist runtime needs the metadata editing upgrade.');
@@ -157,6 +162,10 @@ export function createRuntimeWriter(deps: RuntimeWriterDeps): RuntimeWritePort {
     claimRoyalty: (runtimeAddress, recipientAddress) => portForWrite().then(port => port.claimRoyalty(runtimeAddress, recipientAddress)),
     setAccessMode: (runtimeAddress, update: RuntimeAccessPolicyUpdate) => portForWrite().then(port => port.setAccessMode(runtimeAddress, update)),
     setReleaseActive: (runtimeAddress, contentHash, active) => portForWrite().then(port => port.setReleaseActive(runtimeAddress, contentHash, active)),
-    waitForTransaction: txHash => portForWrite().then(port => port.waitForTransaction(txHash))
+    // Reading a Web publication receipt cannot reconnect a signing wallet.
+    waitForTransaction: (txHash, purpose) =>
+      purpose === 'publication' && config.kind === 'viem'
+        ? waitForViemPublication({ ethRpcUrl: deps.ethRpcUrl }, txHash)
+        : portForWrite().then(port => port.waitForTransaction(txHash))
   };
 }

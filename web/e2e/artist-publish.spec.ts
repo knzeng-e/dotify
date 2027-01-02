@@ -122,10 +122,21 @@ async function completeTrackDetails(page: Page, royaltySharePercent: string) {
   await page.getByTestId('release-price-input').fill('0.75');
   await page.getByTestId('release-royalty-input').fill(royaltySharePercent);
 
-  await page.getByRole('button', { name: 'Continue' }).click();
+  if (royaltySharePercent === '0') {
+    await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await expect(page.locator('.royalty-split-editor')).toContainText('Add at least 0.01%');
+    await page.locator('.release-stepper button').last().click();
+  } else {
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    // Move focus off the edited field before locating the pointer target.
+    // The form keeps the focused field in view while the keyboard settles.
+    await next.focus();
+    await next.click();
+  }
+  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   const reviewPanel = page.locator('.release-review');
   await expect(reviewPanel.getByText('E2E Published Signal')).toBeVisible();
-  await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Listening access');
   await expect(page.getByTestId('release-preflight-panel').getByText('Track storage', { exact: true })).toBeVisible();
   await expect(page.getByTestId('release-preflight-panel')).toContainText('Published when');
@@ -369,6 +380,8 @@ test('an existing artist can repair a missing name before saving release metadat
   expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 0 });
   expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
   await page.getByRole('button', { name: 'Complete track details' }).click();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(/Add your artist name/);
   await name.fill(' Thot Nzeng ');
   await expect(page.locator('.studio-id h1')).toHaveText('E2E Artist');
   expect(await page.evaluate(() => localStorage.getItem('dotify:artist-name:0x000000000000000000000000000000000000a711'))).toBe('E2E Artist');
@@ -526,6 +539,13 @@ test('a returning artist can use their registered credit on another device and e
   await expect(field).toHaveValue('Name on this device');
 });
 
+async function setStudioLanguage(page: Page, code: 'fr' | 'en') {
+  await page.evaluate(async language => {
+    const path = '/src/i18n/language.ts';
+    (await import(/* @vite-ignore */ path)).setLanguage(language);
+  }, code);
+}
+
 for (const width of [320, 390, 1280, 1440]) {
   test(`French Studio keeps artist text intact across language changes and catalog confirmation at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });
@@ -537,7 +557,9 @@ for (const width of [320, 390, 1280, 1440]) {
       const fullPage = name !== 'fr-approved' && name !== 'fr-released';
       // Position the fixed header at the start of the document for full-page evidence.
       if (fullPage) await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
-      await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled', fullPage });
+      // Compare CSS widths across screens. A 3x phone profile would otherwise
+      // encode a 3,840 px image for a 1,280 px layout at every step.
+      await page.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled', fullPage, scale: 'css' });
     };
     await expect(page.getByRole('heading', { name: 'Créer ton profil d’artiste' })).toBeVisible();
     // These strings also happen to be interface keys. User content stays verbatim.
@@ -571,15 +593,10 @@ for (const width of [320, 390, 1280, 1440]) {
     await page.getByTestId('release-title-input').fill('Music');
     await page.getByTestId('release-description-input').fill('Check visibility');
     await capture('fr-credit');
-    const setLanguage = (code: 'fr' | 'en') =>
-      page.evaluate(async language => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage(language);
-      }, code);
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeVisible();
     await expect(field).toHaveValue('Gift');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await next.click();
     await expect(next).toBeDisabled();
     await expect(page.getByTestId('release-access-select').locator('option:checked')).toHaveText('Choisir l’accès');
@@ -591,14 +608,21 @@ for (const width of [320, 390, 1280, 1440]) {
     const price = page.getByTestId('release-price-input');
     await price.fill('0,7.5');
     await expect(price).toHaveAttribute('aria-invalid', 'true');
+    await price.fill('1,');
+    await expect(price).toHaveAttribute('aria-invalid', 'false');
+    await setStudioLanguage(page, 'en');
+    await expect(price).toHaveValue('1.');
+    await setStudioLanguage(page, 'fr');
+    await expect(price).toHaveValue('1,');
     await price.fill('0,75');
     await expect(price).toHaveAttribute('aria-invalid', 'false');
-    await setLanguage('en');
+    await setStudioLanguage(page, 'en');
     await expect(price).toHaveValue('0.75');
-    await setLanguage('fr');
+    await setStudioLanguage(page, 'fr');
     await expect(price).toHaveValue('0,75');
     await capture('fr-listening');
-    await next.click();
+    if (info.project.use.hasTouch) await next.tap();
+    else await next.click();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('Par Gift');
     await expect(page.getByTestId('release-preflight-panel').getByText('Conservation du titre', { exact: true })).toBeVisible();
     await expect(page.getByTestId('release-preflight-panel')).toContainText('0,75 PAS');
@@ -1111,11 +1135,7 @@ for (const fr of [true, false]) {
     await page.setViewportSize(fr ? { width: 375, height: 812 } : { width: 1280, height: 840 });
     await createArtistProfile(page, 'animated-cover');
     await completeReleaseDraft(page, { hosted: true, animatedCover: true });
-    if (fr)
-      await page.evaluate(async () => {
-        const path = '/src/i18n/language.ts';
-        (await import(/* @vite-ignore */ path)).setLanguage('fr');
-      });
+    if (fr) await setStudioLanguage(page, 'fr');
     const button = (en: string, french: string) => page.getByRole('button', { name: fr ? french : en, exact: true });
     const modal = page.getByRole('dialog');
     const publish = page.getByTestId('publish-release-button');
@@ -1196,9 +1216,65 @@ test('artist publish surfaces transaction failure after successful uploads', asy
   expect(state?.registerTrackTransactions).toBe(0);
 });
 
+test('payment address and exact decimal feedback stays in the listening step', async ({ page }) => {
+  await createArtistProfile(page);
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { royaltySharePercent: '75', hosted });
+  await page.locator('.release-stepper button').nth(2).click();
+  const price = page.getByTestId('release-price-input');
+  await price.fill('1.');
+  await expect(price).toHaveValue('1.');
+  await expect(price).toHaveAttribute('aria-invalid', 'false');
+  await price.fill('.5');
+  await expect(price).toHaveValue('.5');
+  await expect(price).toHaveAttribute('aria-invalid', 'false');
+  await price.fill('1e3');
+  await expect(price).toHaveAttribute('aria-invalid', 'true');
+  await price.fill('0.50');
+  await page.getByRole('button', { name: 'Add recipient' }).click();
+  const row = page.locator('.royalty-split-row').last();
+  const address = row.getByRole('textbox', { name: 'Payment address', exact: true });
+  await address.fill('0x' + '00'.repeat(20));
+  await row.getByLabel('Share (%)', { exact: true }).fill('25');
+  await expect(address).toHaveAccessibleDescription(/payment address/);
+  await setStudioLanguage(page, 'fr');
+  const frenchAddress = row.getByRole('textbox', { name: 'Adresse de paiement', exact: true });
+  await expect(frenchAddress).toHaveAccessibleDescription(/ne peut pas recevoir de part/);
+  await expect(price).toHaveValue('0,50');
+  await setStudioLanguage(page, 'en');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath('payment-address.png'), fullPage: true, animations: 'disabled' });
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.locator('.release-stepper button').last().click();
+  await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit payment address', exact: true }).click();
+  await expect(address).toBeFocused();
+  await address.fill('0x' + '24'.repeat(20));
+  await expect(address).toHaveAttribute('aria-invalid', 'false');
+  await expect(price).toHaveValue('0.50');
+  await page.getByRole('button', { name: 'Add recipient' }).click();
+  await row.getByLabel('Label').fill('Never lose this credit');
+  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+  await page.locator('.release-stepper button').last().click();
+  await expect(page.getByTestId('publish-release-button')).toBeDisabled();
+  await page.getByRole('button', { name: 'Edit payment address', exact: true }).click();
+  await expect(address).toBeFocused();
+  await row.getByRole('button', { name: 'Remove Never lose this credit' }).click();
+  await expect(address).toHaveValue('0x' + '24'.repeat(20));
+  await expect(row.getByLabel('Share (%)', { exact: true })).toHaveValue('25');
+  await expect(page.locator('.royalty-split-total strong')).toHaveText('100% assigned');
+  await expect(page.locator('.royalty-primary-row strong')).toHaveText('75%');
+  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByTestId('publish-release-button')).toBeEnabled();
+  const state = await readArtistPublishState(page);
+  expect(state?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
+  expect(state?.registerTrackTransactions).toBe(0);
+});
+
 test('a paid draft needs a positive price even when jumping straight to review', async ({ page }) => {
   await createArtistProfile(page);
-  await completeReleaseDraft(page);
+  await completeReleaseDraft(page, { hosted: Boolean(process.env.VITE_DOTIFY_API_URL) });
   await page.locator('.release-stepper button').nth(2).click();
   const price = page.getByTestId('release-price-input');
   await price.fill('0');
@@ -1207,6 +1283,7 @@ test('a paid draft needs a positive price even when jumping straight to review',
   await page.locator('.release-stepper button').last().click();
   await expect(page.getByTestId('publish-release-button')).toBeDisabled();
   await page.getByRole('button', { name: 'Edit price', exact: true }).click();
+  await expect(price).toBeFocused();
   await expect(price).toHaveValue('0');
   await price.fill('0.75');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1214,6 +1291,62 @@ test('a paid draft needs a positive price even when jumping straight to review',
   const state = await readArtistPublishState(page);
   expect(state?.uploadRequests.metadata).toBe(0);
   expect(state?.registerTrackTransactions).toBe(0);
+});
+
+test('Studio keeps Continue still while entering Review and waits for fresh approval', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await createArtistProfile(page);
+  const hosted = Boolean(process.env.VITE_DOTIFY_API_URL);
+  await completeReleaseDraft(page, { hosted });
+  for (const activation of ['pointer', 'keyboard'] as const) {
+    await page.locator('.release-stepper button').nth(2).click();
+    const price = activation === 'pointer' ? '0.76' : '0.77';
+    await page.getByTestId('release-price-input').fill(price);
+    await page.getByTestId('release-royalty-input').fill('72.5');
+    const next = page.getByRole('button', { name: 'Continue', exact: true });
+    await expect(next).toBeEnabled();
+    if (activation === 'pointer') {
+      // Focusing an offscreen control must not leave the document gliding underneath it.
+      const target = await next.evaluate(button => {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        const before = button.getBoundingClientRect();
+        button.focus();
+        // WebKit can defer its own focus scroll. Ask for the same document
+        // scroll in both engines, inheriting the page's current behavior.
+        button.scrollIntoView({ block: 'center' });
+        const after = button.getBoundingClientRect();
+        const y = (after.top + after.bottom) / 2;
+        return { startedBelow: before.top > innerHeight, ready: document.elementFromPoint((after.left + after.right) / 2, y)?.closest('button') === button };
+      });
+      expect(target).toEqual({ startedBelow: true, ready: true });
+      if (test.info().project.use.hasTouch) await next.tap();
+      else await next.click();
+    } else {
+      await next.focus();
+      await page.keyboard.down('Enter');
+      await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+      await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+    }
+    await expect(page.locator('.release-stepper button[aria-current="step"]')).toContainText('Review');
+    await expect(page.getByTestId('release-preflight-panel')).toContainText(`${price} PAS`);
+    const title = page.locator('.release-review-heading h3');
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await title.evaluate(node => node.getBoundingClientRect().top >= (document.querySelector('.topbar')?.getBoundingClientRect().bottom ?? 0))).toBe(
+      true
+    );
+    await expect(page.getByRole('group', { name: 'Final review', exact: true })).toBeFocused();
+    await expect(page.getByTestId('publish-release-button')).not.toBeFocused();
+    expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+    expect((await readArtistPublishState(page))?.uploadRequests).toEqual({ audio: hosted ? 0 : 1, cover: hosted ? 0 : 1, metadata: 0 });
+  }
+  const submit = page.getByTestId('publish-release-button');
+  for (let i = 0; i < 20 && !(await submit.evaluate(button => button === document.activeElement)); i++) await page.keyboard.press('Tab');
+  await expect(submit).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await readArtistPublishState(page))?.tracks[0]?.priceDot).toBe('0.77');
+  await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
 });
 
 test('artist publish blocks empty paid royalty splits before metadata and registry work', async ({ page }) => {
@@ -1234,9 +1367,28 @@ test('artist publish keeps submitted but unconfirmed transactions at the registr
   await page.getByTestId('publish-release-button').click();
 
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Publication needs attention');
-  await expect(dialog).toContainText('confirmation did not finish');
-  await expect(dialog).toContainText('check your account activity');
+  await expect(dialog).toContainText('Waiting for confirmation');
+  await expect(dialog).toContainText('without signing again');
+  await expect(dialog).toContainText('Approval unconfirmed');
+  await expect(dialog).toContainText('Visibility pending');
+  await dialog.getByText('Technical details').click();
+  await expect(dialog.getByText('Transaction reference', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View transaction' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'View proof' })).toHaveCount(0);
+  await dialog.getByText('Technical details').click();
+  await expect(dialog).not.toContainText('Publication approved');
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
+  await expect(dialog).not.toContainText('automatically');
+  const check = dialog.getByRole('button', { name: 'Check again', exact: true });
+  await check.click();
+  await expect(dialog).toContainText('We still can’t confirm publication.');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  const next = page.getByTestId('publish-release-button');
+  await expect(next).toHaveText('Check again');
+  await next.click();
+  await page.getByRole('button', { name: 'View publication status: Waiting for confirmation', exact: true }).click();
+  await expect(check).toBeEnabled();
+  await expect(dialog.getByRole('timer')).toHaveCount(0);
 
   const roadmapStatuses = await dialog.locator('.transaction-roadmap li').evaluateAll(items => items.map(item => item.getAttribute('data-status')));
   expect(roadmapStatuses).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
@@ -1349,7 +1501,12 @@ test('approved publication hides its proof on disconnect and resumes for the ori
   const dialog = page.getByRole('dialog');
   await expect(dialog).toContainText('Publication approved');
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Disconnect wallet', exact: true }).click();
+  if (await page.evaluate(() => matchMedia('(max-width: 600px)').matches)) {
+    await page.getByRole('button', { name: 'Demo wallet', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
+  } else {
+    await page.getByRole('button', { name: 'Disconnect wallet', exact: true }).click();
+  }
   await page.clock.runFor(6000);
   await expect(page.getByRole('button', { name: /View publication status/ })).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -1484,7 +1641,7 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Manage rights', exact: true }).click();
   const mode = page.getByRole('combobox', { name: 'Who can listen', exact: true });
-  const price = page.getByRole('spinbutton', { name: /^Price / });
+  const price = page.getByRole('textbox', { name: /^Price / });
   const save = page.getByRole('button', { name: 'Save access', exact: true });
   await mode.selectOption('free');
   await save.click();
@@ -1514,4 +1671,440 @@ test('Studio confirms Free to 4.21 and updates Music without a reload', async ({
   await page.getByRole('button', { name: 'Demo wallet', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click();
   await expect(track).toHaveAccessibleName(new RegExp(`4[.]21 ${E2E_NATIVE_PAYMENT_SYMBOL}`));
+});
+
+for (const french of [true, false]) {
+  test('hosted Studio checks space before sending audio and keeps credits · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+    test.skip(!process.env.VITE_DOTIFY_API_URL, 'Hosted draft with mocked uploads');
+    test.setTimeout(60_000);
+    await page.setViewportSize(french ? { width: 320, height: 740 } : { width: 1280, height: 840 });
+    await createArtistProfile(page, 'storage-check');
+    await completeReleaseDraft(page, { hosted: true, royaltySharePercent: '75' });
+    await page.locator('.release-stepper button').nth(2).click();
+    await page.getByRole('button', { name: 'Add recipient', exact: true }).click();
+    const recipient = page.locator('.royalty-split-row').last();
+    await recipient.getByLabel('Label').fill('Sira');
+    await recipient.getByLabel('Payment address').fill('0x' + '24'.repeat(20));
+    await recipient.getByLabel('Share (%)', { exact: true }).fill('25');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByTestId('release-value-flow')).toContainText('Sira');
+    if (french)
+      await page.evaluate(() => {
+        localStorage.setItem('dotify.language', 'fr');
+        window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+      });
+    const shares = page.getByTestId('release-value-flow');
+    await expect(shares).toContainText(/25\s*%/);
+    const publish = page.getByTestId('publish-release-button');
+    const dialog = page.getByRole('dialog');
+    await publish.click();
+    await expect(dialog).toContainText(french ? 'Dotify n’a pas pu vérifier l’espace disponible' : 'Dotify couldn’t check available space');
+    await expect(dialog).toContainText(french ? 'Ton fichier audio n’a pas été envoyé cette fois-ci' : 'Your audio file wasn’t sent this time');
+    await expect(dialog).not.toContainText(/0x[0-9a-f]{12}|fingerprint|empreinte|top.up|recharg/i);
+    const before = await readArtistPublishState(page);
+    expect(before?.uploadRequests).toEqual({ audio: 0, cover: 0, metadata: 0 });
+    expect(before?.registerTrackTransactions).toBe(0);
+    await expect(shares).toContainText('Sira');
+    await expect(shares).toContainText(/75\s*%/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const retry = dialog.getByRole('button', { name: french ? 'Réessayer avec ce brouillon' : 'Retry with this draft', exact: true });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole('button', { name: french ? 'Fermer' : 'Close', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: test.info().outputPath('before-audio.png'), animations: 'disabled' });
+    await retry.click();
+    await expect.poll(async () => (await readArtistPublishState(page))?.registerTrackTransactions).toBe(1);
+    const after = await readArtistPublishState(page);
+    expect(after?.uploadRequests).toEqual({ audio: 1, cover: 1, metadata: 1 });
+    expect(after?.tracks[0]).toMatchObject({ title: 'E2E Published Signal', accessMode: 'classic', priceDot: '0.75' });
+  });
+}
+
+// Intercept only the local Studio test service. Ordinary tests retain the in-memory artist fixture.
+if (process.env.VITE_DOTIFY_API_URL === 'http://127.0.0.1:5329') {
+  async function openHostedReview(page: Page, api: string, french: boolean) {
+    await createArtistProfile(page, 'storage-removal');
+    await completeReleaseDraft(page, { hosted: true });
+    await page.evaluate(
+      ({ api, french }) => {
+        const session = 'dotify:session:v2:' + encodeURIComponent(api) + ':0x000000000000000000000000000000000000a711:420420417:eip191';
+        localStorage.setItem(session, JSON.stringify({ token: 'artist-fixture', expiresAt: new Date(Date.now() + 3600000).toISOString() }));
+        if (french) {
+          localStorage.setItem('dotify.language', 'fr');
+          window.dispatchEvent(new StorageEvent('storage', { key: 'dotify.language', storageArea: localStorage }));
+        }
+      },
+      { api, french }
+    );
+    const modal = page.getByRole('dialog');
+    const action = (name: string) => modal.getByRole('button', { name, exact: true });
+    const tap = async (target: ReturnType<typeof action>) => {
+      if (test.info().project.use.hasTouch) await target.tap();
+      else await target.click();
+    };
+    const publish = page.getByTestId('publish-release-button');
+    return { modal, action, tap, publish };
+  }
+
+  for (const french of [true, false]) {
+    test('hosted Studio reviews preparation · manual check without storage · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+      test.setTimeout(60_000);
+      const api = 'http://127.0.0.1:5329';
+      const id = '11111111-1111-4111-8111-111111111111';
+      const status = 'GET /api/uploads/audio/jobs/' + id;
+      await page.setViewportSize(french ? { width: 320, height: 740 } : { width: 1280, height: 840 });
+      const requests: string[] = [];
+      let contentHash = '';
+      let release!: () => void;
+      const waitForRead = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      await page.route('**/api/uploads/**', async route => {
+        const req = route.request();
+        const url = new URL(req.url());
+        expect(url.origin).toBe(api);
+        const step = req.method() + ' ' + url.pathname;
+        requests.push(step);
+        if (step === 'POST /api/uploads/authorize') {
+          contentHash = req.postDataJSON().contentHash;
+          expect(contentHash).toMatch(/^0x[0-9a-f]{64}$/);
+          return route.fulfill({ json: { uploadAuthorization: 'upload-fixture' } });
+        }
+        if (step === 'POST /api/uploads/audio') return route.fulfill({ status: 202, json: { id, state: 'queued' } });
+        expect(step).toBe(status);
+        expect(req.headers().authorization).toBe('Bearer artist-fixture');
+        if (requests.length <= 5) return route.abort('failed');
+        await waitForRead;
+        return route.fulfill({
+          json: {
+            id,
+            state: 'ready',
+            result: {
+              contentHash,
+              runtimeAddress: E2E_ARTIST_RUNTIME,
+              ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+              keyVersion: 'dotify-content-key-v2'
+            }
+          }
+        });
+      });
+      const { action, tap, modal, publish } = await openHostedReview(page, api, french);
+      await page.evaluate(() => {
+        const save = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key.startsWith('dotify.audio-preparation.v1:')) throw new DOMException('Full', 'QuotaExceededError');
+          return save.call(this, key, value);
+        };
+      });
+      await tap(publish);
+      const check = action(french ? 'Vérifier la préparation' : 'Check preparation');
+      await expect(check).toBeVisible({ timeout: 25_000 });
+      await expect(modal).toContainText(french ? 'Enregistrement reçu' : 'Recording received');
+      const sent = ['POST /api/uploads/authorize', 'POST /api/uploads/audio', status, status, status];
+      expect(requests).toEqual(sent);
+      expect(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('dotify.audio-preparation.v1:')))).toBe(false);
+      try {
+        await tap(check);
+        await expect.poll(() => requests).toEqual([...sent, status]);
+        await expect(modal).toContainText(french ? 'Vérification en cours' : 'Checking preparation');
+        await expect(modal).not.toContainText(french ? 'vérifications continuent' : 'publication checks will continue');
+        await tap(action(french ? 'Fermer le suivi' : 'Close transaction feedback'));
+        await expect(publish).toBeDisabled();
+        await expect(publish).toHaveText(french ? 'Vérification en cours' : 'Checking preparation');
+      } finally {
+        release();
+      }
+      const ready = page.getByRole('button', { name: french ? 'Suivre la publication · Musique prête' : 'View publication status: Music ready', exact: true });
+      await tap(ready);
+      await expect(modal).toContainText(french ? 'Relis ton brouillon' : 'Review your draft');
+      await tap(action(french ? 'Fermer le suivi' : 'Close transaction feedback'));
+      await expect(publish).toBeEnabled();
+      expect(requests).toEqual([...sent, status]);
+      expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
+
+  for (const outcome of ['retained', 'removed', 'veto', 'away'] as const) {
+    for (const french of [true, false]) {
+      test('hosted Studio reviews preparation · ' + outcome + ' · ' + (french ? 'FR mobile' : 'EN desktop'), async ({ page }) => {
+        test.setTimeout(75_000);
+        const api = 'http://127.0.0.1:5329';
+        const id = '11111111-1111-4111-8111-111111111111';
+        const removalReview = '033153f8-ae41-485a-8be2-b29c89eb17e9';
+        const endpoint = '/api/uploads/audio/jobs/' + id;
+        await page.setViewportSize(french ? { width: 320, height: 740 } : { width: 1280, height: 840 });
+        const requests: string[] = [];
+        let contentHash = '';
+        let releaseResponse!: () => void;
+        const navigation = new Promise<void>(resolve => {
+          releaseResponse = resolve;
+        });
+        const queue = { id, state: 'failed', attempts: 3, reason: 'RETRY_LIMIT', ...(outcome === 'retained' ? {} : { removalReview }) };
+        await page.route('**/api/uploads/**', async route => {
+          const req = route.request();
+          const url = new URL(req.url());
+          expect(url.origin).toBe(api);
+          const step = req.method() + ' ' + url.pathname;
+          requests.push(step);
+          if (step === 'POST /api/uploads/audio') {
+            expect(req.headers().authorization).toBe('Bearer upload-fixture');
+            if (outcome === 'away') await navigation;
+            return route.fulfill({ status: 202, json: queue });
+          }
+          expect(req.headers().authorization).toBe('Bearer artist-fixture');
+          if (step === 'POST /api/uploads/authorize') {
+            contentHash = req.postDataJSON().contentHash;
+            expect(contentHash).toMatch(/^0x[0-9a-f]{64}$/);
+            return route.fulfill({ json: { uploadAuthorization: 'upload-fixture' } });
+          }
+          if (step === 'GET ' + endpoint) return route.fulfill({ json: queue });
+          expect(step).toBe('POST ' + endpoint + '/discard');
+          expect(req.postDataJSON()).toEqual({ removalReview, runtimeAddress: E2E_ARTIST_RUNTIME, contentHash });
+          if (outcome === 'veto') return route.fulfill({ status: 409, json: { code: 'STREAMING_RECOVERY_REQUIRED' } });
+          await route.fulfill({ status: 204 });
+        });
+        const { modal, action, tap, publish } = await openHostedReview(page, api, french);
+        await tap(publish);
+        const review = action(french ? 'Vérifier avant de supprimer' : 'Review deletion');
+        const remove = action(french ? 'Supprimer la préparation' : 'Delete preparation');
+        const stay = action(french ? 'Garder les fichiers' : 'Keep files');
+        const sent = ['POST /api/uploads/authorize', 'POST /api/uploads/audio'];
+        const marker = () =>
+          page.evaluate(() =>
+            Object.keys(localStorage)
+              .filter(key => key.startsWith('dotify.audio-preparation.v1:'))
+              .map(key => localStorage.getItem(key))
+          );
+        if (outcome === 'away') {
+          try {
+            await expect.poll(() => requests).toEqual(sent);
+            await tap(action(french ? 'Fermer le suivi' : 'Close transaction feedback'));
+            await tap(page.getByRole('link', { name: french ? 'Écouter' : 'Listener app', exact: true }));
+            await expect(page.locator('.artist-portal-shell')).toHaveCount(0);
+          } finally {
+            releaseResponse();
+          }
+          await expect(modal).toBeVisible();
+          await expect(review).toHaveCount(0);
+          await expect(remove).toHaveCount(0);
+          await expect(modal).toContainText(french ? 'Retrouve ton brouillon dans le Studio' : 'Return to your draft in Studio');
+          await expect(modal).not.toContainText('E2E Published Signal');
+          await tap(action(french ? 'Fermer' : 'Close'));
+          await page.goBack();
+          await expect(modal).toHaveCount(0);
+          await expect(publish).toBeEnabled();
+          expect(requests).toEqual(sent);
+          await tap(publish);
+          await tap(review);
+          await expect(stay).toBeFocused();
+          await tap(stay);
+          await expect(modal).toHaveCount(0);
+          expect(requests).toEqual([...sent, 'GET ' + endpoint]);
+        } else if (outcome === 'retained') {
+          await expect(modal).toContainText(french ? 'Dotify garde les fichiers' : 'Dotify is keeping these files');
+          await expect(review).toHaveCount(0);
+          await expect(remove).toHaveCount(0);
+          expect(requests).toEqual(sent);
+        } else {
+          await expect(modal).toContainText(french ? 'La préparation a échoué trois fois' : 'Preparation failed three times');
+          await page.screenshot({ path: test.info().outputPath('before-review.png'), animations: 'disabled' });
+          await expect(review).toBeInViewport({ ratio: 1 });
+          await expect(remove).toHaveCount(0);
+          const keyboard = !french && outcome === 'removed';
+          if (keyboard) {
+            await review.focus();
+            await page.keyboard.down('Enter');
+          } else await tap(review);
+          await expect(modal).toHaveAccessibleName(french ? 'Supprimer cette préparation ?' : 'Delete this preparation?');
+          await expect(modal).toHaveAccessibleDescription(/E2E Published Signal/);
+          await expect(modal).toContainText(french ? 'Ton brouillon reste' : 'Your Studio draft');
+          await expect(stay).toBeFocused();
+          await expect(stay).toBeInViewport({ ratio: 1 });
+          await expect(remove).toBeInViewport({ ratio: 1 });
+          expect(await modal.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
+          expect(requests).toEqual(sent);
+          await page.screenshot({ path: test.info().outputPath('review.png'), animations: 'disabled' });
+          if (keyboard) {
+            await page.keyboard.down('Enter');
+            await page.keyboard.up('Enter');
+            await expect(stay).toBeFocused();
+            await page.keyboard.press('Enter');
+          } else if (outcome === 'veto') {
+            const studio = page.url();
+            await page.goBack();
+            await expect(page).toHaveURL(studio);
+            await expect(modal).toHaveCount(0);
+            await expect(publish).toBeEnabled();
+            await page.goForward();
+            await expect(page).toHaveURL(studio);
+          } else await tap(stay);
+          await expect(modal).toHaveCount(0);
+          expect(requests).toEqual(sent);
+          await expect(publish).toBeEnabled();
+          await tap(publish);
+          await tap(review);
+          if (keyboard) {
+            await expect(stay).toBeFocused();
+            await page.keyboard.press('Tab');
+            await expect(remove).toBeFocused();
+            await page.keyboard.press('Enter');
+          } else await tap(remove);
+          await expect(modal).toContainText(
+            outcome === 'removed' ? (french ? 'Tu peux réessayer' : 'Ready to try again') : french ? 'Préparation conservée' : 'Preparation is still saved'
+          );
+          await expect(review).toHaveCount(0);
+          await expect(remove).toHaveCount(0);
+          expect(requests).toEqual([...sent, 'GET ' + endpoint, 'POST ' + endpoint + '/discard']);
+          await tap(action(french ? 'Fermer' : 'Close'));
+          await expect(page.getByText(/Preparation failed three times|La préparation a échoué trois fois/)).toHaveCount(0);
+        }
+        const saved = await marker();
+        if (outcome === 'removed') expect(saved).toEqual([]);
+        else expect(saved).toEqual([expect.stringMatching('^' + id + ':')]);
+        expect(JSON.stringify(saved)).not.toContain(removalReview);
+        expect((await readArtistPublishState(page))?.registerTrackTransactions).toBe(0);
+        await expect(page.getByText('E2E Published Signal', { exact: true }).first()).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      });
+    }
+  }
+}
+
+test('hosted Studio checks space over HTTP before the first audio transfer', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
+  test.skip(!api, 'Uses the configured local API origin with intercepted responses');
+  const hash = '0x' + 'ab'.repeat(32);
+  const calls: string[] = [];
+  await page.route('**/api/uploads/**', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    expect(url.origin).toBe(api);
+    expect(url.search).toBe('');
+    expect(request.method()).toBe('POST');
+    calls.push(url.pathname);
+    if (url.pathname === '/api/uploads/authorize') {
+      expect(request.headers().referer).toBeUndefined();
+      expect(request.headers().authorization).toBe('Bearer artist-session');
+      expect(request.postDataJSON()).toEqual({ purpose: 'audio', bytes: 3, contentHash: hash });
+      if (calls.length === 1) return route.fulfill({ status: 503, json: { code: 'STREAMING_CAPACITY_UNAVAILABLE' } });
+      return route.fulfill({ json: { uploadAuthorization: 'audio-grant' } });
+    }
+    expect(url.pathname).toBe('/api/uploads/audio');
+    expect(request.headers().authorization).toBe('Bearer audio-grant');
+    expect(request.postDataBuffer()?.includes(Buffer.from('music.wav'))).toBe(true);
+    await route.fulfill({
+      status: 202,
+      json: {
+        id: '11111111-1111-4111-8111-111111111111',
+        state: 'ready',
+        result: {
+          ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+          runtimeAddress: E2E_ARTIST_RUNTIME,
+          contentHash: hash,
+          keyVersion: 'dotify-content-key-v2'
+        }
+      }
+    });
+  });
+  await openArtistScenario(page, 'happy');
+  // Call the browser transport directly, outside the Studio UI's upload double.
+  const result = await page.evaluate(
+    async ({ api, hash }) => {
+      const path = '/src/services/pinata.ts';
+      const { uploadAudioToBackend } = await import(/* @vite-ignore */ path);
+      const address = '0x' + '11'.repeat(20);
+      localStorage.setItem(
+        'dotify:session:v2:' + encodeURIComponent(api) + ':' + address + ':420420417:eip191',
+        JSON.stringify({ token: 'artist-session', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+      );
+      const stages: string[] = [];
+      const submit = () =>
+        uploadAudioToBackend(new File(['abc'], 'music.wav'), hash, {
+          chainId: 420420417,
+          signer: {
+            address,
+            signMessage: () => {
+              throw new Error('Unexpected signature');
+            }
+          },
+          onAudioTransfer: (stage: string) => stages.push(stage)
+        });
+      const first = await submit().catch((error: Error) => error.name);
+      const before = stages.slice();
+      const next = await submit();
+      return { first, before, after: stages, accepted: next.contentHash };
+    },
+    { api: api!, hash }
+  );
+  expect(result).toEqual({ first: 'PublicationCapacityError', before: [], after: ['send', 'accepted'], accepted: hash });
+  expect(calls).toEqual(['/api/uploads/authorize', '/api/uploads/authorize', '/api/uploads/audio']);
+});
+
+test('hosted Studio checks space on a saved job only while the same visit is active', async ({ page }) => {
+  const api = process.env.VITE_DOTIFY_API_URL?.replace(/\/$/, '');
+  test.skip(!api, 'Uses the configured local API origin with intercepted responses');
+  const id = '11111111-1111-4111-8111-111111111111';
+  const hash = '0x' + 'ab'.repeat(32);
+  const calls: string[] = [];
+  const base = '/api/uploads/audio/jobs/' + id;
+  await page.route('**/api/uploads/**', async route => {
+    const req = route.request();
+    expect(req.headers().authorization).toBe('Bearer artist-session');
+    const url = new URL(req.url());
+    expect(url.origin).toBe(api);
+    calls.push(req.method() + ' ' + url.pathname);
+    if (calls.length === 1) await page.evaluate(() => window.dispatchEvent(new Event('end-draft-visit')));
+    if (req.method() === 'GET')
+      return route.fulfill({ json: { id, state: 'failed', attempts: 1, reason: 'PUBLICATION_NOT_ADMITTED', retryableAdmission: true } });
+    expect(url.pathname).toBe(base + '/retry');
+    await route.fulfill({
+      json: {
+        id,
+        state: 'ready',
+        result: {
+          ref: 'dotify:enc:v3:key-v2:ipfs://QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH',
+          runtimeAddress: E2E_ARTIST_RUNTIME,
+          contentHash: hash,
+          keyVersion: 'dotify-content-key-v2'
+        }
+      }
+    });
+  });
+  await openArtistScenario(page, 'happy');
+  const result = await page.evaluate(
+    async ({ api, id, hash }) => {
+      const path = '/src/services/pinata.ts';
+      const { uploadAudioToBackend } = await import(/* @vite-ignore */ path);
+      const address = '0x' + '11'.repeat(20);
+      const chainId = 420420417;
+      const saved = 'dotify.audio-preparation.v1:' + api + ':' + chainId + ':' + address + ':' + hash;
+      localStorage.setItem(saved, id);
+      localStorage.setItem(
+        'dotify:session:v2:' + encodeURIComponent(api) + ':' + address + ':' + chainId + ':eip191',
+        JSON.stringify({ token: 'artist-session', expiresAt: new Date(Date.now() + 3600000).toISOString() })
+      );
+      const submit = () => {
+        const visit = new AbortController();
+        window.addEventListener('end-draft-visit', () => visit.abort(), { once: true, signal: visit.signal });
+        return uploadAudioToBackend(new File(['abc'], 'music.wav'), hash, {
+          chainId,
+          signer: {
+            address,
+            signMessage: () => {
+              throw new Error('Unexpected signature');
+            }
+          },
+          preflightSignal: visit.signal,
+          isCurrent: () => !visit.signal.aborted
+        });
+      };
+      const first = await submit().catch((error: Error) => error.name);
+      const paused = localStorage.getItem(saved);
+      const returned = await submit();
+      return { first, paused, accepted: returned.contentHash, remaining: localStorage.getItem(saved) };
+    },
+    { api: api!, id, hash }
+  );
+  expect(result).toEqual({ first: 'AbortError', paused: id, accepted: hash, remaining: null });
+  expect(calls).toEqual(['GET ' + base, 'GET ' + base, 'POST ' + base + '/retry']);
 });

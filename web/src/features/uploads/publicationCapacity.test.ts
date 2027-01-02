@@ -1,9 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { parsePublicationCapacity, publicationCapacityFeedback } from './publicationCapacity';
+import { useStudioCopy } from '../../i18n/studio';
+import { parsePublicationCapacity, PublicationCapacityError, publicationCapacityFeedback } from './publicationCapacity';
 
 describe('release allowance feedback', () => {
   const release = { runtimeAddress: '0xartist', contentHash: '0xaudio' };
   const music = { account: '5'.repeat(48), genesis: '0x' + 'ab'.repeat(32) };
+
+  it('explains an unavailable check in both languages without sharing the draft or requesting a refill', () => {
+    const error = new PublicationCapacityError({ kind: 'preflight-unavailable' });
+    const feedback = publicationCapacityFeedback(error, release);
+    expect(feedback).toEqual({
+      title: 'Dotify couldn’t check available space',
+      message: 'Your audio file wasn’t sent this time. Keep this draft open and try again in a moment.'
+    });
+    const fr = useStudioCopy.forLanguage('fr');
+    expect(fr.known(feedback.title)).toBe('Dotify n’a pas pu vérifier l’espace disponible');
+    expect(fr.known(feedback.message)).toBe('Ton fichier audio n’a pas été envoyé cette fois-ci. Garde ce brouillon ouvert et réessaie dans un instant.');
+  });
+
+  it('acknowledges an earlier transfer if checking the next one fails', () => {
+    const feedback = publicationCapacityFeedback(new PublicationCapacityError({ kind: 'preflight-unavailable' }), { ...release, audioSent: true });
+    expect(feedback.message).toBe('A previous audio transfer started. Keep this draft open and try again in a moment.');
+    expect(useStudioCopy.forLanguage('fr').known(feedback.message)).toBe(
+      'Un premier envoi de l’audio a commencé. Garde ce brouillon ouvert et réessaie dans un instant.'
+    );
+  });
+
+  it('never infers that audio was not sent from a capacity response alone', () => {
+    expect(parsePublicationCapacity({ kind: 'preflight-unavailable', ...music })).toBeNull();
+  });
+
+  it('still identifies a confirmed temporary upload limit', () => {
+    const feedback = publicationCapacityFeedback(new PublicationCapacityError({ kind: 'upload-window' }), release);
+    expect(feedback.title).toBe('The upload limit has been reached');
+    expect(feedback.message).toContain('The temporary upload limit will reset');
+  });
 
   it('identifies the music writer without encouraging the artist to fund a wallet or sharing the draft', () => {
     const error = parsePublicationCapacity({ kind: 'bulletin-authorization', ...music, minimumExpiryBlock: 2300000 })!;

@@ -112,6 +112,7 @@ export type CatalogTrack = {
   description: string;
   bulletinRef: string;
   metadataRef: string;
+  artistContractRef?: string;
   royaltyBps: number;
   txHash?: `0x${string}`;
   durationLabel: string;
@@ -123,6 +124,8 @@ export type CatalogTrack = {
   encrypted: boolean;
   registeredAtBlock?: number;
 };
+
+export type PublicationTarget = { runtime: `0x${string}`; account: `0x${string}` };
 
 export type OnchainTrackRecord = {
   artist: `0x${string}`;
@@ -293,12 +296,18 @@ export type TransactionFeedback = {
   operationId?: string;
   /** Defaults to payment for existing payment flows. */
   operationKind?: 'payment' | 'publication' | 'release-update';
-  /** Registry approval is confirmed; catalogue visibility remains read-only work. */
-  publicationVisibility?: 'checking' | 'delayed';
+  /** An uncertain submission allows only a manual read. Only confirmed approvals start a catalog clock. */
+  publicationVisibility?: 'checking' | 'delayed' | 'unconfirmed';
   /** Local timing of a catalog read, never an estimate of publication. */
   publicationCheck?: { approvedAt: number; next: number | 'reading' | 'paused' };
+  /** Resume a displaced publication status as a button until the artist opens it. */
+  resumeMinimized?: true;
+  /** A queue cleanup has its own status. It never submits the track. */
+  removingPreparation?: true;
+  /** A single status read cannot advance a publication. */
+  checkingPreparation?: true;
   /** checkPreparation is limited to a saved publication before any submitted proof. */
-  recoveryAction?: { label: string; run: () => void; checkPreparation?: boolean; disabled?: boolean };
+  recoveryAction?: { label: string; run: () => void; confirmPreparationRemoval?: { title: string }; checkPreparation?: boolean; disabled?: boolean };
   tone: TransactionFeedbackTone;
   title: string;
   message: string;

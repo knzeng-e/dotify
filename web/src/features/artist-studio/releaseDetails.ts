@@ -1,5 +1,5 @@
-/** Text shared by public metadata and on-chain registration. UTF-8 limits
- * mirror LibMusicBounds; JavaScript string length is not a byte count. */
+/** The public manifest limits UTF-16 code units. LibMusicBounds separately
+ * limits encoded bytes. Reject any text the two readers cannot reproduce. */
 export type ReleaseDetails = { title: string; artistName: string; description: string };
 
 export function normalizeReleaseDetails(input: ReleaseDetails): ReleaseDetails {
@@ -10,14 +10,26 @@ export function releaseDetailsErrors(input: ReleaseDetails): Partial<Record<keyo
   const details = normalizeReleaseDetails(input);
   const errors: Partial<Record<keyof ReleaseDetails, string>> = {};
   const fields = [
-    ['title', 800, 'Add a title before publishing.', 'Shorten the title before publishing.'],
-    ['artistName', 800, 'Add your artist name before publishing.', 'Shorten your artist name before publishing.'],
-    ['description', 8000, 'Add a short note in About this track before publishing.', 'Shorten About this track before publishing.']
+    ['title', 200, 800, 'Add a title before publishing.', 'Shorten the title before publishing.'],
+    ['artistName', 200, 800, 'Add your artist name before publishing.', 'Shorten your artist name before publishing.'],
+    ['description', 2000, 8000, 'Add a short note in About this track before publishing.', 'Shorten About this track before publishing.']
   ] as const;
+  const invalid = {
+    title: 'A character in the title can’t be saved. Try retyping it.',
+    artistName: 'A character in the artist name can’t be saved. Try retyping it.',
+    description: 'A character in the track note can’t be saved. Try retyping it.'
+  };
   const encoder = new TextEncoder();
-  for (const [field, limit, missing, tooLong] of fields) {
-    if (!details[field]) errors[field] = missing;
-    else if (encoder.encode(details[field]).byteLength > limit) errors[field] = tooLong;
+  const decoder = new TextDecoder();
+  for (const [field, maxLength, maxBytes, missing, tooLong] of fields) {
+    const value = details[field];
+    if (!value) errors[field] = missing;
+    else if (value.length > maxLength) errors[field] = tooLong;
+    else {
+      const bytes = encoder.encode(value);
+      if (bytes.byteLength > maxBytes) errors[field] = tooLong;
+      else if (value.includes('\0') || decoder.decode(bytes) !== value) errors[field] = invalid[field];
+    }
   }
   return errors;
 }

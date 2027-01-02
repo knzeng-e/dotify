@@ -1,3 +1,12 @@
+export type ProtectedAudioUpload =
+  | string
+  | {
+      ref: string;
+      runtimeAddress?: `0x${string}`;
+      contentHash?: `0x${string}`;
+      keyVersion?: string;
+    };
+
 export type PreparedUploadRef<T = string> = {
   current: Promise<T> | null;
 };

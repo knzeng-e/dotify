@@ -257,7 +257,7 @@ test('capture current documentation surfaces with disclosed local demo data', as
     await capture(host, 'artist-desktop');
     await host.getByRole('button', { name: 'Manage rights', exact: true }).click();
     await expect(host.getByRole('combobox', { name: 'Who can listen', exact: true })).toHaveValue('free');
-    await expect(host.getByRole('spinbutton', { name: 'Price PAS', exact: true })).toHaveCount(0);
+    await expect(host.getByLabel('Price PAS', { exact: true })).toHaveCount(0);
     await expect(host.getByRole('button', { name: 'Save access', exact: true })).toBeDisabled();
     await capture(host, 'rights-desktop');
     // Check the same artist and selected track after a preference change

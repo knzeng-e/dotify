@@ -221,7 +221,7 @@ describe('release publication disclosure helpers', () => {
     expect(releaseRoyaltySplitPreflightError('free', 0, [])).toBe('Add at least 0.01% to the artist or another rights holder before publishing.');
     expect(releaseRoyaltySplitPreflightError('classic', 0, [])).toBe('Add at least 0.01% to the artist or another rights holder before publishing.');
     expect(releaseRoyaltySplitPreflightError('human-free', 10_001, [])).toBe('Reduce the payment split to 100% or less before publishing.');
-    expect(releaseRoyaltySplitPreflightError('classic', 7_250, [{ bps: 2_000 }])).toBeNull();
+    expect(releaseRoyaltySplitPreflightError('classic', 7_250, [{ bps: 2_000, recipient: '0x' + '22'.repeat(20) }])).toBeNull();
   });
 
   it('builds a publication roadmap that does not treat tx submission as catalog visibility', () => {
@@ -231,6 +231,10 @@ describe('release publication disclosure helpers', () => {
     const complete = buildReleasePublicationRoadmap('complete', txHash);
 
     expect(submitted?.map(step => step.status)).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
+    const broadcast = buildReleasePublicationRoadmap('registry', undefined, { broadcastObserved: true });
+    expect(broadcast?.map(step => step.status)).toEqual(['complete', 'complete', 'submitted', 'upcoming']);
+    expect(broadcast?.every(step => step.txHash === undefined)).toBe(true);
+    expect(buildReleasePublicationRoadmap('registry')?.[2].status).toBe('active');
     expect(catalog?.map(step => step.status)).toEqual(['complete', 'complete', 'complete', 'active']);
     expect(complete?.every(step => step.status === 'complete')).toBe(true);
   });
