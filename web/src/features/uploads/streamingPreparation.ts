@@ -1,3 +1,4 @@
+import type { ProtectedAudioUpload } from './preparedUpload';
 import { parsePublicationCapacity, PublicationCapacityError } from './publicationCapacity';
 
 export class AudioPreparationError extends Error {
@@ -10,9 +11,19 @@ export class AudioPreparationError extends Error {
     this.name = 'AudioPreparationError';
   }
 }
-// A pending job or unconfirmed upload is resumable work, not a failed release.
+export class InvalidPreparationResponse extends AudioPreparationError {
+  constructor() {
+    super('Invalid audio preparation response.', undefined, false);
+  }
+}
+
+// A pending response may carry the current visit's one-shot status reader.
 export class AudioPreparationPending extends Error {
-  constructor(message = 'Your music is still being prepared. You can come back here to check on it.') {
+  constructor(
+    message = 'Your music is still being prepared. You can come back here to check on it.',
+    readonly check?: () => Promise<ProtectedAudioUpload>,
+    readonly needsSignIn = false
+  ) {
     super(message);
     this.name = 'AudioPreparationPending';
   }
@@ -77,6 +88,8 @@ export async function waitForAudioPreparation(input: {
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   retryFailed?: boolean;
+  /** A manual check only inspects the supplied status. No retry or poll loop. */
+  checkOnly?: boolean;
   discard?: (id: string, review: string) => Promise<void>;
 }) {
   const now = input.now ?? Date.now;
@@ -90,6 +103,32 @@ export async function waitForAudioPreparation(input: {
   for (;;) {
     if (!job || typeof job.id !== 'string' || !/^[0-9a-f-]{36}$/.test(job.id) || !phases.includes(job.state) || (id && job.id !== id))
       throw new Error('Invalid audio preparation response.');
+    const progress = job.progress;
+    // POST and GET share this validation before saving a job or showing
+    // progress. A requeued job can retain its previous reason. A mixed reply cannot
+    // authorize cleanup, complete a release or trigger another attempt.
+    if (
+      'error' in job ||
+      'code' in job ||
+      (job.state !== 'failed' && (job.failure !== undefined || job.retryableAdmission !== undefined)) ||
+      (job.state === 'ready' && job.reason !== undefined) ||
+      (job.attempts !== undefined && (!Number.isInteger(job.attempts) || job.attempts < 0 || job.attempts > 3)) ||
+      (job.state !== 'publishing' && progress !== undefined) ||
+      (job.state !== 'ready' && job.result !== undefined) ||
+      (job.removalReview !== undefined && (job.state !== 'failed' || job.attempts !== 3))
+    )
+      throw new InvalidPreparationResponse();
+    if (
+      progress !== undefined &&
+      (!progress ||
+        !Number.isSafeInteger(progress.storedBlocks) ||
+        !Number.isSafeInteger(progress.totalBlocks) ||
+        progress.storedBlocks < 0 ||
+        progress.totalBlocks < 1 ||
+        progress.totalBlocks > 2048 ||
+        progress.storedBlocks > progress.totalBlocks)
+    )
+      throw new Error('Invalid audio preparation progress.');
     // Retain a new 202 acknowledgment even after leaving Studio. Never
     // replace another attempt's handle or revive it from a late poll.
     if (!id) {
@@ -106,26 +145,6 @@ export async function waitForAudioPreparation(input: {
       }
     }
     input.assertCurrent?.(id);
-    const progress = job.progress;
-    // These fields belong to distinct queue states. A mixed reply cannot
-    // authorize cleanup, complete a release or trigger another attempt.
-    if (
-      (job.state !== 'publishing' && progress !== undefined) ||
-      (job.state !== 'ready' && job.result !== undefined) ||
-      (job.removalReview !== undefined && (job.state !== 'failed' || job.attempts !== 3))
-    )
-      throw new AudioPreparationError('Invalid audio preparation response.', undefined, false);
-    if (
-      progress !== undefined &&
-      (!progress ||
-        !Number.isSafeInteger(progress.storedBlocks) ||
-        !Number.isSafeInteger(progress.totalBlocks) ||
-        progress.storedBlocks < 0 ||
-        progress.totalBlocks < 1 ||
-        progress.totalBlocks > 2048 ||
-        progress.storedBlocks > progress.totalBlocks)
-    )
-      throw new Error('Invalid audio preparation progress.');
     const checkpoint = `${job.state}:${progress?.storedBlocks ?? ''}:${progress?.totalBlocks ?? ''}`;
     if (checkpoint !== previous) {
       input.onProgress?.(job.state, progress);
@@ -150,7 +169,7 @@ export async function waitForAudioPreparation(input: {
         job.reason !== 'RETRY_LIMIT' &&
         (!needsAdmission || job.retryableAdmission === true) &&
         (job.attempts === undefined || (Number.isSafeInteger(job.attempts) && job.attempts >= 0 && job.attempts < 3));
-      if (input.retryFailed && canRetry) {
+      if (!input.checkOnly && input.retryFailed && canRetry) {
         input.retryFailed = false;
         try {
           job = (await input.request(id, true)) as Job;
@@ -202,7 +221,7 @@ export async function waitForAudioPreparation(input: {
     // A healthy stream of confirmed receipts can outlive the former 15-minute
     // foreground limit. An idle or very long wait hands back the saved job;
     // it never retries, discards it, or labels it a storage failure.
-    if (now() - lastChange > 15 * 60_000 || now() - started > 2 * 60 * 60_000) throw new AudioPreparationPending();
+    if (input.checkOnly || now() - lastChange > 15 * 60_000 || now() - started > 2 * 60 * 60_000) throw new AudioPreparationPending();
     await sleep(2500);
     let failure: unknown;
     for (let attempt = 0; attempt < 3; attempt++) {

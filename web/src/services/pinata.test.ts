@@ -1,12 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const cidV0 = 'QmdnANHPMpTkmPCHEBg4QoM6gitX8FNTabSnLcdNBo1moH';
+const cidV1 = 'bafybeihfnbn5rtueym6lnvuinguh6z7bsnt56j4zbklcnjwxvclbf6zibq';
+const bulletinRoot = 'bafykbzaceairceirceirceirceirceirceirceirceirceirceirceirceirc';
+const unconfirmed = { name: 'UploadUnconfirmed', message: 'Keep Dotify open. Resuming may send the file again.' };
+
 const sessionMocks = vi.hoisted(() => ({
+  existingDotifySession: vi.fn(),
   clearStoredSession: vi.fn(),
   ensureDotifySession: vi.fn(),
   ensureDotifySessionForSigner: vi.fn()
 }));
 
 vi.mock('./keyService', () => ({
+  existingDotifySession: sessionMocks.existingDotifySession,
   clearStoredSession: sessionMocks.clearStoredSession,
   ensureDotifySession: sessionMocks.ensureDotifySession,
   ensureDotifySessionForSigner: sessionMocks.ensureDotifySessionForSigner
@@ -25,6 +32,7 @@ async function loadPinataService(env: Record<string, string> = {}) {
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  sessionMocks.existingDotifySession.mockReset();
   sessionMocks.clearStoredSession.mockReset();
   sessionMocks.ensureDotifySession.mockReset();
   sessionMocks.ensureDotifySessionForSigner.mockReset();
@@ -363,11 +371,11 @@ describe('backend upload authorization', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ uploadAuthorization: 'cover-capability' }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ref: 'ipfs://cover-cid' }), { status: 200 }));
+      .mockResolvedValueOnce(Response.json({ ref: `ipfs://${cidV0}/cover/640.webp` }));
     const file = new File([new Uint8Array([1, 2, 3])], 'cover.png', { type: 'image/png' });
 
     const contentHash = `0x${'34'.repeat(32)}`;
-    await expect(uploadCoverToBackend(file, { chainId: 420420417, signer, contentHash })).resolves.toBe('cover-cid');
+    await expect(uploadCoverToBackend(file, { chainId: 420420417, signer, contentHash })).resolves.toBe(`${cidV0}/cover/640.webp`);
     const form = fetchMock.mock.calls[1][1]?.body as FormData;
     expect(form.get('contentHash')).toBe(contentHash);
     expect((form.get('cover') as File).name).toBe('cover.png');
@@ -468,7 +476,7 @@ describe('backend upload authorization', () => {
         chainId: 420420417,
         signer
       })
-    ).rejects.toThrow('The backend returned an invalid audio upload runtime.');
+    ).rejects.toMatchObject(unconfirmed);
   });
 
   it('opens a fresh session once when a restart invalidates the stored token', async () => {
@@ -482,10 +490,10 @@ describe('backend upload authorization', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'SESSION_RESTARTED' }), { status: 401 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ uploadAuthorization: 'fresh-capability' }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ref: 'ipfs://cover-cid' }), { status: 200 }));
+      .mockResolvedValueOnce(Response.json({ ref: `ipfs://${cidV1}/cover/640.webp` }));
     const file = new File([new Uint8Array([1, 2])], 'cover.png', { type: 'image/png' });
 
-    await expect(uploadCoverToBackend(file, { chainId: 420420417, signer })).resolves.toBe('cover-cid');
+    await expect(uploadCoverToBackend(file, { chainId: 420420417, signer })).resolves.toBe(`${cidV1}/cover/640.webp`);
 
     expect(sessionMocks.clearStoredSession).toHaveBeenCalledWith(signer.address, 'old-session');
     expect(fetchMock).toHaveBeenNthCalledWith(
@@ -496,37 +504,98 @@ describe('backend upload authorization', () => {
   });
 });
 
-it.each(['response', 'body'])('ends a stalled audio upload %s without claiming a saved job or resending the file', async stage => {
-  const { uploadProtectedAudio } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
-  sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
-  const deadline = new AbortController();
-  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
-  const transfer = vi.fn();
-  const send = vi
-    .spyOn(globalThis, 'fetch')
-    .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'audio-capability' }))
-    .mockImplementationOnce(async (_url, init) => {
-      expect(init?.signal).toBe(deadline.signal);
-      const stall = () =>
-        new Promise<never>((_resolve, reject) => {
-          init!.signal!.addEventListener('abort', () => reject(deadline.signal.reason), { once: true });
-          queueMicrotask(() => deadline.abort(new DOMException('synthetic stalled connection', 'TimeoutError')));
-        });
-      if (stage === 'response') return stall();
-      const response = new Response(null, { status: 202 });
-      vi.spyOn(response, 'json').mockImplementation(stall);
-      return response;
+it.each(['response', 'body', 'connection lost', 'unreadable reply', 'accounting failed'])(
+  'handles an interrupted upload (%s) without claiming a saved job or resending the file',
+  async stage => {
+    const { uploadProtectedAudio } = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test/' });
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    const deadline = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    const transfer = vi.fn();
+    const send = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'audio-capability' }))
+      .mockImplementationOnce(async (_url, init) => {
+        expect(init?.signal).toBe(deadline.signal);
+        const stall = () =>
+          new Promise<never>((_resolve, reject) => {
+            init!.signal!.addEventListener('abort', () => reject(deadline.signal.reason), { once: true });
+            queueMicrotask(() => deadline.abort(new DOMException('synthetic stalled connection', 'TimeoutError')));
+          });
+        if (stage === 'connection lost') throw new TypeError('fetch lost private transport details');
+        if (stage === 'unreadable reply') return new Response('{"job":', { status: 202 });
+        if (stage === 'accounting failed') return Response.json({ code: 'UPLOAD_ACCOUNTING_FAILED' }, { status: 500 });
+        if (stage === 'response') return stall();
+        const response = new Response(null, { status: 202 });
+        vi.spyOn(response, 'json').mockImplementation(stall);
+        return response;
+      });
+    await expect(
+      uploadProtectedAudio({ bytes: new Uint8Array([1, 2, 3]), name: 'track.mp3', mime: 'audio/mpeg' }, `0x${'ab'.repeat(32)}`, {
+        chainId: 420420417,
+        onAudioTransfer: transfer,
+        signer: { address: `0x${'11'.repeat(20)}`, signMessage: vi.fn() }
+      })
+    ).rejects.toMatchObject(unconfirmed);
+    expect(transfer).toHaveBeenCalledExactlyOnceWith('send');
+    expect(timeout).toHaveBeenCalledWith(5 * 60_000);
+    expect(send).toHaveBeenCalledTimes(2);
+  }
+);
+
+describe.each(['cover', 'metadata'] as const)('%s upload acknowledgement', purpose => {
+  const path = purpose === 'cover' ? 'cover/640.webp' : 'release.json';
+  const otherPath = purpose === 'cover' ? 'release.json' : 'cover/640.webp';
+  async function upload(data: unknown, status = 200) {
+    const { preparedReleaseFixture: fixture } = await import('../features/artist-studio/preparedReleaseRecovery.fixture');
+    const service = await loadPinataService({ VITE_DOTIFY_API_URL: 'https://api.test' });
+    const identity = { chainId: fixture.chainId, signer: { address: fixture.owner as `0x${string}`, signMessage: vi.fn() } };
+    sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('artist-session');
+    vi.spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('Unexpected request'))
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+      .mockResolvedValueOnce(Response.json(data, { status }));
+    return purpose === 'cover'
+      ? service.uploadCoverToBackend(new File(['cover'], 'cover.png'), identity)
+      : service.uploadMetadataToBackend(fixture.manifest, identity);
+  }
+
+  it.each([
+    { data: null },
+    { data: {} },
+    { data: { ref: 42 } },
+    { data: { ref: '' } },
+    { data: { ref: 'ipfs://' } },
+    { data: { ref: 'ipfs://   ' } },
+    { data: { ref: 'ipfs://private-provider-detail' } },
+    { data: { ref: `https://provider.test/ipfs/${cidV1}` } },
+    { data: { ref: `ipfs://${bulletinRoot}` } },
+    { data: { ref: `ipfs://${bulletinRoot}/${otherPath}` } },
+    { data: { ref: `ipfs://${cidV0}/${otherPath}` } },
+    { data: { ref: `ipfs://${bulletinRoot}/${path}?provider=private` } },
+    { data: { ref: `ipfs://${bulletinRoot}/${path}`, error: 'private-provider-detail' } },
+    { data: { ref: `ipfs://${bulletinRoot}/${path}` }, status: 202 }
+  ])('stops without replay on an unconfirmed response %#', async ({ data, status }) => {
+    await expect(upload(data, status)).rejects.toMatchObject(unconfirmed);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([`ipfs://${bulletinRoot}/${path}`, `ipfs://${cidV0}`, cidV1])('preserves the confirmed asset %s', async ref => {
+    await expect(upload({ ref })).resolves.toBe(ref.replace(/^ipfs:\/\//, ''));
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats missing accounting after storage as unconfirmed', async () => {
+    await expect(upload({ code: 'UPLOAD_ACCOUNTING_FAILED' }, 500)).rejects.toMatchObject(unconfirmed);
+  });
+
+  it('keeps a genuine storage denial separate from an unconfirmed upload', async () => {
+    await expect(upload({ code: 'UPLOAD_PRINCIPAL_QUOTA_EXCEEDED' }, 429)).rejects.toMatchObject({
+      name: 'PublicationCapacityError',
+      capacity: { kind: 'upload-window' }
     });
-  await expect(
-    uploadProtectedAudio({ bytes: new Uint8Array([1, 2, 3]), name: 'track.mp3', mime: 'audio/mpeg' }, `0x${'ab'.repeat(32)}`, {
-      chainId: 420420417,
-      onAudioTransfer: transfer,
-      signer: { address: `0x${'11'.repeat(20)}`, signMessage: vi.fn() }
-    })
-  ).rejects.toMatchObject({ name: 'UploadUnconfirmed', message: 'Keep Dotify open. Resuming may send the file again.' });
-  expect(transfer).toHaveBeenCalledExactlyOnceWith('send');
-  expect(timeout).toHaveBeenCalledWith(5 * 60_000);
-  expect(send).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 it('routes Bulletin artwork and metadata through the API without Pinata or gateway fallback', async () => {
@@ -600,6 +669,7 @@ describe('saved audio preparation and the Studio visit', () => {
     const onAudioTransfer = vi.fn();
     const onAudioPreparation = vi.fn();
     const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Unexpected request'));
+    sessionMocks.existingDotifySession.mockReturnValue('first');
     const session = sessionMocks.ensureDotifySessionForSigner.mockResolvedValue('first');
     const start = () =>
       uploadAudioToBackend(new File(['track'], 'draft.mp3'), contentHash, {
@@ -624,6 +694,178 @@ describe('saved audio preparation and the Studio visit', () => {
       abort: () => controller.abort()
     };
   }
+
+  it.each([
+    { job: null },
+    { job: {} },
+    { job: { error: 'private-provider-detail' } },
+    { job: { id: 'a'.repeat(36), state: 'ready', result: ready.result } },
+    { job: { id, state: 'failed', attempts: '1' } },
+    { job: { id, state: 'unknown' } },
+    { job: { id, state: 'queued', result: ready.result } },
+    { job: { id, state: 'publishing', progress: { storedBlocks: 4, totalBlocks: 3 } } },
+    { job: { id, state: 'ready' } },
+    { job: { ...ready, error: 'private-provider-detail' } },
+    { job: { ...ready, failure: { stage: 'storage' } } },
+    { job: { ...ready, result: { ...ready.result, ref: 'private-provider-detail' } } },
+    { job: ready, status: 200 }
+  ])('does not acknowledge or replay malformed audio reply %#', async ({ job, status }) => {
+    const v = await visit();
+    v.data.delete(key);
+    v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' })).mockResolvedValueOnce(Response.json(job, { status: status ?? 202 }));
+    await expect(v.start()).rejects.toMatchObject(unconfirmed);
+    expect(v.onAudioTransfer).toHaveBeenCalledExactlyOnceWith('send');
+    expect(v.onAudioPreparation).not.toHaveBeenCalled();
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['leave', 'abort'] as const)('does not send bytes when the transfer callback ends the visit by %s', async end => {
+    const v = await visit();
+    v.data.delete(key);
+    v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' })).mockResolvedValueOnce(Response.json(ready, { status: 202 }));
+    v.onAudioTransfer.mockImplementationOnce(v[end]);
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.onAudioPreparation).not.toHaveBeenCalled();
+    expect(v.fetch).toHaveBeenCalledTimes(1);
+    expect(v.data.has(key)).toBe(false);
+  });
+
+  it('respects a visit change during acceptance without updating progress or deleting the saved handle', async () => {
+    const v = await visit();
+    v.data.delete(key);
+    v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' })).mockResolvedValueOnce(Response.json(ready, { status: 202 }));
+    v.onAudioTransfer.mockImplementation(stage => {
+      if (stage === 'accepted') v.leave();
+    });
+    await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(v.onAudioPreparation).not.toHaveBeenCalled();
+    expect(v.fetch).toHaveBeenCalledTimes(2);
+    expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':'));
+  });
+
+  it('keeps an acknowledged job recoverable after a malformed poll without sending the file again', async () => {
+    const v = await visit();
+    v.data.delete(key);
+    vi.useFakeTimers();
+    v.fetch
+      .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+      // The service can requeue an interrupted encoding with the previous reason.
+      .mockResolvedValueOnce(Response.json({ id, state: 'queued', reason: 'PREPARATION_FAILED' }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(Response.json(ready));
+    await Promise.all([expect(v.start()).rejects.toThrow('Invalid audio preparation response.'), vi.advanceTimersByTimeAsync(2500)]);
+    expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':'));
+    expect(v.onAudioTransfer.mock.calls).toEqual([['send'], ['accepted']]);
+    expect(v.onAudioPreparation).toHaveBeenCalledExactlyOnceWith('queued', undefined);
+    await expect(v.start()).resolves.toEqual(ready.result);
+    expect(v.fetch.mock.calls.map(([u, o]) => [u, o?.method])).toEqual([
+      [url + '/api/uploads/authorize', 'POST'],
+      [url + '/api/uploads/audio', 'POST'],
+      [statusUrl, 'GET'],
+      [statusUrl, 'GET']
+    ]);
+    expect(v.onAudioTransfer).toHaveBeenCalledTimes(2);
+    expect(v.data.has(key)).toBe(false);
+  });
+
+  it.each(['pending', 'failed', 'missing', 'changed visit', 'changed tab', 'wrong runtime'])(
+    'checks only the accepted recording after local saving failed (%s)',
+    async outcome => {
+      const v = await visit();
+      v.data.delete(key);
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+        throw new Error('Storage unavailable');
+      });
+      vi.useFakeTimers();
+      v.fetch
+        .mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }))
+        .mockResolvedValueOnce(Response.json({ id, state: 'queued' }, { status: 202 }))
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockRejectedValueOnce(new TypeError('network'));
+      const task = v.start().catch(error => error);
+      await vi.advanceTimersByTimeAsync(5600);
+      const paused = await task;
+      expect(paused).toMatchObject({ name: 'AudioPreparationPending', check: expect.any(Function) });
+      expect(v.data.size).toBe(0);
+      v.fetch.mockClear();
+      if (outcome === 'changed visit') v.leave();
+      if (outcome === 'changed tab') v.data.set(key, id + ':' + other);
+      if (outcome.startsWith('changed')) {
+        await expect(paused.check()).rejects.toMatchObject({ name: 'AbortError' });
+        expect(v.fetch).not.toHaveBeenCalled();
+        return;
+      }
+      const result =
+        outcome === 'missing'
+          ? Response.json({ code: 'STREAMING_JOB_NOT_FOUND' }, { status: 404 })
+          : Response.json(
+              outcome === 'failed'
+                ? failed
+                : outcome === 'wrong runtime'
+                  ? { ...ready, result: { ...ready.result, runtimeAddress: '0x' + '22'.repeat(20) } }
+                  : { id, state: 'encoding' }
+            );
+      v.fetch.mockResolvedValueOnce(result);
+      if (outcome === 'pending') {
+        const next = await paused.check().catch((error: unknown) => error);
+        expect(next).toMatchObject({ name: 'AudioPreparationPending', check: expect.any(Function) });
+        v.fetch.mockResolvedValueOnce(Response.json(ready));
+        await expect(next.check()).resolves.toEqual(ready.result);
+      } else {
+        await expect(paused.check()).rejects.toThrow();
+      }
+      expect(v.fetch.mock.calls.map(([url, opts]) => [url, opts?.method])).toEqual(Array(outcome === 'pending' ? 2 : 1).fill([statusUrl, 'GET']));
+      expect(v.data.size).toBe(0);
+    }
+  );
+
+  it.each(['error', 'code', 'failure', 'reason', 'marker removed', 'stored 401', 'stored expired', 'volatile 401', 'volatile expired'])(
+    'keeps a paused job separate from identity changes and unconfirmed results (%s)',
+    async outcome => {
+      const v = await visit();
+      vi.useFakeTimers();
+      if (outcome.startsWith('volatile')) {
+        v.data.delete(key);
+        vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+          throw new Error('No storage');
+        });
+        v.fetch.mockResolvedValueOnce(Response.json({ uploadAuthorization: 'grant' }));
+      }
+      v.fetch
+        .mockResolvedValueOnce(Response.json({ id, state: 'queued' }, { status: 202 }))
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockRejectedValueOnce(new TypeError('network'))
+        .mockRejectedValueOnce(new TypeError('network'));
+      const task = v.start().catch(error => error);
+      await vi.advanceTimersByTimeAsync(5600);
+      const paused = await task;
+      expect(paused).toMatchObject({ name: 'AudioPreparationPending', check: expect.any(Function) });
+      v.session.mockClear();
+      v.fetch.mockClear();
+      const expired = outcome.endsWith('expired');
+      const denied = outcome.endsWith('401');
+      if (expired) sessionMocks.existingDotifySession.mockReturnValueOnce(null);
+      if (outcome === 'marker removed') v.data.delete(key);
+      if (denied) v.fetch.mockResolvedValueOnce(Response.json({}, { status: 401 }));
+      if (!expired && !denied) v.fetch.mockResolvedValueOnce(Response.json({ ...ready, [outcome]: 'unexpected' }));
+      const failure = await paused.check().catch((error: unknown) => error);
+      expect(v.session).not.toHaveBeenCalled();
+      expect(v.fetch.mock.calls.map(([url, opts]) => [url, opts?.method])).toEqual(expired || outcome === 'marker removed' ? [] : [[statusUrl, 'GET']]);
+      if (outcome === 'marker removed') expect(failure).toMatchObject({ name: 'AbortError' });
+      else if (denied || expired) {
+        expect(failure).toMatchObject({ name: 'AudioPreparationPending', needsSignIn: true, check: expect.any(Function) });
+        v.fetch.mockResolvedValueOnce(Response.json(ready));
+        await expect(failure.check()).resolves.toEqual(ready.result);
+        expect(v.session).toHaveBeenCalledExactlyOnceWith(signer, chainId, expect.any(Function));
+        expect(v.fetch.mock.calls[v.fetch.mock.calls.length - 1]?.[0]).toBe(statusUrl);
+        expect(v.fetch.mock.calls[v.fetch.mock.calls.length - 1]?.[1]?.method).toBe('GET');
+      } else {
+        expect(failure).toBeInstanceOf(Error);
+        expect(v.data.get(key)).toBe(id);
+      }
+    }
+  );
 
   it('resumes the exact preparation once without an upload on a current visit', async () => {
     const v = await visit();
@@ -817,6 +1059,7 @@ describe('saved audio preparation and the Studio visit', () => {
     await expect(v.start()).rejects.toMatchObject({ name: 'AbortError' });
     if (replacement) expect(v.data.get(key)).toBe(replacement);
     else expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':[a-f0-9-]{36}$'));
+    expect(v.onAudioTransfer).toHaveBeenCalledExactlyOnceWith('send');
     expect(v.onAudioPreparation).not.toHaveBeenCalled();
     expect(v.fetch).toHaveBeenCalledTimes(2);
   });
@@ -896,7 +1139,8 @@ describe('saved audio preparation and the Studio visit', () => {
     v.fetch.mockResolvedValueOnce(
       Response.json({ ...ready, result: { ...ready.result, contentHash: '0x' + 'ef'.repeat(32) } }, { status: resumed ? 200 : 202 })
     );
-    await expect(v.start()).rejects.toThrow('Prepared audio does not match this release.');
+    if (resumed) await expect(v.start()).rejects.toThrow('Prepared audio does not match this release.');
+    else await expect(v.start()).rejects.toMatchObject(unconfirmed);
     if (resumed) expect(v.data.get(key)).toBe(id);
     else expect(v.data.get(key)).toMatch(new RegExp('^' + id + ':[a-f0-9-]{36}$'));
     expect(v.fetch).toHaveBeenCalledTimes(resumed ? 1 : 2);
