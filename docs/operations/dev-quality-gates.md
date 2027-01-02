@@ -123,6 +123,11 @@ npx tsc --noEmit -p tsconfig.compact.json
 npx playwright test --config playwright.compact.config.ts
 ```
 
+W35 also runs [the offline Product request check](artist-funded-recordings.md#check-a-recording-request-against-the-product-sdk)
+after installing both workspaces. It compares signed extensions, call
+bytes and the resulting envelope with the recording writer for one
+reviewed action. It cannot certify device limits or consent.
+
 The first artifact retains the existing archive-free browser contract. The second
 contains complete standard/compact graphs of that same public synthetic audio;
 only its playback subset enters the Host browser fixture. Missing artifacts,

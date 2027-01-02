@@ -183,6 +183,18 @@ must still be the same, within the original minute and at most ten finalized
 blocks later. If the finalized head changes during the last checks or the
 account changes, inspect again. No automatic signing retry follows.
 
+When the client encodes the request again, compare the actual call,
+network and runtime metadata with the original review before asking
+the wallet. The best head can advance within the review window.
+The transaction uses the checked finalized block, a 64-block lifetime,
+the reviewed nonce and no tip.
+
+Only an explicit rejection from the Host counts as a decline. A missing
+permission or a connection failure leaves the choice unknown. When the
+review expires or the artist disconnects, Studio stops waiting for a
+signature. A wallet dialog may still be open. Its answer cannot be used
+on a later visit. This deadline applies only before submission.
+
 A declined or withheld submission clears the private figures from the panel.
 An uncertain send keeps its pending record until reconciled. The last read
 and submission are separate operations. Record approval latency and any

@@ -22,6 +22,108 @@ wallets sign against local state. The encoder converts generated noise into
 three encrypted renditions and an archive. The test removes its private
 temporary state on completion. No deployment variable enables this writer.
 
+### Check a recording request against the Product SDK
+
+With the locked dependencies installed in both `web` and `services/api`, run
+`npm run test:recording-host --prefix services/api` from the repository root.
+The check uses a disposable signer, the installed Product SignerManager,
+a memory TrUAPI transport and the independent writer verifier. It covers
+storage and starting or stopping automatic renewal. Nothing is submitted.
+
+To follow a generated recording through the same SDK and the durable writer,
+set `DOTIFY_TEST_FFMPEG` to the reviewed FFmpeg executable and run
+`npm run test:recording-host-journal --prefix services/api`. This check
+prepares the first block review independently. A declined request, denied
+permission and a reply after leaving the visit all leave the reservation
+unspent. It drops a simulated store acknowledgement and reopens the journal
+with signing disabled. The exact finalized receipt advances the recording.
+Enabling renewal for that block still requires a separate approval.
+
+Before calling `recordingApproval`, the caller must independently verify the
+registered artist, the chosen term, the exact next block in that recording,
+the account budget and the finalized anchor. Prepare the decision from
+those checks. Never copy the writer's request into the review. Bind the
+signer to that visit and abort the signal on any account or authority
+change, even if the same artist returns.
+
+Each decision admits one matching request for at most a minute. A late
+answer or a mismatched reply cannot produce a sendable envelope. The writer
+still verifies the signature and must recheck the account and finalized
+terms before recording its intent and sending. The offline exercise has
+no public entry point and grants no upload or renewal permission.
+
+The test reports both payload and frame sizes for a generated 256 KiB
+block. A physical Host must still accept these messages, present an
+understandable decision and recover cleanly after interruption. Check
+the number of confirmations and time to completion on each device.
+Do not log addresses, signing data, file contents or approvals.
+
+### Return to one decision
+
+The return tests in `test:recording-host-journal` follow a held
+[working copy](#reopen-a-protected-draft-before-the-first-store) through
+the installed Product SDK with a simulated Host. They exercise both review
+periods, the first store, its separate renewal decision and a withdrawal
+after the prepaid cycle. This private path has no Studio route.
+
+1. Before accepting a term, keep `offer.reference()` privately with the
+   title, account and six- or twelve-month choice the artist is reviewing.
+   Keep the reference apart from the writer journal, even if the reply to
+   `decide('hold')` might be lost. It identifies that one decision about
+   those exact files. It cannot authorize a signature. A replacement hold
+   needs its own reference. If the original is missing, stop new approvals
+   and reconcile existing receipts before seeking operator help.
+2. Open the writer with `forReview` as its sole signing adapter. Bind
+   `recordingApproval` to that session, the independently reviewed metadata
+   and the callback's frozen facts. Invalidate the session on departure or
+   authority change. Use `reopenPreparation` to obtain a fresh handle. If a
+   receipt is pending, `next()` checks only that operation, even after expiry.
+   Never resubmit or ask the artist to pay again while the result is unknown.
+3. Call `reviewNext(reference)` on the handle. Only `offered` gives a
+   decision. Show the artist the matching account, title, part, size, action,
+   progress and review period. Storing a part and starting its renewal are
+   separate decisions. The latter prepays one cycle and subsequent cycles
+   need quota. Six or twelve months set a budget review date. They neither
+   guarantee retention nor switch off renewal. Stopping a renewal during
+   withdrawal needs its own approval too.
+4. Only a deliberate confirmation calls the offer's `approve()` once.
+   Leaving it alone causes no request. A fresh check binds the same
+   revision, checks funding and positions, and supplies the operation to
+   the Host adapter before the writer constructs a call. A changed nonce,
+   ten more finalized blocks, a minute or the end of the hold requires a
+   new review. The same limits apply while the wallet is open. A refusal
+   keeps confirmed work. A lost reply leaves a receipt to check.
+   After the last receipt, `next()` verifies the files.
+   Listing a title in the catalog is still a separate artist decision.
+
+The two-track exercise starts with an annual recording in the direct
+writer fixture. A second recording uses the same cover, a separate key
+and a six-month decision in the simulated Host. While the artist approves
+the first step, the available budget drops one operation below the total
+needed for both titles. The signed call stays local. The annual recording
+keeps its receipts and deadline. Restoring capacity lets the artist review
+the same step again. Only a fresh approval can send it. The shared cover
+is stored and funded once.
+
+A separate two-artist case starts with a confirmed store and one operation
+missing from each artist's budget. A positive reply to the Studio
+`BulletinAllowance` request means the account can be checked again. It
+does not identify the beneficiary. Funding the second artist's annual
+budget leaves the first recording on hold. The six-month recording needs
+a fresh observation for its own account, enough for the remaining work,
+then a new decision about renewal. The first receipt stays in place.
+
+Run `npx vitest run src/views/artist/TrackConservation.product.test.tsx` from
+`web` with its dependencies installed to check the Studio side. The
+component test uses simulated Product and read-only API replies. It checks
+that leaving the account discards late results and that a grant request
+does not save a term, send a recording or request a second allocation.
+
+The original test adapter with a direct `wallet` exercises the writer
+separately. Never supply both adapters or switch between them to recover a
+missing approval. Keep the reference, review, transaction and recording
+details out of telemetry and support reports.
+
 ### Reproduce the Studio example
 
 Find the `# Studio sample` line in the test output. It gives the operation
@@ -356,7 +458,9 @@ when the artist reserves the work. Neither clock promises retention.
    must be reopened. If it returns `null`, check the portfolio and the
    pending draft before deciding what remains. An error is never evidence
    that a slot is empty.
-6. **Advance once.** Each explicit `next()` can request one signature.
+6. **Advance once.** With the direct test wallet, each explicit `next()`
+   can request one signature. With the [Host adapter](#return-to-one-decision),
+   only the artist’s confirmation of a reviewed step can request one.
    The [writer checks](#follow-one-recording) still apply. When a reply
    is missing, the next call checks the saved transaction without another
    signature, even after both deadlines. Disconnecting stops the reads.
